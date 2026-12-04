@@ -12,6 +12,7 @@ import { buildPage, fontFaceCss } from './lib/design/page.ts';
 import { renderPostWithLook, shippedLooks } from './lib/design/directions/index.ts';
 import { SIZES } from './lib/design/sizes.ts';
 import { forSize, normaliseDesign } from './lib/design/spec.ts';
+import { testBrandDir } from './testlib/brand.ts';
 
 const RAW = JSON.parse(fs.readFileSync(brandFile('brand.json'), 'utf8'));
 const WEIGHT_VARS = ['--hw', '--aw', '--b-w', '--l-w'];
@@ -51,7 +52,7 @@ test('the stylesheets set no weight that roleWeights does not know about', () =>
 });
 
 test('the weights of each role follow the brand: headline, accent, body and label weights', () => {
-  const b = loadBrand();
+  const b = loadBrand({ dir: testBrandDir() });
   // the demo: headlines 400, the accent 300, body 400, labels 500, and the fixed weights (800: the bold emphasis of kit.css)
   assert.deepEqual(roleWeights(b), { sans: [400, 500, 600, 800], display: [300, 400, 600, 800], label: [500], mono: [400, 500] });
   // its sans is also the headline face, and its mono the label face

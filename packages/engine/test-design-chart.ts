@@ -16,6 +16,7 @@ import { shippedLooks, postKinds, renderPost } from './lib/design/directions/ind
 import { chartOf, makeContext } from './lib/design/directions/kit.ts';
 import { loadBrand } from './lib/design/brand.ts';
 import { tokensFromLook } from './lib/design/directions/look-tokens.ts';
+import { testBrandDir } from './testlib/brand.ts';
 
 const S = (vals, extra = {}) => ({ series: vals.map((value, i) => ({ label: `P${i}`, value })), ...extra });
 const ok = (c) => assert.deepEqual(chartProblems(c, 'd'), [], JSON.stringify(c).slice(0, 120));
@@ -130,7 +131,7 @@ test('the brand\'s numbers block: fixed lists and one short currency sign; anyth
   }
   assert.deepEqual(numberFormat({ currency: '<script>' }), numberFormat(undefined));
   // validateBrand holds a brand to it
-  const b = loadBrand();
+  const b = loadBrand({ dir: testBrandDir() });
   assert.deepEqual(validateBrand({ ...b, numbers: { currency: '€' } }).filter((e) => /numbers/.test(e)), []);
   assert.ok(validateBrand({ ...b, numbers: { currency: 'url(x)' } }).some((e) => /numbers\.currency/.test(e)));
 });
@@ -223,14 +224,14 @@ test('the catalogue and the brief describe the chart for the editor, the AI and 
   assert.deepEqual([c.fields.chart.min, c.fields.chart.max, c.fields.chart.chars], [POST_CHART.min, POST_CHART.max, POST_CHART.label]);
   for (const k of ['statement', 'figure', 'list', 'photo', 'event', 'offer']) assert.ok(c.kinds[k].fields.includes('chart'), k);
   assert.ok(!c.kinds.quote.fields.includes('chart'));
-  const b = loadBrand();
+  const b = loadBrand({ dir: testBrandDir() });
   const kinds = postKinds({ ...b, looks: [{ ...structuredClone(shippedLooks().ledger), origin: 'copy:shipped:ledger' }], style: { ...b.style, direction: 'ledger' } });
   assert.deepEqual(kinds.figure.fields.chart, { kinds: ['bar', 'area', 'line'], min: 3, max: 8, chars: 14, units: ['number', 'currency', 'percent'] });
 });
 
 // ---------------------------------------------------------------- the markup
 const ledgerCopy = { ...structuredClone(shippedLooks().ledger), origin: 'copy:shipped:ledger' };
-const brandWith = (look, extra = {}) => { const b = loadBrand(); return { ...b, ...extra, looks: [look], style: { ...b.style, direction: look.id } }; };
+const brandWith = (look, extra = {}) => { const b = loadBrand({ dir: testBrandDir() }); return { ...b, ...extra, looks: [look], style: { ...b.style, direction: look.id } }; };
 const ctx = (brand) => ({ brand, size: { w: 1080, h: 1350 }, image: () => 'data:image/png;base64,AA==', imageSize: () => ({ w: 10, h: 10 }) });
 test('the kit draws the chart from numbers and escaped words only: hostile labels reach the page as text', () => {
   const spec = { template: 'post', kind: 'figure', variant: 0, big: '€2,400', chart: { kind: 'bar', unit: 'currency', series: [{ label: 'a/b', value: 1 }, { label: '"&\'', value: 2 }, { label: '`x` = y', value: 3 }] } };

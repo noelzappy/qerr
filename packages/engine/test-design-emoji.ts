@@ -15,8 +15,9 @@ import { renderPostWithLook, shippedLooks } from './lib/design/directions/index.
 import { SIZES } from './lib/design/sizes.ts';
 import { Browser, findChrome } from './lib/design/chrome.ts';
 import { renderImage } from './lib/design/render.ts';
+import { testBrandDir } from './testlib/brand.ts';
 
-const brand = loadBrand();
+const brand = loadBrand({ dir: testBrandDir() });
 const ZWJ_FAMILY = '👨‍👩‍👧', TONE = '👍🏽', FLAG = '🇬🇭', KEYCAP = '1️⃣', TAG_FLAG = '🏴󠁧󠁢󠁳󠁣󠁴󠁿';
 
 test('emojiIn: real emoji (single, skin tones, flags, keycaps, ZWJ sequences, tag flags) are counted; broken clusters are not emoji', () => {

@@ -3,9 +3,8 @@
 // never passes as confirmed. Every call goes to a fake fetch.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createAI } from './src/index.ts';
 import { searchFacts, WEB_FACT_WARNING } from './src/draft-tools.ts';
-import { loadPrompt } from './src/prompts.ts';
+import { createAI, loadPrompt } from './testlib/brand.ts';
 
 const KEY = 'sk-ant-PERIODTEST-1234567890';
 const res = (status, body) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });

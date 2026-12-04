@@ -22,11 +22,12 @@ import { explainPostProblems, swashProblems } from './lib/design/checks.ts';
 import { Browser, findChrome } from './lib/design/chrome.ts';
 import { renderImage } from './lib/design/render.ts';
 import { normaliseDesign } from './lib/design/spec.ts';
+import { testBrandDir } from './testlib/brand.ts';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const clone = (v) => JSON.parse(JSON.stringify(v));
 const RETAIL = JSON.parse(fs.readFileSync(path.join(HERE, 'testlib', 'looks', 'retail.sample.json'), 'utf8'));
-const brand = loadBrand();
+const brand = loadBrand({ dir: testBrandDir() });
 const PAYLOADS = ['red;background:url(//evil.example/x)', '</style><script>window.__pwn=1</script>', 'javascript:alert(1)', '"><img src=x onerror=alert(1)>', 'x'.repeat(5000)];
 const AT = (x, y, w, h) => ({ px: { x, y, w, h } });
 const SWASH = { shape: 'tail', word: 'last', colour: 'accent' };

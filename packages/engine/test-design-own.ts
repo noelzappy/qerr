@@ -20,6 +20,7 @@ import { findChrome } from './lib/design/chrome.ts';
 import { renderDesignBlock } from './lib/design-render.ts';
 import { validateBatch } from './lib/batch.ts';
 import { probePicture } from './lib/design/picture-probe.ts';
+import { testBrandDir } from './testlib/brand.ts';
 
 const clone = (v) => JSON.parse(JSON.stringify(v));
 const PACK = 'brands/kettleworks';
@@ -111,7 +112,7 @@ test('own design: held to the look like its compositions; refused without a look
 
 // ---- 4. refused before anything is drawn ----
 test('own design: one that cannot be drawn is refused with a DesignError that says so, and nothing is drawn', () => {
-  const brand = { ...loadBrand(), looks: [LOOK], style: { ...loadBrand().style, direction: LOOK.id } };
+  const brand = { ...loadBrand({ dir: testBrandDir() }), looks: [LOOK], style: { ...loadBrand({ dir: testBrandDir() }).style, direction: LOOK.id } };
   const ctx = { size: SIZES.feed, brand, image: () => 'data:image/png;base64,iVBORw0KGgo=', imageSize: () => ({ w: 1, h: 1 }) };
   const ok = renderPostWithLook(LOOK, post({ composition: withArt() }), ctx);
   assert.equal(ok.post.id, `${LOOK.id}/statement/own`);
@@ -134,14 +135,14 @@ test.before(() => { saved = process.env.BRAND_DIR; process.env.BRAND_DIR = PACK;
 test.after(() => { if (saved === undefined) delete process.env.BRAND_DIR; else process.env.BRAND_DIR = saved; fs.rmSync(path.join(ROOT, out), { recursive: true, force: true }); });
 
 test('Chrome: an own design with art behind the words is drawn and said; art over the words is refused and the look\'s variant draws the post', { skip }, async () => {
-  const good = await renderDesignBlock({ root: ROOT, design: post({ composition: withArt() }), postId: 'own-good', outDir: out });
+  const good = await renderDesignBlock({ root: ROOT, brandDir: testBrandDir(), design: post({ composition: withArt() }), postId: 'own-good', outDir: out });
   assert.ok(good.ok, good.error);
   assert.deepEqual(good.ownDesign, { asked: true, used: true, reasons: [] });
   assert.ok(good.notes.some((n) => /the post's own design "Own art"/.test(n)), good.notes.join(' / '));
 
   // the same art laid over the headline (the top layer, a solid disc across the words)
   const over = withArt(9, [{ shape: 'circle', cx: 500, cy: 330, r: 300, colour: 'gold' }]);
-  const fell = await renderDesignBlock({ root: ROOT, design: post({ composition: over }), postId: 'own-over', outDir: out });
+  const fell = await renderDesignBlock({ root: ROOT, brandDir: testBrandDir(), design: post({ composition: over }), postId: 'own-over', outDir: out });
   assert.ok(fell.ok, fell.error);
   assert.equal(fell.ownDesign.used, false);
   assert.match(fell.ownDesign.reasons.join(' '), /art lies over the words/);
@@ -149,14 +150,14 @@ test('Chrome: an own design with art behind the words is drawn and said; art ove
   assert.ok(fell.notes.some((n) => /composition roast\/statement\/\d \(/.test(n)), 'the look\'s own variant drew it');
 
   // the AI's trial render refuses instead of falling back
-  const strict = await renderDesignBlock({ root: ROOT, design: post({ composition: over }), postId: 'own-strict', outDir: out, strictOwn: true });
+  const strict = await renderDesignBlock({ root: ROOT, brandDir: testBrandDir(), design: post({ composition: over }), postId: 'own-strict', outDir: out, strictOwn: true });
   assert.equal(strict.ok, false);
   assert.match(strict.error, /art lies over the words/);
 });
 
 test('Chrome: an own design the look now refuses is not drawn; the post is drawn with the look\'s variant and says why', { skip }, async () => {
   const c = withArt(); c.ground = 'tint';
-  const r = await renderDesignBlock({ root: ROOT, design: post({ composition: c }), postId: 'own-stale', outDir: out });
+  const r = await renderDesignBlock({ root: ROOT, brandDir: testBrandDir(), design: post({ composition: c }), postId: 'own-stale', outDir: out });
   assert.ok(r.ok, r.error);
   assert.equal(r.ownDesign.used, false);
   assert.match(r.ownDesign.reasons.join(' '), /page colour \(tint\)/);
@@ -166,9 +167,9 @@ test('Chrome: an own design the look now refuses is not drawn; the post is drawn
 // ---- a batch file carries a post's own design, held to the brand's look ----
 test('a batch: a post\'s own design is held to the brand\'s look when the batch is validated, and refused for a brand drawn by a code direction', () => {
   const batch = (composition) => ({ name: 'own', timezone: 'UTC', defaultTime: '09:00', mediaRoot: 'media/own', posts: [{ id: 'p1', date: '2027-06-02', title: 'T', caption: 'Words', design: post({ composition }) }] });
-  assert.deepEqual(validateBatch(batch(withArt()), { root: ROOT }).errors, []);
+  assert.deepEqual(validateBatch(batch(withArt()), { root: ROOT, brandDir: testBrandDir() }).errors, []);
   const bad = withArt(); bad.elements[0].shapes[0].colour = 'accent-type';
-  assert.match(validateBatch(batch(bad), { root: ROOT }).errors.join(' '), /post p1: design: composition: elements\[0\]\.shapes\[0\]\.colour/);
+  assert.match(validateBatch(batch(bad), { root: ROOT, brandDir: testBrandDir() }).errors.join(' '), /post p1: design: composition: elements\[0\]\.shapes\[0\]\.colour/);
   // a pack that draws with one of the engine's code directions has no look to hold the design to (the demo pack draws with Clean).
   // No shipped pack does any more, so one is written for the test under out/ (render scratch space, git-ignored).
   const before = process.env.BRAND_DIR, dir = path.join(ROOT, 'out', `test-own-code-direction-${process.pid}`);
@@ -176,7 +177,7 @@ test('a batch: a post\'s own design is held to the brand\'s look when the batch 
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, 'brand.json'), JSON.stringify({ ...brand, style: { ...brand.style, direction: 'retail' } }));
   process.env.BRAND_DIR = path.relative(ROOT, dir);
-  try { assert.match(validateBatch(batch(withArt()), { root: ROOT }).errors.join(' '), /drawn with the brand's look/); } finally { process.env.BRAND_DIR = before; fs.rmSync(dir, { recursive: true, force: true }); }
+  try { assert.match(validateBatch(batch(withArt()), { root: ROOT, brandDir: testBrandDir() }).errors.join(' '), /drawn with the brand's look/); } finally { process.env.BRAND_DIR = before; fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
 // ---- the picture the AI designer looks at ----

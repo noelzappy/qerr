@@ -6,13 +6,18 @@ provider. Its interface:
 ```js
 import { createAI } from '@qerr/ai';
 const ai = createAI({ providers, search, budget, log, prices });            // config from the app's settings, keys already decrypted
-await ai.draftBatch({ vault, period, count, channels, brand, timezone, recurring }); // -> { batch, notes }
-await ai.research({ topics, vault, since });                                       // -> { items, checks, notes }
-await ai.rewrite({ post, instruction, vault, channels });                          // -> post (with post.notes)
-await ai.analyseReference({ image, note });                                        // -> { analysis, brief, notes }
-await ai.suggestBrandFromSite({ website });                                        // -> { suggestion, source, notes }
-await ai.describePicture({ image, hints });                                        // -> { suggestion, notes }
+await ai.draftBatch({ brandDir, vault, period, count, channels, brand, timezone, recurring }); // -> { batch, notes }
+await ai.research({ brandDir, topics, vault, since });                                       // -> { items, checks, notes }
+await ai.rewrite({ brandDir, post, instruction, vault, channels });                          // -> post (with post.notes)
+await ai.analyseReference({ brandDir, image, note });                                        // -> { analysis, brief, notes }
+await ai.suggestBrandFromSite({ brandDir, website });                                        // -> { suggestion, source, notes }
+await ai.describePicture({ brandDir, image, hints });                                        // -> { suggestion, notes }
 ```
+
+- `brandDir` (every task, required): the brand folder the task works for, relative to the repository root (for example
+  `brands/demo`, or the folder the web app writes a saved brand to), kept inside it. A task without one is refused (`AIError`,
+  `code: 'config'`) before any call is made. The library has no brand of its own and reads no environment variable, so one
+  process can work for several brands; `findOccasions` and `designBatch` take it too.
 
 - `draftBatch` returns `batch`, the engine's batch JSON (see [batch-format.md](batch-format.md)) with a `design` block on
   each post, every post carrying `sources: [vaultItemId]` and `warnings: [string]`.
@@ -44,8 +49,8 @@ Errors are `AIError` with a stable `code`: `config`, `budget`, `timeout`, `netwo
 
 ## The brand
 
-The library reads the brand from the brand pack (`BRAND_DIR`, default `brands/demo`; see "Brand packs" in the README),
-under the given `root`. Its own prompts name no brand. Each request carries a `brand` brief built from the pack's
+The library reads the brand from the brand pack each task is given (`brandDir`; see "Brand packs" in the README),
+under the given `root`, and a pack's own `prompts/<name>.md` replaces the library's prompt of that name for that task only. Its own prompts name no brand. Each request carries a `brand` brief built from the pack's
 `brand.json` (`brandBrief` in `src/context.ts`):
 
 - `name`, `descriptor` (what the brand does, or `null`), `tagline`, `website`;

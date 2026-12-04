@@ -17,6 +17,7 @@ import { renderImage } from './lib/design/render.ts';
 import { normaliseDesign } from './lib/design/spec.ts';
 import { NORMAL, STRESS, MINIMAL } from './testlib/studio-copy.ts';
 import { paletteBrand } from './testlib/retail-copy.ts';
+import { testBrandDir } from './testlib/brand.ts';
 
 const look = JSON.parse(fs.readFileSync(new URL('./lib/design/looks/studio.look.json', import.meta.url), 'utf8'));
 const walkEls = (els, fn) => { for (const e of els) { fn(e); if (e.children) walkEls(e.children, fn); } };
@@ -96,7 +97,7 @@ test('the test copy names every composition (sample, stress, minimal)', () => {
 });
 
 // "Swipe" is drawn only on a carousel page that has a page after it: never on a single post, never on the last page.
-const brand = () => { const b = loadBrand(); return { ...b, looks: [{ ...look, origin: 'copy:shipped:studio' }], style: { ...b.style, direction: 'studio' } }; };
+const brand = () => { const b = loadBrand({ dir: testBrandDir() }); return { ...b, looks: [{ ...look, origin: 'copy:shipped:studio' }], style: { ...b.style, direction: 'studio' } }; };
 const draw = (extra) => renderPostWithLook({ ...look, origin: 'copy:shipped:studio' }, { template: 'post', kind: 'statement', variant: 2, name: 'swipe', headline: 'Build *it.*' }, { size: SIZES.feed, brand: brand(), image: () => '', imageSize: () => null, ...extra }, { shipped: false }).body;
 test('Swipe and its arrow show on a carousel page with a next page only', () => {
   const swipe = /Swipe <svg class="k-ic"/;

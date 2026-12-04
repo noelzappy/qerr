@@ -3,18 +3,17 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import fs from 'node:fs';
-import { validateBatch } from '@qerr/engine/batch';
 import { brandFile } from '@qerr/engine/core';
-import { createAI, complete, estimateCost, createSearch, fetchPage, assertPublicUrl, AIError } from './src/index.ts';
+import { complete, estimateCost, createSearch, fetchPage, assertPublicUrl, AIError } from './src/index.ts';
 import { validate } from './src/schema.ts';
 import { isPrivateAddress, htmlToText, fromFetch, nodeTransport, pinnedLookup } from './src/safe-fetch.ts';
 import { normaliseBrave, normaliseExa, normaliseTavily } from './src/search.ts';
 import { numbersIn, numberKeys, trimToLimit } from './src/facts.ts';
-import { loadPrompt } from './src/prompts.ts';
 import { brandBrief } from './src/context.ts';
 import { isDuplicate } from './src/research.ts';
 import { foreignMoneyPattern, mentionsForeignMoney } from './src/vault.ts';
 import { pronounLean, standAloneProblems } from './src/standalone.ts';
+import { createAI, loadPrompt, validateBatch } from './testlib/brand.ts';
 
 const KEY = 'sk-ant-TESTKEY-1234567890abcdef';
 const res = (status, body, headers: any = {}) => new Response(typeof body === 'string' ? body : JSON.stringify(body), { status, headers: { 'content-type': 'application/json', ...headers } });

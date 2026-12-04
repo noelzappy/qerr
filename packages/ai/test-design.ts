@@ -5,9 +5,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { ROOT } from '@qerr/engine/core';
-import { createAI, designCatalogue } from './src/index.ts';
+import { designCatalogue } from './src/index.ts';
 import { wordsProblems } from './src/design.ts';
-import { loadPrompt } from './src/prompts.ts';
+import { createAI, loadPrompt } from './testlib/brand.ts';
 
 const KEY = 'sk-ant-TESTKEY-DESIGN-1234567890';
 const json = (status, body) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });

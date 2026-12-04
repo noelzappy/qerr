@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { validateBatch } from './lib/batch.ts';
+import { validateBatch as validateBatchFor } from './lib/batch.ts';
 import { loadBrand } from './lib/design/brand.ts';
 import { stemOf } from './lib/design/batch.ts';
 import { contrastRatio, ratioBelow, explainPostFit, findLayoutProblems, imageSize, luminance, upscaleFactor, upscaleWarning, worstContrast } from './lib/design/checks.ts';
@@ -18,8 +18,11 @@ import { SIZES } from './lib/design/sizes.ts';
 import { pngBytes } from './testlib/png.ts';
 import { renderSpec } from './testlib/render.ts';
 import { TEMPLATES, focalToCss, normaliseDesign, outputFiles, pdfFile, validateDesign } from './lib/design/spec.ts';
+import { testBrandDir } from './testlib/brand.ts';
+// The engine validates a batch against the brand folder it is given; these tests use the test brand (testlib/brand.ts).
+const validateBatch = (raw, opts = {}) => validateBatchFor(raw, { brandDir: testBrandDir(), ...opts });
 
-const brand = loadBrand();
+const brand = loadBrand({ dir: testBrandDir() });
 const post = (extra = {}) => ({ template: 'post', kind: 'photo', image: 'a.jpg', headline: 'Every euro, *on record.*', ...extra });
 const statement = (extra = {}) => ({ template: 'post', kind: 'statement', headline: 'Hi', ...extra });
 

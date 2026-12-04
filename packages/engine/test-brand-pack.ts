@@ -1,4 +1,5 @@
-// node --test   The brand pack: BRAND_DIR picks the folder with brand.json, the logos and the optional map, vault and prompts.
+// node --test   The brand pack: the folder with brand.json, the logos and the optional map, vault and prompts. The library takes it per call;
+// BRAND_DIR (core.ts brandDir) names it only for the command-line tools and the tests.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -7,6 +8,7 @@ import path from 'node:path';
 import { DEFAULT_BRAND_DIR, ROOT, brandDir, brandFile } from './lib/core.ts';
 import { loadBrand, validateBrand } from './lib/design/brand.ts';
 import { lintText } from './lib/design/lint.ts';
+import { testBrandDir } from './testlib/brand.ts';
 
 const good = () => JSON.parse(fs.readFileSync(brandFile('brand.json'), 'utf8'));
 
@@ -15,7 +17,7 @@ const tmpRoot = () => fs.mkdtempSync(path.join(os.tmpdir(), 'ss-brand-'));
 test('without BRAND_DIR the default pack is used, and it is a complete brand', () => {
   assert.equal(brandDir({ env: {} }), path.join(ROOT, DEFAULT_BRAND_DIR));
   assert.equal(brandFile('brand.json', { env: {} }), path.join(ROOT, DEFAULT_BRAND_DIR, 'brand.json'));
-  const brand = loadBrand();
+  const brand = loadBrand({ dir: testBrandDir() });
   assert.ok(brand.name && brand.logoFullSrc.startsWith('data:image/png;base64,') && brand.logoMarkSrc.startsWith('data:image/png;base64,'));
   assert.equal('series' in good(), false, 'the classic post types are gone from the pack');
 });
@@ -37,7 +39,7 @@ test('BRAND_DIR must stay inside the repository', () => {
 });
 
 test('a missing brand pack says which file is missing and how to choose a pack', () => {
-  assert.throws(() => loadBrand({ file: brandFile('brand.json', { env: { BRAND_DIR: 'brands/does-not-exist' } }) }), /brand file not found: brands\/does-not-exist\/brand.json \(set BRAND_DIR/);
+  assert.throws(() => loadBrand({ file: brandFile('brand.json', { env: { BRAND_DIR: 'brands/does-not-exist' } }) }), /brand file not found: brands\/does-not-exist\/brand.json \(name a brand pack/);
 });
 
 test('brand.json: timezone and money are optional, and checked when present', () => {

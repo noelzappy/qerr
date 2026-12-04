@@ -2,10 +2,9 @@
 // provider is a fake fetch, the website a fake transport behind the real address checks, and DNS a fake lookup.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createAI } from './src/index.ts';
-import { loadPrompt } from './src/prompts.ts';
 import { fromFetch } from './src/safe-fetch.ts';
 import { metaTags, pageColours, siteAddress, siteSignals } from './src/suggest.ts';
+import { createAI, loadPrompt } from './testlib/brand.ts';
 
 const KEY = 'sk-ant-TESTKEY-SUGGEST-0987654321';
 const json = (status, body) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });

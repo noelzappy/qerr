@@ -24,6 +24,7 @@ import { preparePage, renderImage } from './lib/design/render.ts';
 import { SIZES } from './lib/design/sizes.ts';
 import { normaliseDesign, validateDesign } from './lib/design/spec.ts';
 import { designBlockProblems } from './lib/design-render.ts';
+import { testBrandDir } from './testlib/brand.ts';
 import { HOSTILE, PALETTES, paletteBrand } from './testlib/retail-copy.ts';
 
 const RAW = JSON.parse(fs.readFileSync(brandFile('brand.json'), 'utf8'));
@@ -32,7 +33,7 @@ const LOOK_IDS = Object.keys(shippedLooks());
 const copyOf = (id) => ({ ...structuredClone(shippedLooks()[id]), origin: `copy:shipped:${id}` });
 // The demo brand drawn by its copy of the shipped look `id` (null: no look named, so the shipped Clean look draws it).
 const brandWith = (id, extra = {}) => {
-  const b = loadBrand(), style = { ...b.style };
+  const b = loadBrand({ dir: testBrandDir() }), style = { ...b.style };
   delete style.direction;
   return { ...b, ...extra, ...(id ? { looks: [copyOf(id)] } : {}), style: { ...style, ...(id ? { direction: id } : {}) } };
 };
@@ -59,7 +60,7 @@ test('brand.json style.direction names one of the brand\'s own looks, and absent
   assert.deepEqual(resolveStyle(undefined), JSON.parse(JSON.stringify(STYLE_DEFAULTS)));
   assert.equal(resolveStyle({ logo: 'auto' }).direction, undefined);
   assert.equal(resolveStyle({ direction: 'my-look' }).direction, 'my-look');
-  assert.equal(loadDirection(), null, 'the demo pack names no look');
+  assert.equal(loadDirection({ dir: testBrandDir() }), null, 'the demo pack names no look');
 });
 
 // ---- the post design block ----
@@ -105,7 +106,7 @@ test('a post design: kinds, required fields, limits, unknown keys, variant, feed
   assert.ok(has(none, 'choose a look in Settings, Looks'), none.join('|'));
   assert.deepEqual(validateDesign({ template: 'post', kind: 'statement', headline: 'x' }, 'p'), [], 'without a brand to ask, only the design is judged');
   // the demo pack names no look, so it draws with the shipped Clean look
-  assert.deepEqual(designBlockProblems({ template: 'post', kind: 'statement', headline: 'x' }), [], 'the demo pack draws with the Clean look');
+  assert.deepEqual(designBlockProblems({ template: 'post', kind: 'statement', headline: 'x' }, { brandDir: testBrandDir() }), [], 'the demo pack draws with the Clean look');
   // a carousel is made of post pages (judged against the look when a brand is given; see test-design-post-carousel.ts); the classic
   // templates are gone, as a design and as a page
   assert.deepEqual(validateDesign({ template: 'carousel', pages: [{ template: 'post', kind: 'statement', headline: 'x' }, { template: 'post', kind: 'statement', headline: 'x' }] }, 'c'), []);
@@ -128,7 +129,7 @@ test('the variant a post gets when it names none is stable, depends on its words
   assert.throws(() => renderPost({ template: 'post', kind: 'statement', headline: 'x', variant: 7 }, ctxFor(b)), (e) => e instanceof DesignError && /swiss look has \d+ statement variants? \(0 to \d+\), not 7/.test(e.message));
   // a brand that names no look draws with the shipped Clean look; one whose style.direction names none of its looks draws nothing
   assert.match(renderPost({ template: 'post', kind: 'statement', headline: 'x' }, ctxFor(brandWith(null))).body, /\S/);
-  assert.throws(() => renderPost({ template: 'post', kind: 'statement', headline: 'x' }, ctxFor({ ...loadBrand(), style: { direction: 'swiss' } })), (e) => e instanceof DesignError && /names none of its looks/.test(e.message));
+  assert.throws(() => renderPost({ template: 'post', kind: 'statement', headline: 'x' }, ctxFor({ ...loadBrand({ dir: testBrandDir() }), style: { direction: 'swiss' } })), (e) => e instanceof DesignError && /names none of its looks/.test(e.message));
 });
 
 test('the font library lists real files, and a page embeds only the files it uses', () => {
@@ -156,7 +157,7 @@ test('the font library lists real files, and a page embeds only the files it use
 });
 
 test('the palette is worked out from the brand: type on the field reaches the brand\'s own contrast target', () => {
-  for (const b of [loadBrand(), { ...loadBrand(), accents: { ...loadBrand().accents, primary: '#7ec8e3' } }, { ...loadBrand(), accents: { ...loadBrand().accents, primary: '#f4d35e', gold: '#f4d35e' } }]) {
+  for (const b of [loadBrand({ dir: testBrandDir() }), { ...loadBrand({ dir: testBrandDir() }), accents: { ...loadBrand({ dir: testBrandDir() }).accents, primary: '#7ec8e3' } }, { ...loadBrand({ dir: testBrandDir() }), accents: { ...loadBrand({ dir: testBrandDir() }).accents, primary: '#f4d35e', gold: '#f4d35e' } }]) {
     const p = palette(b, 7);
     assert.ok(contrast(p.field, p.onField) >= 7, `${p.field} / ${p.onField}`);
     assert.ok(contrast(p.paper, p.accentText) >= 4.5, 'the accent that carries type reads on paper');
@@ -456,7 +457,7 @@ test('fit policy: a headline may shrink to 82% of its designed size, and beyond 
 // ---- contrast.display: the target for large display type on post pages ----
 import { LARGE_DISPLAY_PX, displayTarget, postContrastNeed } from './lib/design/checks.ts';
 test('contrast.display: default 4.5, a brand value from 3 to 7, validated; 3:1 is the floor', () => {
-  const base = loadBrand();
+  const base = loadBrand({ dir: testBrandDir() });
   assert.equal(displayTarget(base), 4.5);
   assert.equal(displayTarget({ contrast: { display: 6 } }), 6);
   assert.equal(displayTarget({ contrast: { display: 2.9 } }), 4.5, 'a value outside the range is never used');
@@ -484,7 +485,7 @@ test('contrast.display: the palette keeps the brand field when light or ink read
   assert.equal(palette(bright, 4.5).field.toLowerCase(), PALETTES.A.primary.toLowerCase(), 'the bright field is kept at 4.5');
   assert.notEqual(palette(bright, 7).field.toLowerCase(), PALETTES.A.primary.toLowerCase(), 'at 7 it is deepened as before');
   assert.ok(contrast(palette(bright, 7).field, palette(bright, 7).onField) >= 7);
-  const demo = loadBrand();
+  const demo = loadBrand({ dir: testBrandDir() });
   assert.equal(palette({ ...demo, ...bright }, 4.5).field.toLowerCase(), PALETTES.A.primary.toLowerCase());
   // a low-contrast accent never becomes small text: the accent type role is moved or replaced by the ink, whatever the target
   const pale = paletteBrand({ name: 'Pale', light: '#F5F0E6', ink: '#2A2418', primary: '#9C3B16', gold: '#EADFC0', deep: '#9A7B2E' });

@@ -2,10 +2,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createClient } from './lib/client.ts';
-import { validateBatch, resolveItems, contentHash } from './lib/batch.ts';
+import { validateBatch as validateBatchFor, resolveItems, contentHash } from './lib/batch.ts';
 import { isValidAccountName } from './lib/accounts.ts';
 import { decide, planRows, runPush, runStatus } from './lib/push.ts';
 import { fakeServer, ok } from './testlib/fakes.ts';
+import { testBrandDir } from './testlib/brand.ts';
+// The engine validates a batch against the brand folder it is given; these tests use the test brand (testlib/brand.ts).
+const validateBatch = (raw, opts = {}) => validateBatchFor(raw, { brandDir: testBrandDir(), ...opts });
 
 const KEYS = { A: 'fake_ACCOUNT_A_secret_1', B: 'fake_ACCOUNT_B_secret_2' };
 const BASE = 'https://media.example.com/fan';

@@ -16,6 +16,7 @@ import { Browser, findChrome } from './lib/design/chrome.ts';
 import { renderImage } from './lib/design/render.ts';
 import { normaliseDesign } from './lib/design/spec.ts';
 import { paletteBrand } from './testlib/retail-copy.ts';
+import { testBrandDir } from './testlib/brand.ts';
 
 const walk = (els, fn) => { for (const e of els ?? []) { fn(e); walk(e.children, fn); } };
 const bound = (comp) => { const out = new Set(); walk(comp.elements, (e) => { if (e.field) out.add(e.field); if (e.each === 'items') out.add('items'); if (e.type === 'photo') out.add('image'); }); return out; };
@@ -123,7 +124,7 @@ test('every starter composition passes every page check from sample, stress and 
   const look = starterLook({ id: 'blank', name: 'Blank' });
   let drawn = 0;
   for (const colours of Object.keys(COLOURS)) {
-    const b = loadBrand();
+    const b = loadBrand({ dir: testBrandDir() });
     const brand = { ...b, ...COLOURS[colours], looks: [look], style: { ...b.style, direction: look.id } };
     for (const [scenario, set] of Object.entries(COPY)) {
       for (const kind of KINDS) {

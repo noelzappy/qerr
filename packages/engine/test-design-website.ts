@@ -9,6 +9,7 @@ import path from 'node:path';
 import * as brandModule from './lib/design/brand.ts';
 import { brandCssVars, loadBrand, loadLook, validateBrand } from './lib/design/brand.ts';
 import { ROOT, brandFile } from './lib/core.ts';
+import { testBrandDir } from './testlib/brand.ts';
 
 const has = (errs, frag) => errs.some((e) => e.includes(frag));
 const GOOD = JSON.parse(fs.readFileSync(brandFile('brand.json'), 'utf8'));
@@ -41,7 +42,7 @@ test('brand file: the keys only the classic templates drew with are refused, nev
   assert.ok(has(mod((b) => { b.gradient = CLASSIC.gradient; }), '"gradient" is no longer read'));
   assert.ok(has(mod((b) => { b.figure = CLASSIC.figure; }), '"figure" is no longer read'));
   // and the page carries none of the variables they made
-  const vars = brandCssVars(loadBrand());
+  const vars = brandCssVars(loadBrand({ dir: testBrandDir() }));
   for (const v of ['--gr-1', '--dot', '--dot-r', '--grid-s', '--glow-o', '--fade', '--fig-strong', '--pw', '--p-track', '--slab-myth', '--r-slab', '--tex']) {
     assert.equal(new RegExp(`(^|;)${v}:`).test(vars), false, `${v} is still a page variable`);
   }
@@ -102,6 +103,6 @@ test('a pack whose style.direction names none of its looks is refused', () => {
 });
 
 test('a pack\'s map.json is no longer read: the loaded brand carries no map, and the engine has no map check', () => {
-  assert.equal('map' in loadBrand(), false);
+  assert.equal('map' in loadBrand({ dir: testBrandDir() }), false);
   assert.equal('mapProblems' in brandModule, false);
 });

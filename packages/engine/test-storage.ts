@@ -7,11 +7,14 @@ import os from 'node:os';
 import path from 'node:path';
 import { maskSecrets } from './lib/core.ts';
 import { createClient } from './lib/client.ts';
-import { validateBatch, resolveItems, buildInput } from './lib/batch.ts';
+import { validateBatch as validateBatchFor, resolveItems, buildInput } from './lib/batch.ts';
 import { planRows, runPush } from './lib/push.ts';
 import { S3Error, createS3, loadS3Config, publicUrl, signRequest, signingKey, uriEncode } from './lib/storage/s3.ts';
 import { UploadError, objectKey, planUploads, runUpload, safeName } from './lib/storage/upload.ts';
 import { fakeServer, ok } from './testlib/fakes.ts';
+import { testBrandDir } from './testlib/brand.ts';
+// The engine validates a batch against the brand folder it is given; these tests use the test brand (testlib/brand.ts).
+const validateBatch = (raw, opts = {}) => validateBatchFor(raw, { brandDir: testBrandDir(), ...opts });
 
 const SECRET = 'S3_SECRET_value_that_must_never_print';
 const ENV = {

@@ -1,6 +1,7 @@
 // The retail direction's test copy, shared by the retail tests: the prototype's two brands as colours, its normal copy (sample), its longest
 // copy that holds (stress), the least a post of each kind needs (minimal), and hostile text. Fictional: Emberwell Coffee and Larder & Loom.
 import { loadBrand } from '../lib/design/brand.ts';
+import { testBrandDir } from './brand.ts';
 
 export const PICS = { photo: 'design/assets/demo/object-jar.jpg', offer: 'design/assets/demo/scene-market.jpg', event: 'design/assets/demo/scene-market.jpg' };
 // The prototype's two brands, as colours the brand pack would hold (primary = the field, gold = the sticker).
@@ -8,7 +9,7 @@ export const PALETTES = {
   A: { name: 'Emberwell Coffee', light: '#F7EFE3', ink: '#22140D', primary: '#B8431A', gold: '#F6C344', deep: '#8A5A00' },
   B: { name: 'Larder & Loom', light: '#F6F0E1', ink: '#1F1F17', primary: '#4E5B2A', gold: '#E3A72F', deep: '#7A5200' },
 };
-export const paletteBrand = ({ name, light, ink, primary, gold, deep }) => { const b = loadBrand(); return { name, grounds: { ...b.grounds, light, dark: ink }, text: { ...b.text, ink }, accents: { ...b.accents, primary, gold, goldDeep: deep } }; };
+export const paletteBrand = ({ name, light, ink, primary, gold, deep }) => { const b = loadBrand({ dir: testBrandDir() }); return { name, grounds: { ...b.grounds, light, dark: ink }, text: { ...b.text, ink }, accents: { ...b.accents, primary, gold, goldDeep: deep } }; };
 // Normal copy (the prototype's) and its longest copy that holds (the prototype's stress sheet), by composition.
 export const NORMAL = {
   'retail/statement/0': { headline: 'Roasted in small batches, *never in a hurry.*' },

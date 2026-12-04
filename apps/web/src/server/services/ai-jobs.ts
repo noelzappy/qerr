@@ -15,7 +15,7 @@ import { ensureScreenFraming } from './screen-framing.js';
 import { importEngineBatch, NETWORK_NAMES } from './batches.js';
 import { createVaultItemFromSystem, VAULT_KINDS } from './vault.js';
 import { brandInfo } from '../brand.js';
-import { proposalOf, syncBrand } from './brand-settings.js';
+import { brandState, proposalOf, syncBrand } from './brand-settings.js';
 import { loadPost, patchPost, patchPostInput } from './posts.js';
 import { splitNetworks, joinNetworks, type NetworkOverride } from './post-model.js';
 import { seriesFor } from './series.js';
@@ -92,7 +92,7 @@ async function researchNow(scope: CompanyScope, deps: Deps, payload: { actorId?:
 
   let result: ResearchResult;
   try {
-    result = await ai.research({ topics, vault, ...(since ? { since } : {}), onProgress: (p) => handle.progress(p) });
+    result = await ai.research({ brandDir: brandState().dir, topics, vault, ...(since ? { since } : {}), onProgress: (p) => handle.progress(p) });
   } finally {
     await config.flush();
   }
@@ -164,6 +164,7 @@ async function rewriteNow(scope: CompanyScope, deps: Deps, payload: z.infer<type
   let result: Record<string, unknown>;
   try {
     result = await ai.rewrite({
+      brandDir: brandState().dir,
       post: { id: post.postKey, postKey: post.postKey, title: post.title, date: post.date, time: post.time, caption: post.caption, networks: splitNetworks(post.networks).overrides, design: post.design, sources: post.sources, ...(own && post.seriesNumber ? { series: { slug: own.slug, number: post.seriesNumber } } : {}) },
       ...(series.length ? { series } : {}),
       instruction: payload.instruction,
@@ -259,7 +260,7 @@ async function analyseNow(scope: CompanyScope, deps: Deps, payload: { referenceI
     let out;
     handle.progress({ step: 'Asking the AI to describe the style' });
     try {
-      out = await ai.analyseReference({ image: { mediaType: ref.contentType, data }, note: ref.note || null });
+      out = await ai.analyseReference({ brandDir: brandState().dir, image: { mediaType: ref.contentType, data }, note: ref.note || null });
     } finally {
       await config.flush();
     }
@@ -391,6 +392,7 @@ async function draftNow(scope: CompanyScope, deps: Deps, payload: z.infer<typeof
     try {
       await ensureScreenFraming(scope, deps, items);
       result = await ai.draftBatch({
+        brandDir: brandState().dir,
         vault: vaultListForAi(items, deps.now()),
         period,
         count: brief.count ?? 10,
@@ -480,7 +482,7 @@ export async function findWebOccasions(scope: CompanyScope, deps: Deps, actor: {
   if (!config.search) throw new HttpError(409, 'No search provider is set up. An admin can add one in Settings, AI and search');
   let out;
   try {
-    out = await ai.findOccasions({ country, period: input.period, known: input.known.map((name) => ({ name })) });
+    out = await ai.findOccasions({ brandDir: brandState().dir, country, period: input.period, known: input.known.map((name) => ({ name })) });
   } finally {
     await config.flush();
   }

@@ -445,7 +445,7 @@ that names the variable, never its value.
 | `BETTER_AUTH_SECRET` | Session secret, 32 or more random characters |
 | `APP_ENCRYPTION_KEY` | Base64 of 32 random bytes; encrypts stored Buffer and AI keys |
 | `APP_ENCRYPTION_KEY_VERSION`, `APP_ENCRYPTION_KEY_OLD` | Key rotation: the current key's version (default 1) and older keys as `version:base64,version:base64` |
-| `BRAND_DIR` | The brand pack, a folder under `brands/` relative to the repository root, for example `brands/acme`. Default `brands/demo`. It must stay inside the repository; a blank value counts as unset. Read by the engine, the AI library and the app. The app uses it only until a brand is saved in Settings; after that it points `BRAND_DIR` at the folder it writes under `state/brand/`. |
+| `BRAND_DIR` | The brand pack, a folder under `brands/` relative to the repository root, for example `brands/acme`. Default `brands/demo`. It must stay inside the repository; a blank value counts as unset. Read by the app (and the engine's command-line tools and tests); the engine and the AI library never read it, the app passes them the brand folder on every call. The app uses it only until a brand is saved in Settings; after that it points `BRAND_DIR` at the folder it writes under `state/brand/`. |
 | `APP_NAME` | The name in page titles, emails and the sign-in page. Default: `Qerr`. |
 | `SEED_VAULT`, `SEED_SECRETS_B64` | Read by the seed command (`npm run seed -- --company <slug>`): `SEED_VAULT=0` leaves the vault out; `SEED_SECRETS_B64` is the one-time secrets seed, removed after the run (see Seeding a new deployment) |
 | `TRUSTED_ORIGINS` | Extra origins allowed to make changes, comma separated (for the Vite dev server) |

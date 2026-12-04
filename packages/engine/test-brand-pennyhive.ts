@@ -64,7 +64,7 @@ test('the Pennyhive Ledger batch fits the shipped Ledger look, with a how-it-wor
   const CREDITS = fs.readFileSync(path.join(ENGINE_DIR, 'design', 'assets', 'photos', 'CREDITS.md'), 'utf8');
   const brand = loadBrand({ file }), ledger ={ ...shippedLooks().ledger, origin: 'copy:shipped:ledger' };
   const lb = JSON.parse(fs.readFileSync(path.join(PACK, 'batches', 'example-ledger.json'), 'utf8'));
-  assert.deepEqual(validateBatch(lb, { fallbackName: 'example-ledger' }).errors, []);
+  assert.deepEqual(validateBatch(lb, { fallbackName: 'example-ledger', brandDir: path.relative(ROOT, PACK) }).errors, []);
   assert.deepEqual(validateBatchDesigns(lb.posts, {}), []);
   assert.ok(lb.posts.length >= 8);
   const pages = lb.posts.flatMap((p) => (p.design.template === 'carousel' ? p.design.pages.map((d) => [p, d]) : [[p, p.design]]));

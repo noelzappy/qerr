@@ -7,7 +7,7 @@ import { isHardWarning } from './services/approval-rules.js';
 import { mediaFor, type MediaEntry } from './services/post-model.js';
 
 interface EngineBatch {
-  validateBatch(raw: unknown, o: { fallbackName: string }): { errors: string[]; batch: unknown };
+  validateBatch(raw: unknown, o: { fallbackName: string; brandDir: string }): { errors: string[]; batch: unknown };
   resolveItems(b: unknown): Array<{ network: string; warnings: string[] }>;
   buildInput(item: unknown, o: { draft: boolean }): { assets?: Array<{ image: { url: string } }>; saveToDraft?: boolean };
 }
@@ -25,7 +25,7 @@ describe('carousel media', () => {
 
   it('builds a draft request with the images in that order (no request is sent)', async () => {
     const engine = await engineImport<EngineBatch>('batch');
-    const { batch } = engine.validateBatch({ timezone: 'UTC', defaultTime: '09:00', mediaRoot: 'm', posts: [{ id: 'tips', date: '2027-01-05', caption: 'Swipe', media: ['tips-1.jpg', 'tips-2.jpg', 'tips-3.jpg'], skip: ['linkedin', 'facebook'] }] }, { fallbackName: 'x' });
+    const { batch } = engine.validateBatch({ timezone: 'UTC', defaultTime: '09:00', mediaRoot: 'm', posts: [{ id: 'tips', date: '2027-01-05', caption: 'Swipe', media: ['tips-1.jpg', 'tips-2.jpg', 'tips-3.jpg'], skip: ['linkedin', 'facebook'] }] }, { fallbackName: 'x', brandDir: 'brands/demo' });
     const [item] = engine.resolveItems(batch);
     const input = engine.buildInput({ ...item, media: (item as unknown as { media: Array<Record<string, unknown>> }).media.map((m, i) => ({ ...m, url: `https://cdn.example/${i + 1}.jpg` })) }, { draft: true });
     expect(input.assets?.map((a) => a.image.url)).toEqual(['https://cdn.example/1.jpg', 'https://cdn.example/2.jpg', 'https://cdn.example/3.jpg']);
@@ -37,7 +37,7 @@ describe('carousel media', () => {
     const { MEDIA_LIMITS } = await engineImport<EngineNetworks>('networks');
     const files = (n: number) => Array.from({ length: n }, (_, i) => `${i + 1}.jpg`);
     const warnings = (n: number) => {
-      const { batch } = engine.validateBatch({ timezone: 'UTC', defaultTime: '09:00', mediaRoot: 'm', posts: [{ id: 'p', date: '2027-01-05', caption: 'c', media: files(n), skip: ['linkedin', 'facebook'], networks: { x: {} } }] }, { fallbackName: 'x' });
+      const { batch } = engine.validateBatch({ timezone: 'UTC', defaultTime: '09:00', mediaRoot: 'm', posts: [{ id: 'p', date: '2027-01-05', caption: 'c', media: files(n), skip: ['linkedin', 'facebook'], networks: { x: {} } }] }, { fallbackName: 'x', brandDir: 'brands/demo' });
       return engine.resolveItems(batch).flatMap((i) => i.warnings.map((w) => ({ network: i.network, w })));
     };
     const over = warnings(MEDIA_LIMITS.instagram! + 1);

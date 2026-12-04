@@ -164,12 +164,13 @@ const cleanReason = (s) => String(s ?? '').replace(/[\u0000-\u001f\u007f]/g, ' '
 export async function designBatch(rt, input: any = {}) {
   const root = rt.root ?? ROOT;
   const progress = reporter(input.onProgress);
-  const raw = readBrand({ root });
+  const brandDir = input.brandDir;
+  const raw = readBrand({ root, brandDir });
   const look = lookOfBrand(raw);
   if (!look) throw new AIError('The AI designs posts in the brand\'s look, and the brand file\'s style.direction names none of its looks', { code: 'config' });
   const posts = Array.isArray(input.posts) ? input.posts : [];
   if (!posts.length || posts.length > 40) throw new AIError('posts must be a list of 1 to 40 posts', { code: 'config' });
-  const prompt = loadPrompt('design', { root });
+  const prompt = loadPrompt('design', { root, brandDir });
   const meter = rt.newMeter();
   const catalogue = designCatalogue();
   const kinds = lookBrief(look).kinds;

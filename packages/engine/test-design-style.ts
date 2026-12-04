@@ -11,10 +11,11 @@ import { renderPost } from './lib/design/directions/index.ts';
 import { buildPage } from './lib/design/page.ts';
 import { SIZES } from './lib/design/sizes.ts';
 import { GROUND_ALIASES, GROUND_NAMES, STYLE_DEFAULTS, groundName, isDarkColour } from './lib/design/tokens.ts';
+import { testBrandDir } from './testlib/brand.ts';
 
 const RAW = JSON.parse(fs.readFileSync(brandFile('brand.json'), 'utf8'));
 const PIXEL = 'data:image/png;base64,iVBORw0KGgo=';
-const brand = loadBrand();
+const brand = loadBrand({ dir: testBrandDir() });
 const withStyle = (style, extra = {}) => ({ ...brand, ...normaliseBrand({ ...RAW, ...extra, style }) });
 // A page of the shipped Clean look (the demo pack names no look) for brand `b`.
 const page = (b, spec) => buildPage({ brand: b, size: SIZES.feed, ...renderPost({ template: 'post', ...spec }, { size: SIZES.feed, brand: b, image: () => PIXEL, imageSize: () => ({ w: 1640, h: 1025 }) }) });

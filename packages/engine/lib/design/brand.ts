@@ -1,9 +1,9 @@
-// Loads brand.json from the brand pack (BRAND_DIR, see core.ts), the one place for colours, surfaces, shadows, radii, fonts, logos, looks, website,
+// Loads brand.json from a brand pack (the folder each call names, see packPath in core.ts), the one place for colours, surfaces, shadows, radii, fonts, logos, looks, website,
 // tagline and spelling rules.
 // Every value is checked here and the CSS is built from the checked numbers, so nothing in the file can become markup.
 import fs from 'node:fs';
 import path from 'node:path';
-import { ROOT, brandFile, repoPath } from '../core.ts';
+import { ROOT, packPath, repoPath } from '../core.ts';
 import { validateLooks } from './look.ts';
 import { lookOfBrand } from './directions/index.ts';
 import { readBrandAsset } from './assets.ts';
@@ -248,27 +248,39 @@ export function validateBrand(b) {
   return errors;
 }
 
+// The brand.json a loader reads: `file` when given, else the one in the brand folder `dir` (relative to the repository root, kept inside
+// it). Giving neither is an error: no loader falls back to a brand of its own choosing.
+function brandJson({ root = ROOT, dir, file }: { root?: string; dir?: string; file?: string } = {}) {
+  if (file != null) return file;
+  if (dir == null) throw new Error('a brand loader needs the brand folder (dir) or its brand.json (file)');
+  return path.join(packPath(dir, root), 'brand.json');
+}
+
 // The brand file's style.direction (the id of the look it draws with) or null, without reading fonts or images (used to validate a `post` design).
-export function loadDirection({ root = ROOT, file = brandFile('brand.json', { root }) } = {}) {
+export function loadDirection(opts: { root?: string; dir?: string; file?: string } = {}) {
+  const file = brandJson(opts);
   try { return JSON.parse(fs.readFileSync(file, 'utf8')).style?.direction ?? null; } catch { return null; }
 }
 
 // Whether the brand turns emoji on for the words of its post images (brand.json "emoji": true), read without validating the whole file.
-export function loadEmoji({ root = ROOT, file = brandFile('brand.json', { root }) } = {}) {
+export function loadEmoji(opts: { root?: string; dir?: string; file?: string } = {}) {
+  const file = brandJson(opts);
   try { return JSON.parse(fs.readFileSync(file, 'utf8')).emoji === true; } catch { return false; }
 }
 
 // The look the brand draws with (directions/index.ts lookOfBrand): the entry of brand.looks style.direction names, as written in the file,
 // or the shipped Clean look for a brand file that names no direction; null when it names no look of the brand, or for no file. Not validated here: loadBrand
 // validates the whole file, and the interpreter validates the look again.
-export function loadLook({ root = ROOT, file = brandFile('brand.json', { root }) } = {}) {
+export function loadLook(opts: { root?: string; dir?: string; file?: string } = {}) {
+  const file = brandJson(opts);
   try {
     return lookOfBrand(JSON.parse(fs.readFileSync(file, 'utf8')));
   } catch { return null; }
 }
 
-export function loadBrand({ root = ROOT, file = brandFile('brand.json', { root }) } = {}) {
-  if (!fs.existsSync(file)) throw new Error(`brand file not found: ${path.relative(root, file)} (set BRAND_DIR to a brand pack such as brands/demo)`);
+export function loadBrand(opts: { root?: string; dir?: string; file?: string } = {}) {
+  const root = opts.root ?? ROOT, file = brandJson(opts);
+  if (!fs.existsSync(file)) throw new Error(`brand file not found: ${path.relative(root, file)} (name a brand pack such as brands/demo)`);
   let raw;
   try { raw = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) { throw new Error(`${path.relative(root, file)} is not valid JSON: ${e.message}`); }
   const errors = validateBrand(raw);

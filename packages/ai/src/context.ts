@@ -1,5 +1,6 @@
 // Builds the context that post checks need: brand file, vault lookups.
-import { ROOT, brandFile, readJson, validTimeZone } from '@qerr/engine/core';
+import path from 'node:path';
+import { ROOT, packPath, readJson, validTimeZone } from '@qerr/engine/core';
 import { AIError } from './errors.ts';
 import { NETWORKS } from '@qerr/engine/networks';
 import { normaliseVault } from './vault.ts';
@@ -7,9 +8,17 @@ import { directionOf } from './direction.ts';
 import type { PostCheckContext } from './postcheck.ts';
 import type { VaultItemForAi } from './vault.ts';
 
-export function readBrand({ root = ROOT, override }: any = {}) {
-  const b = readJson(brandFile('brand.json', { root }), null);
-  if (!b) throw new AIError('the brand pack\'s brand.json could not be read (BRAND_DIR)', { code: 'config' });
+// The brand folder a task works for (`brandDir`, relative to the repository root, kept inside it), as an absolute path. Every task
+// takes it per call: the library has no brand of its own, so one process can work for several brands.
+export function brandFolder({ root = ROOT, brandDir }: any = {}) {
+  if (typeof brandDir !== 'string' || !brandDir.trim()) throw new AIError('brandDir is required: the brand folder the task works for, for example brands/demo', { code: 'config' });
+  try { return packPath(brandDir, root); } catch (e) { throw new AIError(e.message, { code: 'config' }); }
+}
+
+export function readBrand({ root = ROOT, brandDir, override }: any = {}) {
+  const dir = brandFolder({ root, brandDir });
+  const b = readJson(path.join(dir, 'brand.json'), null);
+  if (!b) throw new AIError(`the brand pack's brand.json could not be read (${path.relative(root, dir)})`, { code: 'config' });
   return { ...b, ...(override && typeof override === 'object' ? Object.fromEntries(['name', 'tagline', 'website', 'descriptor'].filter((k) => typeof override[k] === 'string').map((k) => [k, override[k]])) : {}) };
 }
 

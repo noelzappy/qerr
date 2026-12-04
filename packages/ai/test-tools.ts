@@ -2,8 +2,9 @@
 // a server that takes no tools, the budget checked before every round trip, and every call logged. No real network.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { complete, createAI } from './src/index.ts';
+import { complete } from './src/index.ts';
 import { createRuntime } from './src/runtime.ts';
+import { createAI } from './testlib/brand.ts';
 
 const res = (status, body) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 function fakeFetch(...handlers) {

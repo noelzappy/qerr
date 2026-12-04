@@ -8,6 +8,7 @@ import { loadBrand, validateBrand } from './lib/design/brand.ts';
 import { lookBrief, lookOfBrand, postKinds, shippedLooks } from './lib/design/directions/index.ts';
 import { validateLook } from './lib/design/look.ts';
 import { validateDesign } from './lib/design/spec.ts';
+import { testBrandDir } from './testlib/brand.ts';
 
 const raw = () => JSON.parse(fs.readFileSync(brandFile('brand.json'), 'utf8'));
 const copyOf = (id, as) => ({ ...structuredClone(shippedLooks()[id]), id: as, origin: `copy:shipped:${id}` });
@@ -60,7 +61,7 @@ test('a post design is held to a data look: kind, variant and the budgets of the
 });
 
 test('postKinds: the kinds, fields, budgets and variants of the brand\'s look', () => {
-  const b = loadBrand();
+  const b = loadBrand({ dir: testBrandDir() });
   // a brand that names no look draws with the shipped Clean look
   const clean = postKinds({ ...b, style: { ...b.style, direction: undefined } });
   assert.deepEqual(Object.keys(clean), ['statement', 'figure', 'list', 'quote', 'photo', 'event', 'offer']);

@@ -192,8 +192,11 @@ Warnings, never blockers (they come from the brand pack's `brand.json`, so you c
 
 ## The brand file
 
-The brand file is `brand.json` in the brand pack that `BRAND_DIR` names (default `brands/demo/brand.json`; see "Brand
-packs" in the README). It holds the name, website, tagline, descriptor, grounds, text colours, accents, surfaces, scale,
+The brand file is `brand.json` in a brand pack (for example `brands/demo/brand.json`; see "Brand packs" in the README). The
+engine never picks a pack itself: every function that reads a brand takes its folder per call (`loadBrand`, `loadLook`,
+`loadDirection` and `loadEmoji` take `{ dir }` or `{ file }` and throw when given neither; `designBlockProblems`, `designGraphicNeeds`,
+`designScreenNeeds`, `renderDesignBlock` and `validateBatch` take `brandDir`), relative to the repository root and kept inside it.
+Only the command-line tools and the tests read `BRAND_DIR` (`brandDir()` in `lib/core.ts`), once, and pass the folder down. The file holds the name, website, tagline, descriptor, grounds, text colours, accents, surfaces, scale,
 radii (`radius.card`), shadows (`shadows.card`), fonts, logo paths, spelling rules, length guidance, the contrast targets
 and the photo thresholds, the brand's `style` and its `looks`. A look takes its colours from these (`directions/colour.ts`
 works its palette roles out of the grounds, text colours and accents), its logos and the brand's own fonts; a few values

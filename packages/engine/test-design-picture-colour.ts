@@ -21,6 +21,7 @@ import { normaliseDesign, forSize } from './lib/design/spec.ts';
 import { Browser, findChrome } from './lib/design/chrome.ts';
 import { renderImage } from './lib/design/render.ts';
 import { decodePng, pngBytes } from './testlib/png.ts';
+import { testBrandDir } from './testlib/brand.ts';
 
 const clone = (v) => JSON.parse(JSON.stringify(v));
 const strip = (w, h, fn) => { const d = []; for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) d.push(...fn(x, y), 255); return d; };
@@ -143,7 +144,7 @@ test('Clean and Soft take the picture\'s colour by default; every other shipped 
 });
 
 // ---- 4. the markup ----
-const brand = loadBrand();
+const brand = loadBrand({ dir: testBrandDir() });
 const ctx = { size: SIZES.feed, brand, image: () => 'data:image/png;base64,iVBORw0KGgo=', imageSize: () => ({ w: 1200, h: 800 }) };
 const draw = (look, spec) => renderPostWithLook(look, forSize(normaliseDesign({ template: 'post', name: 'p', image: 'design/assets/demo/object-jar.jpg', ...spec }), 'feed'), ctx, { shipped: false }).body;
 const FIGURE = { kind: 'figure', variant: 1, big: '738+', unit: 'groups saving', sub: 'Groups in twelve towns.' };

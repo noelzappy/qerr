@@ -8,12 +8,13 @@ import { validateLook } from './lib/design/look.ts';
 import { shippedLooks, renderPostWithLook } from './lib/design/directions/index.ts';
 import { loadBrand } from './lib/design/brand.ts';
 import { SIZES } from './lib/design/sizes.ts';
+import { testBrandDir } from './testlib/brand.ts';
 
 const look = shippedLooks().bloom;
 const walkEls = (els, fn) => { for (const e of els) { fn(e); if (e.children) walkEls(e.children, fn); } };
 const clone = (v) => JSON.parse(JSON.stringify(v));
 const asCopy = (l) => ({ ...clone(l), origin: `copy:shipped:${l.id}` });
-const brand = loadBrand();
+const brand = loadBrand({ dir: testBrandDir() });
 const draw = (l, spec) => renderPostWithLook(l, { template: 'post', name: 'leader-test', ...spec }, { size: SIZES.feed, brand, image: () => 'data:image/png;base64,AA==', imageSize: () => ({ w: 1600, h: 2000 }) });
 
 const leaderLook = (rows) => { const l = asCopy(look); const c = l.compositions.find((x) => x.name === 'Garden list'); walkEls(c.elements, (e) => { if (e.type === 'rows') { delete e.ruleEnd; delete e.ruleStyle; Object.assign(e, { rule: 'none' }, rows); } }); return l; };
