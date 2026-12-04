@@ -5,10 +5,10 @@ import { runAnalyseReference, runDraftBatch, runResearch, runRewrite } from '../
 import { pruneSystemRuns, refuseRun } from '../services/activity.js';
 import { renderPost } from '../services/render.js';
 import { runRedesign } from '../services/ai-design.js';
-import { refreshDeliveries, sendBatch } from '../services/schedule.js';
+import { endRefusedSend, refreshDeliveries, sendBatch } from '../services/schedule.js';
 import type { CompanyJobName, JobName, JobPayloads } from './types.js';
 import { dbFor, membershipOf, scopeOf, type CompanyScope } from '../scope.js';
-import { logger } from '../log.js';
+import { describeError, logger } from '../log.js';
 
 export type JobHandler<N extends JobName> = (deps: Deps, payload: JobPayloads[N]) => Promise<void>;
 export type Handlers = { [N in JobName as CamelName<N>]: JobHandler<N> };
@@ -51,6 +51,21 @@ export const REFUSED_NO_ACTOR = 'Refused: the job names no person who started it
 export const REFUSED_NOT_MEMBER = 'Refused: the person who started this is no longer a member of this company';
 export const refusedNotFound = (what: string) => `Refused: the ${what} was not found in this company`;
 
+// A refused job also ends what was left waiting for it, in the job's company only, so no page waits forever: a send's record
+// (requestSend writes it `queued`) ends refused; a post queued for a render ends failed. A row the company does not hold is not
+// touched (scoped), so a refusal never writes into another company. Bookkeeping: a failure is logged, never thrown, so the job
+// is still not retried.
+async function endWaitingRecord(deps: Deps, scope: CompanyScope, name: CompanyJobName, raw: Record<string, unknown>, reason: string): Promise<void> {
+  try {
+    if (name === 'send-batch' && typeof raw.batchId === 'string' && raw.batchId) await endRefusedSend(scope, deps, raw.batchId, reason);
+    if (name === 'render-post' && typeof raw.postId === 'string' && raw.postId) {
+      await dbFor(deps, scope).post.updateMany({ where: { id: raw.postId, renderStatus: 'queued' }, data: { renderStatus: 'failed', renderError: reason } });
+    }
+  } catch (err) {
+    logger.warn('jobs.refusal_cleanup_failed', { queue: name, companyId: scope.companyId, ...describeError(err, [deps.config.authSecret]) });
+  }
+}
+
 // Checks a company job before it does anything, from the database, never from the payload alone: the company must exist and
 // be active, the person who started it (when the job has one) must still be a member, and the row the job names must be that company's (a job queued for a row that has since gone, been moved, or that
 // was never the company's, does nothing). A refusal ends the job's run with the reason and returns null: the handler returns
@@ -60,7 +75,10 @@ export async function jobScope<N extends CompanyJobName>(deps: Deps, name: N, pa
   const companyId = raw.companyId;
   const refuse = async (scope: CompanyScope | null, reason: string) => {
     logger.warn('jobs.refused', { queue: name, ...(scope ? { companyId: scope.companyId } : {}), reason });
-    if (scope) await refuseRun(scope, deps, name, raw, `${REFUSED_TITLE[name]} (refused)`, reason);
+    if (scope) {
+      await refuseRun(scope, deps, name, raw, `${REFUSED_TITLE[name]} (refused)`, reason);
+      await endWaitingRecord(deps, scope, name, raw, reason);
+    }
     return null;
   };
   if (typeof companyId !== 'string' || !companyId) return refuse(null, REFUSED_NO_COMPANY);
