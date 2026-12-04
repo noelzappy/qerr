@@ -94,8 +94,8 @@ export async function approvalReport(scope: CompanyScope, deps: Deps, post: Post
     blockers.push(...sourceProblems(item, { now, staleFigureDays: staleDays }), ...rightsProblems(item));
   }
   for (const photo of post.design ? await photosOfDesign(scope, deps, post.design) : []) {
-    if (!photo.item) blockers.push(`The design uses a vault photo (${photo.vaultItemId}) that is not in the vault`);
-    else blockers.push(...rightsProblems(photo.item), ...(photo.item.deletedAt ? [`"${photo.item.title}" was deleted from the vault`] : []));
+    // a missing or foreign id is already reported once by designProblems above
+    if (photo.item) blockers.push(...rightsProblems(photo.item), ...(photo.item.deletedAt ? [`"${photo.item.title}" was deleted from the vault`] : []));
   }
 
   if (!errors.length && Date.parse(engine.zonedToUtcIso(post.date, post.time, post.batch.timezone)) <= now.getTime()) {
