@@ -13,6 +13,7 @@ import path from 'node:path';
 import type { Batch, Delivery, Post } from '@prisma/client';
 import { audit, type AuditActor } from '../audit.js';
 import type { Deps, Role } from '../deps.js';
+import { publicPrefixFor } from '../storage/types.js';
 import { pipelineEngine, type EngineItem, type EngineRow, type EngineState, type PipelineEngine, type PushSummary } from '../engine/pipeline.js';
 import { HttpError } from '../http.js';
 import { describeError, logger } from '../log.js';
@@ -273,7 +274,7 @@ async function sendNow(scope: CompanyScope, deps: Deps, payload: { batchId: stri
     let uploadStopped: string | null = null;
     if (wanted.length) {
       handle.progress({ step: 'Uploading the images', done: 0, total: sendable.size });
-      const plan = engine.planUploads({ batch: valid, items: wanted, prefix: publicConfig.prefix, publicBaseUrl: publicConfig.publicBaseUrl });
+      const plan = engine.planUploads({ batch: valid, items: wanted, prefix: publicPrefixFor(scope, publicConfig), publicBaseUrl: publicConfig.publicBaseUrl });
       const uploaded = await engine.runUpload({ plan, s3: deps.storage, config: publicConfig, state: uploadState, saveState: () => {}, fetchImpl: deps.fetchImpl, log, now: () => deps.now().getTime() });
       uploadStopped = uploaded.stopped;
     }

@@ -1,17 +1,20 @@
 // Serves the local storage driver's files. Only mounted work happens when the driver is 'local'; otherwise these 404.
 import { Hono } from 'hono';
-import type { Deps } from '../deps.js';
+import type { AppEnv, Deps } from '../deps.js';
 import type { LocalStorage } from '../storage/local.js';
-import { assertSafeKey, StorageError } from '../storage/types.js';
+import { requireActiveCompany, requireMember } from '../middleware.js';
+import { companyScope } from '../scope.js';
+import { assertCompanyKey, assertSafeKey, StorageError } from '../storage/types.js';
 
 const isLocal = (s: Deps['storage']): s is LocalStorage => s.kind === 'local';
 
-export function localStorageRoutes(deps: Deps): Hono {
-  const app = new Hono();
+export function localStorageRoutes(deps: Deps): Hono<AppEnv> {
+  const app = new Hono<AppEnv>();
 
-  async function serve(key: string) {
+  async function serve(key: string, scope: { companyId: string } | null) {
     try {
       assertSafeKey(key);
+      if (scope) assertCompanyKey(scope, key);
     } catch {
       return new Response(JSON.stringify({ error: 'Not found' }), { status: 404, headers: { 'content-type': 'application/json' } });
     }
@@ -33,15 +36,15 @@ export function localStorageRoutes(deps: Deps): Hono {
     }
   }
 
-  // /api/_local-storage/<key>?exp=&sig=
-  app.get('/api/_local-storage/*', async (c) => {
+  // /api/_local-storage/<key>?exp=&sig=: needs the session's active company, and only that company's keys answer (404 otherwise).
+  app.get('/api/_local-storage/*', requireMember(deps), requireActiveCompany, async (c) => {
     const storage = deps.storage;
     if (!isLocal(storage)) return c.json({ error: 'Not found' }, 404);
     const key = decodeURIComponent(c.req.path.replace(/^\/api\/_local-storage\//, ''));
     const exp = Number(c.req.query('exp'));
     const sig = c.req.query('sig') ?? '';
     if (!storage.verify(key, exp, sig)) return c.json({ error: 'This link has expired or is not valid' }, 403);
-    return await serve(key);
+    return await serve(key, companyScope(c));
   });
 
   // /_local-public/<key>: only keys under the public prefix
@@ -50,7 +53,7 @@ export function localStorageRoutes(deps: Deps): Hono {
     if (!isLocal(storage)) return c.json({ error: 'Not found' }, 404);
     const key = decodeURIComponent(c.req.path.replace(/^\/_local-public\//, ''));
     if (!storage.isPublicKey(key)) return c.json({ error: 'Not found' }, 404);
-    return await serve(key);
+    return await serve(key, null);
   });
 
   return app;
