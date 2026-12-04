@@ -7,7 +7,7 @@ import { renderPost } from '../services/render.js';
 import { runRedesign } from '../services/ai-design.js';
 import { refreshDeliveries, sendBatch } from '../services/schedule.js';
 import type { CompanyJobName, JobName, JobPayloads } from './types.js';
-import { dbFor, scopeOf, type CompanyScope } from '../scope.js';
+import { dbFor, membershipOf, scopeOf, type CompanyScope } from '../scope.js';
 import { logger } from '../log.js';
 
 export type JobHandler<N extends JobName> = (deps: Deps, payload: JobPayloads[N]) => Promise<void>;
@@ -31,6 +31,14 @@ const NAMED: Record<CompanyJobName, NamedRow | null> = {
   'research-run': null,
 };
 
+// Who started a job, by job. 'required': the payload must name a person (a send, a draft, a redesign); 'optional': checked when
+// named; 'none': the job has no actor (render-post, refresh-delivery; refresh-sweep is the timer and has no company either).
+const ACTOR: Record<CompanyJobName, 'required' | 'optional' | 'none'> = {
+  'send-batch': 'required', 'draft-batch': 'required', 'redesign-batch': 'required',
+  'rewrite-post': 'optional', 'research-run': 'optional', 'analyse-reference': 'optional',
+  'render-post': 'none', 'refresh-delivery': 'none',
+};
+
 // What the refused run is called in the activity list (it never names the row: that may be another company's).
 const REFUSED_TITLE: Record<CompanyJobName, string> = {
   'render-post': 'Render', 'rewrite-post': 'Rewrite', 'refresh-delivery': 'Buffer status check', 'send-batch': 'Send batch to Buffer',
@@ -39,10 +47,12 @@ const REFUSED_TITLE: Record<CompanyJobName, string> = {
 
 export const REFUSED_NO_COMPANY = 'Refused: the job names no company';
 export const refusedNotActive = (status: string) => `Refused: the company is not active (${status})`;
+export const REFUSED_NO_ACTOR = 'Refused: the job names no person who started it';
+export const REFUSED_NOT_MEMBER = 'Refused: the person who started this is no longer a member of this company';
 export const refusedNotFound = (what: string) => `Refused: the ${what} was not found in this company`;
 
 // Checks a company job before it does anything, from the database, never from the payload alone: the company must exist and
-// be active, and the row the job names must be that company's (a job queued for a row that has since gone, been moved, or that
+// be active, the person who started it (when the job has one) must still be a member, and the row the job names must be that company's (a job queued for a row that has since gone, been moved, or that
 // was never the company's, does nothing). A refusal ends the job's run with the reason and returns null: the handler returns
 // without throwing, so the queue never retries it (a send that may reach Buffer is never repeated on its own).
 export async function jobScope<N extends CompanyJobName>(deps: Deps, name: N, payload: JobPayloads[N]): Promise<CompanyScope | null> {
@@ -58,6 +68,15 @@ export async function jobScope<N extends CompanyJobName>(deps: Deps, name: N, pa
   if (!company) return refuse(null, 'Refused: the company does not exist');
   const scope = scopeOf(company.id);
   if (company.status !== 'active') return refuse(scope, refusedNotActive(company.status));
+  // The person who started it must still be a member of this company, with an account that is not disabled: a member removed
+  // (or disabled) after queueing a send, a draft or a redesign gets nothing done in their name.
+  const actorId = raw.actorId;
+  if (ACTOR[name] === 'required' && (typeof actorId !== 'string' || !actorId)) return refuse(scope, REFUSED_NO_ACTOR);
+  if (ACTOR[name] !== 'none' && actorId !== undefined && actorId !== null) {
+    const member = typeof actorId === 'string' && actorId ? await membershipOf(deps.prisma, actorId, scope.companyId) : null;
+    const account = member ? await deps.prisma.user.findUnique({ where: { id: actorId as string }, select: { disabled: true } }) : null;
+    if (!member || !account || account.disabled) return refuse(scope, REFUSED_NOT_MEMBER);
+  }
   const named = NAMED[name];
   if (named) {
     const id = raw[named.field];

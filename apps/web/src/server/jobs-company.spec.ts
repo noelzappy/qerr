@@ -68,6 +68,8 @@ describe('a payload naming another company', () => {
     const { owner, batch, post } = await postOfA();
     const b = await t.makeCompany({ status: 'active' });
     const sb = scopeOf(b.id);
+    // A member of both, so what refuses is the row, not the person.
+    await t.addMember(b, owner, 'editor');
     const ref = await t.db.designReference.create({ data: { companyId: t.company.id, fileKey: `${t.company.id}/brand/r/a.png`, fileName: 'a.png', contentType: 'image/png', size: 1 } });
     const cases: Array<[string, () => Promise<{ activityId: string | null }>]> = [
       ['render-post', () => enqueueTracked(sb, t.deps, 'render-post', { postId: post.id }, undefined, { title: 'Render' })],
@@ -130,6 +132,86 @@ describe('a company that is no longer active', () => {
       expect(r.status, r.kind).toBe('failed');
       expect(r.error, r.kind).toMatch(/not active/i);
     }
+  });
+});
+
+describe('the person who started the job', () => {
+  const removeFromCompany = (userId: string) => t.prisma.membership.delete({ where: { userId_companyId: { userId, companyId: t.company.id } } });
+
+  it("a removed member's queued send-batch is refused: nothing reaches Buffer, the run says why", async () => {
+    for (const mode of ['draft', 'live'] as const) {
+      await t.reset();
+      buffer.get().reset();
+      t.setFetch(buffer.get().fetch);
+      const sender = await t.signedIn('admin');
+      await seedBufferAccounts(t);
+      const { batch } = await seedBatch(t, sender.user, { name: 'june', posts: [{ key: 'p1', status: 'approved', date: '2027-06-01' }] });
+      const plan = (await sender.api.get(`/api/schedule/batches/${batch.id}/plan?mode=draft`)).body.plan;
+      const res = await sender.api.post(`/api/schedule/batches/${batch.id}/send`, { mode: 'draft', confirm: { postsXChannels: plan.count, token: plan.token } });
+      expect(res.status, JSON.stringify(res.body)).toBe(202);
+      // The live case: the same queued job, as the live send would carry it.
+      if (mode === 'live') (t.jobs.enqueued[0]!.payload as { mode: string }).mode = 'live';
+
+      await removeFromCompany(sender.user.id);
+      await t.jobs.drain(t.deps);
+
+      expect(buffer.get().requests, mode).toHaveLength(0);
+      expect(await t.prisma.delivery.count()).toBe(0);
+      const [run, ...rest] = await runsOf(t.company.id);
+      expect(rest).toEqual([]);
+      expect(run).toMatchObject({ kind: 'send-batch', status: 'failed', actorId: sender.user.id });
+      expect(run!.error).toMatch(/no longer a member/i);
+    }
+  });
+
+  it('refuses every job naming an actor who is not a member: removed, of another company only, unknown, or disabled', async () => {
+    const { batch, post } = await postOfA();
+    const removed = await t.createUser('editor');
+    await removeFromCompany(removed.id);
+    const elsewhere = await t.createUser('editor', { company: null });
+    const other = await t.makeCompany({ status: 'active' });
+    await t.addMember(other, elsewhere, 'admin');
+    const disabled = await t.createUser('admin');
+    await t.prisma.user.update({ where: { id: disabled.id }, data: { disabled: true } });
+    const id = t.company.id;
+    for (const actorId of [removed.id, elsewhere.id, '00000000-0000-4000-8000-0000000000aa', disabled.id]) {
+      await handlers.draftBatch(t.deps, { companyId: id, actorId });
+      await handlers.researchRun(t.deps, { companyId: id, actorId, topics: ['x'] });
+      await handlers.rewritePost(t.deps, { companyId: id, postId: post.id, instruction: 'Shorter', actorId });
+      await handlers.sendBatch(t.deps, { companyId: id, batchId: batch.id, mode: 'live', actorId });
+      await handlers.redesignBatch(t.deps, { companyId: id, batchId: batch.id, actorId });
+      await handlers.analyseReference(t.deps, { companyId: id, referenceId: (await t.db.designReference.create({ data: { companyId: id, fileKey: `${id}/brand/r/a.png`, fileName: 'a.png', contentType: 'image/png', size: 1 } })).id, actorId });
+    }
+    expect(fake.calls).toBe(0);
+    expect(buffer.get().requests).toHaveLength(0);
+    const runs = await runsOf(id);
+    expect(runs).toHaveLength(24);
+    for (const r of runs) {
+      expect(r.status, r.kind).toBe('failed');
+      expect(r.error, r.kind).toMatch(/no longer a member/i);
+      // The refused run names no row and no person of another company.
+      expect(r).toMatchObject({ actorId: null, batchId: null, postId: null });
+    }
+  });
+
+  it('a job that requires an actor is refused without one', async () => {
+    const { batch } = await postOfA();
+    await handlers.sendBatch(t.deps, { companyId: t.company.id, batchId: batch.id, mode: 'draft' } as never);
+    await handlers.draftBatch(t.deps, { companyId: t.company.id } as never);
+    await handlers.redesignBatch(t.deps, { companyId: t.company.id, batchId: batch.id } as never);
+    const runs = await runsOf(t.company.id);
+    expect(runs.map((r) => [r.kind, r.status])).toEqual([['send-batch', 'failed'], ['draft-batch', 'failed'], ['redesign-batch', 'failed']]);
+    for (const r of runs) expect(r.error).toMatch(/names no person/i);
+    expect(buffer.get().requests).toHaveLength(0);
+  });
+
+  it('jobs with no actor (render-post, refresh-delivery, refresh-sweep) skip the check', async () => {
+    const { batch, post } = await postOfA();
+    await handlers.renderPost(t.deps, { companyId: t.company.id, postId: post.id });
+    await handlers.refreshDelivery(t.deps, { companyId: t.company.id, batchId: batch.id });
+    const runs = await runsOf(t.company.id);
+    expect(runs.map((r) => r.kind).sort()).toEqual(['refresh-delivery', 'render-post']);
+    for (const r of runs) expect(r.error ?? '').not.toMatch(/Refused/);
   });
 });
 
