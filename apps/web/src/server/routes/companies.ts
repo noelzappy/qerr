@@ -85,6 +85,9 @@ export function companyRoutes(deps: Deps): Hono<AppEnv> {
         const wait = Math.max(1, Math.ceil((recent[0]!.createdAt.getTime() + DAY_MS - now.getTime()) / 1000));
         return c.json({ error: `You can create at most ${COMPANIES_PER_DAY} companies a day. Try again later.` }, 429, { 'retry-after': String(wait) });
       }
+      // The account is about to be in another company too: a reset link some company made for it stops working. Done before
+      // the company exists, so a failure here leaves nothing half made.
+      await dropResetLinks(deps.prisma, user.id);
       const status = await startingStatus(deps);
       const base = slugBase(body.name);
       let company: { id: string; name: string; slug: string } | null = null;
@@ -104,8 +107,6 @@ export function companyRoutes(deps: Deps): Hono<AppEnv> {
           if (!(err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') || attempt >= 5) throw err;
         }
       }
-      // The account is now in another company too: a reset link some company made for it stops working.
-      await dropResetLinks(deps.prisma, user.id);
       const scope = scopeOf(company.id);
       await audit(scope, deps, user, 'company.create', 'company', company.id, { status });
       await deps.prisma.session.update({ where: { id: c.get('session').id }, data: { activeCompanyId: company.id } });

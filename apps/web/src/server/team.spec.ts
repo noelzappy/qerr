@@ -394,6 +394,30 @@ describe('password reset links for members', () => {
     await expectLinkDead(token, editor);
   });
 
+  it('is checked when the token comes in the query string too', async () => {
+    const { editor, token } = await keptLink();
+    await t.addMember(await t.makeCompany(), editor, 'editor');
+    const res = await t.api().post(`/api/auth/reset-password?token=${encodeURIComponent(token)}`, { newPassword: 'taken over password' });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toMatch(/no longer valid/);
+    await expectLinkDead(token, editor);
+  });
+
+  it('refuses a body token and a query token that differ', async () => {
+    const { editor, token } = await keptLink();
+    const res = await t.api().post('/api/auth/reset-password?token=something-else-entirely', { token, newPassword: 'a brand new password' });
+    expect(res.status).toBe(400);
+    expect(await signInStatus(editor.email, editor.password)).toBe(200);
+  });
+
+  it('still works from the query string while the person is in that company alone', async () => {
+    const { editor, token } = await keptLink();
+    const res = await t.api().post(`/api/auth/reset-password?token=${encodeURIComponent(token)}`, { newPassword: 'a brand new password' });
+    expect(res.status).toBe(200);
+    expect(await signInStatus(editor.email, 'a brand new password')).toBe(200);
+    expect(await t.prisma.verification.count({ where: { value: { startsWith: `${editor.id}|` } } })).toBe(0);
+  });
+
   it('answers 404 for a member of another company', async () => {
     const owner = await t.createUser('owner');
     const stranger = await t.createUser('editor', { company: await t.makeCompany() });

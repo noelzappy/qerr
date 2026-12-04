@@ -35,6 +35,15 @@ async function signUpAndVerify(email: string): Promise<string> {
 }
 
 describe('sign-up', () => {
+  it('confirms the account when the first password is chosen with the token in the query string', async () => {
+    const email = 'query@example.test';
+    expect((await signUp(email)).status).toBe(200);
+    const token = linkToken(email);
+    expect((await t.api().post(`/api/auth/reset-password?token=${encodeURIComponent(token)}`, { newPassword: PASSWORD })).status).toBe(200);
+    expect((await t.prisma.user.findUniqueOrThrow({ where: { email } })).emailVerified).toBe(true);
+    expect((await signIn(email, PASSWORD)).status).toBe(200);
+  });
+
   it('emails a link to confirm the address and choose a password, and answers a new and a known email alike', async () => {
     const fresh = await signUp('new.person@example.test');
     expect(fresh).toMatchObject({ status: 200, body: { ok: true } });
