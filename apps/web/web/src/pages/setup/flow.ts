@@ -28,7 +28,7 @@ export interface SetupStatus {
   steps: {
     brand: { done: boolean };
     logo: { done: boolean };
-    look: { done: boolean; activeRef: string };
+    look: { done: boolean; activeRef: string | null };
     channels: { done: boolean; accounts: number; routes: number };
     ai: { done: boolean; missing: 'provider' | 'budget' | null; providers: number };
     batch: { done: boolean };

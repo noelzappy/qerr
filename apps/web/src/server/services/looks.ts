@@ -90,19 +90,34 @@ export const RESERVED_SLUGS = ['inspiration', 'series', 'add-design', 'new'];
 export const DEFAULT_LOOK_REF = 'shipped:clean';
 // The brand pack configured at start (BRAND_DIR, as brand-settings.ts reads it), which draws every post while no brand is saved.
 const CONFIGURED_PACK = process.env.BRAND_DIR;
-// The look that pack draws with (the engine's lookOfBrand), as a reference: its copy of a shipped look, or the shipped Clean look for a
-// pack that names none. So the app reports the look the renderer and the AI use before anyone saves a brand.
-export async function packLookRef(): Promise<string> {
+// The look a pack draws with (the engine's lookOfBrand), as a reference, so the app reports the look the renderer and the AI use before
+// anyone saves a brand: `shipped:<id>` only when the pack's look IS that shipped look (the same definition, by lookHash; a pack holds it as
+// its copy "copy:shipped:<id>"), and the shipped Clean look for a pack that names none. A pack whose look is its own (an edited copy, or one
+// it wrote) is drawn by a look no reference names: null, never a shipped look its origin label claims. The pack is a file of the
+// repository, so it is read once per folder (a pack that cannot be read is logged, answers the default and is read again next time).
+const packRefs = new Map<string, Promise<string | null>>();
+export function packLookRef(dir: string | undefined = CONFIGURED_PACK): Promise<string | null> {
+  const key = dir ?? '';
+  let ref = packRefs.get(key);
+  if (!ref) packRefs.set(key, (ref = readPackLookRef(dir)));
+  return ref;
+}
+async function readPackLookRef(dir: string | undefined): Promise<string | null> {
   try {
     const core = await engineImport<{ brandDir(o: { env: Record<string, string | undefined> }): string }>('core');
     const dirs = await engineImport<{ lookOfBrand(b: unknown): Json | null }>('design/directions/index');
-    const look = dirs.lookOfBrand(JSON.parse(fs.readFileSync(`${core.brandDir({ env: { BRAND_DIR: CONFIGURED_PACK } })}/brand.json`, 'utf8')));
-    const id = /^copy:shipped:([a-z0-9][a-z0-9-]{0,39})$/.exec(String(look?.origin ?? ''))?.[1];
-    if (id && (await shippedLooks()).some((l) => l.id === id)) return formatRef('shipped', id);
+    const look = dirs.lookOfBrand(JSON.parse(await fs.promises.readFile(`${core.brandDir({ env: { BRAND_DIR: dir } })}/brand.json`, 'utf8')));
+    if (!look) throw new Error('the pack\'s style.direction names none of its looks');
+    const id = /^copy:shipped:([a-z0-9][a-z0-9-]{0,39})$/.exec(String(look.origin ?? ''))?.[1];
+    const shippedLook = id ? (await shippedLooks()).find((l) => l.id === id) : undefined;
+    if (!shippedLook) return null;
+    const eng = await lookEngine();
+    return eng.lookHash({ ...look, origin: shippedLook.origin }) === eng.lookHash(shippedLook) ? formatRef('shipped', String(shippedLook.id)) : null;
   } catch (e) {
     logger.warn('look.pack_unreadable', { error: e instanceof Error ? e.message.slice(0, 200) : String(e) });
+    packRefs.delete(dir ?? '');
+    return DEFAULT_LOOK_REF;
   }
-  return DEFAULT_LOOK_REF;
 }
 export interface LookRef { source: 'shipped' | 'own'; id: string }
 // 'shipped:retail' or 'own:my-look'. Anything else, an id with a ':' included, is not a reference.
@@ -272,8 +287,9 @@ export function createLooks(deps: Pick<Deps, 'prisma'>, options: LookOptions = {
     return c;
   };
 
-  // The brand's look: the profile's pointer, or, while the brand is not saved, the look the configured pack draws with.
-  const activeRefOf = async (scope: CompanyScope): Promise<string> =>
+  // The brand's look: the profile's pointer, or, while the brand is not saved, the look the configured pack draws with (null when that is
+  // the pack's own look, which no reference names).
+  const activeRefOf = async (scope: CompanyScope): Promise<string | null> =>
     (await dbFor(deps, scope).brandProfile.findUnique({ where: { companyId: scope.companyId }, select: { activeLookRef: true } }))?.activeLookRef ?? packLookRef();
   // The active look can be edited like any other (each change is validated whole before it is stored, and a design's edits still go
   // through its draft and the gate); only removing it is refused, since the brand would be left drawing nothing. What an edit
@@ -342,9 +358,9 @@ export function createLooks(deps: Pick<Deps, 'prisma'>, options: LookOptions = {
 
   // The full look a ref names (settings and enabled compositions, in order) as the engine reads it, or null: unknown, another
   // brand's, or one this engine refuses (then it is left out and logged once, like a layout that no longer validates).
-  async function resolveLook(scope: CompanyScope, ref: string): Promise<{ ref: string; source: 'shipped' | 'own'; look: Json } | null> {
+  async function resolveLook(scope: CompanyScope, ref: string | null): Promise<{ ref: string; source: 'shipped' | 'own'; look: Json } | null> {
     const p = parseRef(ref);
-    if (!p) return null;
+    if (!p || ref === null) return null;
     if (p.source === 'shipped') { const l = await shippedById(p.id); return l ? { ref, source: 'shipped', look: l } : null; }
     const row = await findRow(scope, p.id);
     if (!row) return null;
@@ -714,9 +730,9 @@ export function createLooks(deps: Pick<Deps, 'prisma'>, options: LookOptions = {
   type Base = { ref: string; name: string; shipped: boolean; status?: string; settings: Json; comps: Array<{ kind: string; name: string; enabled: boolean; definition: Json }>; row?: Row };
   // The look a reference names, as "Add to my look" builds on it: its settings and every composition (enabled or not) in order. A shipped
   // look is given the origin its copy would have, so the panel can send it whole to the preview route.
-  async function baseOf(scope: CompanyScope, ref: string): Promise<Base | null> {
+  async function baseOf(scope: CompanyScope, ref: string | null): Promise<Base | null> {
     const p = parseRef(ref);
-    if (!p) return null;
+    if (!p || ref === null) return null;
     if (p.source === 'shipped') {
       const l = await shippedById(p.id);
       if (!l) return null;

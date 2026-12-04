@@ -303,7 +303,7 @@ try changes without touching posts.
 
 | Route | Does |
 |---|---|
-| `GET /api/settings/looks` | `{ activeRef, shipped, own, catalogue, limits, fonts }` (`fonts`: the font library's families with their lowest and highest weight and whether they have an italic and a width axis, for the typeface pickers) |
+| `GET /api/settings/looks` | `{ activeRef, shipped, own, catalogue, limits, fonts }` (`activeRef`: the company's look in use; before its brand is saved, the look the configured pack draws with: `shipped:<id>` when the pack holds that shipped look unchanged, `null` when the pack's look is its own; another company's looks are never listed or reachable, 404; `fonts`: the font library's families with their lowest and highest weight and whether they have an italic and a width axis, for the typeface pickers) |
 | `GET /api/settings/looks/:ref` | one look in full; an own look with its drafts and gate records |
 | `POST /api/settings/looks/duplicate` | `{ source, name?, slug? }` |
 | `POST /api/settings/looks/blank` | `{ name, slug? }`: a look started blank from the engine's starter, a draft of the brand's own; the slug is derived from the name when not given (`-2`, `-3`... when taken; the panel's page addresses `new`, `add-design`, `inspiration` and `series` are never one) |
