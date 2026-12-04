@@ -1,7 +1,7 @@
 // Settings, Looks, Inspiration (the design references): pictures the team likes (posts, posters, adverts, pages). The AI looks at each one and writes
 // a style brief; drafts are given the briefs of the references that are switched on, so the images lean that way. People
 // can read and rewrite a brief, switch a reference off, or ask the AI to look again. The AI also proposes concrete style settings
-// (colours, type, surfaces, decoration, photo treatment); "Apply this look" shows them beside the brand as it is and saves them
+// (colours, the headline weight, the label font, the photo treatment); "Apply this look" shows them beside the brand as it is and saves them
 // only when an admin accepts.
 import { useEffect, useRef, useState } from 'react';
 import { ImagePlus, Loader2, Palette } from 'lucide-react';

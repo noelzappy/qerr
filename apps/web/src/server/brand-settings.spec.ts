@@ -170,6 +170,19 @@ describe('Settings, Brand', () => {
     expect((await t.prisma.auditLog.findFirstOrThrow({ where: { action: 'brand.update' } })).detail).toMatchObject({ name: 'Globex Garden', firstSave: true });
   });
 
+  it('always draws with a look: a new profile starts on shipped:clean, and no look at all is refused', async () => {
+    const api = await admin();
+    expect((await api.put('/api/settings/brand', SETTINGS)).status).toBe(200);
+    const stored = () => t.prisma.brandProfile.findUniqueOrThrow({ where: { id: 'brand' } });
+    expect((await stored()).activeLookRef).toBe('shipped:clean');
+    expect(activeBrand().style.direction).toBe('clean');
+    const none = await api.put('/api/settings/looks/active', { ref: null });
+    expect(none.status).toBe(400);
+    expect((await stored()).activeLookRef).toBe('shipped:clean');
+    // the database holds it too: the column is NOT NULL
+    await expect(t.prisma.$executeRawUnsafe(`UPDATE "brand_profiles" SET "activeLookRef" = NULL WHERE "id" = 'brand'`)).rejects.toThrow(/null/i);
+  });
+
   it('previews unsaved colours: the checks, the colours posts will use and which ones were moved, without saving', async () => {
     const api = await admin();
     const res = await api.post('/api/settings/brand/preview', { ...SETTINGS, colours: { primary: '#B4532A', accent: '#E9B949', dark: '#2B1D14', light: '#FAF4EC' } });
@@ -418,10 +431,13 @@ describe('design references', () => {
     // the preview: both sets of settings with their colours and checks; nothing is saved
     const view = await api.get(`/api/settings/brand/references/${ref.id}/proposal`);
     expect(view.status).toBe(200);
-    expect(view.body.current.settings.style.surface).toBe('shadow');
+    expect(view.body.current.settings.style.photo.treatment).toBe('none');
     expect(view.body.proposed.settings.roles.grounds).toMatchObject({ light: '#0B0B0F', dark: '#000000' });
     expect(view.body.proposed.settings.roles.accents).toMatchObject({ primary: '#39FF88', gold: '#39FF88' });
-    expect(view.body.proposed.settings.style).toMatchObject({ surface: 'outline', decoration: { kind: 'grid', on: 'all' }, photo: { treatment: 'duotone', strength: 0.8 }, type: { accent: 'colour', display: { case: 'upper', tracking: 0.01, weight: 700 }, label: { case: 'upper', font: 'mono' } } });
+    expect(view.body.proposed.settings.style).toMatchObject({ photo: { treatment: 'duotone', strength: 0.8 }, type: { display: { weight: 700 }, label: { font: 'mono' } } });
+    // what it says about case, spacing, surfaces and decoration only the classic layouts drew, and is not applied
+    expect(view.body.proposed.settings.style).not.toHaveProperty('surface');
+    expect(view.body.proposed.settings.style.type.display).not.toHaveProperty('case');
     expect(view.body.proposed.palette.grounds.light).toBe('#0B0B0F');
     expect(view.body.proposed.explicit).toContain('grounds.light');
     expect(view.body.proposed.settings.name).toBe('Acme Savings');
@@ -432,8 +448,9 @@ describe('design references', () => {
     // accepting: saved, audited, and the engine reads the new look
     const applied = await api.post(`/api/settings/brand/references/${ref.id}/apply`, {});
     expect(applied.status).toBe(200);
-    expect(applied.body.settings.style.surface).toBe('outline');
-    expect(activeBrand().style).toMatchObject({ surface: 'outline', decoration: { kind: 'grid', on: 'all' }, type: { display: { case: 'upper' } } });
+    expect(applied.body.settings.style.photo.treatment).toBe('duotone');
+    expect(activeBrand().style).toMatchObject({ photo: { treatment: 'duotone', strength: 0.8 }, type: { display: { weight: 700 } } });
+    expect(activeBrand().style).not.toHaveProperty('surface');
     expect(activeBrand().grounds.light).toBe('#0B0B0F');
     expect((await t.prisma.auditLog.findFirstOrThrow({ where: { action: 'brand.reference.apply' } })).detail).toMatchObject({ fileName: 'neon.png', firstSave: true });
   });

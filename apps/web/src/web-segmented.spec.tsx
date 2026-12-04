@@ -79,32 +79,31 @@ describe('brand colour swatches', () => {
 
 const STYLE: StyleSettings = {
   direction: null,
-  type: { display: { case: 'as-typed', tracking: null, weight: null, font: 'body' }, body: { case: 'as-typed', tracking: null, weight: null }, label: { case: 'upper', tracking: null, weight: null, font: 'mono' }, scale: 1, accent: 'series' },
-  surface: 'shadow', decoration: { kind: 'dots', on: 'dark', alpha: null, fit: 'cover', opacity: 1 },
-  photo: { treatment: 'duotone', strength: 0.5, colour: 'primary', shadows: 'dark', highlights: 'light' }, logo: 'auto', footer: 'website',
-} as unknown as StyleSettings;
+  type: { display: { weight: null, font: 'body' }, body: { weight: null }, label: { weight: null, font: 'mono' } },
+  photo: { treatment: 'duotone', strength: 0.5, colour: 'primary', shadows: 'dark', highlights: 'light' }, logo: 'auto',
+};
 
 describe('Brand and look, Surfaces and photos', () => {
   const colours = { primary: '#2F6B5A', accent: '#FFB300', dark: '#1D2026', light: '#F3F1EC' };
-  const html = renderToString(<MemoryRouter><LookFields style={STYLE} onChange={() => {}} artwork={null} busy={false} onArtwork={() => {}} onRemoveArtwork={() => {}} swatches={styleSwatches(colours, null, groundColours(colours))} /></MemoryRouter>);
-  it('offers the small choices as segments', () => {
-    for (const legend of ['Cards and panels', 'Decoration on', 'Photos', 'Beside the logo']) expect(html).toMatch(new RegExp(`<legend[^>]*>(<[^>]+>)*${legend}`));
-    expect(checkedValue(html)).toEqual(expect.arrayContaining(['duotone', 'shadow', 'dark', 'website']));
+  const html = renderToString(<MemoryRouter><LookFields style={STYLE} onChange={() => {}} swatches={styleSwatches(colours, null, groundColours(colours))} /></MemoryRouter>);
+  it('offers the photo treatment as a choice', () => {
+    expect(html).toMatch(/<legend[^>]*>(<[^>]+>)*Photos/);
+    expect(checkedValue(html)).toEqual(expect.arrayContaining(['duotone']));
   });
   it('offers the duotone colours as swatches, not lists of names', () => {
     expect(html.match(/role="radiogroup" aria-label="(Shadows in|Highlights in)"/g)?.length).toBe(2);
     expect(html).not.toMatch(/Shadows in<\/label>/);
   });
-  it('draws the longer lists (the decoration, the logo\'s place) as pictures, with no dropdown left', () => {
+  it('draws the logo\'s place as pictures, with no dropdown left', () => {
     expect(html).not.toContain('role="combobox"');
-    expect(checkedValue(html)).toEqual(expect.arrayContaining(['dots', 'auto']));
+    expect(checkedValue(html)).toEqual(expect.arrayContaining(['auto']));
   });
 });
 
 describe('Brand and look, Type', () => {
-  const html = renderToString(<TypeFields style={STYLE} headlineWeight={700} onChange={() => {}} fonts={{ body: null, display: null, label: null }} version="" busy="" onUpload={() => {}} onGoogle={() => {}} onRemove={() => {}} />);
-  it('offers the case and the fonts as segments', () => {
-    expect(html.match(/<legend[^>]*>(<[^>]+>)*Case/g)?.length).toBe(3);
+  const html = renderToString(<TypeFields style={STYLE} onChange={() => {}} fonts={{ body: null, display: null, label: null }} version="" busy="" onUpload={() => {}} onGoogle={() => {}} onRemove={() => {}} />);
+  it('offers the fonts as segments', () => {
+    expect(html.match(/<legend[^>]*>(<[^>]+>)*Case/g)).toBeNull();
     expect(html.match(/<legend[^>]*>(<[^>]+>)*Font/g)?.length).toBe(2);
     expect(html).toContain('title="The built-in mono (IBM Plex Mono)"');
   });

@@ -12,7 +12,7 @@
 //   POST   /preview                          { ref | look, kinds? } one picture per kind with warnings and the look's hash; 501 without a renderer
 //   POST   /preview-design                   { ref | look, kind, index, draft?, scenario?, withRects? } one design drawn on its own with the
 //                                            rectangle of each element: { hash, image, rects, warnings, problems }; 501 without a renderer
-//   PUT    /active                           { ref | null } the brand's look (a shipped look or a ready own one), null = classic layouts
+//   PUT    /active                           { ref } the brand's look (a shipped look or a ready own one); every post is drawn by it
 //   PUT    /:slug/settings                   { definition } the look without compositions
 //   POST   /:slug/compositions               { source, kind, index } copy one composition from any shipped look or an own look
 //   POST   /:slug/compositions/blank         { kind } add the engine starter's plain composition of a kind
@@ -73,12 +73,12 @@ const designPreviewBody = z.object({
   ref: ref.optional(), look: definition.optional(), kind: z.string().min(1).max(20), index: z.number().int().min(0).max(40), draft: definition.optional(),
   scenario: z.enum(['sample', 'stress', 'minimal']).default('sample'), withRects: z.boolean().default(true),
 }).strict();
-const activeBody = z.object({ ref: ref.nullable() }).strict();
+const activeBody = z.object({ ref }).strict();
 
 export function looksBriefRoute(deps: Deps): Hono<AppEnv> {
   const app = new Hono<AppEnv>();
   app.use('*', requireUser(deps));
-  // The active look's kinds, variants, fields and budgets (lookBrief), or { look: null } when the brand uses classic layouts.
+  // The active look's kinds, variants, fields and budgets (lookBrief), or { look: null } when the engine cannot read it.
   app.get('/brief', async (c) => {
     await syncBrand(deps);
     return c.json({ look: await looksFor(deps).lookBriefs(brandScope(c)) });

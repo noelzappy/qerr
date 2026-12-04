@@ -69,11 +69,12 @@ describe('who may use the looks', () => {
     const editor = t.api(await t.signIn(await t.createUser('editor')));
     expect((await editor.get(BASE)).status).toBe(403);
     expect((await editor.post(`${BASE}/duplicate`, { source: 'shipped:retail' })).status).toBe(403);
-    expect((await editor.put(`${BASE}/active`, { ref: null })).status).toBe(403);
+    expect((await editor.put(`${BASE}/active`, { ref: 'shipped:retail' })).status).toBe(403);
     expect((await editor.delete(`${BASE}/mine`)).status).toBe(403);
     const res = await editor.get('/api/looks/brief');
     expect(res.status).toBe(200);
-    expect(res.body).toEqual({ look: null });
+    // before the brand is saved it draws with the shipped Clean look
+    expect(res.body.look).toMatchObject({ ref: 'shipped:clean', id: 'clean' });
   });
 });
 
@@ -82,7 +83,7 @@ describe('the list', () => {
     const api = await admin();
     await copy(api);
     const { body } = await api.get(BASE);
-    expect(body.activeRef).toBeNull();
+    expect(body.activeRef).toBe('shipped:clean');
     const retail = body.shipped.find((l: { id: string }) => l.id === 'retail');
     expect(retail).toMatchObject({ ref: 'shipped:retail', source: 'shipped', readOnly: true });
     expect(Object.keys(retail.kinds)).toEqual(expect.arrayContaining(['photo', 'statement', 'list']));
@@ -362,15 +363,15 @@ describe('publishing and using a look', () => {
     expect(runGate).toHaveBeenCalledOnce();
   });
 
-  it('starts a newly saved brand on the shipped Clean look', async () => {
+  it('starts a newly saved brand on the shipped Clean look, and draws with it before the brand is saved', async () => {
     const api = await admin();
-    expect((await api.get(BASE)).body.activeRef).toBeNull();
+    expect((await api.get(BASE)).body.activeRef).toBe('shipped:clean');
     await saveBrand();
     expect((await api.get(BASE)).body.activeRef).toBe('shipped:clean');
     expect((await looksFor(t.deps).activeLook(scope))?.ref).toBe('shipped:clean');
   });
 
-  it('is activated only if shipped or the brand\'s own and ready, once the brand is saved; null returns to classic layouts', async () => {
+  it('is activated only if shipped or the brand\'s own and ready, once the brand is saved; no look at all is refused', async () => {
     const api = await admin();
     expect((await api.put(`${BASE}/active`, { ref: 'shipped:retail' })).status).toBe(409);
     await saveBrand();
@@ -386,10 +387,10 @@ describe('publishing and using a look', () => {
     expect((await api.get(BASE)).body.activeRef).toBe('own:mine');
     expect((await looksFor(t.deps).activeLook(scope))?.ref).toBe('own:mine');
     expect((await api.put(`${BASE}/active`, { ref: 'shipped:swiss' })).body.activeRef).toBe('shipped:swiss');
-    expect((await api.put(`${BASE}/active`, { ref: null })).body.activeRef).toBeNull();
-    expect(await looksFor(t.deps).activeLook(scope)).toBeNull();
+    expect((await api.put(`${BASE}/active`, { ref: null })).status).toBe(400);
+    expect((await looksFor(t.deps).activeLook(scope))?.ref).toBe('shipped:swiss');
     const rows = await t.prisma.auditLog.findMany({ where: { action: 'look.activate' }, orderBy: { at: 'asc' } });
-    expect(rows.map((r) => (r.detail as { ref: string | null }).ref)).toEqual(['own:mine', 'shipped:swiss', null]);
+    expect(rows.map((r) => (r.detail as { ref: string }).ref)).toEqual(['own:mine', 'shipped:swiss']);
   });
 
   it('can be edited and published while it is the active one, stays in use, and cannot be removed', async () => {
@@ -418,18 +419,17 @@ describe('publishing and using a look', () => {
     expect((await api.post(`${BASE}/mine/publish`)).body.look.status).toBe('ready');
     // copying stays an option
     expect((await api.post(`${BASE}/duplicate`, { source: 'own:mine' })).status).toBe(201);
-    await api.put(`${BASE}/active`, { ref: null });
+    await api.put(`${BASE}/active`, { ref: 'shipped:clean' });
     expect((await api.delete(`${BASE}/mine`)).status).toBe(200);
     expect(await t.prisma.brandLookComposition.count({ where: { look: { slug: 'mine' } } })).toBe(0);
     expect(await t.prisma.auditLog.count({ where: { action: 'look.delete' } })).toBe(1);
   });
 
-  it('gives the active look\'s brief to the post editor, or { look: null }', async () => {
+  it('gives the active look\'s brief to the post editor', async () => {
     const api = await admin();
     await saveBrand();
-    await api.put(`${BASE}/active`, { ref: null });
     const editor = t.api(await t.signIn(await t.createUser('editor')));
-    expect((await editor.get('/api/looks/brief')).body).toEqual({ look: null });
+    expect((await editor.get('/api/looks/brief')).body.look).toMatchObject({ ref: 'shipped:clean', id: 'clean' });
     await api.put(`${BASE}/active`, { ref: 'shipped:swiss' });
     const { body } = await editor.get('/api/looks/brief');
     expect(body.look).toMatchObject({ ref: 'shipped:swiss', id: 'swiss' });
@@ -535,8 +535,6 @@ describe('the post editor\'s design pictures (with a stand-in renderer)', () => 
       preview: async () => ({ samples: [] }),
       designSamples: async ({ kind, look }) => { seen.push({ kind, look }); return { designs: [{ index: 0, ok: true, image: PNG }, { index: 1, ok: false, error: 'x'.repeat(400) }] }; },
     });
-    await api.put(`${BASE}/active`, { ref: null });
-    expect((await editor.get('/api/looks/designs/statement')).body).toEqual({ ref: null, designs: [] });
     await api.put(`${BASE}/active`, { ref: 'shipped:retail' });
     const res = await editor.get('/api/looks/designs/statement');
     expect(res.status).toBe(200);
@@ -709,7 +707,7 @@ describe('the brand scope', () => {
 
   it('keeps the active pointer per brand', async () => {
     await t.prisma.brandProfile.create({ data: { id: 'someone-else', settings: currentSettings(null) as object, activeLookRef: 'shipped:swiss' } });
-    expect(await looksFor(t.deps).activeLook(scope)).toBeNull();
+    expect((await looksFor(t.deps).activeLook(scope))?.ref).toBe('shipped:clean');
     expect((await looksFor(t.deps).activeLook(OTHER))?.ref).toBe('shipped:swiss');
   });
 });
@@ -759,15 +757,12 @@ describe('the brand pack', () => {
   it('is written by syncBrand for the active look, and the engine reads the brand file with it', async () => {
     const api = await admin();
     await saveBrand();
-    await api.put(`${BASE}/active`, { ref: null });
     await syncBrand(t.deps);
-    expect(activeBrand().looks).toBeUndefined();
+    expect(activeBrand().looks.map((l: { id: string; origin: string }) => [l.id, l.origin])).toEqual([['clean', 'copy:shipped:clean']]);
     expect((await api.put(`${BASE}/active`, { ref: 'shipped:swiss' })).status).toBe(200);
     expect(activeBrand().looks.map((l: { id: string; origin: string }) => [l.id, l.origin])).toEqual([['swiss', 'copy:shipped:swiss']]);
     expect(activeBrand().style.direction).toBe('swiss');
     const engine = await engineImport<{ validateBrand(b: unknown): string[] }>('design/brand');
     expect(engine.validateBrand(activeBrand())).toEqual([]);
-    await api.put(`${BASE}/active`, { ref: null });
-    expect(activeBrand().looks).toBeUndefined();
   });
 });

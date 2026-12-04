@@ -24,11 +24,7 @@ function differences(a: BrandSettings, b: BrandSettings): Array<{ what: string; 
   }
   const word = (v: unknown) => (v === null || v === undefined ? "the brand's" : typeof v === 'string' ? LABELS[v] ?? v : String(v));
   const pairs: Array<[string, unknown, unknown]> = [
-    ['Headline case', a.style.type.display.case, b.style.type.display.case], ['Headline letter spacing', a.style.type.display.tracking, b.style.type.display.tracking],
-    ['Headline weight', a.style.type.display.weight, b.style.type.display.weight], ['Label case', a.style.type.label.case, b.style.type.label.case],
-    ['Label letter spacing', a.style.type.label.tracking, b.style.type.label.tracking], ['Label font', a.style.type.label.font, b.style.type.label.font],
-    ['Second half of a headline', a.style.type.accent, b.style.type.accent], ['Cards and panels', a.style.surface, b.style.surface],
-    ['Decoration', a.style.decoration.kind, b.style.decoration.kind], ['Decoration on', a.style.decoration.on, b.style.decoration.on],
+    ['Headline weight', a.style.type.display.weight, b.style.type.display.weight], ['Label font', a.style.type.label.font, b.style.type.label.font],
     ['Photos', a.style.photo.treatment, b.style.photo.treatment], ['Photo strength', a.style.photo.strength, b.style.photo.strength],
   ];
   for (const [what, x, y] of pairs) if (x !== y) out.push({ what, from: word(x), to: word(y) });

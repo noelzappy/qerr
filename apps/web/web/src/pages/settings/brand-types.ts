@@ -4,39 +4,28 @@
 // the server checks them again with the engine's own validateBrand.
 export const GROUNDS = ['light', 'soft', 'cool', 'warm', 'dark', 'deep'] as const;
 export type GroundName = (typeof GROUNDS)[number];
-export const TYPE_CASES = ['as-typed', 'upper'] as const;
-export const ACCENTS = ['muted', 'colour', 'weight', 'none'] as const;
-export const ACCENT_DEVICES = ['series', ...ACCENTS] as const;
-export const SURFACES = ['shadow', 'outline', 'flat'] as const;
-export const DECORATIONS = ['auto', 'none', 'dots', 'grid', 'lines', 'artwork'] as const;
-export const DECORATION_ON = ['dark', 'all'] as const;
-export const ARTWORK_FITS = ['cover', 'corner'] as const;
 export const PHOTO_TREATMENTS = ['none', 'tint', 'duotone', 'overlay'] as const;
 export const STYLE_COLOURS = ['primary', 'accent', 'ink', 'inverse', ...GROUNDS] as const;
 export const LOGO_PLACES = ['auto', 'top-left', 'top-right', 'bottom-left', 'bottom-right'] as const;
-export const FOOTERS = ['website', 'pill', 'none'] as const;
 export const DISPLAY_FONTS = ['body', 'label', 'own'] as const;
 export const LABEL_FONTS = ['mono', 'body', 'own'] as const;
 
-// The design directions: a whole look for posts made as a kind of post (null: the classic layouts).
+// The engine's code directions a brand file may name (null: none; the brand's look in Settings, Looks draws every post).
 export const DIRECTIONS = ['editorial', 'swiss', 'retail'] as const;
 export type Direction = (typeof DIRECTIONS)[number];
 
-export interface TypeRole { case: (typeof TYPE_CASES)[number]; tracking: number | null; weight: number | null }
+// What a look reads from the brand's style besides colours (the server stores nothing else): each role's font and weight, the
+// photo treatment, the logo's place and the look the brand draws with.
+export interface TypeRole { weight: number | null }
 export interface StyleSettings {
   direction: Direction | null;
   type: {
     display: TypeRole & { font: (typeof DISPLAY_FONTS)[number] };
     body: TypeRole;
     label: TypeRole & { font: (typeof LABEL_FONTS)[number] };
-    scale: number;
-    accent: (typeof ACCENT_DEVICES)[number];
   };
-  surface: (typeof SURFACES)[number];
-  decoration: { kind: (typeof DECORATIONS)[number]; on: (typeof DECORATION_ON)[number]; alpha: number | null; fit: (typeof ARTWORK_FITS)[number]; opacity: number };
   photo: { treatment: (typeof PHOTO_TREATMENTS)[number]; strength: number; colour: string; shadows: string; highlights: string };
   logo: (typeof LOGO_PLACES)[number];
-  footer: (typeof FOOTERS)[number];
 }
 
 // The colour roles that can be set one by one; a role left out is made from the four colours.
@@ -119,7 +108,6 @@ export interface BrandView extends BrandLook {
   fonts: { body: string | null; display: string | null; label: string | null };
   // Where each role's font came from (an upload or Google Fonts), and the address of its file for the preview.
   fontSources: Record<FontRole, FontSource | null>;
-  artwork: string | null;
   advanced: Record<string, unknown>;
   map: unknown;
   logosMissing: boolean;
@@ -167,7 +155,7 @@ export const LABELS: Record<string, string> = {
   primary: 'Accent on light', accent: 'Accent on dark', ink: 'Headline colour', inverse: 'Headline colour on dark', ...GROUND_LABEL,
 };
 // "none" means a different thing in each list.
-export const NONE_LABEL: Record<string, string> = { decoration: 'None', photo: 'Untouched', footer: 'Logo only', accent: ACCENT_LABEL.none! };
+export const NONE_LABEL: Record<string, string> = { photo: 'Untouched', accent: ACCENT_LABEL.none! };
 export const optionsOf = (list: readonly string[], where?: keyof typeof NONE_LABEL) => list.map((v) => ({ value: v, label: v === 'none' && where ? NONE_LABEL[where]! : LABELS[v] ?? v }));
 
 // The page colours the four colours make, as the server makes them (services/brand-settings.ts expandBrand), for a sketch

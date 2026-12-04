@@ -2,8 +2,7 @@
 // it either passes here, is repaired in a way that is reported, or is rejected with reasons.
 import { LIMITS, MEDIA_LIMITS, NETWORKS } from '@qerr/engine/networks';
 import { foreignMoneyWarning, lintText, textFieldsOf } from '@qerr/engine/design/lint';
-import { POSTER_TEMPLATES, normaliseDesign, validateDesign } from '@qerr/engine/design/spec';
-import { screenDeviceOf } from '@qerr/engine/design/layout';
+import { normaliseDesign, validateDesign } from '@qerr/engine/design/spec';
 import { limitEmoji } from '@qerr/engine/design/emoji';
 import { fixSpelling, isTitleCase, numberKeys, quoteIsSourced, quotesIn, trimToLimit, unsourcedNumbers, usSpellings } from './facts.mjs';
 import { MEDIA_KINDS, foreignMoneyPattern, mentionsForeignMoney, unusableReason } from './vault.mjs';
@@ -15,13 +14,6 @@ import { standAloneProblems } from './standalone.mjs';
 import { occasionNumberKeys } from './occasions.mjs';
 import { WEB_FACT_WARNING } from './draft-tools.mjs';
 
-// The drafting assistant may only use the poster pages (a real photo or a framed phone screen on a pale ground), a full-bleed photo,
-// and carousels of poster pages. The older editorial templates
-// stay in the engine for hand-written batches.
-export const ALLOWED_TEMPLATES = [...POSTER_TEMPLATES, 'photo', 'carousel'];
-const ALLOWED_LIST = 'object, number, product, myth-fact or closing';
-// The vault kind each template's image must have: a framed phone is a screen item, every other picture is a photo item.
-const IMAGE_KIND = { product: 'screen', object: 'photo', number: 'photo', photo: 'photo', post: 'photo' };
 const ID_OK = /^[A-Za-z0-9._-]+$/;
 const DATE_OK = /^\d{4}-\d{2}-\d{2}$/;
 const TIME_OK = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -67,37 +59,22 @@ function vaultItemOf(image, ctx) {
   return id ? ctx.byId.get(id) ?? null : null;
 }
 
-// Template rules the engine does not know: only poster pages inside a carousel, and the right kind of vault
-// item behind each image.
+// Every post is drawn by the brand's look: its design is template "post" with a kind, or a carousel of post pages, never another template.
 function templateProblems(design, ctx) {
-  // A brand with a design direction designs with the `post` template only: it says what the post is, the direction draws it. (A
-  // carousel's pages cannot be `post` designs in the engine, so carousels are not offered to such a brand.)
-  if (ctx.direction) {
-    if (design.template === 'post') return [];
-    if (design.template === 'carousel' && Array.isArray(design.pages)) {
-      const bad = design.pages.map((p, i) => [p, i]).filter(([p]) => p?.template !== 'post');
-      if (bad.length) return bad.map(([p, i]) => `carousel page ${i + 1} uses template "${String(p?.template).slice(0, 20)}", which is not allowed: this brand has the "${ctx.direction}" design direction, so every carousel page is a post page (template "post" and a kind)`);
-      const max = maxPagesFor(ctx.channels);
-      if (design.pages.length > max) return [`the carousel has ${design.pages.length} pages; ${max < POST_PAGES.max ? `X takes ${max} images in one post, so a carousel for these channels has at most ${max}` : `a carousel has at most ${max}`}. Use fewer body pages`];
-      return [];
-    }
-    return [`template "${design.template}" is not allowed: this brand has the "${ctx.direction}" design direction, so every post is designed with template "post" and a kind (${directionKinds(ctx.direction, ctx.brand).join(', ')}), or as a carousel of post pages; the older templates are not used`];
+  const kinds = `(${directionKinds(ctx.direction, ctx.brand).join(', ')})`;
+  if (design.template === 'post') return [];
+  if (design.template === 'carousel' && Array.isArray(design.pages)) {
+    const bad = design.pages.map((p, i) => [p, i]).filter(([p]) => p?.template !== 'post');
+    if (bad.length) return bad.map(([p, i]) => `carousel page ${i + 1} uses template "${String(p?.template).slice(0, 20)}", which is not allowed: every carousel page is a post page (template "post" and a kind ${kinds}) drawn by the "${ctx.direction}" look`);
+    const max = maxPagesFor(ctx.channels);
+    if (design.pages.length > max) return [`the carousel has ${design.pages.length} pages; ${max < POST_PAGES.max ? `X takes ${max} images in one post, so a carousel for these channels has at most ${max}` : `a carousel has at most ${max}`}. Use fewer body pages`];
+    return [];
   }
-  if (design.template === 'post') return ['template "post" needs a brand with a design direction (style.direction), and this brand has none; use one of the other templates'];
-  if (!ALLOWED_TEMPLATES.includes(design.template)) return [`template "${design.template}" is not allowed; use ${ALLOWED_LIST}, or photo or carousel`];
-  if (design.template !== 'carousel' || !Array.isArray(design.pages)) return [];
-  const out = [];
-  design.pages.forEach((p, i) => {
-    if (POSTER_TEMPLATES.includes(p?.template)) return;
-    out.push(`carousel page ${i + 1} uses template "${p?.template}", which is not allowed; every page must be ${ALLOWED_LIST}`);
-  });
-  return out;
+  return [`template "${String(design.template).slice(0, 20)}" is not allowed: every post is drawn by the "${ctx.direction}" look, so it is designed with template "post" and a kind ${kinds}, or as a carousel of post pages`];
 }
 
-// The image of each page must be the right kind of vault item, and a screen must be the right kind of screen: a phone layout (the
-// product template) takes only a pre-framed phone capture. Which one a screen item is, the app works out from the stored file (item.framing: "phone" or "desktop");
-// an item that says nothing is not judged here (the renderer still refuses a wrong one). There is no repair: no template the
-// drafter may use takes the other kind with the same fields, so the post is rejected and the model is told why.
+// The pictures of each page must be the right kind of vault item: a post's row of round pictures and its portrait are photos, and a screen goes
+// only on a design that draws a device round it (postScreenProblems). There is no repair: the post is rejected and the model is told why.
 function imageKindProblems(design, ctx) {
   const pages = design.template === 'carousel' && Array.isArray(design.pages) ? design.pages.map((p, i) => [p, `carousel page ${i + 1}: `]) : [[design, '']];
   const out = [];
@@ -113,21 +90,7 @@ function imageKindProblems(design, ctx) {
     }
     if (p?.template === 'post' && isObj(p.avatar) && Array.isArray(p.gallery)) out.push(`${at}a post has one portrait picture (avatar) or a row of pictures (gallery), not both; keep the one that suits it`);
     // a look's post: a screen only on a variant that draws a phone round it (named), never a desktop screenshot; a photo never on one
-    if (p?.template === 'post' && ctx.direction) { out.push(...postScreenProblems(p, at, ctx)); continue; }
-    const want = IMAGE_KIND[p?.template], item = vaultItemOf(p?.image, ctx);
-    if (!want || !item || !MEDIA_KINDS.includes(item.kind)) continue;
-    if (item.kind !== want) {
-      out.push(`${at}${p.template} needs a vault item of kind ${want} as its image, but ${item.id} is a ${item.kind}; ${want === 'screen' ? 'pick a framed phone screen' : 'pick a photo'} item instead`);
-      continue;
-    }
-    const device = item.kind === 'screen' ? screenDeviceOf(p) : null;
-    // (a bare phone screenshot is a plain screenshot to a layout: a phone layout takes only a capture with the phone drawn round it)
-    const framing = item.framing === 'phone-bare' ? 'desktop' : item.framing;
-    if (device && ['phone', 'desktop'].includes(framing) && framing !== device) {
-      out.push(device === 'phone'
-        ? `${at}${p.template} shows a pre-framed phone capture, but ${item.id} is a desktop screenshot (no phone around it); pick a screen item marked "phone screen, framed", or another template`
-        : `${at}${p.template} shows a desktop screenshot, but ${item.id} is a pre-framed phone capture; pick a screen item marked "desktop screenshot", or a template that shows a phone`);
-    }
+    if (p?.template === 'post') out.push(...postScreenProblems(p, at, ctx));
   }
   return out;
 }
@@ -179,21 +142,8 @@ function pictureProblems(design, ctx) {
   return [...new Set(out)];
 }
 
-// Object and number pages that carry a picture take the page colour from the picture's top edge, so no band shows.
-function repairGround(design) {
-  let changed = false;
-  const fix = (p) => {
-    if (!isObj(p) || !['object', 'number'].includes(p.template) || typeof p.image !== 'string' || p.ground === 'photo') return p;
-    changed = true;
-    return { ...p, ground: 'photo' };
-  };
-  const out = design.template === 'carousel' && Array.isArray(design.pages) ? { ...design, pages: design.pages.map(fix) } : fix(design);
-  return { design: out, changed };
-}
-
-// The engine's own checks of a design block, against the templates.
-// (a brand whose direction is its own look written as data is held to that look's compositions)
-const designProblems = (design, ctx) => validateDesign(design, 'design', { series: ctx.seriesKeys, direction: ctx.direction ?? null, look: lookOfBrand(ctx.brand) ?? undefined, emoji: ctx.brand?.emoji === true });
+// The engine's own checks of a design block, against the look the brand draws with (its compositions, variants and budgets).
+const designProblems = (design, ctx) => validateDesign(design, 'design', { series: [], direction: ctx.direction ?? null, look: lookOfBrand(ctx.brand) ?? undefined, emoji: ctx.brand?.emoji === true });
 // The image text as the brand allows it: no emoji (the default), or, when the brand turns them on, whole standard emoji only and at most three
 // per text (engine emoji.mjs). A repair, not a refusal: the words stay.
 const emojiAsAllowed = (design, ctx) => mapStrings(design, (s) => limitEmoji(s, { on: ctx.brand?.emoji === true }));
@@ -209,9 +159,9 @@ function postKindProblems(design, ctx) {
 function onePostKindProblems(design, ctx) {
   const out = [], d = design;
   if (d.template !== 'post') return out;
-  const brief = ctx.direction ? kindBrief(ctx.direction, d.kind, ctx.brand) : null;
+  const brief = kindBrief(ctx.direction, d.kind, ctx.brand);
   if (!brief) {
-    if (ctx.direction && typeof d.kind === 'string') out.push(`kind "${String(d.kind).slice(0, 20)}" cannot be drawn in the "${ctx.direction}" direction; use one of: ${directionKinds(ctx.direction, ctx.brand).join(', ')}`);
+    if (typeof d.kind === 'string') out.push(`kind "${String(d.kind).slice(0, 20)}" cannot be drawn in the "${ctx.direction}" direction; use one of: ${directionKinds(ctx.direction, ctx.brand).join(', ')}`);
     return out;
   }
   const visible = (v) => [...seenText(v)].length;
@@ -291,7 +241,7 @@ function kindRunProblems(design, date, ctx) {
 // posts are left out (their kind and design are the series'). The limit grows with the batch and with a look that has few designs, so a
 // batch can always be filled: at least 2, a fifth of the batch, and the batch shared out over every design the look has.
 function comboProblems(design, ctx, inSeries) {
-  if (inSeries || design?.template !== 'post' || !Array.isArray(ctx.kinds) || !ctx.batchCount || !ctx.direction) return [];
+  if (inSeries || design?.template !== 'post' || !Array.isArray(ctx.kinds) || !ctx.batchCount) return [];
   const kinds = directionKinds(ctx.direction, ctx.brand);
   const count = (k) => kindBrief(ctx.direction, k, ctx.brand)?.variants?.length || 1;
   const designs = kinds.reduce((n, k) => n + count(k), 0) || 1;
@@ -334,7 +284,7 @@ function seriesOfPost(raw, design, date, ctx) {
 }
 
 // checkPost(raw, ctx) ->{ ok, post, reasons, repairs, imageSuggestion }
-// ctx: { byId: Map, byFile: Map, channels, period: {from,to}|null, seriesKeys, brand, now, takenIds: Set, tagline,
+// ctx: { byId: Map, byFile: Map, channels, period: {from,to}|null, brand, now, takenIds: Set, tagline,
 //        usedImages?: Map<imageId, postId> (a batch draft: pictures other posts already use), requireImageReason?: boolean }
 export function checkPost(raw, ctx) {
   const reasons = [], repairs = [], warnings = [];
@@ -378,11 +328,6 @@ export function checkPost(raw, ctx) {
     if (!r.problems.length) reasons.push(...imageKindProblems(design, ctx), ...pictureProblems(raw.design, ctx));
     design = r.design; photoIds = r.ids;
     if (!r.problems.length) {
-      const g = repairGround(design);
-      design = g.design;
-      if (g.changed) repairs.push("ground set to photo so the page matches the picture's background");
-    }
-    if (!r.problems.length) {
       const dropVariant = (p) => { if (p?.template !== 'post' || p.variant === undefined || kindBrief(ctx.direction, p.kind, ctx.brand)?.variants) return p; const { variant: _v, ...rest } = p; repairs.push('variant removed: the design direction chooses the variant itself'); return rest; };
       design = design.template === 'carousel' && Array.isArray(design.pages) ? { ...design, pages: design.pages.map(dropVariant) } : dropVariant(design);
       // a post of a named series: the app sets its date, kind, design and mark from the plan (never the model)
@@ -395,10 +340,10 @@ export function checkPost(raw, ctx) {
       if (JSON.stringify(trimmed) !== JSON.stringify(design)) { design = trimmed; repairs.push(ctx.brand?.emoji === true ? 'emoji past the three a text may carry, or broken ones, removed from the image text' : 'emoji removed from the image text (they are off for this brand)'); }
       const engine = designProblems(design, ctx);
       reasons.push(...engine);
-      if (!engine.length && (design.template === 'post' || (ctx.direction && design.template === 'carousel'))) {
+      if (!engine.length) {
         reasons.push(...postKindProblems(design, ctx), ...kindRunProblems(design, seriesDate ?? date, ctx), ...comboProblems(design, ctx, Boolean(series)));
         // the image is read without its caption: a figure says what it counts, a label names a topic, a headline names its subject
-        reasons.push(...standAloneProblems(design, { brief: (k) => (ctx.direction ? kindBrief(ctx.direction, k, ctx.brand) : null), inSeries: Boolean(series) }));
+        reasons.push(...standAloneProblems(design, { brief: (k) => kindBrief(ctx.direction, k, ctx.brand), inSeries: Boolean(series) }));
       }
     }
   }
@@ -416,8 +361,6 @@ export function checkPost(raw, ctx) {
   }
   const before = JSON.stringify(design);
   design = emojiAsAllowed(mapStrings(design, (s) => fixSpelling(s, rules).replace(/ {2,}/g, ' ').trim()), ctx);
-  // The photo template's thin arcs and corner brackets are the older look the owner rejected; AI photo posts never draw them.
-  if (design.template === 'photo' && design.lines !== false) design = { ...design, lines: false };
   if (JSON.stringify(design) !== before) repairs.push('brand spelling corrected or emoji removed in the image text');
   const revalid = designProblems(design, ctx);
   if (revalid.length) return { ok: false, reasons: revalid.map((x) => `${label}: ${x}`), repairs, post: null };

@@ -1,21 +1,18 @@
 // The design of a post: a form for the kind of post, its design and its fields (and for each page of a carousel), and an Advanced box with
 // the whole design as JSON. Both edit the same object, so a field the form does not show is kept exactly as it was. The brand's named series
-// are offered as kinds of post (a single image only); a brand on classic layouts chooses a layout (shown as Design) and a post type (shown
-// as Kind of post) instead.
+// are offered as kinds of post (a single image only). Every post is drawn by the brand's look: a design that is not a `post` (or a
+// carousel of post pages) is shown as such, with a way to convert it, and stays editable as JSON.
 import { useEffect, useState } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { FilledTag, Notice, SwitchField, TextAreaField } from '@/components/kit';
 import { Button } from '@/components/ui/button';
 import { api } from '../../api';
-import { useAppInfo } from '../../app-info';
 import { useLoad } from '../../hooks';
 import { convertToPost, isPostDesign } from './design-model';
 import { postKindName } from './editor/catalogue';
 import type { SeriesSlot } from './editor/KindChooser';
 import { leaveSeries, pickSeries, renumberSeries, type SeriesChange } from './editor/series-kind';
 import type { SeriesInfo, SeriesRef } from './editor/series-model';
-import { PageFields } from './editor/PageFields';
-import { PagesEditor } from './editor/PagesEditor';
 import { PostFields } from './editor/PostFields';
 import { PostPagesEditor } from './editor/PostPagesEditor';
 import { ChoiceRow } from './editor/ChoiceRow';
@@ -40,10 +37,8 @@ interface Props {
 const pretty = (d: DesignBlock | null) => JSON.stringify(d ?? {}, null, 2);
 
 export function DesignFields({ design, onChange, jsonError, networks, autoOn = false, series = null, onSeries }: Props) {
-  // the classic post types (brand.json series), offered to a classic layout as its kind of post
-  const { series: postTypes } = useAppInfo().brand;
   const postKinds = usePostKinds();
-  // A direction is known and set: new designs are posts, and an old-layout design may be converted.
+  // The look the brand draws with is known (always, once the kinds have loaded and the brand file could be read).
   const directed = !postKinds.loading && postKinds.direction !== null;
   const [rawText, setRawText] = useState(() => pretty(design));
   const [advanced, setAdvanced] = useState(false);
@@ -53,7 +48,7 @@ export function DesignFields({ design, onChange, jsonError, networks, autoOn = f
   const postCarousel = isPostCarousel(design);
   const isPost = isPostDesign(design) || postCarousel;
   const locked = !!jsonError;
-  const conversion = directed && enabled && !isPost && !isCarousel ? convertToPost(d) : null;
+  const conversion = enabled && !isPost && !isCarousel ? convertToPost(d) : null;
 
   // Keep the JSON box in step with the form while the form is the one being used.
   useEffect(() => { if (!jsonError) setRawText(pretty(design)); }, [design, jsonError]);
@@ -83,7 +78,7 @@ export function DesignFields({ design, onChange, jsonError, networks, autoOn = f
     leave: (kind) => take(leaveSeries(allSeries, series, design, kind, postKinds.kinds)),
     renumber: (n) => take(renumberSeries(allSeries, series, design, n, postKinds.kinds)),
   } : null;
-  // A post in a series that is not a single designed image (a carousel, a classic layout, or no designed image): named, and can leave it.
+  // A post in a series that is not a single designed image (a carousel, a design the look does not draw, or no designed image): named, and can leave it.
   const current = series ? allSeries.find((s) => s.id === series.id) : undefined;
   const seriesLine = series && onSeries && !(isPost && !postCarousel && enabled) ? (
     <p className="text-[13px] text-muted-foreground">
@@ -99,8 +94,8 @@ export function DesignFields({ design, onChange, jsonError, networks, autoOn = f
         label={<>This post has a designed image{autoOn && enabled && <FilledTag />}</>}
         hint={autoOn && enabled ? 'On for a new post because the brand has a look. Turn this off for a post that uses only pictures you upload.' : 'Turn this off for a post that uses only pictures you upload.'}
         checked={enabled}
-        // Starts on a layout that needs only a headline, so a brand with no pictures yet can make its first image.
-        onCheckedChange={(c) => { onChange(c ? (directed ? { template: 'post', kind: 'statement' } : { template: 'text' }) : null, ''); }}
+        // Starts on a kind that needs only a headline, so a brand with no pictures yet can make its first image.
+        onCheckedChange={(c) => { onChange(c ? { template: 'post', kind: 'statement' } : null, ''); }}
       />
       {enabled && (
         <>
@@ -118,22 +113,16 @@ export function DesignFields({ design, onChange, jsonError, networks, autoOn = f
                 : <PostFields design={d} onChange={form} direction={postKinds.loading ? undefined : postKinds.direction} kinds={postKinds.kinds} limits={postKinds.limits} offered={postKinds.offered} disabled={locked} series={seriesSlot} />}
             </>
           ) : (
-            <>
-              {directed && !isCarousel && (
-                <Notice
-                  tone="info"
-                  actions={conversion && (
-                    <Button type="button" variant="outline" size="sm" className="max-sm:min-h-11" disabled={locked} onClick={() => onChange(conversion.design, '')}>
-                      Convert to a {postKindName(conversion.kind).toLowerCase()} post
-                    </Button>
-                  )}
-                >
-                  This post uses a classic design.
-                </Notice>
+            <Notice
+              tone="warn"
+              actions={conversion && (
+                <Button type="button" variant="outline" size="sm" className="max-sm:min-h-11" disabled={locked} onClick={() => onChange(conversion.design, '')}>
+                  Convert to a {postKindName(conversion.kind).toLowerCase()} post
+                </Button>
               )}
-              <PageFields design={d} onChange={form} series={postTypes} disabled={locked} frameOnly={isCarousel} />
-              {isCarousel && <PagesEditor pages={d.pages} onChange={(pages) => form({ ...d, pages })} series={postTypes} disabled={locked} />}
-            </>
+            >
+              Your look does not draw this design. {conversion ? 'Convert it, or edit' : 'Start it again as a kind of post (turn the designed image off and on), or edit'} it under Advanced.
+            </Notice>
           )}
           <div>
             <button

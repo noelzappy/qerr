@@ -28,7 +28,7 @@ export interface SetupStatus {
   steps: {
     brand: { done: boolean };
     logo: { done: boolean };
-    look: { done: boolean; activeRef: string | null };
+    look: { done: boolean; activeRef: string };
     channels: { done: boolean; accounts: number; routes: number };
     ai: { done: boolean; missing: 'provider' | 'budget' | null; providers: number };
     batch: { done: boolean };
@@ -204,7 +204,7 @@ export function languageFor(tag: string | undefined): string {
 // ---- step 3: the look ------------------------------------------------------------------------------------------------
 
 export const DEFAULT_LOOK = 'shipped:clean';
-// The look shown as chosen: the one in use, else Clean, else the first one shipped.
+// The look shown as chosen: the one in use (a brand starts on Clean), else Clean, else the first one shipped.
 export function initialLook(activeRef: string | null, shipped: Array<{ ref: string }>): string | null {
   if (activeRef) return activeRef;
   return shipped.find((l) => l.ref === DEFAULT_LOOK)?.ref ?? shipped[0]?.ref ?? null;

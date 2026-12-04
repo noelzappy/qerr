@@ -3,12 +3,11 @@
 //   Identity            name, website, tagline, what the brand does, time zone, language, currency
 //   Logos               the full logo and the mark (PNG), or a simple pair drawn from the name; where the name starts
 //   Colours             four colours to start from, then each colour set one by one; corners; the readability checks
-//   Type                headlines, body and labels: font (built in, Google Fonts or a .woff2), case, spacing, weight
-//   Surfaces and photos cards and panels, decoration (with uploaded artwork), photo treatment, logo place and footer
-//   Post types          the kinds of posts, each with its page colour and how the second half of a headline is set
+//   Type                headlines, body and labels: font (built in, Google Fonts or a .woff2)
+//   Surfaces and photos photo treatment and logo place
 //   Voice and spelling  how the brand sounds and how its images should look (the AI follows both), names to spell exactly
 //   Advanced            a brand.json fragment, the dot map, importing a brand pack
-// The settings are ONE form state across all sections, saved with the Save bar. Uploads (logos, fonts, artwork) and the Advanced
+// The settings are ONE form state across all sections, saved with the Save bar. Uploads (logos, fonts) and the Advanced
 // section are saved the moment they are done, and say so next to the control.
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Link, Navigate, useLocation, useParams } from 'react-router-dom';
@@ -29,7 +28,7 @@ import { SECTIONS, isSection, sectionFromHash, sectionOfPath, sectionPath, type 
 import { PreviewBar, PreviewRail, useLook } from './brand/preview';
 import { IdentitySection, LogosSection } from './brand/sections-identity';
 import { withCountryFromZone } from '../../lib/countries';
-import { ColoursSection, PostTypesSection, SurfacesSection, TypeSection } from './brand/sections-look';
+import { ColoursSection, SurfacesSection, TypeSection } from './brand/sections-look';
 import { AdvancedSection, VoiceSection } from './brand/sections-words';
 import { FieldProblemsProvider, UploadStatusProvider, useFieldProblemsState, useUploadStatusState } from './brand/status';
 
@@ -50,9 +49,7 @@ export function BrandSettingsPage() {
   const [fields, setFields] = useState<Record<string, string>>({});
   const [uploading, setUploading] = useState('');
   const [logoBust, setLogoBust] = useState(0);
-  const [artBust, setArtBust] = useState(0);
   const [removingFont, setRemovingFont] = useState<FontRole | null>(null);
-  const [removingArtwork, setRemovingArtwork] = useState(false);
   const appInfo = useAppInfo();
   const status = useUploadStatusState();
   const { problems, report } = useFieldProblemsState();
@@ -183,31 +180,15 @@ export function BrandSettingsPage() {
     }
   }
 
-  async function uploadArtwork(file: File) {
-    setUploading('artwork'); status.clear('artwork');
-    try {
-      const form = new FormData();
-      form.set('file', file, file.name);
-      setView(await api.upload<BrandView>('/api/settings/brand/artwork', form));
-      setArtBust((n) => n + 1);
-      status.markSaved('artwork');
-    } catch (err) {
-      status.setError('artwork', errorMessage(err));
-    } finally {
-      setUploading('');
-    }
-  }
-
   const ctx: BrandCtx = {
     s, view, look, fields, set, update, logoUrl, busy: uploading, applyView: apply,
-    artworkUrl: view.artwork ? `${view.artwork}?b=${artBust}` : null,
     uploadLogo: (w, f, n) => void uploadLogo(w, f, n), drawSimple: () => void drawSimple(),
     uploadFont: (f, fam, role) => void uploadFont(f, fam, role), pickGoogleFont: (r, fam) => void pickGoogleFont(r, fam),
-    askRemoveFont: setRemovingFont, uploadArtwork: (f) => void uploadArtwork(f), askRemoveArtwork: () => setRemovingArtwork(true),
+    askRemoveFont: setRemovingFont,
   };
   const showLook = SECTIONS.find((x) => x.id === section)!.look;
   const attention = new Set<SectionId>(Object.keys(fields).map(sectionOfPath));
-  const sketch = { s, look, fallbackChecks: view.checks, logo: logoUrl(view.logos.mark), artwork: ctx.artworkUrl, font: view.font?.family ?? null };
+  const sketch = { s, look, fallbackChecks: view.checks, logo: logoUrl(view.logos.mark), font: view.font?.family ?? null };
 
   return (
     <UploadStatusProvider value={status}>
@@ -249,7 +230,6 @@ export function BrandSettingsPage() {
                     {section === 'colours' && <ColoursSection ctx={ctx} />}
                     {section === 'type' && <TypeSection ctx={ctx} />}
                     {section === 'surfaces' && <SurfacesSection ctx={ctx} />}
-                    {section === 'post-types' && <PostTypesSection ctx={ctx} />}
                     {section === 'voice' && <VoiceSection ctx={ctx} />}
                   </form>
                 )}
@@ -274,12 +254,6 @@ export function BrandSettingsPage() {
           message={<>The font file is deleted from this server straight away, and {removingFont ? `${FONT_WORD[removingFont]} text` : 'text'} goes back to {removingFont ? FONT_FALLBACK[removingFont] : 'the built-in font'}. You can choose or upload it again later.</>}
           onConfirm={async () => { if (!removingFont) return; setView(await api.delete<BrandView>(`/api/settings/brand/font?role=${removingFont}`)); setRemovingFont(null); }}
           onCancel={() => setRemovingFont(null)}
-        />
-        <ConfirmAction
-          open={removingArtwork} danger confirmLabel="Remove the artwork" title="Remove the artwork?"
-          message="The picture is deleted from this server straight away, and pages go back to plain until you upload another. Placement and opacity are kept."
-          onConfirm={async () => { setView(await api.delete<BrandView>('/api/settings/brand/artwork')); setRemovingArtwork(false); }}
-          onCancel={() => setRemovingArtwork(false)}
         />
       </FieldProblemsProvider>
     </UploadStatusProvider>

@@ -140,7 +140,7 @@ export async function redesignNow(deps: Deps, payload: { batchId: string; actorI
   const actor = await deps.prisma.user.findUnique({ where: { id: payload.actorId } });
   if (!actor || actor.disabled) throw new Error('The person who asked for the redesign no longer has access');
   const posts = (await deps.prisma.post.findMany({ where: { batchId: payload.batchId, ...(payload.postIds ? { id: { in: payload.postIds } } : {}) }, orderBy: { position: 'asc' } })).filter(designable).slice(0, 40);
-  if (!posts.length) throw new Error('This batch has no single posts the look draws, so there is nothing to design (carousels and classic layouts keep their designs)');
+  if (!posts.length) throw new Error('This batch has no single posts the look draws, so there is nothing to design (carousels keep their designs)');
   const { ai, config } = await aiFor(deps, 'draft', { runId, actorId: actor.id }, handle);
   const engine = await pipelineEngine();
   const runDir = path.join(engine.root, 'out', 'app-design', randomUUID());

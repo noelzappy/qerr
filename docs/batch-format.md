@@ -45,7 +45,7 @@ rules as a file.
 | `media` | list | no | File names. The app does not import files: a post that names media and has no `design` gets a warning to upload its images in the app before it is approved. See "Media". |
 | `skip` | list | no | Networks to leave out: any of `instagram`, `linkedin`, `facebook`, `x`. Default: none. Skipping every network the post would go to is an error. |
 | `networks` | object | no | Per-network overrides. Keys must be `instagram`, `linkedin`, `facebook` or `x`. Naming `x` here (even as `"x": {}`) sends this post to X even when `defaultNetworks` does not list it. |
-| `series` | object | no | `{ "slug": "tip-of-the-week", "number": 12 }`: the brand's named series this post belongs to (Settings, Looks, Series) and its number in it. `slug` is lowercase letters, digits and `-`; `number` 1 to 9999. Not sent to Buffer and not part of the duplicate-protection hash. On import, a slug the brand has no series for is dropped with a warning. The mark the reader sees ("Tip #12") is in the design's own `label` or `tag`; this field only links the post to its series. Not the same as `design.series` (a classic layout's series key, below). |
+| `series` | object | no | `{ "slug": "tip-of-the-week", "number": 12 }`: the brand's named series this post belongs to (Settings, Looks, Series) and its number in it. `slug` is lowercase letters, digits and `-`; `number` 1 to 9999. Not sent to Buffer and not part of the duplicate-protection hash. On import, a slug the brand has no series for is dropped with a warning. The mark the reader sees ("Tip #12") is in the design's own `label` or `tag`; this field only links the post to its series. |
 | `sources` | list | no | Ids of vault items the post's claims come from (the AI fills it in). An id that is not in the vault is dropped with a warning. |
 | `warnings` | list | no | Notes for review (the AI fills them in). |
 
@@ -115,36 +115,18 @@ The metadata sent per network:
 
 A post can carry the recipe for its own image, so one batch describes the month: the words, the pictures and the dates.
 The app's `render-post` job renders it with the engine and keeps the images in private storage; a render replaces only
-the images an earlier render made. The full guide, with every template and option, is [design.md](design.md).
+the images an earlier render made. Every image is drawn by the brand's look (the shipped Clean look unless the brand chose
+another in Settings, Looks): a design says what the post is and gives its words, and the look decides how it is drawn. The
+full guide is [design.md](design.md).
 
 ```json
 {
   "id": "02-numbers",
   "date": "2027-01-06",
   "caption": "1,200+ savings groups keep their records on Acme Savings. ...",
-  "design": {
-    "template": "stats",
-    "series": "the-numbers",
-    "big": "85,000+",
-    "line": "deposits recorded on Acme Savings last year",
-    "stats": ["9,400+|members saving weekly", "1,200+|savings groups"]
-  }
+  "design": { "template": "post", "kind": "figure", "big": "1,200+", "unit": "savings groups", "sub": "9,400+ members saving weekly on Acme Savings." }
 }
 ```
-
-| Field | Applies to | Meaning |
-| --- | --- | --- |
-| `template` | all | Required: a poster template (`object`, `number`, `product`, `myth-fact`, `closing`), an editorial one (`cover`, `text`, `ledger`, `passbook`, `stats`, `screen`, `photo-story`), `photo`, `carousel`, or `post` for a brand with a look or a design direction (below; `pagecover` and `layout` are not allowed in a batch: a brand has no layouts of its own). A carousel's page is a poster or editorial template; or, for a brand with a look, every page is a `post` page (`{ "template": "post", "kind": ... }`, see design.md, "Carousels of post pages"). |
-| `series`, `label`, `ground`, `accent`, `headRight`, `headline`, `sub`, `myth`, `factLead`, `fact`, `big`, `line`, `stats`, `caption`, `artefact`, `columns`, `rows`, `days`, `register`, `beside`, `layout`, `device`, `framed`, `title`, `tilt`, `region`, `silk`, `dots`, `glow`, `fade`, `pills`, `checks`, `map`, `pages` | per template | The texts and content. See design.md. A carousel takes `pages`. |
-| `image` | `object`, `number`, `product`, `cover`, `stats`, `screen`, `photo-story`, `photo` | The picture: a file under `design/assets/` (for example `design/assets/demo/object-jar.jpg`), or, with `vaultItemId`, a vault photo (below). Any other path is refused. |
-| `vaultItemId` | wherever `image` is | The id of a vault photo or screen. The render copies that file from the private bucket and uses it instead of `image`, which must still be an image file name. The photo's rights are checked before the post can be approved. A carousel page may carry its own. |
-| `focal`, `zoom` | `object`, `number`, `cover`, `stats`, `photo-story` | The photo's focal point and zoom. |
-| `focal`, `textAt`, `scrim`, `scrimPeak`, `lines` | `photo` | Crop point, text position, scrim mode and strength, thin lines. `focal`, `textAt` and `lines` may be given per size. |
-| `sizes` | all | `["feed"]` for every template except `photo` (a list from `feed`, `wide`, `story`, `square`). Default `["feed"]`. |
-| `name` | all | The file name stem. Default: the post id. |
-| `networkSizes` | all | For example `{ "linkedin": "wide" }`: that network gets that size's images. Each size named must be in `sizes`. Other networks get the first size. |
-
-A `post` design says what the post is and gives its words; the brand's look (or design direction) decides how it is drawn:
 
 ```json
 { "template": "post", "kind": "event", "headline": "Savings *open day*", "meta": "12 Dec · 6pm · Town hall",
@@ -153,15 +135,20 @@ A `post` design says what the post is and gives its words; the brand's look (or 
 
 | Field | Meaning |
 | --- | --- |
+| `template` | Required: `post`, or `carousel` with `pages`, each page a `post` (`{ "template": "post", "kind": ... }`: a cover page, body pages and a closing page; see design.md, "Carousels of post pages"). |
 | `kind` | Required: `statement`, `figure`, `list`, `quote`, `photo`, `event` or `offer`. Each kind has its required fields. |
 | `variant` | Optional, 0 to 9: which of the look's designs of the kind draws it. Left out, the engine chooses one from the post's words, the same on every render. |
 | `label`, `headline`, `sub`, `big`, `unit`, `items`, `quote`, `by`, `meta`, `tag`, `cta` | The words, each with its own limit. A headline may mark `*emphasis*`, up to two `[[pill words]]` and up to two `{{icon}}` names. |
 | `info` | 1 to 4 rows `{ "key", "value" }`, the key from a fixed list of labels (`When`, `Where`, `Book on`, ...). |
 | `gallery` | 2 to 5 pictures `{ "image", "caption"? }` for a row of round pictures; each picture is checked like `image` (`vaultItemId` included). |
+| `image` | The picture, where the kind's design draws one: a file under `design/assets/` (for example `design/assets/demo/object-jar.jpg`), or, with `vaultItemId`, a vault photo (below). Any other path is refused. |
+| `vaultItemId` | The id of a vault photo or screen. The render copies that file from the private bucket and uses it instead of `image`, which must still be an image file name. The photo's rights are checked before the post can be approved. A carousel page may carry its own. |
+| `focal`, `zoom` | The photo's focal point and zoom. |
 | `chart` | A chart of the post's numbers, where the look draws one: `{ "kind"?, "series": [{ "label"?, "value" }], "unit"?, "highlight"?, "total"? }`, 2 to 12 points (labels of up to 14 characters, values numbers), or one point and its `total` for a donut or progress bar; `kind` bar, hbar, line, area, spark, donut or progress; `unit` number, currency or percent, written the brand's way (`numbers` in brand.json). See design.md. |
-| `image`, `vaultItemId`, `focal`, `zoom` | The post's picture, as for the other templates. |
 | `graphics` | The files of the brand graphics and cut-outs a look's pieces name, by vault id; see design.md. Leave it out: the web app fills it from the vault when the images are made, and refuses a design that sets it. |
-| `sizes`, `name`, `networkSizes` | As below; `sizes` is `["feed"]` only. |
+| `sizes` | `["feed"]`, the only size a post is drawn in today. |
+| `name` | The file name stem. Default: the post id. |
+| `networkSizes` | For example `{ "linkedin": "feed" }`: that network gets that size's images. Each size named must be in `sizes`. Other networks get the first size. |
 | `composition` | Optional: the post's own design, one composition in the look's schema for the post's kind (what the AI designer writes, or a person in the design editor). It is drawn with the look in use (its fonts, colours and type) in place of the look's own design of the kind, and held to exactly what a composition of the look is held to; a batch whose post carries one that does not pass is refused, and a brand without a look cannot carry one. When the look later refuses it, or a check of the finished page does, the post is drawn with the look's own design and a warning says why. At most 64 KB. See design.md, "A post's own design". |
 
 A field the chosen design does not draw is left out of the image with a warning. A carousel of post pages is
@@ -236,7 +223,7 @@ One post, all three networks, a custom Instagram first comment and a shorter Lin
       "date": "2027-02-02",
       "title": "New feature announcement",
       "caption": "A new report is live.\n\nOpen it from the menu and see this week at a glance.\n\nhttps://example.com/reports\n\n#Example #Reports",
-      "design": { "template": "text", "headline": "A new report. *This week at a glance.*" },
+      "design": { "template": "post", "kind": "statement", "headline": "A new report. *This week at a glance.*" },
       "networks": {
         "instagram": { "type": "post", "firstComment": "Link in bio." },
         "linkedin": { "caption": "A new report is live. Open it from the menu and see this week at a glance. https://example.com/reports" }
@@ -277,10 +264,10 @@ are uploaded to their posts in the app after the import (the import warns that t
       "design": {
         "template": "carousel",
         "pages": [
-          { "template": "text", "headline": "Four steps. *From sign-up to first report.*" },
-          { "template": "text", "headline": "Sign up." },
-          { "template": "text", "headline": "Add your team." },
-          { "template": "closing" }
+          { "template": "post", "kind": "statement", "headline": "Four steps. *From sign-up to first report.*" },
+          { "template": "post", "kind": "statement", "headline": "Sign up." },
+          { "template": "post", "kind": "statement", "headline": "Add your team." },
+          { "template": "post", "kind": "statement", "headline": "See your first report." }
         ]
       },
       "skip": ["linkedin"]
@@ -311,9 +298,9 @@ Two larger examples ship with the repository, both for the demo brand (Acme Savi
 app or to start from:
 
 - `batches/example-launch.json`: seven posts on Instagram, LinkedIn, Facebook and X (each post names `x` under
-  `networks`, with a short X caption), in the poster templates (`object`, `number`, `text`, `myth-fact`, `screen`,
-  `closing`) and one reel (`03-how-a-group-works.mp4`, a video you supply).
-- `batches/example-editorial.json`: seven posts in the editorial templates, among them a seven-page carousel.
+  `networks`, with a short X caption), drawn by the Clean look (photo, figure and statement posts), and one reel
+  (`03-how-a-group-works.mp4`, a video you supply).
+- `batches/example-editorial.json`: seven posts drawn by the Clean look, among them a seven-page carousel of post pages.
 
 Their still-image posts carry `design` blocks, so the app renders their images on import. The pictures they use are the
 synthetic files in `packages/engine/design/assets/demo/` (committed), so a fresh install needs no photos or screenshots.
@@ -323,8 +310,8 @@ invented: they are format examples, not posts to send.
 The fictional Pennyhive pack has one of its own, `brands/pennyhive/batches/example-posts.json`: seven `post` designs, one
 of each kind (statement, figure, list, quote, photo, event, offer), with the same synthetic pictures and round,
 illustrative figures. Import it while the brand is Pennyhive (`BRAND_DIR=brands/pennyhive`): a `post` design is drawn by
-the brand's look or design direction (Pennyhive names `retail`), and the demo pack on its own has neither (a brand saved in
-Settings starts on the Clean look).
+the brand's look (Pennyhive carries a copy of the shipped Retail look; the demo pack carries none and draws with Clean, as a brand
+saved in Settings starts on).
 `brands/pennyhive/batches/example-ledger.json` is a second one, written for the shipped Ledger look (each design names its
 Ledger `variant`; pick the look in Settings, Brand and look first; its three photos are listed in
 `packages/engine/design/assets/photos/CREDITS.md` and are not committed): eleven posts, among them a five-page how-it-works carousel of

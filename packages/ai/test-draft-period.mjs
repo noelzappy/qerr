@@ -40,10 +40,10 @@ const OCCASIONS = [
 ];
 const post = (over = {}) => ({
   id: '01-xmas', date: '2026-12-24', title: 'Christmas', caption: 'Happy Christmas from all of us. Agents record each deposit on their phone.\n\n#AcmeSavings',
-  design: { template: 'myth-fact', myth: 'Savings stop at Christmas', factLead: 'Agents record *each deposit*', fact: 'On their phone, every day.' },
+  design: { template: 'post', kind: 'statement', label: 'Over Christmas', headline: 'Agents record *each deposit*', sub: 'On their phone, every day, holidays included.' },
   sources: ['fact-1'], occasion: 'Christmas Day', ...over,
 });
-const req = (over = {}) => ({ vault: VAULT, period: '2026-12', count: 1, channels: ['instagram', 'linkedin', 'facebook'], series: ['the-numbers', 'on-record', 'myth-vs-fact'], occasions: OCCASIONS, ...over });
+const req = (over = {}) => ({ vault: VAULT, period: '2026-12', count: 1, channels: ['instagram', 'linkedin', 'facebook'], occasions: OCCASIONS, ...over });
 const askedOf = (f, n = 0) => { const c = f.calls.filter((x) => x.url.includes('anthropic'))[n].body.messages[0].content; return JSON.parse(c.slice(c.indexOf('{'))); };
 
 test('period: the chosen occasions reach the model, a post may name one and its date, the notes list them', async () => {
@@ -84,7 +84,7 @@ test('period: a bad occasion list is refused; occasions outside the period are l
 });
 
 test('search_facts: reaches confirmed items the request does not list; never unconfirmed, stale or out of reach ones', async () => {
-  const f = script([toolUse('t1', 'search_facts', { query: 'savings day' }), answer({ posts: [post({ sources: ['deep-1'], caption: 'Groups choose one savings day each week.\n\n#AcmeSavings', design: { template: 'myth-fact', myth: 'Saving is random', factLead: 'Groups choose *one day*', fact: 'Each week.' } })] })]);
+  const f = script([toolUse('t1', 'search_facts', { query: 'savings day' }), answer({ posts: [post({ sources: ['deep-1'], caption: 'Groups choose one savings day each week.\n\n#AcmeSavings', design: { template: 'post', kind: 'statement', label: 'Savings day', headline: 'Groups choose *one day*', sub: 'Each week, the same day.' } })] })]);
   const ai = createAI({ providers: [anthropic], fetch: f, now: NOW, prices: PRICES });
   const { batch, notes } = await ai.draftBatch(req());
   assert.deepEqual(batch.posts[0].sources, ['deep-1']);
@@ -185,13 +185,11 @@ test('findOccasions: one search, wrapped results, proposals checked against what
 });
 
 test('the draft prompt has its own Occasions and Tools sections', () => {
-  for (const direction of [false, true]) {
-    const p = loadPrompt('draft', { direction });
-    assert.match(p.text, /# Occasions\n/);
-    assert.match(p.text, /never say or imply that the brand does something for an occasion/i);
-    assert.match(p.text, /at least one post in four takes one of the occasions/);
-    assert.match(p.text, /# Tools\n/);
-    assert.match(p.text, /`search_facts`/);
-    assert.match(p.text, /`found`/);
-  }
+  const p = loadPrompt('draft');
+  assert.match(p.text, /# Occasions\n/);
+  assert.match(p.text, /never say or imply that the brand does something for an occasion/i);
+  assert.match(p.text, /at least one post in four takes one of the occasions/);
+  assert.match(p.text, /# Tools\n/);
+  assert.match(p.text, /`search_facts`/);
+  assert.match(p.text, /`found`/);
 });

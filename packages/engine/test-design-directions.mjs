@@ -92,7 +92,8 @@ test('a post design: kinds, required fields, limits, unknown keys, variant, feed
   const none = validateDesign({ template: 'post', kind: 'statement', headline: 'x' }, 'p', { direction: null });
   assert.ok(has(none, 'this brand has none; set style.direction in brand.json to one of editorial, swiss, retail'), none.join('|'));
   assert.deepEqual(validateDesign({ template: 'post', kind: 'statement', headline: 'x' }, 'p'), [], 'without a brand to ask, only the design is judged');
-  assert.ok(has(designBlockProblems({ template: 'post', kind: 'statement', headline: 'x' }), 'design direction'), 'the demo pack has no direction');
+  // the demo pack names no direction, so it draws with the shipped Clean look
+  assert.deepEqual(designBlockProblems({ template: 'post', kind: 'statement', headline: 'x' }), [], 'the demo pack draws with the Clean look');
   // a carousel may be made of post pages (judged against the look when a brand is given; see test-design-post-carousel.mjs),
   // but post pages and the older templates never mix, and the older templates are as they were
   assert.deepEqual(validateDesign({ template: 'carousel', pages: [{ template: 'post', kind: 'statement', headline: 'x' }, { template: 'post', kind: 'statement', headline: 'x' }] }, 'c'), []);
@@ -124,7 +125,8 @@ test('the variant a post gets when it names none is stable, depends on its words
   // a named variant the direction does not have is refused, and says how many it has
   const b = brandWith('swiss');
   assert.throws(() => renderPost({ template: 'post', kind: 'statement', headline: 'x', variant: 7 }, ctxFor(b)), (e) => e instanceof DesignError && /swiss direction has \d+ statement variants? \(0 to \d+\), not 7/.test(e.message));
-  assert.throws(() => renderPost({ template: 'post', kind: 'statement', headline: 'x' }, ctxFor(brandWith(null))), (e) => e instanceof DesignError && /has none: set style.direction/.test(e.message));
+  // a brand that names no direction draws with the shipped Clean look
+  assert.match(renderPost({ template: 'post', kind: 'statement', headline: 'x' }, ctxFor(brandWith(null))).body, /\S/);
 });
 
 test('the font library lists real files, and a page embeds only the files it uses', () => {
@@ -372,8 +374,9 @@ test('every composition renders and passes every check (fit, contrast, pixel siz
   }
 });
 
-test('a post without a direction is refused with the way out', { skip }, async () => {
-  await assert.rejects(render(null, { template: 'post', kind: 'statement', headline: 'x' }), (e) => e instanceof DesignError && /has none: set style.direction/.test(e.message));
+test('a post for a brand that names no direction is drawn by the shipped Clean look', { skip }, async () => {
+  const r = await render(null, { template: 'post', kind: 'statement', variant: 0, headline: 'Save together, *see every step.*', sub: 'Group savings, goals and records in one place.' });
+  assert.ok(fs.statSync(r.file).size > 5000);
 });
 
 // A page of our own to measure: the checks' numbers come from the browser.

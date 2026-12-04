@@ -14,9 +14,6 @@
 //   POST   /google-font           { role, family }: download that family from Google Fonts once, in every weight the role is drawn
 //                                 at (or the nearest it has), and store it as the role's font, like an upload
 //                                 (services/google-fonts.ts)
-//   POST   /artwork               brand artwork for the decoration (PNG, JPEG or WebP; never SVG)
-//   GET    /artwork               the uploaded file
-//   DELETE /artwork
 //   POST   /import                a brand pack's brand.json, its two logos, its optional map.json and font, all at once
 //   GET    /references            the design references, each with a short-lived picture address
 //   POST   /references            upload a picture (and a note); the AI describes it in the background
@@ -43,7 +40,6 @@ import { sniffImage } from './vault.js';
 
 const MAX_LOGO_BYTES = 2 * 1024 * 1024;
 const MAX_FONT_BYTES = 2 * 1024 * 1024;
-const MAX_ARTWORK_BYTES = 4 * 1024 * 1024;
 const FONT_ROLES = ['body', 'display', 'label'] as const;
 // The families the engine ships; an uploaded font takes a name of its own so its files never mix with these.
 const BUILT_IN_FAMILIES = ['Inter', 'IBM Plex Mono'];
@@ -155,11 +151,10 @@ export function brandRoutes(deps: Deps): Hono<AppEnv> {
         fullSize: p?.logoFullWidth && p.logoFullHeight ? [p.logoFullWidth, p.logoFullHeight] : null,
       },
       font: p?.fontKey ? { family: p.fontFamily } : null,
-      // The style layer's uploads: a display font, a label font, the artwork.
+      // The style layer's uploads: a display font and a label font.
       fonts: { body: p?.fontKey ? p.fontFamily : null, display: assets.display?.family ?? null, label: assets.label?.family ?? null },
       // Where each role's font came from, and the address of its file for the page's preview.
       fontSources: Object.fromEntries(FONT_ROLES.map((r) => [r, fontSource(r, r === 'body' ? (p ? bodyFont(p) : null) : assets[r], brand)])),
-      artwork: assets.artwork ? '/api/settings/brand/artwork' : null,
       advanced: p?.advanced ?? {},
       map: p?.map ?? null,
       ...look(settings, brand, p?.advanced),
@@ -384,46 +379,6 @@ export function brandRoutes(deps: Deps): Hono<AppEnv> {
     return c.json(await view());
   });
 
-  // Brand artwork for the decoration: a PNG, JPEG or WebP picture whose bytes say so. Never SVG (it can carry script) and never
-  // GIF; the engine checks the bytes again when it embeds the picture as a data: URI.
-  app.post('/artwork', async (c) => {
-    const actor = c.get('user');
-    const { file } = await readFile(c);
-    if (file.size > MAX_ARTWORK_BYTES) throw new HttpError(413, 'The artwork is larger than 4 MB');
-    const bytes = Buffer.from(await file.arrayBuffer());
-    const kind = sniffImage(bytes);
-    if (!kind || !['image/png', 'image/jpeg', 'image/webp'].includes(kind.type)) throw new HttpError(415, 'The artwork must be a PNG, JPEG or WebP picture');
-    const p = await ensureProfile(actor.id);
-    const assets = assetsOf(p.assets);
-    const key = privateKey('brand', `artwork.${kind.ext}`);
-    await deps.storage.putObject(key, bytes, kind.type);
-    await saveAssets({ ...assets, artwork: { key, type: kind.type as 'image/png' | 'image/jpeg' | 'image/webp' } }, actor.id);
-    if (assets.artwork) await deps.storage.deleteObject(assets.artwork.key).catch(() => undefined);
-    await audit(deps, actor, 'brand.artwork.upload', 'brand', 'brand', { type: kind.type, bytes: bytes.length });
-    return c.json(await view());
-  });
-
-  app.get('/artwork', async (c) => {
-    const a = assetsOf((await profile())?.assets).artwork;
-    if (!a) throw notFound();
-    const body = await deps.storage.getObject(a.key);
-    return c.body(new Uint8Array(body), 200, { 'content-type': a.type, 'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff' });
-  });
-
-  app.delete('/artwork', async (c) => {
-    const actor = c.get('user');
-    const p = await profile();
-    const assets = assetsOf(p?.assets);
-    if (p && assets.artwork) {
-      const next = { ...assets };
-      delete next.artwork;
-      await saveAssets(next, actor.id);
-      await deps.storage.deleteObject(assets.artwork.key).catch(() => undefined);
-      await audit(deps, actor, 'brand.artwork.remove', 'brand', 'brand', {});
-    }
-    return c.json(await view());
-  });
-
   // A brand pack moved in one step: brand.json (checked by the engine), the full logo and the mark (PNG), and map.json if the
   // pack has one. The pack's own values become the settings and the Advanced fragment; nothing in the pack is run.
   app.post('/import', async (c) => {
@@ -471,8 +426,6 @@ export function brandRoutes(deps: Deps): Hono<AppEnv> {
       const f = (brand as { font?: Record<string, unknown> }).font?.[k];
       if (typeof f === 'string' && f !== family && f !== packFont.mono && f !== baseFont.family && f !== baseFont.mono) notes.push(`The pack's ${k === 'display' ? 'headline' : 'label'} font "${f}" is not built in. Upload its .woff2 under Type to use it.`);
     }
-    const packStyle = (brand as { style?: { decoration?: { kind?: unknown } } }).style;
-    if (packStyle?.decoration?.kind === 'artwork') notes.push('The pack uses brand artwork. Upload the picture under Surfaces and decoration to show it.');
     if (family && fontBytes) delete packFont.family;
     const settings = { ...split.settings, logo: { wordmarkFrom: Math.min(split.settings.logo.wordmarkFrom, fullSize.width - 1), markGap: split.settings.logo.markGap } };
     const candidate = brandFromProfile({ settings, advanced: split.advanced as Prisma.JsonValue, logoFullWidth: fullSize.width, logoFullHeight: fullSize.height, fontFamily: fontBytes ? family : null }, settings);

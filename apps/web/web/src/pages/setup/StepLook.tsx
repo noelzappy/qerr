@@ -23,7 +23,7 @@ export function StepLook({ status, mark, next }: StepProps) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const d = data.data;
-  useEffect(() => { if (d && chosen === null) setChosen(initialLook(d.activeRef ?? status.steps.look.activeRef, d.shipped)); }, [d, chosen, status.steps.look.activeRef]);
+  useEffect(() => { if (d && chosen === null) setChosen(initialLook(d.activeRef, d.shipped)); }, [d, chosen, status.steps.look.activeRef]);
   const samples = useLookSamples(chosen ? { ref: chosen } : null);
 
   if (data.error) return <ErrorBlock message={data.error} onRetry={() => void data.reload()} />;
@@ -77,7 +77,6 @@ export function StepLook({ status, mark, next }: StepProps) {
               <span className="flex items-center gap-2 text-[13.5px] font-medium">
                 {l.name}
                 {l.ref === d.activeRef && <span className="text-[12px] font-normal text-muted-foreground">in use</span>}
-                {!d.activeRef && l.ref === DEFAULT_LOOK && <span className="text-[12px] font-normal text-muted-foreground">recommended</span>}
               </span>
               <span className="line-clamp-1 text-[12.5px] text-muted-foreground" title={l.description}>{l.description}</span>
             </label>

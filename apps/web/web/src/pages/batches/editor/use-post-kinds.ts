@@ -1,8 +1,8 @@
-// What the server says about the `post` design: the brand's look or design direction (null when it has none), each kind's fields and
-// looks, and the limits. When a look is active (GET /api/looks/brief) its kinds, variants and budgets win: a kind without an
-// enabled design is not offered. One request is shared by every editor on the page and kept for a short while, so a look chosen in
-// Settings is seen soon (resetPostKindsCache makes it immediate). When the requests fail the editor behaves as for a brand with no
-// direction.
+// What the server says about the `post` design: the look the brand draws with (null only when it could not be read), each kind's
+// fields and looks, and the limits. The active look's brief (GET /api/looks/brief) wins: its kinds, variants and budgets; a kind
+// without an enabled design is not offered. One request is shared by every editor on the page and kept for a short while, so a look
+// chosen in Settings is seen soon (resetPostKindsCache makes it immediate). When the requests fail the editor says the look could not
+// be read.
 import { useEffect, useState } from 'react';
 import { api } from '../../../api';
 import { loadActiveBrief } from '@/hooks/use-active-look';
@@ -28,7 +28,7 @@ function load(): Promise<PostKinds> {
   return promise;
 }
 
-// `loading` is true until the first answer; `direction` is then the brand's look or direction, or null.
+// `loading` is true until the first answer; `direction` is then the brand's look, or null when it could not be read.
 export function usePostKinds(): PostKinds & { loading: boolean } {
   const [data, setData] = useState<PostKinds | null>(null);
   useEffect(() => {

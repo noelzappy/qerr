@@ -16,7 +16,7 @@ function status(over: { brandSaved?: boolean; done?: Partial<Record<keyof SetupS
     steps: {
       brand: { done: done.brand ?? over.brandSaved ?? false },
       logo: { done: done.logo ?? false },
-      look: { done: done.look ?? false, activeRef: null },
+      look: { done: done.look ?? false, activeRef: 'shipped:clean' },
       channels: { done: done.channels ?? false, accounts: 0, routes: 0 },
       ai: { done: done.ai ?? false, missing: done.ai ? null : 'provider', providers: 0 },
       batch: { done: done.batch ?? false },

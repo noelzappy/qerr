@@ -3,8 +3,8 @@
 //
 //   GET /  -> { direction, kinds: [{ kind, fields, required, variants: [{ variant, name, describe }] }], limits }
 //
-// `direction` is style.direction of the brand in force (an engine direction or the id of the brand's active look; null when it has none); `variants` are its layouts for each kind (none
-// without a direction). `fields` lists every field some direction draws for the kind, whatever the brand's direction.
+// `direction` is the id of the look the brand in force draws with (its active look; the shipped Clean look when its brand file names
+// none), or an engine code direction it names; null only when the brand file cannot be read. `variants` are its layouts for each kind. `fields` lists every field some direction draws for the kind, whatever the brand's direction.
 // `limits` are the engine's own: characters per field, and the list.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -47,10 +47,13 @@ function brandInForce(): Record<string, unknown> | null {
     return null;
   }
 }
-// style.direction of the brand in force: an engine direction, or the id of a look written as data (the brand's active look); else null.
+// What the brand in force draws with: the id of its look (lookOfBrand: the one style.direction names, or the shipped Clean look when it
+// names none), or an engine code direction; else null.
 function directionOf(brand: Record<string, unknown> | null): string | null {
+  const look = directions.lookOfBrand(brand);
+  if (look) return String(look.id);
   const d = (brand?.style as { direction?: unknown } | undefined)?.direction;
-  return typeof d === 'string' && (DIRECTIONS.includes(d) || directions.lookOfBrand(brand)) ? d : null;
+  return typeof d === 'string' && DIRECTIONS.includes(d) ? d : null;
 }
 
 export function postKindsRoutes(deps: Deps): Hono<AppEnv> {

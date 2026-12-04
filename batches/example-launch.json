@@ -13,12 +13,12 @@
         "01-what-is-acme-feed.jpg"
       ],
       "design": {
-        "template": "object",
+        "template": "post",
+        "kind": "photo",
+        "variant": 1,
         "headline": "Save together, *see every step.*",
         "sub": "Group savings, goals and records in one place.",
-        "image": "design/assets/demo/object-jar.jpg",
-        "ground": "photo",
-        "align": "center"
+        "image": "design/assets/demo/object-jar.jpg"
       },
       "networks": {
         "instagram": {
@@ -38,12 +38,12 @@
         "02-the-numbers-feed.jpg"
       ],
       "design": {
-        "template": "number",
+        "template": "post",
+        "kind": "figure",
+        "variant": 0,
         "big": "1,200+",
-        "line": "savings groups on Acme Savings",
-        "stats": [
-          "9,400+|members saving weekly"
-        ]
+        "unit": "savings groups",
+        "sub": "9,400+ members saving weekly on Acme Savings."
       },
       "networks": {
         "instagram": {
@@ -80,8 +80,10 @@
         "04-goals-feed.jpg"
       ],
       "design": {
-        "template": "text",
-        "series": "explainers",
+        "template": "post",
+        "kind": "statement",
+        "variant": 0,
+        "label": "Group goals",
         "headline": "One goal, *everyone can see it.*",
         "sub": "Set a target for the year and watch the group get there."
       },
@@ -103,11 +105,12 @@
         "05-approvals-feed.jpg"
       ],
       "design": {
-        "template": "myth-fact",
-        "series": "myth-vs-fact",
-        "myth": "One person can pay out the pot.",
-        "factLead": "Every payout needs *a second person.*",
-        "fact": "A payout is recorded as paid only after a second member approves it."
+        "template": "post",
+        "kind": "statement",
+        "variant": 1,
+        "label": "Myth vs fact",
+        "headline": "Every payout needs *a second person.*",
+        "sub": "Myth: one person can pay out the pot. Fact: a payout is recorded only after a second member approves it."
       },
       "networks": {
         "instagram": {
@@ -127,12 +130,12 @@
         "06-on-record-feed.jpg"
       ],
       "design": {
-        "template": "screen",
-        "series": "on-record",
-        "device": "desktop",
-        "headline": "A deposit, recorded *the day it is made.*",
-        "image": "design/assets/demo/screen-desk.png",
-        "title": "Acme Savings"
+        "template": "post",
+        "kind": "statement",
+        "variant": 0,
+        "label": "On record",
+        "headline": "A deposit is recorded *the same day.*",
+        "sub": "The treasurer enters each deposit, and every member sees the group’s record."
       },
       "networks": {
         "instagram": {
@@ -152,9 +155,12 @@
         "07-statements-feed.jpg"
       ],
       "design": {
-        "template": "closing",
+        "template": "post",
+        "kind": "statement",
+        "variant": 0,
+        "label": "Acme Savings",
         "headline": "Save together, *see every step.*",
-        "map": true
+        "sub": "A short statement for every member, every month."
       },
       "networks": {
         "instagram": {

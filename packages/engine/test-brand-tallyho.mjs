@@ -25,6 +25,16 @@ test('the Tallyho pack loads as a complete brand, with its logos and fonts', () 
   assert.deepEqual(brand.darkGrounds.sort(), ['dark', 'deep']);
 });
 
+test('the Tallyho pack is drawn with its copy of the shipped loud look', () => {
+  const raw = JSON.parse(fs.readFileSync(file, 'utf8'));
+  assert.equal(raw.style.direction, 'loud');
+  assert.equal(raw.looks.length, 1);
+  const { origin, ...own } = raw.looks[0];
+  assert.equal(origin, 'copy:shipped:loud');
+  const { origin: _o, ...shipped } = structuredClone(shippedLooks().loud);
+  assert.deepEqual(own, shipped, 'the pack carries the shipped look unchanged');
+});
+
 test('the Tallyho spelling rules catch the wrong forms and leave the brand name and its web address alone', () => {
   const brand = loadBrand({ file });
   const wrong = (t) => lintText([{ field: 'sub', text: t }], 'feed', brand).some((w) => /should be written/.test(w));

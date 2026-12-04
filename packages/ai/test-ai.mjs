@@ -420,16 +420,19 @@ const NOW = () => new Date('2026-11-20T10:00:00Z');
 const PRICES = { 'claude-sonnet-5-5': { inputPerMTok: 3, outputPerMTok: 15 } };
 const good = (over = {}) => ({
   id: '01-numbers', date: '2026-12-02', title: 'The numbers', caption: 'Trusted with real money, every day.\n\nOver € 14.8 million processed through Acme Savings. 3,900+ members saving daily.\n\n#AcmeSavings #Savings #the region',
-  design: { template: 'number', series: 'the-numbers', big: '*€* 14.8M+', line: 'processed through Acme Savings', stats: ['3,900+|members saving daily'], image: 'vault:ph-1', ground: 'photo', focal: '50% 44%' },
+  design: { template: 'post', kind: 'figure', variant: 1, label: 'Money on record', big: '€14.8M+', unit: 'processed', sub: '3,900+ members save daily through Acme Savings.', image: 'vault:ph-1', focal: '50% 44%' },
   imageReason: 'A busy street market, matching the message that real money moves every day.',
   sources: ['fig-1', 'fig-2'], ...over,
 });
+// Other designs of the Clean look (the demo pack's look): a statement without a picture, and a photo post.
+const stmt = (over = {}) => ({ template: 'post', kind: 'statement', variant: 0, label: 'Our records', headline: 'Every euro, *on record*', sub: 'Members see the group’s record on their phone.', ...over });
+const photoOf = (image, over = {}) => ({ template: 'post', kind: 'photo', variant: 0, label: 'Market day', headline: 'Money moves *every day*', sub: 'Groups save at the market with Acme Savings.', image: `vault:${image}`, ...over });
 const draftWith = (posts, extra = {}) => {
   const f = fakeFetch(anthropicOk({ plan: 'Numbers first.', posts }), anthropicOk({ posts: [] }));
   const ai = createAI({ providers: [anthropic], fetch: f, now: NOW, prices: PRICES, sleep: noSleep, ...extra });
   return { f, ai };
 };
-const req = (over = {}) => ({ vault: VAULT, period: '2026-12', count: 1, channels: ['instagram', 'linkedin', 'facebook', 'x'], series: ['the-numbers', 'on-record', 'myth-vs-fact'], ...over });
+const req = (over = {}) => ({ vault: VAULT, period: '2026-12', count: 1, channels: ['instagram', 'linkedin', 'facebook', 'x'], ...over });
 
 test('draftBatch: a good post passes, the vault photo is resolved by id, the batch is valid for the engine', async () => {
   const { f, ai } = draftWith([good()]);
@@ -441,9 +444,8 @@ test('draftBatch: a good post passes, the vault photo is resolved by id, the bat
   assert.deepEqual(p.warnings, []);
   assert.deepEqual(batch.defaultNetworks, ['instagram', 'linkedin', 'facebook', 'x']);
   assert.deepEqual(validateBatch(batch, { fallbackName: 'x' }).errors, []);
-  assert.equal(notes.promptVersion, 'draft-21');
+  assert.equal(notes.promptVersion, 'draft-23');
   assert.equal(notes.model, 'claude-sonnet-5-5');
-  assert.equal(notes.seriesMix['the-numbers'], 1);
   assert.equal(notes.usage.costUsd > 0, true);
   // the model got data, not a path: the vault block names ids and the system prompt is the versioned file
   const sent = f.calls[0].body;
@@ -487,7 +489,7 @@ test('draftBatch: reports progress through onProgress, and a callback that throw
 });
 
 test('draftBatch: a number that is not in the cited sources rejects the post', async () => {
-  const bad = good({ id: '02-invented', caption: 'Over € 20 million processed.\n\n#AcmeSavings', design: { template: 'closing', headline: '€ 20 million, *on record.*' } });
+  const bad = good({ id: '02-invented', caption: 'Over € 20 million processed.\n\n#AcmeSavings', design: stmt({ headline: '€ 20 million, *on record*' }) });
   const { ai } = draftWith([bad, good()]);
   const { batch, notes } = await ai.draftBatch(req({ count: 2 }));
   assert.deepEqual(batch.posts.map((p) => p.id), ['01-numbers']);
@@ -496,7 +498,7 @@ test('draftBatch: a number that is not in the cited sources rejects the post', a
 });
 
 test('draftBatch: a number in image text is checked too, and a source from another item does not count', async () => {
-  const bad = good({ design: { template: 'number', series: 'the-numbers', big: '*€* 99M+', line: 'processed' }, sources: ['fig-2'] });
+  const bad = good({ design: { ...good().design, big: '€99M+' }, sources: ['fig-2'] });
   const { ai } = draftWith([bad]);
   await assert.rejects(ai.draftBatch(req()), (e) => e.code === 'no_valid_posts' && /image text \(big\)/.test(JSON.stringify(e.notes.rejected)));
 });
@@ -505,9 +507,9 @@ test('draftBatch: unknown template, unknown source, vault path that is not a pho
   const posts = [
     good({ id: 'a', design: { template: 'billboard', headline: 'x' } }),
     good({ id: 'b', sources: ['nope'] }),
-    good({ id: 'c', design: { template: 'object', headline: 'No *photo*', image: 'vault:fig-1' } }),
-    good({ id: 'd', design: { template: 'object', headline: 'Raw path', image: '/etc/passwd.jpg' } }),
-    good({ id: 'e', design: { template: 'object', headline: 'Web', image: 'https://evil.example/x.jpg' } }),
+    good({ id: 'c', design: photoOf('fig-1') }),
+    good({ id: 'd', design: { ...photoOf('x'), image: '/etc/passwd.jpg' } }),
+    good({ id: 'e', design: { ...photoOf('x'), image: 'https://evil.example/x.jpg' } }),
     good({ id: 'f', design: { template: 'pagecover', kind: 'profile' } }),
   ];
   const { ai } = draftWith(posts);
@@ -517,48 +519,22 @@ test('draftBatch: unknown template, unknown source, vault path that is not a pho
   });
 });
 
-test('draftBatch: retired editorial templates are rejected with a reason that names the allowed ones', async () => {
+test('draftBatch: a template other than post, or a carousel page of one, is rejected with a reason that names it and the look\'s kinds', async () => {
   const posts = [
     good({ id: 'a', design: { template: 'text', headline: 'Plain statement' } }),
-    good({ id: 'b', design: { template: 'carousel', series: 'the-numbers', pages: [{ template: 'object', headline: 'Cover', image: 'vault:ph-1' }, { template: 'ledger', headline: 'Table', columns: [{ label: 'Day' }, { label: 'Paid' }], rows: [['1', '€ 14.8']] }] } }),
+    good({ id: 'b', design: { template: 'carousel', pages: [photoOf('ph-1'), { template: 'ledger', headline: 'Table', columns: [{ label: 'Day' }, { label: 'Paid' }], rows: [['1', '€ 14.8']] }] } }),
   ];
   const { ai } = draftWith(posts);
   await assert.rejects(ai.draftBatch(req({ count: 2 })), (e) => {
     const all = e.notes.rejected.flatMap((r) => r.reasons).join('\n');
-    return /template "text" is not allowed; use object, number, product, myth-fact or closing/.test(all) && /carousel page 2 uses template "ledger"/.test(all);
+    return /template "text" is not allowed: every post is drawn by the "clean" look, so it is designed with template "post" and a kind \(statement, figure, list, quote, photo, event, offer\)/.test(all) && /carousel page 2 uses template "ledger", which is not allowed/.test(all);
   });
-});
-
-test('draftBatch: a product image must be a screen item and an object image a photo item', async () => {
-  const posts = [
-    good({ id: 'a', design: { template: 'product', headline: 'On the phone', image: 'vault:ph-1' } }),
-    good({ id: 'b', design: { template: 'object', headline: 'On the table', image: 'vault:scr-1' } }),
-  ];
-  const { ai } = draftWith(posts);
-  const vault = [...VAULT, { id: 'scr-1', kind: 'screen', title: 'Passbook screen', body: 'The passbook on a phone.', status: 'confirmed', file: 'design/assets/screens/passbook.png' }];
-  await assert.rejects(ai.draftBatch(req({ count: 2, vault })), (e) => {
-    const all = e.notes.rejected.flatMap((r) => r.reasons).join('\n');
-    return /product needs a vault item of kind screen as its image, but ph-1 is a photo/.test(all) && /object needs a vault item of kind photo as its image, but scr-1 is a screen/.test(all);
-  });
-});
-
-test('draftBatch: an object photo on a photo ground is accepted', async () => {
-  const { ai } = draftWith([good({ design: { template: 'object', series: 'the-numbers', headline: 'A record *every day*', image: 'vault:ph-1', ground: 'photo' } })]);
-  const { batch } = await ai.draftBatch(req());
-  assert.equal(batch.posts[0].design.ground, 'photo');
-  assert.deepEqual(batch.posts[0].photoIds, ['ph-1']);
-});
-
-test('draftBatch: a full-bleed photo post never draws the decorative lines, even when the model asks for them', async () => {
-  const { ai } = draftWith([good({ design: { template: 'photo', series: 'the-numbers', headline: 'A record *every day*', image: 'vault:ph-1', lines: true } })]);
-  const { batch } = await ai.draftBatch(req());
-  assert.equal(batch.posts[0].design.lines, false);
 });
 
 test('draftBatch: X caption over 280 is trimmed to whole sentences and reported; hopeless ones are flagged', async () => {
   const long = 'First sentence is about € 14.8 million processed. '.repeat(1) + 'More words about the work every day. '.repeat(10) + '#AcmeSavings';
   const hopeless = 'x'.repeat(300);
-  const { ai } = draftWith([good({ caption: long }), good({ id: '02-b', date: '2026-12-03', caption: `${hopeless} 14.8 million`, design: { template: 'number', series: 'the-numbers', big: '*€* 14.8M+', line: 'processed through Acme Savings', stats: ['3,900+|members saving daily'], image: 'vault:ph-3', ground: 'photo', focal: '50% 44%' } })]);
+  const { ai } = draftWith([good({ caption: long }), good({ id: '02-b', date: '2026-12-03', caption: `${hopeless} 14.8 million`, design: photoOf('ph-3') })]);
   const { batch, notes } = await ai.draftBatch(req({ count: 2 }));
   const [a, b] = batch.posts;
   assert.ok([...a.networks.x.caption].length <= 280);
@@ -576,7 +552,7 @@ test('draftBatch: an explicit X caption is kept; networks the batch does not tar
 test('draftBatch: brand lint repairs spelling and emoji, warns about Title Case and US spelling', async () => {
   const p = good({
     caption: 'Acme savings keeps the color of every euro. Over € 14.8 million processed. #AcmeSavings',
-    design: { template: 'object', headline: 'Every Euro On Record Today', sub: 'ACME SAVINGS keeps the record 🙂', image: 'vault:ph-3', series: 'the-numbers' },
+    design: photoOf('ph-3', { headline: 'Every Euro On Record Today', sub: 'ACME SAVINGS keeps the record 🙂' }),
   });
   const { ai } = draftWith([p]);
   const { batch, notes } = await ai.draftBatch(req());
@@ -603,7 +579,7 @@ test('draftBatch: unconfirmed, out-of-date and rights-unsettled items are never 
 });
 
 test('draftBatch: a post that cites an unconfirmed or out-of-date item is rejected with the reason, not warned about', async () => {
-  const p = good({ id: '03-notice', caption: 'A regulator notice mentions 12 new rules, and groups numbered 250 in 2024.\n\n#AcmeSavings', design: { template: 'closing', headline: 'Twelve new rules' }, sources: ['unc-1', 'old-1'] });
+  const p = good({ id: '03-notice', caption: 'A regulator notice mentions 12 new rules, and groups numbered 250 in 2024.\n\n#AcmeSavings', design: stmt({ headline: 'Twelve *new rules*' }), sources: ['unc-1', 'old-1'] });
   const { ai } = draftWith([p]);
   await assert.rejects(ai.draftBatch(req()), (e) => e.code === 'no_valid_posts'
     && /source unc-1 \("A notice"\) is not confirmed by a person, so a post may not cite it/.test(allReasons(e))
@@ -612,7 +588,7 @@ test('draftBatch: a post that cites an unconfirmed or out-of-date item is reject
 
 test('draftBatch: a picture that is unconfirmed, has rights to settle, or has no file is rejected', async () => {
   const vault = [...VAULT, { id: 'ph-unc', kind: 'photo', title: 'Draft photo', body: 'A stall.', status: 'unconfirmed', file: 'design/assets/photos/unc.jpg' }];
-  const post = (image) => good({ design: { template: 'object', headline: 'Every euro, *on record*', image, series: 'the-numbers' } });
+  const post = (image) => good({ design: { ...photoOf('x'), image } });
   for (const [id, why] of [['ph-unc', /picture ph-unc is not confirmed by a person/], ['ph-2', /picture ph-2 has its rights or consent still to be confirmed/]]) {
     const { ai } = draftWith([post(`vault:${id}`)]);
     await assert.rejects(ai.draftBatch(req({ vault })), (e) => e.code === 'no_valid_posts' && why.test(allReasons(e)));
@@ -628,13 +604,13 @@ test('draftBatch: when nothing in the vault is usable, no call is made', async (
 
 test('draftBatch: an app-supplied stale flag decides, in both directions', async () => {
   const vault = [{ ...VAULT[0], stale: true }, { ...VAULT[1], recordedAt: '2020-01-01', stale: false }, VAULT[5]];
-  const { f, ai } = draftWith([good({ caption: '3,900+ members save daily with Acme Savings.\n\n#AcmeSavings', design: { template: 'closing', headline: 'Members *saving daily*' }, sources: ['fig-2'] })]);
+  const { f, ai } = draftWith([good({ caption: '3,900+ members save daily with Acme Savings.\n\n#AcmeSavings', design: stmt({ headline: 'Members *saving daily*' }), sources: ['fig-2'] })]);
   await ai.draftBatch(req({ vault }));
   assert.deepEqual(offeredIds(f).sort(), ['fig-2', 'ph-1']);
 });
 
 test('draftBatch: invented quotations are rejected, quotes from the vault pass', async () => {
-  const quote = (text) => good({ sources: ['fig-1', 'fact-1'], caption: `"${text}" € 14.8 million\n\n#AcmeSavings`, design: { template: 'closing', headline: 'A line' } });
+  const quote = (text) => good({ sources: ['fig-1', 'fact-1'], caption: `"${text}" € 14.8 million\n\n#AcmeSavings`, design: stmt() });
   const { ai } = draftWith([quote('We trust Acme Savings with all our savings every week'), quote('Agents record each deposit on their phone')]);
   const r = await ai.draftBatch(req({ count: 2 }));
   assert.equal(r.batch.posts.length, 1);
@@ -642,7 +618,7 @@ test('draftBatch: invented quotations are rejected, quotes from the vault pass',
 });
 
 test('draftBatch: dates outside the period and bad ids are handled; duplicate ids are renamed', async () => {
-  const { ai } = draftWith([good({ date: '2027-01-05' }), good({ id: 'Bad Id!' }), good({ id: 'Bad Id!', date: '2026-12-09', design: { template: 'number', series: 'the-numbers', big: '*€* 14.8M+', line: 'processed through Acme Savings', stats: ['3,900+|members saving daily'], image: 'vault:ph-3', ground: 'photo', focal: '50% 44%' } })]);
+  const { ai } = draftWith([good({ date: '2027-01-05' }), good({ id: 'Bad Id!' }), good({ id: 'Bad Id!', date: '2026-12-09', design: photoOf('ph-3') })]);
   const { batch, notes } = await ai.draftBatch(req({ count: 3 }));
   assert.deepEqual(batch.posts.map((p) => p.id), ['Bad-Id', 'Bad-Id-2']);
   assert.match(JSON.stringify(notes.rejected), /outside the period/);
@@ -661,7 +637,8 @@ test('draftBatch: rejected posts trigger one replacement call that goes through 
 });
 
 test('draftBatch: a month is drafted a few posts per call, and a cut-off answer is retried at half the size instead of failing', async () => {
-  const mk = (i) => good({ id: `p${i}`, date: `2026-12-${String(i + 1).padStart(2, '0')}`, design: { ...good().design, image: `vault:ph-${i + 2}` } });
+  const designs = [(im) => ({ ...good().design, image: im }), (im) => ({ ...photoOf('x'), image: im }), () => stmt(), (im) => ({ ...photoOf('x', { variant: 1 }), image: im }), () => ({ ...good().design, variant: 0, image: undefined }), () => ({ template: 'post', kind: 'list', label: 'How it works', headline: 'Every deposit, *on record*', items: ['The treasurer enters it', 'Every member sees it'] })];
+  const mk = (i) => good({ id: `p${i}`, date: `2026-12-${String(i + 1).padStart(2, '0')}`, design: JSON.parse(JSON.stringify(designs[i - 1](`vault:ph-${i + 2}`))) });
   const cutOff = () => res(200, { content: [{ type: 'text', text: '{"posts": [' }], usage: { input_tokens: 1000, output_tokens: 12000 }, stop_reason: 'max_tokens' });
   const f = fakeFetch(cutOff(), anthropicOk({ plan: 'Spread out.', posts: [mk(1), mk(2)] }), anthropicOk({ posts: [mk(3), mk(4)] }), anthropicOk({ posts: [mk(5), mk(6)] }));
   const ai = createAI({ providers: [anthropic], fetch: f, now: NOW, prices: PRICES, sleep: noSleep });
@@ -675,30 +652,26 @@ test('draftBatch: a month is drafted a few posts per call, and a cut-off answer 
   assert.equal(notes.plan, 'Spread out.');
 });
 
-const obj = (image, over = {}) => ({ template: 'object', series: 'the-numbers', headline: 'A record *every day*', image: `vault:${image}`, ground: 'photo', ...over });
 
-test('draftBatch: every framed screen is offered to the model even when many newer photos exist', async () => {
-  const photos = Array.from({ length: 30 }, (_, i) => ({ id: `new-${i}`, kind: 'photo', title: `Render ${i}`, body: '3D shape.', status: 'confirmed', file: `design/assets/photos/new-${i}.jpg`, recordedAt: '2026-11-18' }));
-  const screens = Array.from({ length: 5 }, (_, i) => ({ id: `scr-${i}`, kind: 'screen', title: `Screen ${i}`, body: 'x'.repeat(500), status: 'confirmed', file: `design/assets/screens/s-${i}.png`, recordedAt: '2026-01-01' }));
+test('draftBatch: every usable photo is offered in a compact form; screens only to a look that draws a device', async () => {
+  const photos = Array.from({ length: 30 }, (_, i) => ({ id: `new-${i}`, kind: 'photo', title: `Render ${i}`, body: 'x'.repeat(500), status: 'confirmed', file: `design/assets/photos/new-${i}.jpg`, recordedAt: '2026-11-18' }));
+  const screens = Array.from({ length: 5 }, (_, i) => ({ id: `scr-${i}`, kind: 'screen', title: `Screen ${i}`, body: 'A screen.', status: 'confirmed', file: `design/assets/screens/s-${i}.png`, recordedAt: '2026-01-01' }));
   const { f, ai } = draftWith([good()]);
   await ai.draftBatch(req({ vault: [...VAULT, ...photos, ...screens] }));
   const sent = f.calls[0].body.messages[0].content;
-  for (const s of screens) assert.match(sent, new RegExp(`"id":"${s.id}"`));
   for (const p of photos) assert.match(sent, new RegExp(`"id":"${p.id}"`));
+  // the Clean look draws no device, so no screen is offered
+  for (const s of screens) assert.doesNotMatch(sent, new RegExp(`"id":"${s.id}"`));
   // pictures are compact: the description is cut
   assert.doesNotMatch(sent, /x{300}/);
-  assert.ok(sent.indexOf('"id":"scr-0"') < sent.indexOf('"id":"new-0"'), 'screens come before photos');
 });
 
-test('draftBatch: at most 150 pictures are offered, screens first', async () => {
+test('draftBatch: at most 150 pictures are offered', async () => {
   const photos = Array.from({ length: 170 }, (_, i) => ({ id: `bulk-${i}`, kind: 'photo', title: 'P', body: 'b', status: 'confirmed', file: `design/assets/photos/bulk-${i}.jpg` }));
-  const screens = [{ id: 'scr-a', kind: 'screen', title: 'S', body: 'b', status: 'confirmed', file: 'design/assets/screens/a.png' }];
   const { f, ai } = draftWith([good()]);
-  await ai.draftBatch(req({ vault: [...VAULT, ...photos, ...screens] }));
+  await ai.draftBatch(req({ vault: [...VAULT, ...photos] }));
   const sent = JSON.parse(f.calls[0].body.messages[0].content.split('\n\n').slice(1).join('\n\n'));
-  const pics = sent.vault.filter((i) => ['photo', 'screen'].includes(i.kind));
-  assert.equal(pics.length, 150);
-  assert.equal(pics[0].id, 'scr-a');
+  assert.equal(sent.vault.filter((i) => i.kind === 'photo').length, 150);
 });
 
 test('draftBatch: a picture already used by an accepted post is rejected for a later one, and the next call names the used pictures', async () => {
@@ -711,10 +684,11 @@ test('draftBatch: a picture already used by an accepted post is rejected for a l
 });
 
 test('draftBatch: a carousel may not repeat a picture on two pages, or reuse one from another post', async () => {
-  const page = (image, headline) => ({ template: 'object', headline, image: `vault:${image}`, ground: 'photo' });
-  const dup = good({ id: 'c1', design: { template: 'carousel', series: 'the-numbers', pages: [page('ph-3', 'One'), page('ph-3', 'Two')] } });
-  const ok = good({ id: 'c2', design: { template: 'carousel', series: 'the-numbers', pages: [page('ph-4', 'One'), page('ph-5', 'Two')] } });
-  const reuse = good({ id: 'c3', design: { template: 'carousel', series: 'the-numbers', pages: [page('ph-5', 'One'), page('ph-6', 'Two')] } });
+  const page = (image, headline) => photoOf(image, { label: undefined, headline });
+  const three = (a, b) => [page(a, 'Money moves *every day*'), page(b, 'Every deposit, *on record*'), stmt({ label: undefined, headline: 'Save together, *see every step*', sub: 'See how it works on Acme Savings.' })];
+  const dup = good({ id: 'c1', design: { template: 'carousel', pages: three('ph-3', 'ph-3') } });
+  const ok = good({ id: 'c2', date: '2026-12-03', design: { template: 'carousel', pages: three('ph-4', 'ph-5') } });
+  const reuse = good({ id: 'c3', date: '2026-12-04', design: { template: 'carousel', pages: three('ph-5', 'ph-6') } });
   const { ai } = draftWith([dup, ok, reuse]);
   const { batch, notes } = await ai.draftBatch(req({ count: 3 }));
   assert.deepEqual(batch.posts.map((p) => p.id), ['c2']);
@@ -729,7 +703,7 @@ test('draftBatch: a picture that shows or mentions foreign money is rejected', a
     { id: 'jpy', kind: 'photo', title: 'Coins', body: 'Yen coins in a hand.', status: 'confirmed', file: 'design/assets/photos/jpy.jpg' },
     { id: 'gbp', kind: 'photo', title: 'Savings', body: 'A jar.', status: 'confirmed', file: 'design/assets/photos/gbp.jpg', tags: ['£', 'jar'] },
     { id: 'euro', kind: 'photo', title: 'Euro coins', body: '€ and cent coins.', status: 'confirmed', file: 'design/assets/photos/euro.jpg' }];
-  const { ai } = draftWith([good({ id: 'a', design: obj('usd').template && obj('usd') }), good({ id: 'b', design: obj('jpy') }), good({ id: 'c', design: obj('gbp') }), good({ id: 'd', design: obj('euro') })]);
+  const { ai } = draftWith([good({ id: 'a', design: photoOf('usd') }), good({ id: 'b', design: photoOf('jpy') }), good({ id: 'c', design: photoOf('gbp') }), good({ id: 'd', design: photoOf('euro') })]);
   const { batch, notes } = await ai.draftBatch(req({ count: 4, vault }));
   assert.deepEqual(batch.posts.map((p) => p.id), ['d']);
   const why = JSON.stringify(notes.rejected);
@@ -740,27 +714,16 @@ test('draftBatch: a picture that shows or mentions foreign money is rejected', a
 test('draftBatch: a post with a picture needs imageReason; it is reported per post and kept off the post itself', async () => {
   const { ai } = draftWith([good({ imageReason: undefined })]);
   await assert.rejects(ai.draftBatch(req()), (e) => e.code === 'no_valid_posts' && /imageReason is missing/.test(JSON.stringify(e.notes.rejected)));
-  const { ai: ai2 } = draftWith([good(), good({ id: '02-quote', date: '2026-12-04', design: { template: 'closing', series: 'the-numbers' }, imageReason: undefined, sources: ['fact-1'], caption: 'Agents record each deposit on their phone.\n\n#AcmeSavings #Savings #the region' })]);
+  const { ai: ai2 } = draftWith([good(), good({ id: '02-quote', date: '2026-12-04', design: stmt({ label: 'Our agents', headline: 'Agents record *every deposit*', sub: 'On their phone, as it happens.' }), imageReason: undefined, sources: ['fact-1'], caption: 'Agents record each deposit on their phone.\n\n#AcmeSavings #Savings #the region' })]);
   const { batch, notes } = await ai2.draftBatch(req({ count: 2 }));
   assert.equal(batch.posts.length, 2);
   assert.deepEqual(notes.imageReasons, [{ postId: '01-numbers', reason: 'A busy street market, matching the message that real money moves every day.' }]);
   assert.equal('imageReason' in batch.posts[0], false);
 });
 
-test('draftBatch: object and number posts with a picture get ground "photo", and the repair is reported', async () => {
-  const num = good({ id: 'n1', design: { ...good().design, ground: 'mint' } });
-  const object = good({ id: 'o1', date: '2026-12-03', design: obj('ph-3', { ground: 'gold-pale' }) });
-  const bare = good({ id: 'o2', date: '2026-12-04', design: (({ ground, ...d }) => d)(obj('ph-4')) });
-  const { ai } = draftWith([num, object, bare]);
-  const { batch, notes } = await ai.draftBatch(req({ count: 3 }));
-  assert.deepEqual(batch.posts.map((p) => p.design.ground), ['photo', 'photo', 'photo']);
-  assert.equal(notes.repaired.length, 3);
-  for (const r of notes.repaired) assert.match(r.repairs.join(), /ground set to photo so the page matches the picture's background/);
-});
-
 test('draftBatch: bad input is refused before any call', async () => {
   const { f, ai } = draftWith([good()]);
-  for (const bad of [{ count: 0 }, { count: 99 }, { period: 'December' }, { channels: ['myspace'] }, { series: ['nope'] }, { vault: [] }, { timezone: 'Mars/Base' }]) {
+  for (const bad of [{ count: 0 }, { count: 99 }, { period: 'December' }, { channels: ['myspace'] }, { vault: [] }, { timezone: 'Mars/Base' }]) {
     await assert.rejects(ai.draftBatch(req(bad)), (e) => e instanceof AIError && e.code === 'config', JSON.stringify(bad));
   }
   assert.equal(f.calls.length, 0);
@@ -775,19 +738,19 @@ test('draftBatch: untrusted vault text cannot reach the system prompt or become 
 
 // ---------- rewrite ----------
 test('rewrite: returns a revised post through the same checks, keeps the id and per-network settings', async () => {
-  const original = { id: '01-numbers', date: '2026-12-02', title: 'The numbers', caption: 'Old caption 14.8', design: { template: 'closing', headline: 'Old' }, sources: ['fig-1'], networks: { instagram: { type: 'post' } } };
-  const f = fakeFetch(anthropicOk(good({ id: 'something-else', caption: 'A shorter caption: € 14.8 million processed.\n\n#AcmeSavings', design: { template: 'closing', headline: 'Shorter, *clearer*' }, sources: ['fig-1'] })));
+  const original = { id: '01-numbers', date: '2026-12-02', title: 'The numbers', caption: 'Old caption 14.8', design: stmt({ headline: 'An *older* line' }), sources: ['fig-1'], networks: { instagram: { type: 'post' } } };
+  const f = fakeFetch(anthropicOk(good({ id: 'something-else', caption: 'A shorter caption: € 14.8 million processed.\n\n#AcmeSavings', design: stmt({ headline: 'Shorter, *clearer*' }), sources: ['fig-1'] })));
   const ai = createAI({ providers: [anthropic], fetch: f, now: NOW, prices: PRICES });
   const out = await ai.rewrite({ post: original, instruction: 'Make it shorter', vault: VAULT });
   assert.equal(out.id, '01-numbers');
   assert.equal(out.networks.instagram.type, 'post');
   assert.equal(out.networks.x, undefined);
-  assert.equal(out.notes.promptVersion, 'rewrite-7');
+  assert.equal(out.notes.promptVersion, 'rewrite-8');
   assert.deepEqual(validateBatch({ name: 't', timezone: 'UTC', defaultTime: '09:00', mediaRoot: 'media/t', posts: [out] }, { fallbackName: 't' }).errors, []);
 });
 
 test('rewrite: an invented number is sent back once, then fails', async () => {
-  const f = fakeFetch(anthropicOk(good({ caption: '€ 55 million', sources: ['fig-1'], design: { template: 'closing', headline: 'x' } })));
+  const f = fakeFetch(anthropicOk(good({ caption: '€ 55 million', sources: ['fig-1'], design: stmt() })));
   const ai = createAI({ providers: [anthropic], fetch: f, now: NOW });
   await assert.rejects(ai.rewrite({ post: good(), instruction: 'Add a bigger number', vault: VAULT }), (e) => e.code === 'invalid_output' && /not found in its sources: 55/.test(e.message));
   assert.equal(f.calls.length, 2);
@@ -795,17 +758,18 @@ test('rewrite: an invented number is sent back once, then fails', async () => {
 
 // ---------- a brand with a design direction ----------
 import { directionBrief, directionKinds } from './src/direction.mjs';
+import { lookBrief, shippedLooks } from '@qerr/engine/design/directions/index';
 import { POST_KINDS } from '@qerr/engine/design/post-spec';
 
 // A throw-away repository root with a brand pack (the demo brand plus style.direction), and the env that points at it.
-async function withDirection(direction, fn) {
+async function withDirection(direction, fn, edit = (b) => b) {
   const os = await import('node:os'), path = await import('node:path');
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'qerr-dir-'));
   const prev = process.env.BRAND_DIR;
   try {
     const brand = JSON.parse(fs.readFileSync(brandFile('brand.json'), 'utf8'));
     fs.mkdirSync(path.join(root, 'brands', 'dir'), { recursive: true });
-    fs.writeFileSync(path.join(root, 'brands', 'dir', 'brand.json'), JSON.stringify({ ...brand, ...(direction ? { style: { direction } } : {}) }));
+    fs.writeFileSync(path.join(root, 'brands', 'dir', 'brand.json'), JSON.stringify(edit({ ...brand, ...(direction ? { style: { direction } } : {}) })));
     process.env.BRAND_DIR = 'brands/dir';
     return await fn(root);
   } finally {
@@ -824,16 +788,45 @@ const draftIn = (root, ...answers) => {
 };
 const askedOf = (f, i = 0) => { const c = f.calls[i].body.messages[0].content; return JSON.parse(c.slice(c.indexOf('{'))); };
 
-test('direction brand: gets draft-21 with the direction section, the engine\'s kinds and budgets, and no layouts, screens or old templates', async () => {
+test('a brand with no look of its own drafts with the shipped Clean look\'s brief', async () => {
+  await withDirection(null, async (root) => {
+    const { f, ai } = draftIn(root, { posts: [dirPost()] }, { posts: [] });
+    const { batch } = await ai.draftBatch(req());
+    const asked = askedOf(f);
+    assert.equal(asked.design.direction, 'clean');
+    assert.equal(asked.design.template, 'post');
+    assert.deepEqual(Object.keys(asked.design.kinds).sort(), Object.keys(lookBrief(shippedLooks().clean).kinds).sort());
+    assert.deepEqual(asked.design.kinds.statement.variants.map((v) => v.name), lookBrief(shippedLooks().clean).kinds.statement.variants.map((v) => v.name));
+    assert.equal(batch.posts[0].design.template, 'post');
+  });
+});
+
+test('a brand file without the classic post types (series) drafts, and the request carries none', async () => {
+  await withDirection(null, async (root) => {
+    const { f, ai } = draftIn(root, { posts: [dirPost()] }, { posts: [] });
+    const { series: _s, ...rest } = req();
+    const { batch, notes } = await ai.draftBatch(rest);
+    assert.equal(batch.posts.length, 1);
+    assert.equal('series' in askedOf(f), false);
+    assert.equal('seriesMix' in notes, false);
+  }, ({ series: _s, ...b }) => b);
+});
+
+test('postcheck: a design that is not a post is rejected with a reason that names the template', async () => {
+  await withDirection(null, async (root) => {
+    const { ai } = draftIn(root, { posts: [dirPost({}, { template: 'number', big: '14.8M' })] }, { posts: [] });
+    await assert.rejects(ai.draftBatch(req()), (e) => e.code === 'no_valid_posts' && /template "number"/.test(allReasons(e)));
+  });
+});
+
+test('direction brand: gets draft-23 with the engine\'s kinds and budgets, and no layouts, screens or old templates', async () => {
   await withDirection('editorial', async (root) => {
     const vault = [...VAULT, { id: 'scr-1', kind: 'screen', title: 'Passbook', body: 'The passbook.', status: 'confirmed', file: 'design/assets/screens/p.png', framing: 'phone' }];
     const { f, ai } = draftIn(root, { posts: [dirPost()] }, { posts: [] });
     const { batch, notes } = await ai.draftBatch(req({ vault }));
-    assert.equal(notes.promptVersion, 'draft-21');
-    assert.equal(f.calls[0].body.system, loadPrompt('draft', { direction: true }).text);
-    assert.notEqual(f.calls[0].body.system, loadPrompt('draft').text);
+    assert.equal(notes.promptVersion, 'draft-23');
+    assert.equal(f.calls[0].body.system, loadPrompt('draft').text);
     assert.match(f.calls[0].body.system, /never use the same kind three posts running/);
-    assert.doesNotMatch(f.calls[0].body.system, /the only templates you may use/);
     const asked = askedOf(f);
     assert.equal(asked.design.direction, 'editorial');
     assert.deepEqual(asked.design, { ...directionBrief('editorial'), carousel: { pages: { min: 3, max: 4 } } }, 'the kinds, fields and budgets come from the engine; X on the channels holds a carousel to 4 pages');
@@ -871,7 +864,7 @@ test('emoji: off by default, they are taken out of the image text; on, up to thr
   assert.equal(brief.emoji, false);
   assert.equal(brandBrief({ name: 'Globex', tagline: 'T', website: 'w', emoji: true }).emoji, true);
   assert.equal(brandBrief({ name: 'Globex', tagline: 'T', website: 'w', emoji: 'yes' }).emoji, false, 'only true turns them on');
-  assert.match(loadPrompt('draft', { direction: true }).text, /when `brand.emoji` is true, each text on a post's image .* up to three standard emoji/);
+  assert.match(loadPrompt('draft').text, /when `brand.emoji` is true, each text on a post's image .* up to three standard emoji/);
   const design = { headline: 'Every euro, *on the record* 🎉🎉', sub: 'Members 🙌 see it 👍🏽 on 📱 their phone ✅ today.' };
   await withEmojiBrand(false, async (root) => {
     const { f, ai } = draftIn(root, { posts: [dirPost({}, design)] }, { posts: [] });
@@ -903,22 +896,9 @@ test('direction brand: only post designs are accepted; the old templates, layout
     const { batch, notes } = await ai.draftBatch(req({ count: 4 }));
     assert.deepEqual(batch.posts.map((p) => p.id), ['a']);
     const all = notes.rejected.flatMap((r) => r.reasons).join('\n');
-    assert.match(all, /template "object" is not allowed: this brand has the "swiss" design direction, so every post is designed with template "post"/);
-    assert.match(all, /carousel page 1 uses template "object", which is not allowed: this brand has the "swiss" design direction, so every carousel page is a post page/);
+    assert.match(all, /template "object" is not allowed: every post is drawn by the "swiss" look, so it is designed with template "post"/);
+    assert.match(all, /carousel page 1 uses template "object", which is not allowed: every carousel page is a post page/);
   });
-});
-
-test('a brand without a direction refuses the post template and keeps the old behaviour', async () => {
-  await withDirection(null, async (root) => {
-    const { f, ai } = draftIn(root, { posts: [dirPost()] }, { posts: [] });
-    await assert.rejects(ai.draftBatch(req()), (e) => e.code === 'no_valid_posts' && /template "post" needs a brand with a design direction/.test(allReasons(e)));
-    assert.equal(f.calls[0].body.system, loadPrompt('draft').text);
-    assert.equal(askedOf(f).design, undefined);
-  });
-  const { f, ai } = draftWith([good()]);
-  const { batch } = await ai.draftBatch(req());
-  assert.equal(batch.posts[0].design.template, 'number');
-  assert.doesNotMatch(f.calls[0].body.system, /never use the same kind three posts running/);
 });
 
 test('direction brand: a variant is removed (reported), and a unusable-kind or unknown field is rejected', async () => {
@@ -1061,31 +1041,25 @@ test('named series: numbers follow the date order with no gap, a wrong kind is r
     const { ai } = draftIn(root, { posts: [carousel] }, { posts: [] });
     await assert.rejects(ai.draftBatch(req({ recurring: [tipSeries()] })), (e) => /a "Tip of the week" post is a single statement post \(template "post"\), not a carousel/.test(allReasons(e)));
   });
-  await withDirection(null, async (root) => {
-    const { ai } = draftIn(root, { posts: [good()] });
-    const { notes } = await ai.draftBatch(req({ recurring: [tipSeries()] }));
-    assert.match(notes.messages.join('\n'), /series tip-of-the-week was not planned: named series need a look/);
-  });
 });
 
-test('the prompts keep one file with a direction section: draft-21 and rewrite-7 differ by brand type only where they must', () => {
-  const plain = loadPrompt('draft'), dir = loadPrompt('draft', { direction: true });
-  assert.equal(plain.version, 'draft-21');
-  assert.equal(dir.version, 'draft-21');
-  assert.match(plain.text, /the only templates you may use/);
-  assert.match(plain.text, /Only confirmed, current items/);
-  assert.match(dir.text, /Only confirmed, current items/);
-  assert.match(dir.text, /Choose the KIND from the content/);
-  assert.doesNotMatch(plain.text, /Choose the KIND/);
-  assert.doesNotMatch(`${plain.text}${dir.text}`, /<!--/);
-  assert.match(loadPrompt('rewrite', { direction: true }).text, /KEEP the post's `kind`/);
-  assert.doesNotMatch(loadPrompt('rewrite').text, /KEEP the post's `kind`/);
+test('the prompts are one text for every brand: draft-23 and rewrite-8 design every post as a post of the look', () => {
+  const draft = loadPrompt('draft'), rewrite = loadPrompt('rewrite');
+  assert.equal(draft.version, 'draft-23');
+  assert.equal(rewrite.version, 'rewrite-8');
+  assert.match(draft.text, /Only confirmed, current items/);
+  assert.match(draft.text, /Choose the KIND from the content/);
+  assert.match(rewrite.text, /KEEP the post's `kind`/);
+  for (const t of [draft.text, rewrite.text]) {
+    assert.doesNotMatch(t, /<!--/);
+    assert.doesNotMatch(t, /`object`|`myth-fact`|`closing`|the only templates you may use|no single template in more than/);
+  }
 });
 
 test('the prompts say what stays exact and what the model words itself, and that every image stands alone', () => {
-  for (const [name, direction] of [['draft', false], ['draft', true], ['rewrite', false], ['rewrite', true]]) {
-    const t = loadPrompt(name, { direction }).text;
-    const at = `${name}${direction ? ' (direction)' : ''}`;
+  for (const name of ['draft', 'rewrite']) {
+    const t = loadPrompt(name).text;
+    const at = name;
     assert.match(t, /every number with its unit, sign or currency.*names and the brand's spellings, dates, prices,? and quotations \(word for word\)/s, at);
     assert.match(t, /never copy an item's sentence onto the image/i, at);
     assert.match(t, /never (get )?stronger than the item says/, at);
@@ -1095,7 +1069,7 @@ test('the prompts say what stays exact and what the model words itself, and that
     assert.match(t, /where a fact came from|Where a fact came from/i, at);
     assert.doesNotMatch(t, /Write money exactly as the cited vault item writes it\./, at);
   }
-  const dir = loadPrompt('draft', { direction: true }).text;
+  const dir = loadPrompt('draft').text;
   assert.match(dir, /A `figure`, an `offer` and a `statement` should normally carry a `sub` that explains/);
   assert.match(dir, /In an `offer`, the headline or the `sub` says what is free or what is priced/);
   assert.doesNotMatch(dir, /"label":"Numbers"|"label":"Notes"|a category such as "Numbers"/, 'the examples name a topic, never a generic label');
@@ -1111,7 +1085,7 @@ test('rewrite: a revision that leaves a bare figure is sent back with the stand-
     const f = fakeFetch(anthropicOk(bare), anthropicOk(cleanPost()));
     const ai = createAI({ providers: [anthropic], fetch: f, now: NOW, prices: PRICES, sleep: noSleep });
     const out = await ai.rewrite({ post: original, instruction: 'Make it warmer', vault: VAULT });
-    assert.equal(out.notes.promptVersion, 'rewrite-7');
+    assert.equal(out.notes.promptVersion, 'rewrite-8');
     assert.equal(f.calls.length, 2);
     const retry = JSON.stringify(f.calls[1].body.messages);
     assert.match(retry, /a figure needs a sub/);
@@ -1130,17 +1104,17 @@ test('rewrite for a direction brand: keeps the post design within the budgets, a
     const out = await ai.rewrite({ post: original, instruction: 'Make it shorter', vault: VAULT });
     assert.equal(out.id, '01-notes');
     assert.equal(out.design.kind, 'statement');
-    assert.equal(out.notes.promptVersion, 'rewrite-7');
-    assert.equal(f.calls[0].body.system, loadPrompt('rewrite', { direction: true }).text);
+    assert.equal(out.notes.promptVersion, 'rewrite-8');
+    assert.equal(f.calls[0].body.system, loadPrompt('rewrite').text);
     assert.equal(askedOf(f).design.direction, 'editorial');
     const old = anthropicOk(good({ caption: 'Agents record each deposit on their phone.\n\n#AcmeSavings', design: { template: 'closing', headline: 'Old' }, sources: ['fact-1'] }));
     const ai2 = createAI({ providers: [anthropic], fetch: fakeFetch(old), now: NOW, prices: PRICES, root });
-    await assert.rejects(ai2.rewrite({ post: original, instruction: 'x', vault: VAULT }), (e) => e.code === 'invalid_output' && /template "closing" is not allowed: this brand has the "editorial" design direction/.test(e.message));
+    await assert.rejects(ai2.rewrite({ post: original, instruction: 'x', vault: VAULT }), (e) => e.code === 'invalid_output' && /template "closing" is not allowed: every post is drawn by the "editorial" look/.test(e.message));
   });
 });
 
 test('rewrite: a post that still cites an unconfirmed item is refused, and the item is not shown to the model', async () => {
-  const f = fakeFetch(anthropicOk(good({ caption: 'A regulator notice mentions 12 new rules.\n\n#AcmeSavings', design: { template: 'closing', headline: 'x' }, sources: ['unc-1'] })));
+  const f = fakeFetch(anthropicOk(good({ caption: 'A regulator notice mentions 12 new rules.\n\n#AcmeSavings', design: stmt(), sources: ['unc-1'] })));
   const ai = createAI({ providers: [anthropic], fetch: f, now: NOW, prices: PRICES });
   await assert.rejects(ai.rewrite({ post: { ...good(), sources: ['unc-1'] }, instruction: 'Shorter', vault: VAULT }), (e) => e.code === 'invalid_output' && /source unc-1 .* is not confirmed by a person/.test(e.message));
   assert.ok(!JSON.stringify(f.calls[0].body).includes('regulator notice mentions 12 new rules.') || JSON.stringify(f.calls[0].body).indexOf('"vault"') > 0);
@@ -1405,49 +1379,9 @@ test('analyseReference: an answer with a composition is refused by the schema, a
 });
 
 // ---------- screens: the product page takes a framed phone capture, never a desktop screenshot ----------
-const DESK_SCREEN = { id: 'scr-desk', kind: 'screen', title: 'Dashboard', body: 'The office dashboard in a browser.', status: 'confirmed', file: 'design/assets/screens/desk.png', framing: 'desktop' };
-const PHONE_SCREEN = { id: 'scr-phone', kind: 'screen', title: 'Passbook', body: 'The passbook on a phone.', status: 'confirmed', file: 'design/assets/screens/phone.png', framing: 'phone' };
-const UNKNOWN_SCREEN = { id: 'scr-unk', kind: 'screen', title: 'Old', body: 'A screen of unknown framing.', status: 'confirmed', file: 'design/assets/screens/old.png' };
-const screenVault = [...VAULT, DESK_SCREEN, PHONE_SCREEN, UNKNOWN_SCREEN];
-const product = (image, over = {}) => good({ id: 'pr-1', design: { template: 'product', series: 'on-record', headline: 'Every deposit, *recorded.*', image: `vault:${image}`, ground: 'cool', ...over } });
-test('draftBatch: the model is told for each screen picture whether it is a framed phone capture or a desktop screenshot', async () => {
-  const { f, ai } = draftWith([product('scr-phone')]);
-  await ai.draftBatch(req({ vault: screenVault }));
-  const content = f.calls[0].body.messages[0].content;
-  const sent = JSON.parse(content.slice(content.indexOf('\n\n{') + 2));
-  const by = (id) => sent.vault.find((i) => i.id === id);
-  assert.equal(by('scr-phone').screenKind, 'phone screen, framed');
-  assert.equal(by('scr-desk').screenKind, 'desktop screenshot');
-  assert.equal(by('scr-unk').screenKind, undefined, 'an unknown framing is not claimed');
-  assert.equal(by('ph-1').screenKind, undefined, 'photos have none');
-  assert.match(f.calls[0].body.system, /`screenKind`/);
-});
-
-test('draftBatch: a desktop screenshot on a product page is rejected with a reason, a phone capture there passes', async () => {
-  const { ai: desk } = draftWith([product('scr-desk')]);
-  await assert.rejects(desk.draftBatch(req({ vault: screenVault })), (e) => e.code === 'no_valid_posts' && e.notes.rejected[0].reasons.some((x) => /product shows a pre-framed phone capture, but scr-desk is a desktop screenshot/.test(x)));
-  // the matching pair, and a screen of unknown framing, are not judged by this check
-  for (const post of [product('scr-phone'), product('scr-unk')]) {
-    const { ai } = draftWith([post]);
-    const { batch } = await ai.draftBatch(req({ vault: screenVault }));
-    assert.equal(batch.posts.length, 1, post.id);
-  }
-  // a carousel page is judged like a post
-  const page = (image) => good({ id: 'car-1', caption: 'Swipe to see.\n\n#AcmeSavings', design: { template: 'carousel', series: 'on-record', pages: [{ template: 'product', headline: 'Every deposit', image: `vault:${image}`, ground: 'cool' }, { template: 'closing' }] } });
-  const { ai } = draftWith([page('scr-desk')]);
-  await assert.rejects(ai.draftBatch(req({ vault: screenVault })), (e) => e.notes.rejected[0].reasons.some((x) => /carousel page 1: product shows a pre-framed phone capture, but scr-desk is a desktop screenshot/.test(x)));
-});
-
-test('the draft prompt asks for varied templates, offers no layouts of the brand\'s own, and explains screenKind', () => {
-  const t = loadPrompt('draft').text;
-  assert.match(t, /no single template in more than about a third of the posts/);
-  assert.doesNotMatch(t, /brand's own layouts|brand's layouts|`layout`:/);
-  assert.match(t, /A desktop screenshot is never a `product` picture/);
-});
-
 // ---------- another currency in the words of a post ----------
 const USD_FACT = { id: 'usd-1', kind: 'fact', title: 'A premium plan', body: 'The premium plan costs 25 dollars a month, or $25 a month.', status: 'confirmed' };
-const usdPost = (caption, headline) => good({ id: 'usd-post', sources: ['usd-1'], caption: `${caption}\n\n#AcmeSavings`, design: { template: 'closing', series: 'on-record', headline } });
+const usdPost = (caption, headline) => good({ id: 'usd-post', sources: ['usd-1'], caption: `${caption}\n\n#AcmeSavings`, design: stmt({ label: 'Premium plan', headline, sub: 'For groups that want more.' }) });
 
 test('draftBatch: another currency than the brand\'s is a warning, in a caption and in image text, never a rejection', async () => {
   const vault = [...VAULT, USD_FACT];
@@ -1475,7 +1409,6 @@ test('draftBatch: without a money setting in the brand no currency is flagged', 
 });
 
 // ---------- a look written as data with pills, icons, an info block, a button and a row of round pictures ----------
-const { shippedLooks } = await import('@qerr/engine/design/directions/index');
 function partsLook() {
   const PX = (x, y, w, h) => ({ px: { x, y, w, h } });
   return {
@@ -1507,7 +1440,7 @@ test('a look with pills, icons, an info block, a button and round pictures: the 
     const f = fakeFetch(anthropicOk({ posts: [offerPost()] }), anthropicOk({ posts: [] }));
     const ai = createAI({ providers: [anthropic], fetch: f, now: NOW, prices: PRICES, sleep: noSleep });
     const { batch, notes } = await ai.draftBatch(req());
-    assert.equal(notes.promptVersion, 'draft-21');
+    assert.equal(notes.promptVersion, 'draft-23');
     assert.match(f.calls[0].body.system, /\[\[words\]\]` sets one or two runs of 1 to 3 words in a pill/);
     const k = askedOf(f).design.kinds;
     assert.match(k.offer.fields.headline.pills, /\[\[words\]\]/);
@@ -1565,7 +1498,7 @@ test('a look that draws a chart: the model is told its kinds, counts and shape, 
     const f = fakeFetch(anthropicOk({ posts: [chartPost()] }), anthropicOk({ posts: [] }));
     const ai = createAI({ providers: [anthropic], fetch: f, now: NOW, prices: PRICES, sleep: noSleep });
     const { batch, notes } = await ai.draftBatch(req({ vault: [...VAULT, POTS] }));
-    assert.equal(notes.promptVersion, 'draft-21');
+    assert.equal(notes.promptVersion, 'draft-23');
     assert.match(f.calls[0].body.system, /`chart` \(when the kind lists it, mostly for a `figure`\)/);
     assert.match(f.calls[0].body.system, /When the cited items call their figures illustrative, say so on the image/);
     const k = askedOf(f).design.kinds;
@@ -1638,7 +1571,7 @@ test('a look with an avatar and a phone: the model is told the avatar\'s shape a
     const f = fakeFetch(anthropicOk({ posts: [quotePost(), phonePost({ date: '2026-12-04' })] }), anthropicOk({ posts: [] }));
     const ai = createAI({ providers: [anthropic], fetch: f, now: NOW, prices: PRICES, sleep: noSleep });
     const { batch, notes } = await ai.draftBatch(req({ vault: PICS_VAULT, count: 2 }));
-    assert.equal(notes.promptVersion, 'draft-21');
+    assert.equal(notes.promptVersion, 'draft-23');
     assert.match(f.calls[0].body.system, /`avatar` \(when the kind lists it\): ONE picture of the person quoted/);
     assert.match(f.calls[0].body.system, /Put a screen only in such a variant, named with `"variant"`/);
     const asked = askedOf(f), k = asked.design.kinds;
@@ -1755,7 +1688,7 @@ test('draftBatch with the Clean look: a figure that explains itself passes; a ba
     const f = fakeFetch(anthropicOk({ posts }), anthropicOk({ posts: [replacement] }), anthropicOk({ posts: [] }));
     const ai = createAI({ providers: [anthropic], fetch: f, now: NOW, prices: PRICES, sleep: noSleep });
     const { batch, notes } = await ai.draftBatch(req({ count: 2 }));
-    assert.equal(notes.promptVersion, 'draft-21');
+    assert.equal(notes.promptVersion, 'draft-23');
     assert.deepEqual(batch.posts.map((p) => p.id), ['ok', 'fixed']);
     const by = Object.fromEntries(notes.rejected.map((r) => [r.id, r.reasons.join(' ')]));
     assert.match(by.a, /a figure needs a sub/);

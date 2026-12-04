@@ -8,19 +8,20 @@ says so (see "What is weak or unverified" at the end).
 
 ## The short version
 
-Each post can carry a `design` block: the template, the words and the picture. The AI writes one for every post it
+Each post can carry a `design` block: what kind of post it is, the words and the picture. The AI writes one for every post it
 drafts, a batch file can carry them (see "Design blocks in a batch" below and [batch-format.md](batch-format.md)), and
 people change them in review. Whenever a post's design is imported or changes, the web app's `render-post` job renders it
 with the engine (`renderDesignBlock` in `packages/engine/lib/design-render.mjs`) and keeps the images in private storage;
 review shows them with every warning, and "Re-render" makes them anew.
 
+**Looks are the design system.** Every post is drawn by a look (see "Looks as data: the schema"): a design is
+`{ "template": "post", "kind": ... }` or a carousel of such pages, and the brand's look decides how it is drawn. A brand starts
+on the shipped **Clean** look: the web app stores the active look as `BrandProfile.activeLookRef` (never empty, `shipped:clean`
+by default) and writes it into the brand pack, and a pack whose `brand.json` names no look draws with Clean too
+(`lookOfBrand` in `lib/design/directions/index.mjs`).
+
 ```json
-{
-  "template": "photo",
-  "image": "design/assets/demo/scene-market.jpg",
-  "headline": "Save together,\n*see every step.*",
-  "sub": "Group savings, goals and records in one place."
-}
+{ "template": "post", "kind": "photo", "variant": 1, "headline": "Save together, *see every step.*", "sub": "Group savings, goals and records in one place.", "image": "design/assets/demo/object-jar.jpg" }
 ```
 
 ## Untrusted text
@@ -224,7 +225,9 @@ and `label` (the myth-fact mark). Unknown combinations are refused with the fiel
 
 ## Templates
 
-The sections below describe the earlier editorial templates; the poster templates are above.
+The poster templates above and the editorial templates below are the engine's earlier, classic templates. Nothing uses them: the
+app and the AI design every post as a `post` drawn by a look, and the example batches and packs are written that way. The engine
+code is still in place and is described here until it is removed.
 
 Text rules that apply everywhere: a newline (`\n` in JSON) is a line break; `*words in
 asterisks*` are the headline's continuation (muted grey on the editorial pages, muted light grey on ink, gold on `photo` posts);
@@ -603,14 +606,12 @@ A batch carries one `design` block per post (see [batch-format.md](batch-format.
   "date": "2026-12-01",
   "caption": "Save together, see every step. ...",
   "design": {
-    "template": "photo",
+    "template": "post",
+    "kind": "photo",
     "image": "design/assets/demo/scene-market.jpg",
-    "headline": "Save together,\n*see every step.*",
+    "headline": "Save together, *see every step.*",
     "sub": "Group savings, goals and records in one place.",
-    "focal": "60% 50%",
-    "textAt": "top",
-    "sizes": ["feed", "wide"],
-    "networkSizes": { "linkedin": "wide", "facebook": "wide" }
+    "focal": "60% 50%"
   }
 }
 ```
@@ -754,8 +755,8 @@ wrong one is refused with a list of every problem. A brand saved in Settings, Br
 
     `footer`: `website` (default), `pill` (the logo on a light pill, and the website) or `none` (the logo alone; page 1 of a
     carousel still says "Swipe").
-  - `direction`: how `post` designs are drawn, a code direction (`editorial`, `swiss`, `retail`) or the `id` of an entry of
-    `looks`. See "Design directions and the post template".
+  - `direction`: the `id` of the entry of `looks` that draws the brand's posts. Left out, the brand draws with the shipped Clean
+    look. See "Design directions and the post template".
 - **`looks`** (optional): the brand's looks written as data, at most 20, each checked in full by `validateLook` (problems start
   `brand.json: looks[i]`), ids unique, origin `copy:...`. The web app writes the active look here (a shipped look as a copy of
   itself, `copy:shipped:<id>`). See "Looks as data: the schema".
@@ -781,27 +782,23 @@ wrong one is refused with a list of every problem. A brand saved in Settings, Br
 
 ## Design directions and the post template
 
-A design direction is a way of drawing posts as a whole: its fonts, margins, grid, devices and colour logic live in one table
-(`packages/engine/lib/design/directions/<name>/tokens.mjs`) and its layouts live in `compositions.mjs` beside it. The `post`
-template does not name a layout. A post says **what it is**, and the brand's direction decides **how it is drawn**:
+Every post is drawn by the brand's **look** (see "Looks as data: the schema"). The `post` template does not name a layout. A post
+says **what it is**, and the look decides **how it is drawn**:
 
 ```json
 { "template": "post", "kind": "figure", "variant": 0, "big": "74%", "unit": "of our beans", "sub": "come straight from the farm.", "label": "Numbers" }
 ```
 
 - **`kind`** is one of `statement`, `figure`, `list`, `quote`, `photo`, `event`, `offer`.
-- **The direction** is `style.direction` in `brand.json`: one of the code directions (`editorial`, `swiss` or `retail`) or the
-  `id` of one of the brand's looks in `brand.looks` (see "Looks as data: the schema"). In the web app it is set by the active look
-  (Settings, Looks), which the app writes into the pack with `style.direction` naming it; a newly saved brand starts on the shipped
-  Clean look, and choosing classic layouts there leaves the look out of the pack. It is optional. When it is absent the brand behaves
-  exactly as before, and a `post` design is refused with a message that names the way out (set `style.direction`). Every other
-  template ignores it.
-- **`variant`** (a whole number from 0 to 9) picks one of the direction's compositions of that kind. Leave it out and the
+- **The look** is the entry of `brand.looks` that `style.direction` in `brand.json` names by its `id`. In the web app it is the active
+  look (Settings, Looks), which the app writes into the pack; a newly saved brand starts on the shipped Clean look, and there is always
+  a look in use. A pack whose `brand.json` carries no look draws with the shipped Clean look. Every fictional pack carries a copy of the
+  shipped look it shows off.
+- **`variant`** (a whole number from 0 to 9) picks one of the look's designs of that kind. Leave it out and the
   engine chooses one from a hash of the post's name and words (`chooseVariant`), so a batch varies but a re-render never
-  changes. A variant the direction does not have is refused with the number it does have.
+  changes. A variant the look does not have is refused with the number it does have.
 - **Size**: `feed` (1080 x 1350) only for now, like the poster templates.
-- **The logo and the website.** A code direction draws no website, and the logo only when the brand sets `style.logo` to a
-  corner. A look decides with its `logo.default`: `off` draws none, `corner` draws the logo in the corner `style.logo` names,
+- **The logo and the website.** A look decides with its `logo.default`: `off` draws none, `corner` draws the logo in the corner `style.logo` names,
   and `top-left` draws it top left whatever the brand chose. A look's `text` element with `source: "site"` draws the brand's
   web address (Soft and Clean do).
 
@@ -868,7 +865,9 @@ may be set smaller than intended.
 | `swiss` | An international-style poster. Margins 64, 12 columns and an 8-row rhythm. Hanken Grotesk (display, text), JetBrains Mono (meta); a meta row (label, brand name, folio, 4 px rule above); one accent block. | `statement/0` "Poster" |
 | `retail` | A high-street campaign. Margin 56 (a frame of 70 plus 44 padding on the framed pages, so text there starts at 114). Archivo, heavy and condensed; the primary colour as a field; highlight bars, stickers, hard shadows and turned boxes. | all seven kinds, nine compositions (below) |
 
-These are the directions written as code. The looks the engine ships as data draw all seven kinds, nine compositions each (see
+These are the engine's older directions written as code (`directions/<name>/tokens.mjs` and `compositions.mjs`). No pack and no
+part of the app uses them: posts are drawn by looks, and the shipped Retail and Swiss looks are these directions written as data. The
+code is described here until it is removed. The looks the engine ships as data draw all seven kinds, nine compositions each (see
 "The shipped looks and the engine's hooks").
 
 Retail's nine compositions, ported from the owner-approved prototype. `words` is the most characters a field holds (the prototype's
@@ -1100,8 +1099,8 @@ a time, and writes only under the repository; `out/` is ignored by git. Look at 
   crop; a plain photo's page colour can fall outside the brand palette (the engine notes it).
 - The poster templates were tuned on one launch set only (ten images); other photos may need `photoTop`, `focal` or `zoom`.
 - The example batches (`batches/example-launch.json`, `batches/example-editorial.json`) are format examples for the demo brand,
-  with synthetic pictures and invented figures, not sets to post. The editorial one still uses the earlier templates with
-  drawn artefacts.
+  with synthetic pictures and invented figures, not sets to post. Every post in them is a `post` drawn by the Clean look, the demo
+  pack's (`test-shipped-data.mjs` checks them and every pack's example batches against their look).
 - Contrast is measured, but a pass does not mean the picture is pleasant: busy backgrounds can pass at the scrim cap and
   still be hard to read. Look at every image.
 - The automatic lines avoid the text but not the subject of the photo; they can cross a boat or a face. Use `lines` or
@@ -1128,11 +1127,12 @@ a time, and writes only under the repository; `out/` is ignored by git. Look at 
 
 ## Looks as data: the schema
 
-A design direction (editorial, swiss, retail) is engine code today. A **look** is the same thing written as data, so that it can be
+The older design directions (editorial, swiss, retail) are engine code that no pack uses (see "The three directions"). A **look** is
+the same thing written as data, so that it can be
 shown in the panel, copied, edited and checked without a developer: the tables, the validator, the catalogue the panel draws its controls
 from, the brief the AI and the post editor read, and the renderer that draws a look (`directions/interpret.mjs`, the primitives). The
 engine's own retail, swiss, soft, bloom, clean, loud, ledger, studio, roast, plate and guide looks are shipped in this format (`lib/design/looks/*.look.json`), and the classic layouts (`layout.mjs`) are
-untouched. All of it is pure (no Chrome) and lives in `packages/engine/lib/design/`:
+engine code no post uses. All of it is pure (no Chrome) and lives in `packages/engine/lib/design/`:
 
 | File | What it holds |
 |---|---|
@@ -1613,14 +1613,14 @@ second photo too).
 | `resolveLook(raw, { shipped })` | same | `{ problems }` or `{ problems: [], look (normalised), comps }`, memoised by content, deep frozen |
 | `renderPostWithLook(look, spec, ctx, { shipped })` | same | draws a post with a look written as data; any failure of the kit on a valid look is a `DesignError` |
 | `postKinds(brand)` | same | `{ [kind]: { required, fields: { field: { max, budget? } or { min, max, chars } or {} }, variants: [{ variant, name, describe }] } }` for the brand's direction, a code direction or its own look, the same shape |
-| `lookOfBrand(brand)` | same | the entry of `brand.looks` the direction names, or null |
+| `lookOfBrand(brand)` | same | the entry of `brand.looks` `style.direction` names; the shipped Clean look (`defaultLook()`) when the brand names none; null for a code direction |
 | `lookBrief(look)` | same, and `@qerr/engine/design/look` | the kinds, variants, fields and budgets of a raw look |
 | `postCompositionDevice(look, spec)`, `compositionDevice(comp)`, `designScreenNeeds(design)` | `directions/index`, `look`, `lib/design-render.mjs` | the device (`phone`, `tablet` or none) the composition that will draw a post draws round its picture; a variant of `lookBrief` and `postKinds` says `device` too |
 | `validateBrand(raw)` | `design/brand.mjs` | validates `brand.looks` (at most `MAX_LOOKS` = 20, each through `validateLook`, problems prefixed `brand.json: looks[i]`, ids unique, origin `copy:...`) and accepts `style.direction` naming a shipped direction or the id of one of the brand's looks |
 | `validateDesign(d, where, { look })` | `design/spec.mjs` | a `post` design held to the kinds, variants and budgets of a data look (`postProblems(d, where, { brief })`); without `look` the direction is looked up among the engine's |
 | `validateLook`, `validateLooks`, `lookCatalogue`, `normaliseLook`, `lookHash`, `MAX_LOOKS` | `design/look.mjs` | as above |
 
-`renderPost` still draws a code direction by its name; a brand look is drawn when the brand object carries it in `looks` and `style.direction` is its id.
+`renderPost` still draws a code direction by its name (no pack names one); a brand look is drawn when the brand object carries it in `looks` and `style.direction` is its id.
 `test-design-security.mjs` holds that a hostile look is refused by `validateBrand`; `test-design-look-hooks.mjs` holds the hooks.
 
 **Drawing a look as a sheet:** `node packages/engine/scripts/direction-sheet.mjs --look packages/engine/lib/design/looks/retail.look.json,packages/engine/lib/design/looks/swiss.look.json

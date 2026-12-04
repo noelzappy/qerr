@@ -183,16 +183,17 @@ An admin sets the brand in **Settings, Brand and look** (`/api/settings/brand`, 
   is recorded (`services/design-images.ts`). A screen in Pictures is a framed phone capture, a bare phone screenshot (`phone-bare`: a plain
   one 1.6 to 2.4 times as tall as it is wide, read from its size at upload; the item page says so) or a desktop screenshot; a look's design
   that draws a phone round its picture (`device`) takes the first two and refuses a desktop screenshot or a photo before any render
-  (`designScreenNeeds`), while a classic phone layout still takes only a framed capture. The
+  (`designScreenNeeds`). The
   `POST /api/settings/brand/direction-samples` route and its service were removed with the tab.
-  With a look, the post editor's Design offers **Single image** or **Carousel**: a carousel is a cover, body pages and a closing page, each a
+  The post editor's Design offers **Single image** or **Carousel**: a carousel is a cover, body pages and a closing page, each a
   post page of its own kind (moved, added before the closing page, removed; 2 to 10), drawn as one image per page and sent in that order. It
   warns when a network the post goes to takes fewer images (Instagram 10, X 4), and approval is blocked until pages are removed or that network
   is left out. The post editor speaks of two things only: the **Kind of post** (statement, figure, list and so on; each of the brand's named
   series is one too, such as "Tip of the week", which sets the kind, its design in turn by number and the mark in its label or tag, with its
   number beside it) and the **Design** (which of the look's designs draws it: cards with a picture of each design from
   `GET /api/looks/designs/:kind` when the server can draw one, else named cards, and Automatic). The stored fields are unchanged (`kind`,
-  `variant`, `post.series`). A brand on classic layouts sees its layout under **Design** and its post type under **Kind of post**.
+  `variant`, `post.series`). A new designed image starts as a statement post. A design the look does not draw (any template but `post`
+  or a carousel of post pages) is named as such, with **Convert** when it can be converted, and stays editable under Advanced.
 - **Logos:** the full logo and the mark, as PNGs. The page measures where the wordmark starts. "Draw a simple logo from the
   name" makes a plain pair in the browser.
 - **Colours:** four colours (primary, accent, dark, light), the headline weight, the corners and **contrast for large headlines**
@@ -202,21 +203,22 @@ An admin sets the brand in **Settings, Brand and look** (`/api/settings/brand`, 
   colours, the page asks `POST /api/settings/brand/preview` (nothing is saved). The answer gives the colours posts will
   use, which colours were adjusted, and 32 contrast checks: headlines, sub lines, labels and accent words on every page
   colour and on both slabs of a myth-and-fact page, against the brand's contrast limits.
-- **Type:** case, letter spacing and weight per role (headlines, body, labels), and each role's font: built in (Inter for
+- **Type:** each role's font (headlines, body, labels): built in (Inter for
   the body; headlines in the body or label font; labels in IBM Plex Mono or the body font), a family from the curated
   Google Fonts list (in every weight the role is drawn at), or a woff2 file of your own. See "Google Fonts" below.
 - **Logo placement and photo look** (Surfaces and photos): where the logo sits (it moves on posters, editorial pages and photo posts, with what
   shares its edge; a layout's own logo block stays where the layout puts it) and the photo treatment, whose colour is judged on the
   photo as treated. See "The brand file" in [docs/design.md](../../docs/design.md).
-- **Post types** (the engine's `series`): each with its page colour (a row of swatches) and headline style.
-- Choices on this page are drawn as pictures (photo treatments, decorations, the logo's place, the second half of a headline, weights),
-  and numbers are presets with "Custom…" for the exact value. With a logo uploaded, Colours offers the logo's own colours (read in the
+- Choices on this page are drawn as pictures (photo treatments, the logo's place), and the photo strength is a preset with
+  "Custom…" for the exact value. The look sets case, letter spacing, headline size, cards and panels, decoration and what goes
+  beside the logo, so the brand stores none of them: a brand saved before, or a pack imported, that carries them is read without
+  them, and the brand file the app writes never holds them (the uploaded decoration artwork went with them). With a logo uploaded, Colours offers the logo's own colours (read in the
   browser; nothing is sent anywhere), and Fine-tune shows the 20 colour roles as swatches, each Automatic or Set by you, with its hex code
   one click away. The logo's offsets can be measured from the uploaded logo.
 - **Voice and visual direction:** in the team's own words, with names to spell exactly, and the switch for emoji in post images
   (off by default; on, each text on an image may carry up to three standard emoji, never the brand name).
 
-The page has eight sections, each with its own address: `/settings/brand/<identity|logos|colours|type|surfaces|post-types|voice|advanced>` (`/settings/brand#logos`, used by the setup checklist, still opens Logos; `/settings/brand/direction` and `#direction` go to Settings, Looks). Uploads (logos, fonts, artwork) and Advanced save the moment they are done; everything else is one form that waits for Save, and asks before it is left with changes. "Other currencies to flag" is a list of words; a stored pattern that the list cannot show is edited under Advanced. While a look is in use (Settings, Looks; or the brand names a design direction), Type and Surfaces and photos open on one line, "A look is in use", pointing to Settings, Looks. What a look reads too stays in view: each role's font and font file (a look such as Clean takes its fonts from the brand), the photo treatment and the logo's place. What only the classic layouts draw (case, letter spacing and weight of type, headline size, the second half of a headline, cards and panels, decoration and artwork, what goes beside the logo) is behind "Settings for classic layouts only", which opens by itself when the server names a problem there.
+The page has seven sections, each with its own address: `/settings/brand/<identity|logos|colours|type|surfaces|voice|advanced>` (`/settings/brand#logos`, used by the setup checklist, still opens Logos; `#series` and `#post-types`, the classic post types' former section, open Colours: the brand no longer edits the engine's `series`, which the server keeps (a default one when none is given) only because the engine's brand check still asks for it; `/settings/brand/direction` and `#direction` go to Settings, Looks). Uploads (logos, fonts) and Advanced save the moment they are done; everything else is one form that waits for Save, and asks before it is left with changes. "Other currencies to flag" is a list of words; a stored pattern that the list cannot show is edited under Advanced. Type and Surfaces and photos open on one line, "Your look lays out the posts", pointing to Settings, Looks, and show what a look reads: each role's font and font file (a look such as Clean takes its fonts from the brand), the photo treatment and the logo's place.
 - **Advanced:** a `brand.json` fragment merged over the rest, a dot map, and "Import a brand pack", which moves a pack's
   `brand.json`, logos and map in at once and keeps its exact colours and rules.
 
@@ -271,15 +273,14 @@ and rendering never does. Uploading a woff2 file needs no outbound access.
 
 **Settings, Looks** (`/api/settings/looks`, `src/server/routes/looks.ts`, `src/server/services/looks.ts`, admins only) holds the
 brand's looks: whole ways of composing a post, as data the engine's look module checks (`packages/engine/lib/design/look.mjs`;
-`validateLook`, `lookBrief`, `lookHash`). A brand with no active look is drawn by the classic built-in layouts; a brand has no
-layouts of its own.
+`validateLook`, `lookBrief`, `lookHash`). Every post is drawn by the active look; a brand has no layouts of its own.
 A look is named by a reference everywhere: `shipped:<id>` (the engine's own looks: global, read only, never rows; loaded by one
 adapter, `shippedLooks()` over the engine's `shippedLooks()`) or `own:<slug>` (a slug is lowercase letters, digits and `-`, never contains `:`, and
 never equals a shipped id). Tables `brand_looks` (the look without compositions, `origin`, `engineSchema`, `status` draft or ready,
 `gate`) and `brand_look_compositions` (`definition` is what is drawn, `draft` holds unpublished edits and never affects drawing,
-`enabled`, `gate`); the active look is a pointer, `brand_profiles.activeLookRef` (`shipped:<id>`, `own:<slug>` or null for classic
-layouts), so it can only be set once the brand is saved in Settings, Brand. A newly saved brand starts on the shipped Clean look
-(`shipped:clean`); brands saved before keep their choice. A brand's own look starts from `POST /duplicate` (a deep copy of a
+`enabled`, `gate`); the active look is a pointer, `brand_profiles.activeLookRef` (`shipped:<id>` or `own:<slug>`, never empty: the column is
+`NOT NULL` with the default `shipped:clean`), so it can only be changed once the brand is saved in Settings, Brand. A newly saved
+brand starts on the shipped Clean look, and a brand not saved yet reads as `shipped:clean` too. A brand's own look starts from `POST /duplicate` (a deep copy of a
 shipped look or one of its own, a draft) or blank, from `POST /blank` (the engine's starter, `packages/engine/lib/design/look-starter.mjs`:
 neutral settings in the brand's own fonts and colours and one plain design of every kind; its origin is `starter` and it is never a shipped
 look). **A new design is checked before it is drawn:** a design added to a look (from another look, a blank one, or "Add to my look") is
@@ -318,7 +319,7 @@ try changes without touching posts.
 | `POST /api/settings/looks/preview-design` | one design on its own, for the design editor: `{ ref }` or `{ look }`, `kind`, `index` (among all the look's compositions of the kind, enabled or not), optionally `draft` (an own look's unsaved composition swapped in), `scenario` (`sample`, `stress` = the longest copy it accepts, `minimal` = only what it needs) and `withRects`: `{ hash, image, rects: [{ el, x, y, w, h, rot }], warnings, problems }`. `el` is the element's address in the composition (digits and dots: `2`, `2.0`; a seam's sticker is the child after its children). An unfinished draft is not drawn: `problems` come back with status 200 so the editor keeps its sketch. Drawn by `lookRenderer().previewComposition` (optional on the renderer, so a renderer that only draws samples answers 501 here too); `rects` come from the page's own `postMetrics().els`; a refusal of the engine's page checks comes back as `problems` with status 200, never a 500 |
 | `POST /api/settings/looks/:slug/gate` | the render checks: every enabled design is drawn with sample, stress (the longest copy that holds, down to half of the limit its brief states) and minimal copy under the engine's own page checks (class `gate` of the render queue, one Chrome run, at most 150 s once running; a design not reached fails with "ran out of time"), and a record `{ passed, checks: [validate, render:sample, render:stress, render:minimal] }` is stored on each design; answers `{ look }`. Without a renderer it validates only |
 | `GET /api/settings/looks/fonts/:family/:file` | a shipped font file (woff2) for the typeface cards: only a `family` and `file` the engine's `design/fonts/library.json` lists are served (a lookup in a map built from it; nothing from the request reaches the file system), `cache-control: private, max-age=31536000, immutable`; admins only; the page's CSP already has `font-src 'self'`. `GET /api/settings/looks` lists each family's `files` (`file`, `style`, `weight`, `range`) |
-| `PUT /api/settings/looks/active` | `{ ref }`: a shipped look or an own look that is ready; `null` for classic layouts; writes the brand pack |
+| `PUT /api/settings/looks/active` | `{ ref }`: a shipped look or an own look that is ready (anything else, `null` included, is refused); writes the brand pack |
 | `PUT /api/settings/looks/:slug/settings` | `{ definition }`: the look without compositions, checked with the compositions it has; resets the gate |
 | `POST /api/settings/looks/:slug/compositions` | `{ source, kind, index }`: copy one composition from a shipped or an own look; `{ look, added: { id, enabled, passed, message? } }` (switched off when its checks did not pass) |
 | `POST /api/settings/looks/:slug/compositions/blank` | `{ kind }`: add the starter's plain design of the kind ("Add a blank design"), checked like any new design; the same answer |
@@ -331,7 +332,7 @@ try changes without touching posts.
 | `GET /api/looks/brief` | any signed-in person: `{ look }`, the active look's kinds, variants, fields and budgets (`lookBrief`), or `{ look: null }` |
 
 **Named series** (`/api/settings/series`, `src/server/routes/series.ts`, `src/server/services/series.ts`, admins only; table `brand_series`,
-migration `20261201000000_brand_series`). A series is a recurring format of the brand ("Tip of the week"): a `kind` of post, up to three of the
+in the baseline migration `0001_baseline`). A series is a recurring format of the brand ("Tip of the week"): a `kind` of post, up to three of the
 active look's designs of that kind (`variants`, remembered with the look they were chosen in, `lookRef`, and ignored while another look is in
 use), an optional `mark` with `{n}` or `{nn}` for the number (`Tip #{n}`) written into the post's `label` or `tag` (`markField`), a `cadence`
 (`weekly`, `fortnightly`, `monthly`), an optional `weekday` (0 Monday) and a `firstNumber`. Every create and change is checked by the engine's
@@ -704,9 +705,8 @@ Details: [../../docs/ai.md](../../docs/ai.md).
 Series sits in Looks because a series is drawn by the look in use: its list shows each series with a one-line summary ("Statement · weekly
 on Tuesdays · next Tip #15"), an On switch (only switched-on series are planned into AI drafts), a flag when its designs belong to another
 look or the look cannot draw it, and Edit and Delete; Add and Edit open a side panel of visual choices (kind, the look's designs, how often,
-which day), the mark with a live "Reads: Tip #15", and Fine-tune for where the mark goes and the first number. Without a look in use the
-tab points to Looks. Looks shows "In use" (the active look, or
-Classic layouts; "Back to classic layouts" is in its menu), "Looks we ship" (**Use this look**, with a confirm saying new images use it and
+which day), the mark with a live "Reads: Tip #15", and Fine-tune for where the mark goes and the first number. When the look in use cannot be read the
+tab points to Looks. Looks shows "In use" (the active look), "Looks we ship" (**Use this look**, with a confirm saying new images use it and
 posts already made keep theirs, and **Customise**, which duplicates into the brand and opens the copy; while a look is in use each sample picture
 has a small **+** and its enlarged view **Add to my look**) and "Your looks" (**New look**: a dialog with the name, its derived address and the
 start, **Blank** or **From a look**; the new look opens on its page; status Draft,

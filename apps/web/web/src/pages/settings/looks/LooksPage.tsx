@@ -1,4 +1,4 @@
-// Settings, Looks: the gallery. "In use" (the brand's look, or Classic layouts), "Looks we ship" (use one, or customise a copy) and
+// Settings, Looks: the gallery. "In use" (the look that draws every post; a brand starts on Clean), "Looks we ship" (use one, or customise a copy) and
 // "Your looks" (copies the brand made and looks started blank, with their status; "New look" starts one from a look or blank). A sample of a
 // shipped look offers "Add to my look" (that design added to the look in use). A second tab, Series, holds the brand's named recurring series (drawn by the
 // look in use); a third, Inspiration, the design references. A look decides how
@@ -77,20 +77,19 @@ function ShippedCard({ l, kinds, active, canAdd, onUse, onCustomise, busy }: { l
   );
 }
 
-function InUse({ data, kinds, onChange, onClassic }: { data: LooksAnswer; kinds: string[]; onChange: () => void; onClassic: () => void }) {
+function InUse({ data, kinds, onChange }: { data: LooksAnswer; kinds: string[]; onChange: () => void }) {
   const active = [...data.shipped, ...data.own].find((l) => l.ref === data.activeRef) ?? null;
-  const samples = useLookSamples(data.activeRef ? { ref: data.activeRef, version: active && 'updatedAt' in active ? active.updatedAt : '' } : null);
+  const samples = useLookSamples({ ref: data.activeRef, version: active && 'updatedAt' in active ? active.updatedAt : '' });
   const go = useNavigate();
   const menu: MoreMenuItem[] = [];
   if (active?.source === 'own') menu.push({ label: 'Open', onSelect: () => go(`/settings/looks/${active.slug}`) });
-  if (data.activeRef) menu.push({ label: 'Back to classic layouts', onSelect: onClassic });
   return (
     <section aria-labelledby="in-use-title" className="flex flex-col gap-2.5">
       <h2 id="in-use-title" className="text-sm font-semibold">In use</h2>
       <div className="flex flex-col gap-3 rounded-lg border bg-card p-3 md:flex-row md:items-center md:gap-5">
         <div className="min-w-0 md:w-72 md:shrink-0">
-          <div className="flex items-center gap-1"><h3 className="min-w-0 flex-1 truncate text-[15px] font-semibold">{active ? active.name : 'Classic layouts'}</h3>{menu.length > 0 && <MoreMenu items={menu} />}</div>
-          <p className="text-[13px] text-muted-foreground">{active ? active.description : 'Posts use the layouts of Settings, Classic layouts.'}</p>
+          <div className="flex items-center gap-1"><h3 className="min-w-0 flex-1 truncate text-[15px] font-semibold">{active ? active.name : 'A look this version cannot read'}</h3>{menu.length > 0 && <MoreMenu items={menu} />}</div>
+          <p className="text-[13px] text-muted-foreground">{active ? active.description : 'Choose another look below.'}</p>
           <div className="mt-2.5"><Button size="sm" variant="outline" onClick={onChange}>Change</Button></div>
         </div>
         {active && <SampleStrip state={samples} kinds={kinds} lookName={active.name} className="min-w-0 flex-1" />}
@@ -105,7 +104,6 @@ export function LooksPage({ tab = 'looks' }: { tab?: Tab }) {
   const navigate = useNavigate();
   const appInfo = useAppInfo();
   const [using, setUsing] = useState<Summary | null>(null);
-  const [classic, setClassic] = useState(false);
   const [deleting, setDeleting] = useState<OwnSummary | null>(null);
   const [copying, setCopying] = useState('');
   const [creating, setCreating] = useState(false);
@@ -128,12 +126,12 @@ export function LooksPage({ tab = 'looks' }: { tab?: Tab }) {
         : !d ? <div className="flex flex-col gap-4"><Skeleton className="h-32 rounded-lg" /><Skeleton className="h-48 rounded-lg" /></div>
         : (
           <>
-            <InUse data={d} kinds={kinds} onChange={() => document.getElementById('shipped')?.scrollIntoView({ behavior: 'smooth' })} onClassic={() => setClassic(true)} />
+            <InUse data={d} kinds={kinds} onChange={() => document.getElementById('shipped')?.scrollIntoView({ behavior: 'smooth' })} />
 
             <section id="shipped" aria-labelledby="shipped-title" className="flex scroll-mt-6 flex-col gap-2.5">
               <h2 id="shipped-title" className="text-sm font-semibold">Looks we ship</h2>
               <ul className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-                {d.shipped.map((l) => <ShippedCard key={l.ref} l={l} kinds={kinds} active={d.activeRef === l.ref} canAdd={!!d.activeRef && d.activeRef !== l.ref} busy={copying === l.ref} onUse={() => setUsing(l)} onCustomise={() => void customise(l.ref)} />)}
+                {d.shipped.map((l) => <ShippedCard key={l.ref} l={l} kinds={kinds} active={d.activeRef === l.ref} canAdd={d.activeRef !== l.ref} busy={copying === l.ref} onUse={() => setUsing(l)} onCustomise={() => void customise(l.ref)} />)}
               </ul>
             </section>
 
@@ -182,11 +180,6 @@ export function LooksPage({ tab = 'looks' }: { tab?: Tab }) {
         open={!!using} title={using ? `Use ${using.name}?` : ''} confirmLabel="Use this look" message={USE_MESSAGE}
         onConfirm={async () => { if (!using) return; await lookApi.use(using.ref); setUsing(null); toast.success(`${using.name} is now in use.`); changed(); }}
         onCancel={() => setUsing(null)}
-      />
-      <ConfirmAction
-        open={classic} title="Go back to classic layouts?" confirmLabel="Use classic layouts" message="New images use your classic layouts again. Posts already made keep their images until you make them again. The look stays in Your looks."
-        onConfirm={async () => { await lookApi.use(null); setClassic(false); toast.success('Classic layouts are in use again.'); changed(); }}
-        onCancel={() => setClassic(false)}
       />
       <ConfirmAction
         open={!!deleting} danger title={deleting ? `Delete ${deleting.name}?` : ''} confirmLabel="Delete the look"

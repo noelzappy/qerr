@@ -7,7 +7,7 @@
 //   own:<slug>     a BrandLook of the caller's brand (tables brand_looks and brand_look_compositions)
 // A brand starts from a copy (duplicateLook) or from the engine's blank starter (createBlankLook: lib/design/look-starter.mjs, never a
 // shipped look). The ACTIVE look is a pointer on the brand's profile
-// (BrandProfile.activeLookRef), not a flag on a row; null means classic layouts.
+// (BrandProfile.activeLookRef), not a flag on a row. Every post is drawn by a look; a brand starts on the shipped Clean look.
 //
 // TENANCY. Every exported function of the service takes a scope first, `{ brandId }`, and every query filters on it. The scope
 // comes from brandScope(c), the one place that decides it (today a constant); no route reads a brandId from a request. A row is
@@ -97,6 +97,24 @@ export async function fontFamilies(): Promise<FontFamilyInfo[]> {
 export const SLUG = /^[a-z0-9][a-z0-9-]{0,39}$/;
 // Addresses of the panel's Looks pages (/settings/looks/<slug>) that a look must not take.
 export const RESERVED_SLUGS = ['inspiration', 'series', 'add-design', 'new'];
+// The look a brand starts on (BrandProfile.activeLookRef's default), and the one a brand pack that names no look draws with.
+export const DEFAULT_LOOK_REF = 'shipped:clean';
+// The brand pack configured at start (BRAND_DIR, as brand-settings.ts reads it), which draws every post while no brand is saved.
+const CONFIGURED_PACK = process.env.BRAND_DIR;
+// The look that pack draws with (the engine's lookOfBrand), as a reference: its copy of a shipped look, or the shipped Clean look for a
+// pack that names none. So the app reports the look the renderer and the AI use before anyone saves a brand.
+export async function packLookRef(): Promise<string> {
+  try {
+    const core = await engineImport<{ brandDir(o: { env: Record<string, string | undefined> }): string }>('core');
+    const dirs = await engineImport<{ lookOfBrand(b: unknown): Json | null }>('design/directions/index');
+    const look = dirs.lookOfBrand(JSON.parse(fs.readFileSync(`${core.brandDir({ env: { BRAND_DIR: CONFIGURED_PACK } })}/brand.json`, 'utf8')));
+    const id = /^copy:shipped:([a-z0-9][a-z0-9-]{0,39})$/.exec(String(look?.origin ?? ''))?.[1];
+    if (id && (await shippedLooks()).some((l) => l.id === id)) return formatRef('shipped', id);
+  } catch (e) {
+    logger.warn('look.pack_unreadable', { error: e instanceof Error ? e.message.slice(0, 200) : String(e) });
+  }
+  return DEFAULT_LOOK_REF;
+}
 export interface LookRef { source: 'shipped' | 'own'; id: string }
 // 'shipped:retail' or 'own:my-look'. Anything else, an id with a ':' included, is not a reference.
 export function parseRef(ref: unknown): LookRef | null {
@@ -265,8 +283,9 @@ export function createLooks(deps: Pick<Deps, 'prisma'>, options: LookOptions = {
     return c;
   };
 
-  const activeRefOf = async (scope: LookScope): Promise<string | null> =>
-    (await prisma.brandProfile.findUnique({ where: { id: scope.brandId }, select: { activeLookRef: true } }))?.activeLookRef ?? null;
+  // The brand's look: the profile's pointer, or, while the brand is not saved, the look the configured pack draws with.
+  const activeRefOf = async (scope: LookScope): Promise<string> =>
+    (await prisma.brandProfile.findUnique({ where: { id: scope.brandId }, select: { activeLookRef: true } }))?.activeLookRef ?? packLookRef();
   // The active look can be edited like any other (each change is validated whole before it is stored, and a design's edits still go
   // through its draft and the gate); only removing it is refused, since the brand would be left drawing nothing. What an edit
   // changes: posts drawn from then on use the look as it is. Images already made are stored files and stay as they were; a post is
@@ -413,8 +432,7 @@ export function createLooks(deps: Pick<Deps, 'prisma'>, options: LookOptions = {
   }
 
   async function activeLook(scope: LookScope) {
-    const ref = await activeRefOf(scope);
-    return ref ? resolveLook(scope, ref) : null;
+    return resolveLook(scope, await activeRefOf(scope));
   }
 
   async function listLooks(scope: LookScope) {
@@ -752,8 +770,7 @@ export function createLooks(deps: Pick<Deps, 'prisma'>, options: LookOptions = {
     if (!eng.KINDS.includes(input.kind)) throw badRequest(`Unknown kind of post: ${String(input.kind).slice(0, 20)}`);
     const { definition, lookName } = await sourceComposition(scope, input.source, input.kind, input.index);
     const source = { ref: input.source, lookName, name: String(definition.name), kind: input.kind, index: input.index };
-    const activeRef = await activeRefOf(scope);
-    const base = activeRef ? await baseOf(scope, activeRef) : null;
+    const base = await baseOf(scope, await activeRefOf(scope));
     if (!base) return { source, target: null, designs: [], full: false, perKind: eng.LIMITS.perKind, candidate: null, candidateIndex: null, replace: null, typefaces: TYPEFACES };
     const designs = base.comps.filter((c) => c.kind === input.kind).map((c, index) => ({ index, name: c.name, enabled: c.enabled }));
     const full = designs.length >= eng.LIMITS.perKind;
@@ -772,8 +789,9 @@ export function createLooks(deps: Pick<Deps, 'prisma'>, options: LookOptions = {
   // stays ready. Posts already drawn keep their images. Each step is in the audit log.
   async function addDesignToActive(scope: LookScope, actor: Actor, input: { source: string; kind: string; index: number; replace?: number; copy?: boolean; use?: boolean }) {
     const eng = await lookEngine();
+    if (!(await prisma.brandProfile.findUnique({ where: { id: scope.brandId }, select: { id: true } }))) throw conflict('Save the brand in Settings, Brand first');
     const plan = await addDesignPlan(scope, input);
-    if (!plan.target) throw conflict('No look is in use. Choose a look first, then add designs to it');
+    if (!plan.target) throw conflict('This engine cannot read the look in use; open it and fix what is listed first');
     if (plan.source.ref === plan.target.ref) throw conflict('That design is already in the look in use; duplicate it on the look\'s page instead');
     if (plan.full && input.replace === undefined) throw conflict(`The look in use already has ${eng.LIMITS.perKind} ${input.kind} designs; choose one to replace`);
     if (plan.target.shipped && !input.copy) throw conflict(`${plan.target.name} is a look we ship and is read only; agree to make your own copy first`);
@@ -930,20 +948,18 @@ export function createLooks(deps: Pick<Deps, 'prisma'>, options: LookOptions = {
     return ownView((await findRow(scope, slug))!, true);
   }
 
-  // Makes a look the brand's active one (ref), or sends the brand back to classic layouts (null). Only a shipped look or one of the
-  // brand's own looks that is ready. The brand pack follows on the next syncBrand (the caller runs it).
-  async function setActiveLook(scope: LookScope, actor: Actor, ref: string | null) {
+  // Makes a look the brand's active one. Only a shipped look or one of the brand's own looks that is ready. The brand pack follows on
+  // the next syncBrand (the caller runs it).
+  async function setActiveLook(scope: LookScope, actor: Actor, ref: string) {
     const profile = await prisma.brandProfile.findUnique({ where: { id: scope.brandId }, select: { activeLookRef: true } });
     if (!profile) throw conflict('Save the brand in Settings, Brand first');
-    if (ref !== null) {
-      const p = parseRef(ref);
-      if (!p) throw badRequest('That is not a look reference (shipped:<id> or own:<slug>)');
-      if (p.source === 'own') {
-        const row = await needRow(scope, p.id);
-        if (row.status !== 'ready') throw conflict('Publish the look before it is used');
-      }
-      if (!(await resolveLook(scope, ref))) throw p.source === 'shipped' ? notFound('Look not found') : conflict('This engine cannot read this look; open it and fix what is listed first');
+    const p = parseRef(ref);
+    if (!p) throw badRequest('That is not a look reference (shipped:<id> or own:<slug>)');
+    if (p.source === 'own') {
+      const row = await needRow(scope, p.id);
+      if (row.status !== 'ready') throw conflict('Publish the look before it is used');
     }
+    if (!(await resolveLook(scope, ref))) throw p.source === 'shipped' ? notFound('Look not found') : conflict('This engine cannot read this look; open it and fix what is listed first');
     await prisma.brandProfile.update({ where: { id: scope.brandId }, data: { activeLookRef: ref, updatedById: actor.id } });
     await audit(deps, actor, 'look.activate', 'look', null, { ref, was: profile.activeLookRef });
     return { activeRef: ref };

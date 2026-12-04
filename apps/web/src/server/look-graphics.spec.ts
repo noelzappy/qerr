@@ -112,7 +112,7 @@ function recordingRender(calls: Array<{ design: Record<string, unknown>; files: 
 const leftovers = (dir: string) => { const d = path.join(root, 'out', dir); return fs.existsSync(d) ? fs.readdirSync(d) : []; };
 
 describe('which graphics a post needs', () => {
-  it('are those of the composition the active look draws it with, and nothing for another design or the classic layouts', async () => {
+  it('are those of the composition the active look draws it with, and nothing for another design', async () => {
     const api = await admin();
     expect(engine.designGraphicNeeds(STATEMENT, { root })).toEqual([]);
     await activeLookWithGraphic(api);

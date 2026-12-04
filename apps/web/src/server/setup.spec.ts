@@ -22,7 +22,7 @@ describe('setup status', () => {
     expect(first.status).toBe(200);
     expect(first.body).toMatchObject({
       brandSaved: false,
-      steps: { brand: { done: false }, logo: { done: false }, look: { done: false, activeRef: null }, channels: { done: false }, ai: { done: false, missing: 'provider' }, batch: { done: false } },
+      steps: { brand: { done: false }, logo: { done: false }, look: { done: false, activeRef: 'shipped:clean' }, channels: { done: false }, ai: { done: false, missing: 'provider' }, batch: { done: false } },
       progress: { done: [], skipped: [], left: false, finished: false },
     });
 
