@@ -36,7 +36,7 @@ const RAW_CALL = /\$(?:queryRaw|executeRaw)(?:Unsafe)?\b(?:<[^`(]*>)?\s*(?:`([^`
 const RAW_STORAGE: Record<string, { why: string; uses: number }> = {
   'scope.ts': { why: 'storageOf wraps it in storageForCompany', uses: 1 },
   'routes/local-storage.ts': { why: 'the local driver serves signed links itself: it checks the key against the session\'s company, and the public route belongs to no company', uses: 4 },
-  'services/schedule.ts': { why: 'the upload writes public keys (<S3_PREFIX><companyId>/...), which private company storage refuses; the plan names only this company\'s public prefix', uses: 1 },
+  'services/schedule.ts': { why: 'the send copies media and uploads to the public prefix (<S3_PREFIX><companyId>/...); Task 10 scopes it once storageForCompany allows the company\'s own public keys', uses: 3 },
 };
 // Any way to the bare storage: a property (deps.storage, t?.storage), a bracket (deps['storage']) or a destructuring ({ storage } = deps).
 const STORAGE_REACH = /(?:\??\.\s*storage\b(?!\s*\())|\[\s*['"`]storage['"`]\s*\]|\{[^{}]*\bstorage\b[^{}]*\}\s*=\s*[\w.]+/g;
