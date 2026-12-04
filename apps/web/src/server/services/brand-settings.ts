@@ -22,7 +22,7 @@ import { badRequest } from '../http.js';
 import { engineImport } from '../engine/root.js';
 import { logger, describeError } from '../log.js';
 import { looksFor, packWithLook } from './looks.js';
-import { dbFor, type CompanyScope } from '../scope.js';
+import { dbFor, storageOf, type CompanyScope } from '../scope.js';
 
 interface EngineCore { ROOT: string; DEFAULT_BRAND_DIR: string; brandDir(opts?: { root?: string; env?: Record<string, string | undefined> }): string }
 interface EngineBrand {
@@ -665,8 +665,8 @@ async function materialise(scope: CompanyScope, deps: Deps, snap: BrandSnapshot,
     brand = made.brand;
     const logos = brand.logos as Json;
     if (p.logoFullKey && p.logoMarkKey) {
-      files.push({ name: 'logos/logo-full.png', body: await deps.storage.getObject(p.logoFullKey) });
-      files.push({ name: 'logos/logo-mark.png', body: await deps.storage.getObject(p.logoMarkKey) });
+      files.push({ name: 'logos/logo-full.png', body: await storageOf(deps, scope).getObject(p.logoFullKey) });
+      files.push({ name: 'logos/logo-mark.png', body: await storageOf(deps, scope).getObject(p.logoMarkKey) });
       logos.full = `${PACK}/logos/logo-full.png`;
       logos.mark = `${PACK}/logos/logo-mark.png`;
     } else {
@@ -674,7 +674,7 @@ async function materialise(scope: CompanyScope, deps: Deps, snap: BrandSnapshot,
       logosMissing = true;
     }
     // The uploaded fonts (body, display, label), already named in the brand by applyAssets.
-    for (const f of made.files) files.push({ name: f.name, body: await deps.storage.getObject(f.key) });
+    for (const f of made.files) files.push({ name: f.name, body: await storageOf(deps, scope).getObject(f.key) });
   }
   if (refs.length) brand.references = refs;
   // The active look (Settings, Looks), written as `looks` with style.direction naming it, (packWithLook, looks.ts).

@@ -13,7 +13,8 @@ import type { Deps } from '../deps.js';
 import { pipelineEngine } from '../engine/pipeline.js';
 import { assertInside, safeFileName } from './post-model.js';
 import { screenFraming } from './screen-framing.js';
-import { dbFor, type CompanyScope } from '../scope.js';
+import { dbFor, storageOf, type CompanyScope } from '../scope.js';
+import type { Storage } from '../storage/types.js';
 
 type Json = Record<string, unknown>;
 const isObj = (v: unknown): v is Json => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -174,11 +175,11 @@ const IMAGE_EXT_BY_TYPE: Record<string, string> = { 'image/jpeg': '.jpg', 'image
 // Copies a vault item's file from the private bucket into <runDir>/in/ (the run's own, git-ignored folder) and returns its path relative to
 // the engine root, as a spec names a picture. The name is made from the item's (cleaned); the extension is the item's when the engine knows
 // it, else its content type's. `ext` forces one (a graphic is always a .png or .webp).
-export async function copyVaultFile(deps: Pick<Deps, 'storage'>, item: VaultItem, runDir: string, n: number, ext?: string): Promise<string> {
+export async function copyVaultFile(storage: Storage, item: VaultItem, runDir: string, n: number, ext?: string): Promise<string> {
   const engine = await pipelineEngine();
   const own = path.extname(item.fileName ?? '').toLowerCase();
   const e = ext ?? (own in engine.imageTypes ? own : (IMAGE_EXT_BY_TYPE[item.contentType ?? ''] ?? '.jpg'));
-  const body = await deps.storage.getObject(item.fileKey!);
+  const body = await storage.getObject(item.fileKey!);
   await fs.mkdir(path.join(runDir, 'in'), { recursive: true });
   const file = assertInside(runDir, path.join(runDir, 'in', `${n}-${safeFileName(path.basename(item.fileName ?? 'picture', own))}${e}`));
   await fs.writeFile(file, body);
@@ -237,7 +238,7 @@ export async function loadGraphics(
   let n = o.start ?? 1000;
   for (const ref of refs) {
     const item = byId.get(ref)!;
-    copied.set(ref, await copyVaultFile(deps, item, o.runDir, ++n, GRAPHIC_EXT[item.contentType!]));
+    copied.set(ref, await copyVaultFile(storageOf(deps, scope), item, o.runDir, ++n, GRAPHIC_EXT[item.contentType!]));
   }
   return {
     problems: [],

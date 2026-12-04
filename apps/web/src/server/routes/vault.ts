@@ -19,7 +19,7 @@ import { framingOfBytes, phoneFramedOf } from '../services/screen-framing.js';
 import { cutoutProblem, imageFacts, pictureSizeProblem } from '../services/image-header.js';
 import { graphicUsage } from '../services/graphics.js';
 import type { Prisma } from '@prisma/client';
-import { dbFor, companyScope, type CompanyScope } from '../scope.js';
+import { dbFor, companyScope, storageOf, type CompanyScope } from '../scope.js';
 
 const MAX_FILE_BYTES = 15 * 1024 * 1024;
 // Set by the system or by the confirm routes, never by a request body.
@@ -110,13 +110,13 @@ export function vaultRoutes(deps: Deps): Hono<AppEnv> {
   const view = async (scope: CompanyScope, item: Parameters<typeof publicVaultItem>[0]) => publicVaultItem(item, deps.now(), await staleFigureDays(scope, deps));
 
   const FILE_URL_TTL_SECONDS = 300;
-  const listView = async (items: Array<Parameters<typeof publicVaultItem>[0]>, withFileUrls: boolean, now: Date, days: number) =>
+  const listView = async (scope: CompanyScope, items: Array<Parameters<typeof publicVaultItem>[0]>, withFileUrls: boolean, now: Date, days: number) =>
     Promise.all(items.map(async (i) => {
       const out = publicVaultItem(i, now, days);
       if (!withFileUrls || !i.fileKey) return out;
       let fileUrl: string | null = null;
       try {
-        fileUrl = await deps.storage.presignGet(i.fileKey, FILE_URL_TTL_SECONDS);
+        fileUrl = await storageOf(deps, scope).presignGet(i.fileKey, FILE_URL_TTL_SECONDS);
       } catch (err) {
         // The grid still shows the item with a placeholder, but a signing fault must show in the logs, not only as a grey box.
         logger.warn('media.sign_failed', { itemId: i.id, error: describeError(err) });
@@ -142,13 +142,13 @@ export function vaultRoutes(deps: Deps): Hono<AppEnv> {
       const all = await dbFor(deps, companyScope(c)).vaultItem.findMany({ where, orderBy, take: 5000 });
       const wanted = all.filter((i) => staleInfo(i, now, days).stale === (q.stale === 'true'));
       const items = wanted.slice((q.page - 1) * q.pageSize, q.page * q.pageSize);
-      return c.json({ items: await listView(items, withUrls, now, days), total: wanted.length, page: q.page, pageSize: q.pageSize });
+      return c.json({ items: await listView(companyScope(c), items, withUrls, now, days), total: wanted.length, page: q.page, pageSize: q.pageSize });
     }
     const [items, total] = await Promise.all([
       dbFor(deps, companyScope(c)).vaultItem.findMany({ where, orderBy, skip: (q.page - 1) * q.pageSize, take: q.pageSize }),
       dbFor(deps, companyScope(c)).vaultItem.count({ where }),
     ]);
-    return c.json({ items: await listView(items, withUrls, now, days), total, page: q.page, pageSize: q.pageSize });
+    return c.json({ items: await listView(companyScope(c), items, withUrls, now, days), total, page: q.page, pageSize: q.pageSize });
   });
 
   // How many pictures of each role there are, for the labels of the switch on the Pictures page.
@@ -169,7 +169,7 @@ export function vaultRoutes(deps: Deps): Hono<AppEnv> {
     });
     const items = await Promise.all(rows.map(async (i) => {
       let thumbnailUrl: string | null = null;
-      try { thumbnailUrl = await deps.storage.presignGet(i.fileKey!, FILE_URL_TTL_SECONDS); } catch (err) { logger.warn('media.sign_failed', { itemId: i.id, error: describeError(err) }); }
+      try { thumbnailUrl = await storageOf(deps, companyScope(c)).presignGet(i.fileKey!, FILE_URL_TTL_SECONDS); } catch (err) { logger.warn('media.sign_failed', { itemId: i.id, error: describeError(err) }); }
       return { id: i.id, name: i.title, role: i.role, tintable: i.tintable, w: i.width, h: i.height, status: i.status, thumbnailUrl };
     }));
     return c.json({ items });
@@ -204,7 +204,7 @@ export function vaultRoutes(deps: Deps): Hono<AppEnv> {
     if (b.role && b.role !== existing.role) {
       // the file it already has must suit its new role (a transparent PNG or WebP of a usable size)
       if (b.role !== 'photo' && existing.fileKey) {
-        const why = cutoutProblem(imageFacts(await deps.storage.getObject(existing.fileKey)), b.role);
+        const why = cutoutProblem(imageFacts(await storageOf(deps, companyScope(c)).getObject(existing.fileKey)), b.role);
         if (why) throw new HttpError(422, why, { fields: ['role'] });
       }
       // only a graphic is ever recoloured
@@ -309,7 +309,7 @@ export function vaultRoutes(deps: Deps): Hono<AppEnv> {
     // The same bytes under the same name keep the stored key (old-format keys included); anything else gets a fresh unguessable key.
     const leaf = `${sha.slice(0, 16)}-${name}`;
     const key = item.fileKey?.startsWith(`${companyScope(c).companyId}/vault/`) && item.fileKey.endsWith(`/${leaf}`) ? item.fileKey : privateKey(companyScope(c), 'vault', item.id, leaf);
-    if (key !== item.fileKey) await deps.storage.putObject(key, bytes, kind.type);
+    if (key !== item.fileKey) await storageOf(deps, companyScope(c)).putObject(key, bytes, kind.type);
     // A new file is new material: a person confirmed the old one, not this.
     const reset = item.status === 'confirmed' && key !== item.fileKey;
     const done = await dbFor(deps, companyScope(c)).vaultItem.update({
@@ -317,7 +317,7 @@ export function vaultRoutes(deps: Deps): Hono<AppEnv> {
       data: { fileKey: key, fileName: name, contentType: kind.type, size: bytes.length, width: facts?.width ?? null, height: facts?.height ?? null, phoneFramed: item.kind === 'screen' ? phoneFramedOf(await framingOfBytes(bytes)) : null, ...(reset ? { status: 'unconfirmed', confirmedById: null, confirmedAt: null } : {}) },
     });
     if (item.fileKey && item.fileKey !== key) {
-      await deps.storage.deleteObject(item.fileKey).catch((e) => logger.warn('vault.old_file_not_deleted', { itemId: item.id, message: String((e as Error).message).slice(0, 200) }));
+      await storageOf(deps, companyScope(c)).deleteObject(item.fileKey).catch((e) => logger.warn('vault.old_file_not_deleted', { itemId: item.id, message: String((e as Error).message).slice(0, 200) }));
     }
     if (key !== item.fileKey) await revokeApprovalsFor(companyScope(c), deps, actor, item.id, 'The vault file was replaced');
     await audit(companyScope(c), deps, actor, 'vault.file', 'vault_item', item.id, { title: item.title, fileName: name, contentType: kind.type, size: bytes.length, replaced: !!item.fileKey, ...(reset ? { unconfirmed: true } : {}) });
@@ -328,7 +328,7 @@ export function vaultRoutes(deps: Deps): Hono<AppEnv> {
     const item = await live(companyScope(c), c.req.param('id'));
     if (!item.fileKey) throw notFound('This item has no file');
     const ttl = 300;
-    const url = await deps.storage.presignGet(item.fileKey, ttl);
+    const url = await storageOf(deps, companyScope(c)).presignGet(item.fileKey, ttl);
     return c.json({ url, expiresAt: new Date(deps.now().getTime() + ttl * 1000).toISOString() });
   });
 

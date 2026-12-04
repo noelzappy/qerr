@@ -10,6 +10,7 @@ import type { Context } from 'hono';
 import { Prisma, type PrismaClient } from '@prisma/client';
 import type { AppEnv, CompanyStatus, Deps, Member, Role } from './deps.js';
 import { HttpError } from './http.js';
+import { storageForCompany, type Storage } from './storage/types.js';
 
 export type { CompanyStatus, Member, Role };
 
@@ -166,11 +167,17 @@ export function companyScope(c: Context<AppEnv>): CompanyScope {
   return { companyId: member.companyId };
 }
 
+/** The storage one company's code reads and writes through: another company's key is refused as not found (storageForCompany). */
+export function storageOf(deps: Pick<Deps, 'storage'>, scope: CompanyScope): Storage {
+  return storageForCompany(deps.storage, scope);
+}
+
 export type ScopedDeps = Deps & { scope: CompanyScope; db: ScopedDb };
 
+/** The request's deps held to its active company: its database and its storage both refuse another company's rows and keys. */
 export function scopedDeps(c: Context<AppEnv>, deps: Deps): ScopedDeps {
   const scope = companyScope(c);
-  return { ...deps, scope, db: dbFor(deps, scope) };
+  return { ...deps, scope, db: dbFor(deps, scope), storage: storageOf(deps, scope) };
 }
 
 /** Owners and admins run the company: what an admin may do, an owner may do. */

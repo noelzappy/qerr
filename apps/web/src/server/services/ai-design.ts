@@ -17,7 +17,7 @@ import type { Deps } from '../deps.js';
 import { pipelineEngine } from '../engine/pipeline.js';
 import { HttpError } from '../http.js';
 import { logger, describeError } from '../log.js';
-import { privateKey } from '../storage/types.js';
+import { privateKey, type Storage } from '../storage/types.js';
 import { enqueueTracked, readableError, trackRun, type RunHandle, noHandle } from './activity.js';
 import { aiFor } from './ai-jobs.js';
 import { problemsOf, renderTitle } from './batches.js';
@@ -26,7 +26,7 @@ import { syncBrand } from './brand-settings.js';
 import { asMedia, type MediaEntry } from './post-model.js';
 import { loadPost, patchPost } from './posts.js';
 import { DESIGN_WARNING_PREFIX } from './render.js';
-import { dbFor, scopeOf, type CompanyScope } from '../scope.js';
+import { dbFor, storageOf, scopeOf, type CompanyScope } from '../scope.js';
 
 type Json = Record<string, unknown>;
 const isObj = (v: unknown): v is Json => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -48,9 +48,9 @@ async function keepRenders(scope: CompanyScope, deps: Pick<Deps, 'storage'>, pos
   const tag = randomUUID().slice(0, 8);
   for (const m of asMedia(post.media).filter((x) => x.source === 'render')) {
     try {
-      const body = await deps.storage.getObject(m.key);
+      const body = await storageOf(deps, scope).getObject(m.key);
       const key = privateKey(scope, 'renders', post.batchId, post.postKey, `alt-${tag}-${path.posix.basename(m.key)}`);
-      await deps.storage.putObject(key, body, m.contentType);
+      await storageOf(deps, scope).putObject(key, body, m.contentType);
       out.push({ ...m, key });
     } catch (err) {
       logger.warn('design.keep_render_failed', { postKey: post.postKey, error: describeError(err) });
@@ -59,7 +59,7 @@ async function keepRenders(scope: CompanyScope, deps: Pick<Deps, 'storage'>, pos
   }
   return out;
 }
-const dropObjects = (deps: Pick<Deps, 'storage'>, media: MediaEntry[]) => Promise.all(media.map((m) => deps.storage.deleteObject(m.key).catch(() => undefined)));
+const dropObjects = (storage: Storage, media: MediaEntry[]) => Promise.all(media.map((m) => storage.deleteObject(m.key).catch(() => undefined)));
 
 // Gives a post its own design (a composition the engine validated and a trial render passed), keeping the design it had and its images.
 // Saved as an edit by `actor` (patchPost): the batch's checks run, an approval is taken back, the images are made again.
@@ -73,11 +73,11 @@ export async function applyOwnDesign(scope: CompanyScope, deps: Deps, actor: Act
   await dbFor(deps, scope).post.update({ where: { id: post.id }, data: { designAlt: alt as unknown as Prisma.InputJsonValue } });
   try {
     const updated = await patchPost(scope, deps, { id: actor.id, email: actor.email ?? null }, post.id, { design: { ...current, composition } });
-    if (before) await dropObjects(deps, before.media);
+    if (before) await dropObjects(storageOf(deps, scope), before.media);
     return updated;
   } catch (e) {
     await dbFor(deps, scope).post.update({ where: { id: post.id }, data: { designAlt: (post.designAlt ?? Prisma.DbNull) as Prisma.InputJsonValue } });
-    await dropObjects(deps, kept);
+    await dropObjects(storageOf(deps, scope), kept);
     throw e;
   }
 }
@@ -112,8 +112,8 @@ export async function switchDesign(scope: CompanyScope, deps: Deps, actor: Actor
     },
   });
   // the images of the design it leaves were copied into the other design; the originals are no longer used (a queued render replaces them)
-  if (sameWords) await dropObjects(deps, leaving);
-  else await dropObjects(deps, alt.media);
+  if (sameWords) await dropObjects(storageOf(deps, scope), leaving);
+  else await dropObjects(storageOf(deps, scope), alt.media);
   await audit(scope, deps, actor, 'post.update', 'post', post.id, { postKey: post.postKey, fields: ['design'], switched: isOwnDesign(next) ? 'to its own design' : "to the look's design" });
   if (wasApproved) await audit(scope, deps, actor, 'post.unapprove', 'post', post.id, { postKey: post.postKey, auto: true, reason: 'Switched to the other design' });
   if (!sameWords) await enqueueTracked(scope, deps, 'render-post', { postId: post.id }, { singletonKey: post.id }, { title: renderTitle(post.title), actorId: actor.id, batchId: post.batchId, postId: post.id });
@@ -162,7 +162,7 @@ export async function redesignNow(scope: CompanyScope, deps: Deps, payload: { ba
       for (const photo of await photosOfDesign(scope, deps, spec)) {
         if (!photo.vaultItemId) continue;
         if (!photo.item || photo.item.deletedAt || !photo.item.fileKey) { missing = 'a vault photo of the post is missing'; break; }
-        photo.node.image = await copyVaultFile(deps, photo.item, runDir, ++n);
+        photo.node.image = await copyVaultFile(storageOf(deps, scope), photo.item, runDir, ++n);
       }
       if (missing) { skipped.push({ postKey: post.postKey, reasons: [missing] }); continue; }
       specs.set(post.id, spec);
@@ -264,7 +264,7 @@ export async function previewOwnDesign(scope: CompanyScope, deps: Deps, postId: 
     for (const photo of await photosOfDesign(scope, deps, spec)) {
       if (!photo.vaultItemId) continue;
       if (!photo.item || photo.item.deletedAt || !photo.item.fileKey) return { rects: [], warnings: [], problems: [{ path: 'definition', message: 'A vault photo of the post is missing' }] };
-      photo.node.image = await copyVaultFile(deps, photo.item, runDir, ++n);
+      photo.node.image = await copyVaultFile(storageOf(deps, scope), photo.item, runDir, ++n);
     }
     const issues = await attachGraphics(scope, deps, spec, { runDir });
     if (issues.length) return { rects: [], warnings: [], problems: issues.map((message) => ({ path: 'definition', message })) };

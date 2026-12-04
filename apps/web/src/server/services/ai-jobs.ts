@@ -20,7 +20,7 @@ import { loadPost, patchPost, patchPostInput } from './posts.js';
 import { splitNetworks, joinNetworks, type NetworkOverride } from './post-model.js';
 import { seriesFor } from './series.js';
 import { redesignNow } from './ai-design.js';
-import { dbFor, scopeOf, type CompanyScope } from '../scope.js';
+import { dbFor, storageOf, scopeOf, type CompanyScope } from '../scope.js';
 
 const isKind = (k: string): k is (typeof VAULT_KINDS)[number] => (VAULT_KINDS as readonly string[]).includes(k);
 const SOURCE_NOTES_MAX = 20_000;
@@ -255,7 +255,7 @@ async function analyseNow(scope: CompanyScope, deps: Deps, payload: { referenceI
   await dbFor(deps, scope).designReference.update({ where: { id: ref.id }, data: { status: 'analysing', error: null } });
   try {
     handle.progress({ step: 'Reading the picture' });
-    const data = await deps.storage.getObject(ref.fileKey);
+    const data = await storageOf(deps, scope).getObject(ref.fileKey);
     const { ai, config } = await aiFor(scope, deps, 'draft', { actorId: payload.actorId ?? null }, handle);
     let out;
     handle.progress({ step: 'Asking the AI to describe the style' });

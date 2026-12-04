@@ -18,7 +18,7 @@ import { withRenderSlot } from './render-limit.js';
 import { syncBrand } from './brand-settings.js';
 import { attachGraphics, copyVaultFile, designProblems, photosOfDesign, withoutVaultIds } from './design-images.js';
 import { asMedia, assertInside, MEDIA_TYPES, POST_KEY_RE, type MediaEntry } from './post-model.js';
-import { dbFor, scopeOf, type CompanyScope } from '../scope.js';
+import { dbFor, storageOf, scopeOf, type CompanyScope } from '../scope.js';
 
 export const DESIGN_WARNING_PREFIX = 'Design check: ';
 // The start of the design warning a post carries when its own design (the AI's, or one edited from it) could not be drawn and the look's drew it.
@@ -76,7 +76,7 @@ async function renderNow(scope: CompanyScope, deps: Deps, postId: string, handle
       if (!photo.item) return await fail(scope, deps, post, `The design uses a vault photo (${photo.vaultItemId}) that is not in the vault`, handle);
       if (!photo.vaultItemId) continue; // matched by file name only: the repository file is what the design names
       if (photo.item.deletedAt || !photo.item.fileKey) return await fail(scope, deps, post, `The vault photo "${photo.item.title}" was deleted or has no file`, handle);
-      photo.node.image = await copyVaultFile(deps, photo.item, runDir, ++n);
+      photo.node.image = await copyVaultFile(storageOf(deps, scope), photo.item, runDir, ++n);
     }
     // The brand graphics and cut-outs the active look's chosen composition places, found in the vault and copied the same way.
     const graphicIssues = await attachGraphics(scope, deps, spec, { runDir });
@@ -101,7 +101,7 @@ async function renderNow(scope: CompanyScope, deps: Deps, postId: string, handle
       const body = await fs.readFile(assertInside(runDir, f.abs));
       const type = MEDIA_TYPES[path.extname(f.file).toLowerCase()] ?? { contentType: 'image/jpeg', kind: 'image' as const };
       const key = privateKey(scope, 'renders', post.batchId, post.postKey, `${f.size}-${f.file}`);
-      await deps.storage.putObject(key, body, type.contentType);
+      await storageOf(deps, scope).putObject(key, body, type.contentType);
       uploaded.push({ rel: f.file, key, sha256: createHash('sha256').update(body).digest('hex'), size: body.length, contentType: type.contentType, kind: 'image', source: 'render', renderSize: f.size, slide: f.slide });
     }
 
@@ -124,7 +124,7 @@ async function renderNow(scope: CompanyScope, deps: Deps, postId: string, handle
         ...(wasApproved ? { status: 'draft', approvedById: null, approvedAt: null } : {}),
       },
     });
-    await Promise.all(stale.map((m) => deps.storage.deleteObject(m.key).catch(() => undefined)));
+    await Promise.all(stale.map((m) => storageOf(deps, scope).deleteObject(m.key).catch(() => undefined)));
     if (wasApproved) await audit(scope, deps, null, 'post.unapprove', 'post', post.id, { postKey: post.postKey, reason: 'The images were made again' });
     await audit(scope, deps, null, 'post.render.done', 'post', post.id, { postKey: post.postKey, files: uploaded.length, warnings: result.warnings.length });
     handle.result({ postKey: post.postKey, files: uploaded.length, sizes: [...new Set(uploaded.map((u) => u.renderSize).filter(Boolean))], warnings: result.warnings.length });

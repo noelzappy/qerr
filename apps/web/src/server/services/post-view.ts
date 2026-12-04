@@ -1,16 +1,17 @@
-// What the API returns for batches and posts. Media gets short-lived signed URLs; nothing secret is in a post.
+// What the API returns for batches and posts. Media gets short-lived signed URLs; nothing secret is in a post. The storage
+// passed in is the company's (storageOf), so a media key of another company signs nothing.
 import type { Batch, Post, User } from '@prisma/client';
-import type { Deps } from '../deps.js';
+import type { Storage } from '../storage/types.js';
 import { describeError, logger } from '../log.js';
 import { asMedia, splitNetworks, type MediaEntry } from './post-model.js';
 import { DESIGN_WARNING_PREFIX, OWN_DESIGN_NOT_USED } from './render.js';
 
 const MEDIA_URL_TTL_SECONDS = 300;
 
-async function signed(deps: Pick<Deps, 'storage'>, m: MediaEntry) {
+async function signed(storage: Storage, m: MediaEntry) {
   let url: string | null = null;
   try {
-    url = await deps.storage.presignGet(m.key, MEDIA_URL_TTL_SECONDS);
+    url = await storage.presignGet(m.key, MEDIA_URL_TTL_SECONDS);
   } catch (err) {
     // The page still loads with a placeholder, but a signing fault must show in the logs, not only as a grey box.
     logger.warn('media.sign_failed', { rel: m.rel, error: describeError(err) });
@@ -23,14 +24,14 @@ async function signed(deps: Pick<Deps, 'storage'>, m: MediaEntry) {
 
 const isOwn = (d: unknown): boolean => !!d && typeof d === 'object' && !Array.isArray(d) && !!(d as Record<string, unknown>).composition && typeof (d as Record<string, unknown>).composition === 'object';
 // The post's other design: whether it is its own (the AI's) or the look's, its images (signed), and when it was kept.
-async function otherDesignView(deps: Pick<Deps, 'storage'>, post: Post) {
+async function otherDesignView(storage: Storage, post: Post) {
   const d = post.designAlt as { design?: unknown; media?: unknown; savedAt?: unknown } | null;
   if (!d || typeof d !== 'object' || !d.design || typeof d.design !== 'object') return null;
-  return { aiDesigned: isOwn(d.design), media: await Promise.all(asMedia(d.media).map((m) => signed(deps, m))), savedAt: typeof d.savedAt === 'string' ? d.savedAt : null };
+  return { aiDesigned: isOwn(d.design), media: await Promise.all(asMedia(d.media).map((m) => signed(storage, m))), savedAt: typeof d.savedAt === 'string' ? d.savedAt : null };
 }
 
-export async function postView(deps: Pick<Deps, 'storage'>, post: Post) {
-  const media = await Promise.all(asMedia(post.media).map((m) => signed(deps, m)));
+export async function postView(storage: Storage, post: Post) {
+  const media = await Promise.all(asMedia(post.media).map((m) => signed(storage, m)));
   const { skip, overrides } = splitNetworks(post.networks);
   return {
     id: post.id,
@@ -45,7 +46,7 @@ export async function postView(deps: Pick<Deps, 'storage'>, post: Post) {
     design: post.design ?? null,
     media,
     // the post's other design (the look's, or the AI's), with its images, so the post page can show both and switch
-    otherDesign: await otherDesignView(deps, post),
+    otherDesign: await otherDesignView(storage, post),
     aiDesigned: isOwn(post.design),
     ownDesignUsed: isOwn(post.design) ? !post.warnings.some((w) => w.startsWith(`${DESIGN_WARNING_PREFIX}${OWN_DESIGN_NOT_USED}`)) : null,
     renderStatus: post.renderStatus,
@@ -62,9 +63,9 @@ export async function postView(deps: Pick<Deps, 'storage'>, post: Post) {
 }
 
 // For lists: no signed URLs except the first picture, which is the thumbnail.
-export async function postSummary(deps: Pick<Deps, 'storage'>, post: Post) {
+export async function postSummary(storage: Storage, post: Post) {
   const first = asMedia(post.media).find((m) => m.kind === 'image');
-  const thumbnail = first ? await signed(deps, first) : null;
+  const thumbnail = first ? await signed(storage, first) : null;
   return {
     id: post.id,
     postKey: post.postKey,

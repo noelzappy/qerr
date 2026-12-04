@@ -3,7 +3,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { COMPANY_MODELS, ScopeError, forCompany, scopeArgs } from './scope.js';
+import type { Context } from 'hono';
+import type { AppEnv, Deps } from './deps.js';
+import { COMPANY_MODELS, ScopeError, forCompany, scopeArgs, scopedDeps, storageOf } from './scope.js';
+import { postView } from './services/post-view.js';
+import { createMemoryStorage } from './storage/memory.js';
 import { createTestApp, type TestApp, type TestCompany, type TestUser } from './testing.js';
 import { seedBatch } from './testing-batches.js';
 
@@ -25,6 +29,44 @@ describe('COMPANY_MODELS', () => {
       .sort();
     expect(withCompany.length).toBeGreaterThan(10);
     expect([...COMPANY_MODELS].sort()).toEqual(withCompany);
+  });
+});
+
+describe('storage through a company scope', () => {
+  const mine = { companyId: 'company-a' }, theirs = 'company-b/vault/x/file.png', own = 'company-a/vault/x/file.png';
+  const fresh = async () => {
+    const storage = createMemoryStorage();
+    await storage.putObject(own, Buffer.from('a'), 'image/png');
+    await storage.putObject(theirs, Buffer.from('b'), 'image/png');
+    return storage;
+  };
+
+  it('storageOf reads, writes, signs and deletes only the company\'s own keys', async () => {
+    const storage = await fresh();
+    const s = storageOf({ storage }, mine);
+    expect((await s.getObject(own)).toString()).toBe('a');
+    await expect(s.getObject(theirs)).rejects.toMatchObject({ code: 'not_found' });
+    await expect(s.presignGet(theirs, 60)).rejects.toMatchObject({ code: 'not_found' });
+    await expect(s.putObject(theirs, Buffer.from('c'), 'image/png')).rejects.toMatchObject({ code: 'not_found' });
+    await expect(s.deleteObject(theirs)).rejects.toMatchObject({ code: 'not_found' });
+    expect(storage.objects.get(theirs)?.body.toString()).toBe('b');
+  });
+
+  it('scopedDeps hands out the company\'s storage, not the bare one', async () => {
+    const storage = await fresh();
+    const c = { get: (k: string) => (k === 'member' ? { companyId: mine.companyId } : undefined) } as unknown as Context<AppEnv>;
+    const d = scopedDeps(c, { storage, prisma: { $extends: () => ({}) } } as unknown as Deps);
+    expect(d.scope).toEqual(mine);
+    expect((await d.storage.getObject(own)).toString()).toBe('a');
+    await expect(d.storage.getObject(theirs)).rejects.toMatchObject({ code: 'not_found' });
+  });
+
+  it('a post view signs no link to another company\'s file', async () => {
+    const storage = await fresh();
+    const post = { media: [{ rel: 'a.png', key: own, sha256: 'x', contentType: 'image/png' }, { rel: 'b.png', key: theirs, sha256: 'y', contentType: 'image/png' }], designAlt: null } as never;
+    const view = await postView(storageOf({ storage }, mine), post) as unknown as { media: Array<{ rel: string; url: string | null }> };
+    expect(view.media.find((m) => m.rel === 'a.png')?.url).toBeTruthy();
+    expect(view.media.find((m) => m.rel === 'b.png')?.url).toBeNull();
   });
 });
 
