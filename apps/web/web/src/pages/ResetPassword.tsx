@@ -15,6 +15,8 @@ export function ResetPassword() {
   const params = useParams();
   const [query] = useSearchParams();
   const token = params.token ?? query.get('token') ?? '';
+  // The link sign-up sends (?welcome=1): choosing the first password also confirms the email.
+  const welcome = query.get('welcome') === '1';
   const [password, setPassword] = useState('');
   const [again, setAgain] = useState('');
   const [busy, setBusy] = useState(false);
@@ -47,18 +49,19 @@ export function ResetPassword() {
   }
   if (done) {
     return (
-      <AuthLayout title="Password changed">
-        <p>Sign in with your new password. Any other devices you were signed in on have been signed out.</p>
+      <AuthLayout title={welcome ? 'Your account is ready' : 'Password changed'}>
+        <p>{welcome ? 'Your email is confirmed. Sign in with your password to create your company.' : 'Sign in with your new password. Any other devices you were signed in on have been signed out.'}</p>
         <Button asChild><Link to="/login">Sign in</Link></Button>
       </AuthLayout>
     );
   }
   return (
-    <AuthLayout title="Choose a new password">
+    <AuthLayout title={welcome ? 'Choose your password' : 'Choose a new password'}>
+      {welcome && <p className="text-[13px] text-muted-foreground">This confirms your email address and finishes making your account.</p>}
       <form onSubmit={(e) => void submit(e)} className="flex flex-col gap-3">
         <PasswordFields password={password} again={again} onPassword={setPassword} onAgain={setAgain} />
         {error && <Notice tone="bad">{error}</Notice>}
-        <Button type="submit" className="w-full max-sm:min-h-11" disabled={busy}>{busy && <Loader2 className="animate-spin" aria-hidden="true" />}Change password</Button>
+        <Button type="submit" className="w-full max-sm:min-h-11" disabled={busy}>{busy && <Loader2 className="animate-spin" aria-hidden="true" />}{welcome ? 'Set password' : 'Change password'}</Button>
       </form>
     </AuthLayout>
   );

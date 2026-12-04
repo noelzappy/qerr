@@ -7,7 +7,8 @@
 // - the company always keeps at least one owner: demoting or removing the last owner, or the last owner leaving, is refused.
 //   Ownership passes by an owner promoting another member to owner, who can then change the first owner's role.
 // - removing a member takes the company off every session of theirs that works in it.
-// A person's account belongs to them, not to any one company: a reset link is made only for someone who is in no other company.
+// A person's account belongs to them, not to any one company: a reset link is made only for someone who is in no other company,
+// and stops working once that changes (member-reset.ts).
 import { randomBytes } from 'node:crypto';
 import { Hono, type Context } from 'hono';
 import { z } from 'zod';
@@ -16,6 +17,7 @@ import { resetLink } from '../auth.js';
 import type { AppEnv, Deps, Member, Role } from '../deps.js';
 import { conflict, HttpError, notFound, readJson } from '../http.js';
 import { inviteEmail, linkEmail } from '../mail.js';
+import { dropResetLinks, markCompanyReset } from '../member-reset.js';
 import { requireCompany, requireRole } from '../middleware.js';
 import { companyScope, dbFor, membershipsOf, type CompanyScope, type ScopedDb } from '../scope.js';
 import { createInvite, publicInvite } from './invite-tokens.js';
@@ -58,6 +60,22 @@ async function findMember(db: ScopedDb, scope: CompanyScope, userId: string) {
     where: { userId_companyId: { userId, companyId: scope.companyId } },
     include: { user: { select: { id: true, email: true, name: true } } },
   });
+  if (!row) throw notFound('Member not found');
+  return row;
+}
+
+// The role rules, checked before the transaction (to answer at once) and again inside it, on the rows as they are under the lock.
+function mayChangeRole(actor: Member, targetRole: string, role: Role): void {
+  if (actor.role !== 'owner' && (targetRole !== 'editor' || role !== 'editor')) throw forbidden('Only an owner can grant or remove admin or owner');
+}
+function mayRemove(actor: Member, targetRole: string, leaving: boolean): void {
+  if (leaving) return;
+  if (actor.role === 'editor') throw forbidden('You do not have permission to do this');
+  if (actor.role === 'admin' && targetRole !== 'editor') throw forbidden('An admin can remove editors only');
+}
+// The target's membership read again inside the transaction; gone since the request began: 404.
+async function lockedTarget(tx: Tx, userId: string) {
+  const row = await tx.membership.findFirst({ where: { userId } });
   if (!row) throw notFound('Member not found');
   return row;
 }
@@ -141,10 +159,16 @@ export function teamRoutes(deps: Deps): Hono<AppEnv> {
     const { role } = await readJson(c, roleBody);
     const target = await findMember(db, scope, userId);
     if (userId === actor.userId) throw forbidden('You cannot change your own role');
-    if (actor.role !== 'owner' && (target.role !== 'editor' || role !== 'editor')) throw forbidden('Only an owner can grant or remove admin or owner');
+    mayChangeRole(actor, target.role, role);
     if (target.role === role) return c.json({ member: publicMember(target) });
-    const updated = await changeMembers(db, actor, (tx) => tx.membership.update({ where: { id: target.id }, data: { role } }));
-    await audit(scope, deps, c.get('user'), 'member.role_change', 'user', userId, { email: target.user.email, from: target.role, to: role });
+    let from = target.role;
+    const updated = await changeMembers(db, actor, async (tx) => {
+      const now = await lockedTarget(tx, userId);
+      mayChangeRole(actor, now.role, role);
+      from = now.role;
+      return tx.membership.update({ where: { id: now.id }, data: { role } });
+    });
+    await audit(scope, deps, c.get('user'), 'member.role_change', 'user', userId, { email: target.user.email, from, to: role });
     return c.json({ member: publicMember({ ...target, role: updated.role }) });
   });
 
@@ -156,16 +180,17 @@ export function teamRoutes(deps: Deps): Hono<AppEnv> {
     const userId = c.req.param('userId');
     const target = await findMember(db, scope, userId);
     const leaving = userId === actor.userId;
-    if (!leaving) {
-      if (actor.role === 'editor') throw forbidden('You do not have permission to do this');
-      if (actor.role === 'admin' && target.role !== 'editor') throw forbidden('An admin can remove editors only');
-    }
-    await changeMembers(db, actor, async (tx) => {
-      await tx.membership.delete({ where: { id: target.id } });
-      // Their sessions that work in this company now work in none.
+    mayRemove(actor, target.role, leaving);
+    const role = await changeMembers(db, actor, async (tx) => {
+      const now = await lockedTarget(tx, userId);
+      mayRemove(actor, now.role, leaving);
+      await tx.membership.delete({ where: { id: now.id } });
+      // Their sessions that work in this company now work in none, and no reset link made for them stays usable.
       await tx.session.updateMany({ where: { userId, activeCompanyId: scope.companyId }, data: { activeCompanyId: null } });
+      await dropResetLinks(tx, userId);
+      return now.role;
     });
-    await audit(scope, deps, c.get('user'), leaving ? 'member.leave' : 'member.remove', 'user', userId, { email: target.user.email, role: target.role });
+    await audit(scope, deps, c.get('user'), leaving ? 'member.leave' : 'member.remove', 'user', userId, { email: target.user.email, role });
     return c.json({ ok: true });
   });
 
@@ -189,6 +214,7 @@ export function teamRoutes(deps: Deps): Hono<AppEnv> {
     const token = randomBytes(24).toString('base64url');
     const expiresAt = new Date(deps.now().getTime() + MEMBER_RESET_TTL_SECONDS * 1000);
     await ctx.internalAdapter.createVerificationValue({ value: userId, identifier: `reset-password:${token}`, expiresAt });
+    await markCompanyReset(deps.prisma, token, userId, scope.companyId, expiresAt);
     const link = resetLink(deps.config, token);
     let emailed = false;
     let emailFailed = false;

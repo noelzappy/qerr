@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CreateAiOptions } from './ai.js';
-import { brandInfo } from './brand.js';
+import { brandInfoFor } from './brand.js';
+import { brandDirFor } from './services/brand-settings.js';
 import { aiImport } from './engine/root.js';
 import { handlers } from './jobs/handlers.js';
 import { runDraftBatch, runResearch, runRewrite } from './services/ai-jobs.js';
@@ -164,7 +165,7 @@ describe('draft-batch', () => {
     const result = await runDraftBatch(t.deps, { companyId: t.company.id, actorId: editor.id, brief: BRIEF });
 
     const batch = await t.prisma.batch.findUniqueOrThrow({ where: { id: result.batchId }, include: { posts: true } });
-    expect(batch).toMatchObject({ status: 'draft', ownerId: editor.id, periodStart: '2026-12-01', periodEnd: '2026-12-31', timezone: brandInfo().timezone, defaultNetworks: ['instagram', 'x'] });
+    expect(batch).toMatchObject({ status: 'draft', ownerId: editor.id, periodStart: '2026-12-01', periodEnd: '2026-12-31', timezone: brandInfoFor(await brandDirFor(t.deps, t.scope)).timezone, defaultNetworks: ['instagram', 'x'] });
     expect(batch.title).toBe('AI draft for December 2026');
     expect(batch.aiDraft).toMatchObject({ promptVersion: expect.any(String), model: MODEL, delivered: 1, requested: 1, requestedById: editor.id });
     expect((batch.aiDraft as any).imageSuggestions).toEqual([{ postId: '01-numbers', suggestion: 'Hands counting notes, no faces' }]);

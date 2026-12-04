@@ -8,10 +8,10 @@ validation, the duplicate guard and push loop, the Buffer client, the design ren
 modules by subpath (`engineImport('batch')` is `@qerr/engine/batch`, see `src/server/engine/`) and the AI library through
 `src/server/ai.ts`.
 
-The brand is set by an admin in Settings, Brand and look, and kept in the database: no file to edit. Until it is saved
-the app shows the brand pack named by `BRAND_DIR` (default `brands/demo`, the fictional Acme Savings; `brands/pennyhive`
-is a second fictional test brand, a savings-club app, and `brands/northbeam` a third, a product studio for the studio look) and seeds its first vault from that pack's `vault.json`. See "The
-brand" below.
+Each company's brand is set by its admin in Settings, Brand and look, and kept in the database: no file to edit. Until a
+company saves one it draws, read-only, with the brand pack named by `BRAND_DIR` (default `brands/demo`, the fictional Acme Savings; `brands/pennyhive`
+is a second fictional test brand, a savings-club app, and `brands/northbeam` a third, a product studio for the studio look). The seed
+command imports a pack's brand and `vault.json` into one named company. See "The brand" below.
 
 The app has been run against a fake Buffer and local or fake storage. It has sent no post to a real Buffer account and
 never used a real bucket; only the account check's two read-only queries have run against real Buffer, once (see
@@ -46,7 +46,7 @@ npm start                                              # or `npm run dev` (reloa
 
 There is no `.env` loader: the variables must be in the process environment. Do not put real keys in a file in the
 repository. The server listens on `PORT` (default 3000) and answers `GET /healthz` with 200 and `{"ok":true}` once the
-database is reachable. Accounts belong to companies: a person is an owner, admin or editor of each company they are in, and works in one company at a time. People join by signing up (`/signup`: name, email, password), confirming their email from the link sent to them, and creating a company (`/companies/new`), which they own. A new company waits on the waitlist (`/waiting`) until Qerr staff approve it, unless the platform's `waitlist` setting is off; teammates join by invitation. Sign-up needs email (ZeptoMail or SMTP) to be set up.
+database is reachable. Accounts belong to companies: a person is an owner, admin or editor of each company they are in, and works in one company at a time. People join by signing up (`/signup`: name and email), confirming their email by choosing a password from the link sent to them, signing in, and creating a company (`/companies/new`), which they own. A new company waits on the waitlist (`/waiting`) until Qerr staff approve it, unless the platform's `waitlist` setting is off; teammates join by invitation. Sign-up needs email (ZeptoMail or SMTP) to be set up.
 
 Then, as an admin, go through the guided setup. After the first sign-in an admin whose brand was never saved lands on it
 (`/setup/<step>`); Home's setup steps open the matching step, and Settings stays the place to change things later:
@@ -232,11 +232,17 @@ How it reaches the engine (`src/server/services/brand-settings.ts`):
   far as the contrast limits need. The page says which colours moved. The other values (shadows, fonts, lint and contrast limits, photo rules) come from the
   demo pack. Then the Advanced fragment is merged. Everything is checked by the engine's own `validateBrand` before it is
   saved.
-- **Writing the pack folder.** `syncBrand` writes the result, the uploaded logos and font as a pack folder
-  under `state/brand/<hash>/` and points `BRAND_DIR` at it. It runs at start, after every change, and before every render
-  and AI job, so several processes agree.
+- **Writing the pack folder.** `brandDirFor(deps, scope)` (`services/brand-settings.ts`) writes the result, the uploaded
+  logos and font as a pack folder of that company, `state/brands/<companyId>/<hash>/`, when the profile, its files or the
+  reference briefs changed, and returns it. Every render, check, preview and AI call of the company asks it first and passes
+  the folder to the engine and the AI library (`brandDir`); the engine wrappers in `engine/pipeline.ts` refuse a call without
+  one. One write runs at a time per company, never across companies. The app never writes `BRAND_DIR`. A folder with the
+  same hash is reused (a save that changes nothing writes nothing); a company's older folders are removed an hour after a
+  newer one is written, so a render that started on one never loses it. `brandInfoFor(state)` (`brand.ts`) reads the name,
+  website, time zone, country, money and logo mark of a company's folder.
 - **Before the logos exist.** Images are refused until the logos are uploaded.
-- **Without a saved brand.** With no saved brand and no reference briefs, the configured pack is used as it is.
+- **Without a saved brand.** With no saved brand and no reference briefs, the company draws with the configured pack
+  (`BRAND_DIR`, default `brands/demo`) as it is, read-only; Settings, Brand says so (`drawnWith` in `GET /api/settings/brand`).
 
 ### Google Fonts
 
@@ -365,8 +371,8 @@ it (its `key`) and sets the text's `overlap` in one step, and an outline for wor
 
 **Drawing a look** (`services/look-render.ts`, connected in `src/server/index.ts` with `connectLookRenderer`). Everything goes through the render queue
 (`services/render-queue.ts`: posts, then previews, then gate jobs, under the engine's single Chrome lock; a newer request with the same key, one per person
-and look, replaces one still waiting; a preview that waits over 60 s is dropped; a gate over 5 minutes). The brand is the one in force (the pack `syncBrand`
-wrote: its colours, fonts and logo), with the look asked for as its direction; a brand with no logo yet draws a placeholder one and warns. The words are
+and look, replaces one still waiting; a preview that waits over 60 s is dropped; a gate over 5 minutes). The brand is the company's own (its folder from
+`brandDirFor`: its colours, fonts and logo; the sample cache is kept per company), with the look asked for as its direction; a brand with no logo yet draws a placeholder one and warns. The words are
 neutral sample copy made from the look's own brief (`services/look-copy.ts`: no customer's text; the stress copy is tried at 100%, 85%, 70%, 60% and 50% of each limit and
 the longest that the engine accepts is the one drawn), the picture of a photo, event or offer is a synthetic one the engine ships
 (`design/assets/demo/`). The look and the design are validated by the engine (`resolveLook`, `validateDesign`) before any drawing; nothing here builds markup.
@@ -393,8 +399,9 @@ The public routes:
 
 | Route | Sign-in needed | Answers |
 |---|---|---|
-| `GET /api/app` | no | `{ appName, brand: { name, website, timezone, logo } }`. Public on purpose: the sign-in page needs it, and it holds nothing that is not on the brand's own posts. `logo` is `/brand/logo-mark.png?v=<version>`, or `null` while the saved brand has no logos. |
-| `GET /brand/logo-mark.png` | no | The brand's logo mark, for the app's frame; 404 when there is none. |
+| `GET /api/app` | no | `{ appName }` and nothing else: no company's brand. Signed out, the frame shows the app's name and Qerr's own mark. |
+| `GET /api/brand` | a member of the active company | `{ name, website, timezone, logo, source }`: the company's brand for the app's frame. `logo` is `/api/brand/logo-mark.png?v=<folder>`, or `null` while the saved brand has no logos; `source` is `database` or `pack` (nothing saved yet). |
+| `GET /api/brand/logo-mark.png` | a member of the active company | The company's logo mark; 404 when there is none. Another company's mark is never reachable: the folder is the session's active company's. |
 
 `appName` is `APP_NAME`, or `Qerr`. A vault that has already been seeded is never replaced.
 
@@ -445,9 +452,9 @@ that names the variable, never its value.
 | `BETTER_AUTH_SECRET` | Session secret, 32 or more random characters |
 | `APP_ENCRYPTION_KEY` | Base64 of 32 random bytes; encrypts stored Buffer and AI keys |
 | `APP_ENCRYPTION_KEY_VERSION`, `APP_ENCRYPTION_KEY_OLD` | Key rotation: the current key's version (default 1) and older keys as `version:base64,version:base64` |
-| `BRAND_DIR` | The brand pack, a folder under `brands/` relative to the repository root, for example `brands/acme`. Default `brands/demo`. It must stay inside the repository; a blank value counts as unset. Read by the app (and the engine's command-line tools and tests); the engine and the AI library never read it, the app passes them the brand folder on every call. The app uses it only until a brand is saved in Settings; after that it points `BRAND_DIR` at the folder it writes under `state/brand/`. |
+| `BRAND_DIR` | The brand pack, a folder under `brands/` relative to the repository root, for example `brands/acme`. Default `brands/demo`. It must stay inside the repository; a blank value counts as unset. Read by the app (and the engine's command-line tools and tests); the engine and the AI library never read it, the app passes them the brand folder on every call. The app reads it once, as the read-only brand of a company that has saved none, and never writes it; a saved brand is written to `state/brands/<companyId>/<hash>/`. |
 | `APP_NAME` | The name in page titles, emails and the sign-in page. Default: `Qerr`. |
-| `SEED_VAULT`, `SEED_SECRETS_B64` | Read by the seed command (`npm run seed -- --company <slug>`): `SEED_VAULT=0` leaves the vault out; `SEED_SECRETS_B64` is the one-time secrets seed, removed after the run (see Seeding a new deployment) |
+| `SEED_VAULT`, `SEED_BRAND`, `SEED_SECRETS_B64` | Read by the seed command (`npm run seed -- --company <slug> --pack brands/<name>`): `SEED_VAULT=0` leaves the vault out; `SEED_BRAND=0` leaves the pack's brand out; `SEED_SECRETS_B64` is the one-time secrets seed, removed after the run (see Seeding a new deployment) |
 | `TRUSTED_ORIGINS` | Extra origins allowed to make changes, comma separated (for the Vite dev server) |
 | `TRUSTED_PROXY_HOPS` | How many proxies in front of the app append to `X-Forwarded-For`, default 1 (Traefik on Dokploy). The client address is the Nth entry from the end; everything before it is caller-written and ignored. With no header the socket address is used. |
 | `RATE_LIMIT` | `on` or `off`. Default: on in production, off elsewhere. Set `on` to try the limits locally or in a spec. |
@@ -491,7 +498,7 @@ When `RATE_LIMIT` is on, each of these answers 429 with `Retry-After` once a buc
 | Password reset request | every request, per email; per address | 5; 20 |
 | Password reset confirm | failures per address (token guessing) | 10 |
 | Invite lookup and accept | failures per address (token guessing) | 20 |
-| Sign-up and "send the link again" | every request, per email; per address | 5; 20 |
+| Sign-up | every request, per email; per address | 5; 20 |
 | AI suggestions (`/api/suggest/*` POSTs) | every request, per person; at most 3 at once per person | 60 |
 
 The per-email buckets mean someone who knows an address can lock that person out of sign-in for 15 minutes. Buckets are in memory and clear on restart. Test apps default to `RATE_LIMIT=off`; pass
@@ -521,14 +528,17 @@ Every value placed in the HTML body (names, links, addresses) is escaped.
 
 ## Seeding a new deployment
 
-`src/server/seed.ts` seeds one company, run by hand on the server (it never runs on start-up: which company a seed is for is a
-person's decision): `npm run seed --workspace @qerr/web -- --company <slug or id>` (after `npm run build`). It only fills what is
+`seedCompany(deps, scope, pack)` (`src/server/seed.ts`) seeds one named company from one brand pack, run by hand on the server
+through `scripts/seed-company.ts` (it never runs on start-up: which company a seed is for is a person's decision):
+`npm run seed --workspace @qerr/web -- --company <slug or id> --pack brands/<name>` (after `npm run build`). Nothing reaches another
+company, and `SEED_SECRETS_B64`'s keys go to the named company only. It only fills what is
 empty in that company, so a second run changes nothing, and it logs counts, names and field paths, never a key (`seed.done {vault: 13, ...}` for the demo
 pack; a start with nothing to do logs nothing).
 
 | Variable | What it does |
 |---|---|
-| (none; `SEED_VAULT=0` turns it off) | On a run where the company's vault has never held an item, imports the brand pack's `vault.json` (`brands/demo/vault.json` by default, invented facts only) and, when no research topics were ever saved, its `research.topics`. A marker setting (`seedVaultImportedAt`) records the import, so it never returns, even after every item is deleted. |
+| (none; `SEED_BRAND=0` turns it off) | While the company has saved no brand, imports the pack's `brand.json`, its two logos and its first body font file as the company's brand, as Settings, Brand, Import does (`importBrandPack` in `routes/brand.ts`); notes about fonts it cannot carry are logged as `seed.note`. |
+| (none; `SEED_VAULT=0` turns it off) | On a run where the company's vault has never held an item, imports the pack's `vault.json` (`brands/demo/vault.json` holds invented facts only) and, when no research topics were ever saved, its `research.topics`. A marker setting (`seedVaultImportedAt`) records the import, so it never returns, even after every item is deleted. |
 | `SEED_SECRETS_B64` | Opt-in. Base64 of `{ bufferAccounts: [{ name, apiKey, keyExpiresAt?, organizationId?, captionLimits? }], routing: [{ network, account, channelId }], aiProviders: [{ kind, baseUrl?, model, apiKey, tasks, priceInPerMTok?, priceOutPerMTok? }], search?: { kind, apiKey }, aiMonthlyBudgetUsd? }`. Remove it after the run (`seed.remove_env` reminds you). |
 
 The secrets go through the same service functions as the admin pages (`services/buffer-accounts.ts`,
@@ -621,7 +631,7 @@ Settings, Team (`/settings/team`, owners and admins) lists the members and the o
 | `DELETE /api/team/invites/:id` | owner, admin | withdraws an invite |
 | `PATCH /api/team/members/:userId { role }` | owner; admin only editor to editor | changes a role |
 | `DELETE /api/team/members/:userId` | owner; admin for editors; anyone for themself (leaving) | removes the membership and takes the company off every session of theirs that works in it |
-| `POST /api/team/members/:userId/reset-link { send? }` | owner for admins and editors; admin for editors | a 24-hour, one-use password reset link (emailed with `send: true`), only for someone who belongs to no other company, never for oneself or an owner |
+| `POST /api/team/members/:userId/reset-link { send? }` | owner for admins and editors; admin for editors | a 24-hour, one-use password reset link (emailed with `send: true`), only for someone who belongs to no other company, never for oneself or an owner. Every reset link of an account is deleted when it joins or leaves a company (an invite accepted, a removal, leaving, a company created), and a company-made link is checked again when used (`src/server/member-reset.ts`) |
 
 The rules: nobody changes their own role; only an owner grants or removes `admin` or `owner`; a company always keeps at least
 one owner (demoting or removing the last owner, or the last owner leaving, is refused with 409). Every change to the members
@@ -638,7 +648,7 @@ An invite is bound to the company that made it and works only while that company
   email (401 otherwise), and accepting adds the membership, keeps their other companies and makes the new one the session's
   active company. Signed in as any other email: 403.
 
-An unknown, used, withdrawn or expired token, or one for a company that is not active, all answer the same 404.
+An unknown, used, withdrawn or expired token, or one for a company that is not active, all answer the same 404. The error log never shows a token: request paths are logged through `redactPath` (`src/server/log.ts`).
 
 An account's own state (its password, `disabled`) belongs to its person: a reset link from the team page is refused for someone
 who is also in another company, and a self-service password reset is audited as an account event (`companyId` null), which no
@@ -646,13 +656,15 @@ company's audit log shows. Accounts come from sign-up (below) or from an invite 
 
 ### Sign-up, companies and the waitlist
 
-- **Sign-up** (`/signup`, `POST /api/auth/sign-up/email` `{ name, email, password }`, `src/server/routes/signup.ts` in front of
-  Better Auth): answers 200 `{ ok: true }` alike for a new and a known email. A new address gets a link to confirm it (valid one
-  hour); a known one gets an "you already have an account" email and its account is not touched. Nobody is signed in. Without a
-  mail transport sign-up answers 503. Signing in with an unconfirmed email is refused (403) and sends a fresh link;
-  `POST /api/auth/send-verification-email` sends one too. Following the link confirms the address, signs the person in, writes
-  an account audit event `user.signup` (`companyId` null) and opens `/companies/new`. Invited people are confirmed by their
-  invite.
+- **Sign-up** (`/signup`, `POST /api/auth/sign-up/email` `{ name, email }`, `src/server/routes/signup.ts` in front of Better
+  Auth): answers 200 `{ ok: true }` alike for a new and a known email, and signs nobody in. Sign-up takes no password. The
+  account is made with a random password nobody knows, and the address is emailed a link (`/reset-password?token=...&welcome=1`,
+  a password-reset token valid one hour) to confirm it by choosing the password. Setting it marks the email verified, writes the
+  account audit event `user.signup` (`companyId` null) and, like every password reset, ends all of the account's sessions; the
+  person then signs in and lands on `/companies/new`. So someone who signs up with another person's address never gets a way
+  in. Signing up again with an unconfirmed address sends a fresh link; with a confirmed one it sends an "you already have an
+  account" email and changes nothing. Sign-in with an unconfirmed email is refused (403, code `EMAIL_NOT_VERIFIED`). Without a
+  mail transport sign-up answers 503. Invited people are confirmed by their invite. Unconfirmed accounts are not deleted.
 - **Creating a company** (`/companies/new`, `POST /api/companies` `{ name, website? }`, signed in with a confirmed email): makes
   the company (its `slug` from the name, made unique with `-2`, `-3`...), the caller its `owner`, sets it as the session's active
   company and answers 201 `{ company: { id, name, slug, role, status } }`. The status is `waiting`, or `active` when the
@@ -673,7 +685,9 @@ is not disabled (`send-batch`, `draft-batch` and `redesign-batch` must name one;
 `analyse-reference` are checked when they do; `render-post`, `refresh-delivery` and the `refresh-sweep` timer have no actor and
 skip this check); and the row the job names (the post, batch or design reference) must be that company's. A job
 that fails the check does nothing: its run ends as failed with the reason ("Refused: the company is not active (disabled)",
-"Refused: the post was not found in this company"), and the handler returns without throwing, so the queue never retries it.
+"Refused: the post was not found in this company"), and the handler returns without throwing, so the queue never retries it. A refused `send-batch` also ends the batch's send record
+(state `refused`, with the reason), so the schedule pages stop showing a send as running; a refused `render-post` marks its
+post's queued render as failed. Only records the job's own company holds are changed.
 A payload with no `companyId` is refused when it is queued and again when it runs. "One waiting job per key" is per company:
 the queue keys each job by `<companyId>:<key>`, so one company's waiting job never stands in for another's. The
 handlers are plain functions (`src/server/jobs/handlers.ts`), so tests call them directly.

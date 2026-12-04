@@ -4,7 +4,6 @@ import { api, ApiError } from '../api';
 import { errorMessage } from '../lib/errors';
 import { useDocumentTitle } from '../hooks';
 import { useSession } from '../session';
-import { CREATE_COMPANY_PATH } from '../lib/company';
 import { AuthLayout } from '../shell/AuthLayout';
 import { Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -35,14 +34,13 @@ export function Login() {
         await api.post('/api/auth/request-password-reset', { email: email.trim(), redirectTo: '/reset-password' });
         setSent(true);
       } else {
-        // callbackURL: where a fresh confirmation link lands if the email is not confirmed yet (the server sends one).
-        await api.post('/api/auth/sign-in/email', { email: email.trim(), password, callbackURL: CREATE_COMPANY_PATH });
+        await api.post('/api/auth/sign-in/email', { email: email.trim(), password });
         await refresh();
         navigate(from && from.startsWith('/') ? from : '/home', { replace: true });
       }
     } catch (err) {
       if (err instanceof ApiError && err.status === 429) setError(errorMessage(err));
-      else if (err instanceof ApiError && err.status === 403 && /not verified/i.test(err.message)) setError('Confirm your email address first. We have sent you a new link; open it, then sign in.');
+      else if (err instanceof ApiError && err.code === 'EMAIL_NOT_VERIFIED') setError('This email is not confirmed yet. Open the link we sent when you signed up, or sign up again for a new one.');
       else if (err instanceof ApiError && err.status === 403) setError(err.message);
       else if (err instanceof ApiError && err.status === 0) setError(err.message);
       else setError(forgot ? 'That did not work. Check the email address and try again.' : 'The email or password is not right. Check both and try again.');

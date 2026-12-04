@@ -1,5 +1,4 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { brandInfo } from './brand.js';
 import { accountExistsEmail, escapeHtml, createMailer, linkEmail, verificationEmail, waitlistApprovedEmail, waitlistDeclinedEmail, waitlistReceivedEmail } from './mail.js';
 import { createTestApp, testConfig, type TestApp } from './testing.js';
 
@@ -53,11 +52,11 @@ describe('ZeptoMail request', () => {
     });
   });
 
-  it('defaults the sender name to the brand\'s name and builds HTML from text when none is given', async () => {
+  it('defaults the sender name to the app\'s name (the platform mails for every company) and builds HTML from text when none is given', async () => {
     const f = fakeFetch();
     await createMailer(zeptoConfig(), f.impl).send({ to: 'a@example.test', subject: 's', text: 'a <b> & c' });
     const body = JSON.parse(String(f.calls[0]!.init.body));
-    expect(body.from.name).toBe(brandInfo().name);
+    expect(body.from.name).toBe('Qerr');
     expect(body.htmlbody).toContain('a &lt;b&gt; &amp; c');
   });
 
@@ -140,9 +139,7 @@ describe('sign-up and waitlist templates', () => {
   const hostile = '<img src=x onerror=alert(1)> & Co';
   it('escape every value a person typed in the HTML, and keep it whole in the text', () => {
     for (const m of [
-      verificationEmail({ appName: 'Qerr', name: hostile, link: 'https://app.example/api/auth/verify-email?token=t' }),
-      accountExistsEmail({ appName: 'Qerr', name: hostile, link: 'https://app.example/login' }),
-      waitlistReceivedEmail({ appName: 'Qerr', name: hostile, companyName: hostile }),
+            waitlistReceivedEmail({ appName: 'Qerr', name: hostile, companyName: hostile }),
       waitlistApprovedEmail({ appName: 'Qerr', name: hostile, companyName: hostile, link: 'https://app.example/' }),
       waitlistDeclinedEmail({ appName: 'Qerr', name: hostile, companyName: hostile }),
     ]) {
@@ -151,6 +148,11 @@ describe('sign-up and waitlist templates', () => {
       expect(m.text).toContain(hostile);
       expect(m.subject.length).toBeGreaterThan(0);
     }
+  });
+
+  it('leave the name typed at sign-up out of the emails sent to an address nobody has confirmed', () => {
+    expect(verificationEmail({ appName: 'Qerr', link: 'https://app.example/reset-password?token=t&welcome=1' }).text).not.toMatch(/Hello [^,]/);
+    expect(accountExistsEmail({ appName: 'Qerr', link: 'https://app.example/login' }).text).not.toMatch(/Hello [^,]/);
   });
 
   it('name the company in the waitlist emails', () => {

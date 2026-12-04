@@ -22,16 +22,24 @@
 //   GET    /references/:id/proposal  the style settings the AI proposes, beside the ones in force (nothing is saved)
 //   POST   /references/:id/apply     accept them: the proposal applied over the settings in force, checked and saved
 //   DELETE /references/:id
+//
+// companyBrandRoutes, mounted at /api/brand, for every member of an active company (any role):
+//
+//   GET    /                      the company's brand as the web app's frame shows it: name, website, time zone, logo address
+//   GET    /logo-mark.png         the company's logo mark (another company's, or none uploaded: 404)
+import fs from 'node:fs';
+import path from 'node:path';
 import { Hono } from 'hono';
 import type { Prisma } from '@prisma/client';
 import { z } from 'zod';
-import { audit } from '../audit.js';
+import { audit, type AuditActor } from '../audit.js';
+import { brandInfoFor } from '../brand.js';
 import type { AppEnv, Deps } from '../deps.js';
 import { badRequest, HttpError, notFound, readJson } from '../http.js';
 import { requireCompany } from '../middleware.js';
 import { enqueueTracked } from '../services/activity.js';
 import {
-  advancedSchema, applyProposal, assetsOf, baseBrand, bodyFont, brandFromProfile, fontFileKeys, proposalOf, brandProblems, brandSettingsSchema, contrastChecks, explicitRoles, paletteChanges, currentSettings, splitPackBrand, syncBrand,
+  advancedSchema, applyProposal, assetsOf, baseBrand, bodyFont, brandFromProfile, fontFileKeys, proposalOf, brandProblems, brandSettingsSchema, contrastChecks, explicitRoles, paletteChanges, currentSettings, splitPackBrand, brandDirFor, CONFIGURED_BRAND_DIR,
   familyWeightsOf, nearestWeights, storedWeights, type AssetFont, type BrandAssets,
 } from '../services/brand-settings.js';
 import { fetchGoogleFont, findGoogleFont, GOOGLE_FONT_CATEGORIES, GOOGLE_FONTS, GoogleFontError } from '../services/google-fonts.js';
@@ -141,10 +149,12 @@ export function brandRoutes(deps: Deps): Hono<AppEnv> {
     const p = await profile(scope);
     const settings = currentSettings(p);
     const brand = brandFromProfile({ settings, ...profileFields(p) }, settings);
-    const state = await syncBrand(scope, deps);
+    const state = await brandDirFor(deps, scope);
     const assets = assetsOf(p?.assets);
     return {
       saved: !!p,
+      // What draws the company's posts now: its own brand, or, until its first save, the configured pack (read-only).
+      drawnWith: state.source === 'database' ? { source: 'database' as const, pack: null } : { source: 'pack' as const, pack: CONFIGURED_BRAND_DIR },
       settings,
       logos: {
         full: p?.logoFullKey ? '/api/settings/brand/logo/full' : null,
@@ -386,62 +396,12 @@ export function brandRoutes(deps: Deps): Hono<AppEnv> {
     if (!brandFile || !full || !mark) throw badRequest('Send brand.json, the full logo and the mark');
     if (brandFile.size > 512 * 1024) throw new HttpError(413, 'brand.json must be under 512 KB');
     if (full.size > MAX_LOGO_BYTES || mark.size > MAX_LOGO_BYTES) throw new HttpError(413, 'Each logo must be under 2 MB');
+    if (fontUpload && fontUpload.size > MAX_FONT_BYTES) throw new HttpError(413, 'The font is larger than 2 MB');
     let brand: unknown;
     try { brand = JSON.parse(await brandFile.text()); } catch { throw badRequest('brand.json is not valid JSON'); }
-    const fullBytes = Buffer.from(await full.arrayBuffer()), markBytes = Buffer.from(await mark.arrayBuffer());
-    const fullSize = pngSize(fullBytes);
-    if (!fullSize || !pngSize(markBytes)) throw new HttpError(415, 'Both logos must be PNG files');
-    const problems = brandProblems(brand as Record<string, unknown>);
-    if (problems.length) throw badRequest('The brand.json is not valid', problems);
-    let split: ReturnType<typeof splitPackBrand>;
-    try { split = splitPackBrand(brand as Record<string, unknown>); } catch { throw badRequest('The brand.json could not be read into the settings'); }
-    // The pack's font files are paths inside its folder, which the upload does not carry. Its headline and text font comes
-    // in as an optional .woff2 ("font"); without it the brand keeps Inter, and the answer says so. A label font other than
-    // the built-in IBM Plex Mono is dropped the same way.
-    const base = baseBrand(), baseFont = (base.font ?? {}) as Record<string, unknown>;
-    const packFont = (split.advanced.font ?? {}) as Record<string, unknown>;
-    const notes: string[] = [];
-    let fontBytes: Buffer | null = null;
-    const family = typeof packFont.family === 'string' ? packFont.family : null;
-    if (fontUpload) {
-      if (fontUpload.size > MAX_FONT_BYTES) throw new HttpError(413, 'The font is larger than 2 MB');
-      fontBytes = Buffer.from(await fontUpload.arrayBuffer());
-      if (!isWoff2(fontBytes)) throw new HttpError(415, 'The font must be a .woff2 file');
-      if (!family || !fontFamily.safeParse(family).success) throw badRequest('The pack\'s font.family is not a usable name');
-    } else if (family && family !== baseFont.family) {
-      delete packFont.family;
-      notes.push(`The pack uses the font "${family}". Upload its .woff2 file to use it; posts use ${String(baseFont.family)} until then.`);
-    }
-    if (typeof packFont.mono === 'string' && packFont.mono !== baseFont.mono) {
-      notes.push(`The pack's label font "${packFont.mono}" is not built in; labels use ${String(baseFont.mono)}.`);
-      delete packFont.mono;
-    }
-    for (const k of ['display', 'label'] as const) {
-      const f = (brand as { font?: Record<string, unknown> }).font?.[k];
-      if (typeof f === 'string' && f !== family && f !== packFont.mono && f !== baseFont.family && f !== baseFont.mono) notes.push(`The pack's ${k === 'display' ? 'headline' : 'label'} font "${f}" is not built in. Upload its .woff2 under Type to use it.`);
-    }
-    if (family && fontBytes) delete packFont.family;
-    const settings = { ...split.settings, logo: { wordmarkFrom: Math.min(split.settings.logo.wordmarkFrom, fullSize.width - 1), markGap: split.settings.logo.markGap } };
-    const candidate = brandFromProfile({ settings, advanced: split.advanced as Prisma.JsonValue, logoFullWidth: fullSize.width, logoFullHeight: fullSize.height, fontFamily: fontBytes ? family : null }, settings);
-    const after = brandProblems(candidate);
-    if (after.length) throw badRequest('The brand is not valid after the import', after);
-    const before = await profile(companyScope(c));
-    const { body: bodyAsset, ...restAssets } = assetsOf(before?.assets);
-    const fullKey = privateKey(companyScope(c), 'brand', 'logo-full.png'), markKey = privateKey(companyScope(c), 'brand', 'logo-mark.png');
-    await storageOf(deps, companyScope(c)).putObject(fullKey, fullBytes, 'image/png');
-    await storageOf(deps, companyScope(c)).putObject(markKey, markBytes, 'image/png');
-    const fontKey = fontBytes ? privateKey(companyScope(c), 'brand', 'brand.woff2') : null;
-    if (fontKey && fontBytes) await storageOf(deps, companyScope(c)).putObject(fontKey, fontBytes, 'font/woff2');
-    const data = {
-      settings: settings as unknown as Prisma.InputJsonValue, advanced: split.advanced as Prisma.InputJsonValue,
-      logoFullKey: fullKey, logoFullWidth: fullSize.width, logoFullHeight: fullSize.height, logoMarkKey: markKey, updatedById: actor.id,
-      fontKey, fontFamily: fontKey ? family : null,
-      // A Google body font's files and source go with the font they described.
-      ...(bodyAsset ? { assets: restAssets as Prisma.InputJsonValue } : {}),
-    };
-    await dbFor(deps, companyScope(c)).brandProfile.upsert({ where: { companyId: companyScope(c).companyId }, create: { ...data, companyId: companyScope(c).companyId }, update: data });
-    for (const old of [before?.logoFullKey, before?.logoMarkKey, ...fontFileKeys(before ? bodyFont(before) : null)]) if (old) await storageOf(deps, companyScope(c)).deleteObject(old).catch(() => undefined);
-    await audit(companyScope(c), deps, actor, 'brand.import', 'brand', 'brand', { name: settings.name, font: !!fontKey, advancedKeys: Object.keys(split.advanced).length });
+    const { notes } = await importBrandPack(companyScope(c), deps, actor, {
+      brand, full: Buffer.from(await full.arrayBuffer()), mark: Buffer.from(await mark.arrayBuffer()), font: fontUpload ? Buffer.from(await fontUpload.arrayBuffer()) : null,
+    });
     return c.json({ ...(await view(companyScope(c))), notes });
   });
 
@@ -493,7 +453,7 @@ export function brandRoutes(deps: Deps): Hono<AppEnv> {
     const body = await readJson(c, referencePatch);
     const row = await dbFor(deps, companyScope(c)).designReference.update({ where: { id: r.id }, data: body });
     await audit(companyScope(c), deps, actor, 'design_reference.update', 'design_reference', r.id, { changed: Object.keys(body) });
-    await syncBrand(companyScope(c), deps);
+    await brandDirFor(deps, companyScope(c));
     return c.json({ reference: await publicReference(companyScope(c), row) });
   });
 
@@ -542,8 +502,99 @@ export function brandRoutes(deps: Deps): Hono<AppEnv> {
     await dbFor(deps, companyScope(c)).designReference.delete({ where: { id: r.id } });
     await storageOf(deps, companyScope(c)).deleteObject(r.fileKey).catch(() => undefined);
     await audit(companyScope(c), deps, actor, 'design_reference.delete', 'design_reference', r.id, { fileName: r.fileName });
-    await syncBrand(companyScope(c), deps);
+    await brandDirFor(deps, companyScope(c));
     return c.json({ ok: true });
+  });
+
+  return app;
+}
+
+// A brand pack moved into one company in one step: its brand.json (checked by the engine), the full logo and the mark (PNG) and an
+// optional .woff2 for its headline and text font. The pack's own values become the company's settings and Advanced fragment; nothing
+// in the pack is run. Used by POST /api/settings/brand/import and by seedCompany (seed.ts). `actor.id` is null for the seed.
+export async function importBrandPack(
+  scope: CompanyScope, deps: Pick<Deps, 'prisma' | 'storage'>, actor: AuditActor,
+  pack: { brand: unknown; full: Buffer; mark: Buffer; font: Buffer | null },
+): Promise<{ notes: string[] }> {
+  const { brand, full: fullBytes, mark: markBytes } = pack;
+  if (fullBytes.length > MAX_LOGO_BYTES || markBytes.length > MAX_LOGO_BYTES) throw new HttpError(413, 'Each logo must be under 2 MB');
+  const fullSize = pngSize(fullBytes);
+  if (!fullSize || !pngSize(markBytes)) throw new HttpError(415, 'Both logos must be PNG files');
+  if (!brand || typeof brand !== 'object' || Array.isArray(brand)) throw badRequest('brand.json is not valid JSON');
+  const problems = brandProblems(brand as Record<string, unknown>);
+  if (problems.length) throw badRequest('The brand.json is not valid', problems);
+  let split: ReturnType<typeof splitPackBrand>;
+  try { split = splitPackBrand(brand as Record<string, unknown>); } catch { throw badRequest('The brand.json could not be read into the settings'); }
+  // The pack's font files are paths inside its folder, which the upload does not carry. Its headline and text font comes
+  // in as an optional .woff2 ("font"); without it the brand keeps Inter, and the answer says so. A label font other than
+  // the built-in IBM Plex Mono is dropped the same way.
+  const base = baseBrand(), baseFont = (base.font ?? {}) as Record<string, unknown>;
+  const packFont = (split.advanced.font ?? {}) as Record<string, unknown>;
+  const notes: string[] = [];
+  let fontBytes: Buffer | null = null;
+  const family = typeof packFont.family === 'string' ? packFont.family : null;
+  if (pack.font) {
+    if (pack.font.length > MAX_FONT_BYTES) throw new HttpError(413, 'The font is larger than 2 MB');
+    fontBytes = pack.font;
+    if (!isWoff2(fontBytes)) throw new HttpError(415, 'The font must be a .woff2 file');
+    if (!family || !fontFamily.safeParse(family).success) throw badRequest('The pack\'s font.family is not a usable name');
+  } else if (family && family !== baseFont.family) {
+    delete packFont.family;
+    notes.push(`The pack uses the font "${family}". Upload its .woff2 file to use it; posts use ${String(baseFont.family)} until then.`);
+  }
+  if (typeof packFont.mono === 'string' && packFont.mono !== baseFont.mono) {
+    notes.push(`The pack's label font "${packFont.mono}" is not built in; labels use ${String(baseFont.mono)}.`);
+    delete packFont.mono;
+  }
+  for (const k of ['display', 'label'] as const) {
+    const f = (brand as { font?: Record<string, unknown> }).font?.[k];
+    if (typeof f === 'string' && f !== family && f !== packFont.mono && f !== baseFont.family && f !== baseFont.mono) notes.push(`The pack's ${k === 'display' ? 'headline' : 'label'} font "${f}" is not built in. Upload its .woff2 under Type to use it.`);
+  }
+  if (family && fontBytes) delete packFont.family;
+  const settings = { ...split.settings, logo: { wordmarkFrom: Math.min(split.settings.logo.wordmarkFrom, fullSize.width - 1), markGap: split.settings.logo.markGap } };
+  const candidate = brandFromProfile({ settings, advanced: split.advanced as Prisma.JsonValue, logoFullWidth: fullSize.width, logoFullHeight: fullSize.height, fontFamily: fontBytes ? family : null }, settings);
+  const after = brandProblems(candidate);
+  if (after.length) throw badRequest('The brand is not valid after the import', after);
+  const db = dbFor(deps, scope);
+  const before = await db.brandProfile.findUnique({ where: { companyId: scope.companyId } });
+  const { body: bodyAsset, ...restAssets } = assetsOf(before?.assets);
+  const fullKey = privateKey(scope, 'brand', 'logo-full.png'), markKey = privateKey(scope, 'brand', 'logo-mark.png');
+  await storageOf(deps, scope).putObject(fullKey, fullBytes, 'image/png');
+  await storageOf(deps, scope).putObject(markKey, markBytes, 'image/png');
+  const fontKey = fontBytes ? privateKey(scope, 'brand', 'brand.woff2') : null;
+  if (fontKey && fontBytes) await storageOf(deps, scope).putObject(fontKey, fontBytes, 'font/woff2');
+  const data = {
+    settings: settings as unknown as Prisma.InputJsonValue, advanced: split.advanced as Prisma.InputJsonValue,
+    logoFullKey: fullKey, logoFullWidth: fullSize.width, logoFullHeight: fullSize.height, logoMarkKey: markKey, updatedById: actor.id ?? null,
+    fontKey, fontFamily: fontKey ? family : null,
+    // A Google body font's files and source go with the font they described.
+    ...(bodyAsset ? { assets: restAssets as Prisma.InputJsonValue } : {}),
+  };
+  await db.brandProfile.upsert({ where: { companyId: scope.companyId }, create: { ...data, companyId: scope.companyId }, update: data });
+  for (const old of [before?.logoFullKey, before?.logoMarkKey, ...fontFileKeys(before ? bodyFont(before) : null)]) if (old) await storageOf(deps, scope).deleteObject(old).catch(() => undefined);
+  await audit(scope, deps, actor, 'brand.import', 'brand', 'brand', { name: settings.name, font: !!fontKey, advancedKeys: Object.keys(split.advanced).length });
+  return { notes };
+}
+
+// The company's brand for the web app's frame (any member of an active company). Another company's brand is never reachable: the
+// folder is the session's active company's, so B asking for the logo gets B's or 404.
+export function companyBrandRoutes(deps: Deps): Hono<AppEnv> {
+  const app = new Hono<AppEnv>();
+  app.use('*', ...requireCompany(deps));
+
+  app.get('/', async (c) => {
+    const state = await brandDirFor(deps, companyScope(c));
+    const b = brandInfoFor(state);
+    // The address changes with the brand folder (?v=), so the picture may be cached privately.
+    const logo = b.logoMarkFile && !state.logosMissing ? `/api/brand/logo-mark.png?v=${encodeURIComponent(path.basename(state.dir))}` : null;
+    return c.json({ name: b.name, website: b.website, timezone: b.timezone, logo, source: state.source });
+  });
+
+  app.get('/logo-mark.png', async (c) => {
+    const state = await brandDirFor(deps, companyScope(c));
+    const file = brandInfoFor(state).logoMarkFile;
+    if (!file || state.logosMissing || !fs.existsSync(file)) return c.json({ error: 'Not found' }, 404);
+    return c.body(new Uint8Array(fs.readFileSync(file)), 200, { 'content-type': 'image/png', 'cache-control': 'private, max-age=3600' });
   });
 
   return app;

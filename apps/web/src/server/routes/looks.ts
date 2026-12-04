@@ -29,7 +29,7 @@
 //
 // And for the post editor and the AI, any signed-in person: GET /api/looks/brief (lookBriefsRoute below), and for the post editor's Design
 // choice GET /api/looks/designs/:kind (a picture of each design of a kind of the active look).
-// Every change to what the brand draws writes the brand pack again (syncBrand).
+// Every change to what the brand draws writes the company's brand folder again (brandDirFor).
 import fs from 'node:fs';
 import path from 'node:path';
 import { Hono } from 'hono';
@@ -38,7 +38,7 @@ import type { AppEnv, Deps } from '../deps.js';
 import { engineImport } from '../engine/root.js';
 import { badRequest, notFound, readJson } from '../http.js';
 import { requireCompany } from '../middleware.js';
-import { syncBrand } from '../services/brand-settings.js';
+import { brandDirFor } from '../services/brand-settings.js';
 import { fontFamilies, lookEngine, looksFor, lookCatalogue, lookLimits, lookRenderer, PREVIEW_UNAVAILABLE, SLUG, type CompositionRect } from '../services/looks.js';
 import { companyScope } from '../scope.js';
 
@@ -81,7 +81,7 @@ export function looksBriefRoute(deps: Deps): Hono<AppEnv> {
   app.use('*', ...requireCompany(deps));
   // The active look's kinds, variants, fields and budgets (lookBrief), or { look: null } when the engine cannot read it.
   app.get('/brief', async (c) => {
-    await syncBrand(companyScope(c), deps);
+    await brandDirFor(deps, companyScope(c));
     return c.json({ look: await looksFor(deps).lookBriefs(companyScope(c)) });
   });
   // A picture of each design of one kind of the active look (sample copy), for the post editor's Design choice: { ref, designs: [{ index, ok,
@@ -92,7 +92,7 @@ export function looksBriefRoute(deps: Deps): Hono<AppEnv> {
     if (!eng.KINDS.includes(kind)) throw badRequest(`Unknown kind of post: ${kind.slice(0, 20)}`);
     const r = lookRenderer();
     if (!r?.designSamples) return c.json({ error: PREVIEW_UNAVAILABLE }, 501);
-    await syncBrand(companyScope(c), deps);
+    await brandDirFor(deps, companyScope(c));
     const active = await looksFor(deps).activeLook(companyScope(c));
     if (!active) return c.json({ ref: null, designs: [] });
     const answer = await r.designSamples({ scope: companyScope(c), look: active.look, kind, userId: c.get('user').id });
@@ -130,7 +130,7 @@ export function lookRoutes(deps: Deps): Hono<AppEnv> {
   app.post('/add-design/plan', async (c) => c.json(await looks.addDesignPlan(companyScope(c), await readJson(c, planBody))));
   app.post('/add-design', async (c) => {
     const r = await looks.addDesignToActive(companyScope(c), c.get('user'), await readJson(c, addToActiveBody));
-    await syncBrand(companyScope(c), deps);
+    await brandDirFor(deps, companyScope(c));
     return c.json(r, 201);
   });
 
@@ -174,7 +174,7 @@ export function lookRoutes(deps: Deps): Hono<AppEnv> {
   app.put('/active', async (c) => {
     const body = await readJson(c, activeBody);
     const r = await looks.setActiveLook(companyScope(c), c.get('user'), body.ref);
-    await syncBrand(companyScope(c), deps);
+    await brandDirFor(deps, companyScope(c));
     return c.json(r);
   });
 

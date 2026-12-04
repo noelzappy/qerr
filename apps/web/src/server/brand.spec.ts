@@ -1,8 +1,8 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { brandInfo, readBrandInfo } from './brand.js';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { readBrandInfo } from './brand.js';
 import { createTestApp, testConfig, type TestApp } from './testing.js';
 
 let t: TestApp;
@@ -10,43 +10,28 @@ beforeAll(async () => { t = await createTestApp(); });
 afterAll(async () => { await t.close(); });
 
 describe('the brand pack in the web app', () => {
-  it('GET /api/app answers without a session with the app name and the configured pack\'s name, website, and time zone, and no logo', async () => {
+  it('GET /api/app answers without a session with the app name only: no company brand, no logo', async () => {
     const res = await t.app.request('/api/app');
     expect(res.status).toBe(200);
-    const body = await res.json() as { appName: string; brand: { name: string; website: string; timezone: string; logo: string | null } };
-    const b = brandInfo();
-    expect(body.appName).toBe('Qerr');
-    // the logo is a company's, served to its members only; signed out there is none
-    expect(body.brand).toEqual({ name: b.name, website: b.website, timezone: b.timezone, logo: null });
-    expect(JSON.stringify(body)).not.toMatch(/logos\/|brands\/|#[0-9A-Fa-f]{6}/);
+    expect(await res.json()).toEqual({ appName: 'Qerr' });
   });
 
-  it('serves the brand\'s logo mark as a PNG to a member of the active company, and to no one signed out', async () => {
-    expect((await t.app.request('/brand/logo-mark.png')).status).toBe(401);
+  it('serves the active company\'s logo mark as a PNG to its member, and nothing signed out', async () => {
+    expect((await t.app.request('/api/brand/logo-mark.png')).status).toBe(401);
+    expect((await t.app.request('/api/brand')).status).toBe(401);
     const cookie = await t.signIn(await t.createUser('editor'));
-    expect((await t.api(cookie).get('/api/app')).body.brand.logo).toMatch(/^\/brand\/logo-mark\.png\?v=/);
-    const res = await t.app.request('/brand/logo-mark.png', { headers: { cookie } });
+    expect((await t.api(cookie).get('/api/brand')).body.logo).toMatch(/^\/api\/brand\/logo-mark\.png\?v=/);
+    const res = await t.app.request('/api/brand/logo-mark.png', { headers: { cookie } });
     expect(res.status).toBe(200);
     expect(res.headers.get('content-type')).toBe('image/png');
     const bytes = Buffer.from(await res.arrayBuffer());
     expect(bytes.subarray(1, 4).toString('latin1')).toBe('PNG');
   });
 
-  it('/api/app fails plainly when the membership cannot be read, instead of passing off the pack\'s brand', async () => {
-    const cookie = await t.signIn(await t.createUser('editor'));
-    const spy = vi.spyOn(t.prisma.membership, 'findUnique').mockRejectedValue(new Error('database down'));
-    const quiet = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
-    try {
-      expect((await t.api(cookie).get('/api/app')).status).toBe(500);
-    } finally {
-      spy.mockRestore();
-      quiet.mockRestore();
-    }
-  });
-
-  it('APP_NAME and MAIL_FROM_NAME override the names taken from the brand', () => {
+  it('the mail sender is the app by default; APP_NAME and MAIL_FROM_NAME override the names', () => {
     expect(testConfig().appName).toBe('Qerr');
-    expect(testConfig().mailFromName).toBe(brandInfo().name);
+    expect(testConfig().mailFromName).toBe('Qerr');
+    expect(testConfig({ APP_NAME: 'Studio hub' }).mailFromName).toBe('Studio hub');
     const named = testConfig({ APP_NAME: 'Studio hub', MAIL_FROM_NAME: 'Studio' });
     expect(named.appName).toBe('Studio hub');
     expect(named.mailFromName).toBe('Studio');

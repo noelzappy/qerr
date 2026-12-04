@@ -7,8 +7,8 @@
 //   designSamples      every design of one kind (sample copy), for the post editor's Design thumbnails; cached like preview
 //
 // Every Chrome run goes through the render queue (render-queue.ts): class `preview` (a newer request from the same person for the same
-// look replaces one still waiting) or `gate`, and under the engine's single Chrome lock. The brand is the one in force (the pack
-// syncBrand wrote: its colours, fonts and logo), with the look given in place of its active one. A look and its text are data: the
+// look replaces one still waiting) or `gate`, and under the engine's single Chrome lock. The brand is the company's own (its folder
+// from brandDirFor: its colours, fonts and logo), with the look given in place of its active one. A look and its text are data: the
 // engine validates the look (resolveLook) and the design (validateDesign) and builds the page; nothing here writes markup. The brand
 // graphics a design places are found in the vault and copied into the run before Chrome starts (design-images.ts loadGraphics).
 import { createHash, randomUUID } from 'node:crypto';
@@ -19,7 +19,7 @@ import type { Deps } from '../deps.js';
 import { pipelineEngine } from '../engine/pipeline.js';
 import { engineImport } from '../engine/root.js';
 import { describeError, logger } from '../log.js';
-import { brandState, syncBrand } from './brand-settings.js';
+import { brandDirFor } from './brand-settings.js';
 import { loadGraphics, type SpecGraphic } from './design-images.js';
 import { ATTEMPTS, copyFor, SAMPLE_PICTURES, type CopyScenario } from './look-copy.js';
 import {
@@ -86,12 +86,11 @@ function brandKeyOf(root: string, dir: string): string {
 }
 
 interface BrandForLook { brand: Json; key: string; placeholderLogo: boolean }
-// The brand in force with `look` as its design direction. A shipped look is drawn as a copy of itself, as a brand carries it.
+// The company's brand with `look` as its design direction. A shipped look is drawn as a copy of itself, as a brand carries it.
 async function brandFor(scope: CompanyScope, deps: Deps, look: Json): Promise<BrandForLook> {
   const { brand: eb } = await modules();
   const engine = await pipelineEngine();
-  await syncBrand(scope, deps);
-  const state = brandState();
+  const state = await brandDirFor(deps, scope);
   const base = eb.loadBrand({ root: engine.root, file: path.join(engine.root, state.dir, 'brand.json') });
   const own = look.origin === 'shipped' ? { ...look, origin: `copy:shipped:${String(look.id)}` } : look;
   return { brand: { ...base, looks: [own], style: { ...base.style, direction: String(look.id) } }, key: brandKeyOf(engine.root, state.dir), placeholderLogo: state.logosMissing };
@@ -263,7 +262,7 @@ async function graphicsKey(scope: CompanyScope, deps: Deps, look: Json): Promise
   return createHash('sha256').update(JSON.stringify([refs, items])).digest('hex').slice(0, 16);
 }
 
-// A small in-memory LRU of sample pictures by look hash + brand hash + kind. Only drawings that finished (a picture, or the engine's
+// A small in-memory LRU of sample pictures by company + look hash + brand hash + kind (one company never gets a picture another drew). Only drawings that finished (a picture, or the engine's
 // own refusal of the look) are kept; a busy or broken Chrome is not.
 const cache = new Map<string, Drawn>();
 export const sampleCacheSize = (): number => cache.size;
@@ -292,7 +291,7 @@ export function createLookRenderer(deps: Deps): LookRenderer {
       const samples = new Map<string, PreviewSample>();
       const bl = await brandFor(req.scope, deps, req.look);
       const gk = await graphicsKey(req.scope, deps, req.look);
-      const keyOf = (k: string) => `${hash}|${bl.key}|${gk}|${k}`;
+      const keyOf = (k: string) => `${req.scope.companyId}|${hash}|${bl.key}|${gk}|${k}`;
       const todo: string[] = [];
       for (const k of kinds) {
         const hit = cacheGet(keyOf(k));
@@ -323,7 +322,7 @@ export function createLookRenderer(deps: Deps): LookRenderer {
       if (!count) return { designs: [] };
       const bl = await brandFor(req.scope, deps, req.look);
       const gk = await graphicsKey(req.scope, deps, req.look);
-      const keyOf = (i: number) => `${hash}|${bl.key}|${gk}|${req.kind}#${i}`;
+      const keyOf = (i: number) => `${req.scope.companyId}|${hash}|${bl.key}|${gk}|${req.kind}#${i}`;
       const got = new Map<number, DesignSample>();
       const todo: number[] = [];
       for (let i = 0; i < count; i++) {

@@ -15,3 +15,16 @@ header button { background: #fff; color: #1b1f24; }
 .shell .who { margin-left: auto; color: #555d66; font-size: 0.9rem; }
 .page { padding: 1.5rem; }
 .page h1 { margin-top: 0; font-size: 1.25rem; }
+.page section { margin-top: 1.5rem; }
+.page h2 { font-size: 1rem; margin: 0 0 0.5rem; }
+.companies { width: 100%; border-collapse: collapse; background: #fff; border: 1px solid #d8dce1; font-size: 0.9rem; }
+.companies th, .companies td { text-align: left; padding: 0.5rem 0.75rem; border-bottom: 1px solid #e6e9ed; vertical-align: top; }
+.companies th { font-weight: 600; color: #3a4048; background: #f0f2f4; }
+.companies .actions { white-space: nowrap; display: flex; gap: 0.5rem; }
+button.secondary { background: #fff; color: #1b1f24; }
+.status { display: inline-block; padding: 0.1rem 0.5rem; border-radius: 999px; font-size: 0.8rem; background: #e6e9ed; }
+.status-waiting { background: #fff1c2; color: #5c4400; }
+.status-active { background: #d8f0dd; color: #14532d; }
+.status-declined, .status-disabled { background: #f6d6d6; color: #7a1414; }
+.notice { color: #14532d; margin: 0; }
+.row { display: flex; gap: 1rem; align-items: center; margin: 0; }

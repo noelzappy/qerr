@@ -59,22 +59,29 @@ export function publicKeyFor(scope: { companyId: string }, publicConfig: { prefi
   return key;
 }
 
-// The storage one company's code uses: every read, write, presign and delete of a private key goes through assertCompanyKey, and
+// The storage one company's code uses: every read, write, presign and delete of a private key goes through assertCompanyKey. Writes,
+// heads and deletes also reach the company's own public prefix (`<S3_PREFIX><companyId>/`, where a send copies the files about to be
+// posted), never another company's public prefix and never the bare S3_PREFIX. Reads and signed links stay private-only, and
 // publicUrl only names keys under the company's own public prefix.
 export function storageForCompany(storage: Storage, scope: { companyId: string }): Storage {
-  const own = (key: string) => (assertCompanyKey(scope, key), key);
+  const ownPrefix = publicPrefixFor(scope, storage.publicConfig);
   const ownPublic = (key: string) => {
     assertSafeKey(key);
-    if (!key.startsWith(publicPrefixFor(scope, storage.publicConfig))) throw new StorageError('Object not found', 'not_found');
+    if (!key.startsWith(ownPrefix)) throw new StorageError('Object not found', 'not_found');
     return key;
+  };
+  const own = (key: string) => (assertCompanyKey(scope, key), key);
+  const ownOrPublic = (key: string) => {
+    assertSafeKey(key);
+    return key.startsWith(ownPrefix) ? key : own(key);
   };
   return {
     kind: storage.kind,
     publicConfig: storage.publicConfig,
-    putObject: async (key, body, contentType) => storage.putObject(own(key), body, contentType),
-    headObject: async (key) => storage.headObject(own(key)),
+    putObject: async (key, body, contentType) => storage.putObject(ownOrPublic(key), body, contentType),
+    headObject: async (key) => storage.headObject(ownOrPublic(key)),
     getObject: async (key) => storage.getObject(own(key)),
-    deleteObject: async (key) => storage.deleteObject(own(key)),
+    deleteObject: async (key) => storage.deleteObject(ownOrPublic(key)),
     presignGet: async (key, ttl) => storage.presignGet(own(key), ttl),
     publicUrl: (key) => storage.publicUrl(ownPublic(key)),
   };

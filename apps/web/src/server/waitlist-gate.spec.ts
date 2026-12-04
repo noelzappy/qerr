@@ -67,7 +67,7 @@ describe('the waitlist gate', () => {
     const routes = companyRoutes();
     expect(routes.length).toBeGreaterThan(50);
     expect(routes).toContainEqual({ method: 'GET', path: '/api/batches' });
-    expect(routes).toContainEqual({ method: 'GET', path: '/brand/logo-mark.png' });
+    expect(routes).toContainEqual({ method: 'GET', path: '/api/brand/logo-mark.png' });
   });
 
   it('refuses every company route for a waiting company with { waitlist: true }', async () => {

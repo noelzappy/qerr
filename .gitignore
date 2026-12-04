@@ -6,7 +6,7 @@ accounts.json
 channels.json
 schema-cache.json
 media/
-# Written at run time: the saved brand as a pack (state/brand/), the render lock and temporary renders (out/).
+# Written at run time: each company's saved brand as a pack (state/brands/<companyId>/<hash>/), the render lock and temporary renders (out/).
 state/
 out/
 .DS_Store

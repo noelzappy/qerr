@@ -4,7 +4,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import type { CreateAiOptions } from './ai.js';
 import { aiImport } from './engine/root.js';
 import { pipelineEngine } from './engine/pipeline.js';
-import { brandSettingsSchema, brandState, contrast, contrastChecks, expandBrand, mergeAdvanced, mix, paletteChanges, resetBrandState, settingsFromBrand, syncBrand, baseBrand, withoutUnreadContrast, type BrandSettings } from './services/brand-settings.js';
+import { brandDirFor, brandStateFor, brandSettingsSchema, contrast, contrastChecks, expandBrand, mergeAdvanced, mix, paletteChanges, resetBrandState, settingsFromBrand, baseBrand, withoutUnreadContrast, type BrandSettings } from './services/brand-settings.js';
 import { renderPost } from './services/render.js';
 import { seedBatch } from './testing-batches.js';
 import { createTestApp, type TestApp } from './testing.js';
@@ -55,7 +55,7 @@ function upload(api: ReturnType<TestApp['api']>, url: string, name: string, body
   return api.post(url, form);
 }
 
-const activeBrand = () => JSON.parse(fs.readFileSync(path.join(root, process.env.BRAND_DIR!, 'brand.json'), 'utf8'));
+const activeBrand = () => JSON.parse(fs.readFileSync(path.join(root, brandStateFor(t.scope).dir, 'brand.json'), 'utf8'));
 
 describe('the settings form', () => {
   it('has no corners choice: nothing a post draws took its radius from it', () => {
@@ -169,16 +169,17 @@ describe('Settings, Brand', () => {
     expect(res.status).toBe(200);
     expect(res.body.saved).toBe(true);
     expect(res.body.logosMissing).toBe(true);
-    expect(process.env.BRAND_DIR).toMatch(/^state\/brand\/[0-9a-f]{16}$/);
+    expect(brandStateFor(t.scope).dir).toMatch(new RegExp(`^state/brands/${t.company.id}/[0-9a-f]{16}$`));
+    expect(process.env.BRAND_DIR ?? 'brands/demo').toBe('brands/demo');
     const written = activeBrand();
     expect(written.name).toBe('Globex Garden');
     expect(written.visualDirection).toBe('Airy pages, one plant photo, lots of white.');
-    const app = await t.api().get('/api/app');
-    expect(app.body.brand.name).toBe('Globex Garden');
-    expect(app.body.brand.timezone).toBe('America/New_York');
-    expect(app.body.brand).not.toHaveProperty('series');
+    const app = await api.get('/api/brand');
+    expect(app.body.name).toBe('Globex Garden');
+    expect(app.body.timezone).toBe('America/New_York');
+    expect(app.body).not.toHaveProperty('series');
     // Not the demo logo: there is none until one is uploaded.
-    expect(app.body.brand.logo).toBeNull();
+    expect(app.body.logo).toBeNull();
     expect((await t.prisma.auditLog.findFirstOrThrow({ where: { action: 'brand.update' } })).detail).toMatchObject({ name: 'Globex Garden', firstSave: true });
   });
 
@@ -277,11 +278,11 @@ describe('Settings, Brand', () => {
     expect(full.body.logosMissing).toBe(true);
     const mark = await upload(api, '/api/settings/brand/logo/mark', 'mark.png', DEMO('logo-mark.png'));
     expect(mark.body.logosMissing).toBe(false);
-    expect(brandState()).toMatchObject({ source: 'database', logosMissing: false });
+    expect(brandStateFor(t.scope)).toMatchObject({ source: 'database', logosMissing: false });
     const written = activeBrand();
-    expect(written.logos.full).toBe(`${process.env.BRAND_DIR}/logos/logo-full.png`);
+    expect(written.logos.full).toBe(`${brandStateFor(t.scope).dir}/logos/logo-full.png`);
     expect(fs.readFileSync(path.join(root, written.logos.mark)).equals(DEMO('logo-mark.png'))).toBe(true);
-    expect((await api.get('/api/app')).body.brand.logo).toMatch(/^\/brand\/logo-mark\.png\?v=[0-9a-f]{16}$/);
+    expect((await api.get('/api/brand')).body.logo).toMatch(/^\/api\/brand\/logo-mark\.png\?v=[0-9a-f]{16}$/);
     const served = await api.get('/api/settings/brand/logo/mark');
     expect(served.status).toBe(200);
 
@@ -290,7 +291,7 @@ describe('Settings, Brand', () => {
     const font = await upload(api, '/api/settings/brand/font', 'font.woff2', INTER(), { family: 'Brand Sans' });
     expect(font.body.font).toEqual({ family: 'Brand Sans' });
     expect(activeBrand().font.family).toBe('Brand Sans');
-    expect(activeBrand().font.files[0].file).toBe(`${process.env.BRAND_DIR}/fonts/brand.woff2`);
+    expect(activeBrand().font.files[0].file).toBe(`${brandStateFor(t.scope).dir}/fonts/brand.woff2`);
     expect((await api.delete('/api/settings/brand/font')).body.font).toBeNull();
   });
 
@@ -303,7 +304,7 @@ describe('Settings, Brand', () => {
     expect(res.status).toBe(200);
     expect(res.body).not.toHaveProperty('map');
     expect(activeBrand().lint.headlineMaxChars.feed).toBe(70);
-    expect(fs.existsSync(path.join(root, process.env.BRAND_DIR!, 'map.json'))).toBe(false);
+    expect(fs.existsSync(path.join(root, brandStateFor(t.scope).dir, 'map.json'))).toBe(false);
   });
 });
 
@@ -327,8 +328,8 @@ describe('importing a brand pack', () => {
     expect(written.text).toEqual(pack.text);
     expect(written.spelling).toEqual(pack.spelling);
     expect(written).not.toHaveProperty('series');
-    expect(written.logos.full).toBe(`${process.env.BRAND_DIR}/logos/logo-full.png`);
-    expect(fs.existsSync(path.join(root, process.env.BRAND_DIR!, 'map.json'))).toBe(false);
+    expect(written.logos.full).toBe(`${brandStateFor(t.scope).dir}/logos/logo-full.png`);
+    expect(fs.existsSync(path.join(root, brandStateFor(t.scope).dir, 'map.json'))).toBe(false);
     expect((await t.prisma.auditLog.findFirstOrThrow({ where: { action: 'brand.import' } })).detail).toMatchObject({ name: 'Acme Savings' });
   });
 
@@ -349,7 +350,7 @@ describe('importing a brand pack', () => {
     expect(withFont.body.font).toEqual({ family: 'Brand Grotesk' });
     expect(withFont.body.notes.join(' ')).not.toMatch(/Grotesk/);
     expect(activeBrand().font.family).toBe('Brand Grotesk');
-    expect(activeBrand().font.files[0].file).toBe(`${process.env.BRAND_DIR}/fonts/brand.woff2`);
+    expect(activeBrand().font.files[0].file).toBe(`${brandStateFor(t.scope).dir}/fonts/brand.woff2`);
   });
 
   it('refuses a pack the engine would refuse, or logos that are not PNG, and changes nothing', async () => {
@@ -410,7 +411,7 @@ describe('design references', () => {
     expect(ref.brief).toMatch(/^Calm pages with one big headline\. Palette: #F3F7F2 background\./);
     expect(ref.imageUrl).toBeTruthy();
     // No brand was saved: the configured pack is copied with the brief added.
-    expect(brandState().source).toBe('pack');
+    expect(brandStateFor(t.scope).source).toBe('pack');
     expect(activeBrand().references).toEqual([ref.brief]);
     expect(activeBrand().name).toBe('Acme Savings');
 
@@ -419,7 +420,7 @@ describe('design references', () => {
     expect(edited.body.reference.brief).toBe('Only white grounds.');
     expect(activeBrand().references).toEqual(['Only white grounds.']);
     await api.patch(`/api/settings/brand/references/${ref.id}`, { enabled: false });
-    expect(process.env.BRAND_DIR).toBe('brands/demo');
+    expect(brandStateFor(t.scope).dir).toBe('brands/demo');
     expect((await api.delete(`/api/settings/brand/references/${ref.id}`)).status).toBe(200);
     expect(await t.prisma.designReference.count()).toBe(0);
   });
@@ -496,11 +497,11 @@ describe('sync', () => {
   it('goes back to the configured pack when the saved brand is removed', async () => {
     const api = await admin();
     await api.put('/api/settings/brand', SETTINGS);
-    expect(brandState().source).toBe('database');
+    expect(brandStateFor(t.scope).source).toBe('database');
     await t.prisma.brandProfile.deleteMany();
-    await syncBrand(t.scope, t.deps);
-    expect(process.env.BRAND_DIR).toBe('brands/demo');
-    expect((await t.api().get('/api/app')).body.brand.name).toBe('Acme Savings');
+    await brandDirFor(t.deps, t.scope);
+    expect(brandStateFor(t.scope).dir).toBe('brands/demo');
+    expect((await api.get('/api/brand')).body.name).toBe('Acme Savings');
   });
 });
 

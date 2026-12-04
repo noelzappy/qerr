@@ -13,13 +13,14 @@ import path from 'node:path';
 import type { Batch, Delivery, Post } from '@prisma/client';
 import { audit, type AuditActor } from '../audit.js';
 import type { Deps, Role } from '../deps.js';
-import { publicPrefixFor } from '../storage/types.js';
+import { assertCompanyKey, publicPrefixFor } from '../storage/types.js';
 import { pipelineEngine, type EngineItem, type EngineRow, type EngineState, type PipelineEngine, type PushSummary } from '../engine/pipeline.js';
 import { HttpError } from '../http.js';
 import { describeError, logger } from '../log.js';
 import { type RunHandle, enqueueTracked, trackRun } from './activity.js';
 import { approvalProblems, itemsForPosts } from './approval.js';
 import { clientsFor, loadAccountsConfig, type AccountsConfig } from './buffer-accounts.js';
+import { brandDirFor } from './brand-settings.js';
 import { createPersister, stateFromDeliveries, type DeliveryWithPostKey } from './delivery-state.js';
 import { assertInside, engineRel, mediaFor, rawBatchForEngine, targetNetworks } from './post-model.js';
 import { dbFor, isCompanyAdmin, type CompanyScope, scopeOf } from '../scope.js';
@@ -105,7 +106,7 @@ export async function buildPlan(scope: CompanyScope, deps: Deps, batchId: string
   const emptyPlan: Plan = { batchId, mode, rows: [], count: 0, willSend: 0, approvedPosts: approved.length, notApproved: batch.posts.filter((p) => p.status === 'draft').length, token: '', allowDirectLive };
   if (!approved.length) return { batch, approved, cfg, engine, state: { batch: batch.name, posts: {} }, engineRows: [], items: [], plan: emptyPlan };
 
-  const { errors, items } = await itemsForPosts(scope, { prisma: deps.prisma }, batch, approved);
+  const { errors, items } = await itemsForPosts(scope, { prisma: deps.prisma, storage: deps.storage }, batch, approved);
   if (errors.length) throw new HttpError(409, 'An approved post is no longer valid. Open it in review to fix it', errors);
   const flat: DeliveryWithPostKey[] = batch.posts.flatMap((p) => p.deliveries.map((d) => ({ ...d, post: { postKey: p.postKey } })));
   const state = stateFromDeliveries(batch.name, flat);
@@ -126,6 +127,8 @@ export async function buildPlan(scope: CompanyScope, deps: Deps, batchId: string
     else if (!account.apiKey) problems.push(`The Buffer account "${item.account}" has no key`);
     if (item.account && !item.channelId) problems.push(`No channel is set for ${NETWORK_LABEL[item.network] ?? item.network}. An admin chooses one in Settings, Channels`);
     if (r.action === 'create' && mode === 'live' && Date.parse(item.dueAt) <= now) problems.push(`The due time (${item.date} ${item.time}) has passed`);
+    // A stored picture must be this company's own: a key of another company is refused before anything is copied to the public prefix.
+    if (mediaFor(post, item.network).some((m) => !isOwnKey(scope, m.key))) problems.push('A stored picture of this post does not belong to this company. Nothing is sent for it');
     // Approval can go stale: a source unconfirmed or deleted, a photo's rights changed, a time that has passed.
     for (const b of blockersByPost.get(post.id) ?? []) problems.push(`Approval no longer holds: ${b}`);
     const needsDraftFirst = r.action === 'create' && mode === 'live' && !r.promote && !allowDirectLive;
@@ -144,6 +147,10 @@ export async function buildPlan(scope: CompanyScope, deps: Deps, batchId: string
     .slice(0, 32);
   const plan: Plan = { ...emptyPlan, rows, count: rows.length, willSend: rows.filter((r) => r.willSend).length, token };
   return { batch, approved, cfg, engine, state, engineRows, items, plan };
+}
+
+function isOwnKey(scope: CompanyScope, key: string): boolean {
+  try { assertCompanyKey(scope, key); return true; } catch { return false; }
 }
 
 // ---- requesting a send ----
@@ -190,6 +197,16 @@ export interface RunRecord {
 
 async function writeRun(scope: CompanyScope, deps: Pick<Deps, 'prisma'>, batchId: string, run: RunRecord): Promise<void> {
   await setSetting(scope, deps, settingKey(batchId), JSON.parse(JSON.stringify(run)));
+}
+
+// A send-batch job that refused to start (jobs/handlers.ts jobScope: the company is not active, the person is no longer a member):
+// the batch's send record, left `queued` by requestSend, ends as refused with the reason, so the pages stop showing a send as
+// running. Only a record this company holds for this batch and that is still waiting or running is changed; nothing is written
+// for a batch the company has no record of (it may be another company's), and nothing reaches Buffer.
+export async function endRefusedSend(scope: CompanyScope, deps: Pick<Deps, 'prisma' | 'now'>, batchId: string, reason: string): Promise<void> {
+  const run = await lastRun(scope, deps, batchId);
+  if (!run || (run.state !== 'queued' && run.state !== 'running')) return;
+  await writeRun(scope, deps, batchId, { state: 'refused', mode: run.mode, at: deps.now().toISOString(), ...(run.actorId ? { actorId: run.actorId } : {}), message: `${reason}. Nothing was sent` });
 }
 
 async function lastRun(scope: CompanyScope, deps: Pick<Deps, 'prisma'>, batchId: string): Promise<RunRecord | null> {
@@ -255,6 +272,7 @@ async function sendNow(scope: CompanyScope, deps: Deps, payload: { batchId: stri
       }
     }
     for (const [rel, f] of files) {
+      assertCompanyKey(scope, f.key); // the plan already refuses a foreign key; this stops a copy even if it did not
       const body = await deps.storage.getObject(f.key);
       if (createHash('sha256').update(body).digest('hex') !== f.sha256) throw new Error(`A stored file changed since it was approved (${rel}). Nothing was sent`);
       const dest = assertInside(tmp, path.join(tmp, rel));
@@ -263,7 +281,7 @@ async function sendNow(scope: CompanyScope, deps: Deps, payload: { batchId: stri
     }
 
     const raw = rawBatchForEngine(ctx.batch, ctx.approved, { mediaRoot: tmp, withDesign: false, withMedia: true, networks: engine.networks });
-    const { errors, batch: valid } = engine.validateBatch(raw, { fallbackName: ctx.batch.name, root: engine.root });
+    const { errors, batch: valid } = engine.validateBatch(raw, { fallbackName: ctx.batch.name, root: engine.root, brandDir: (await brandDirFor(deps, scope)).dir });
     if (errors.length || !valid) throw new Error(`The approved posts are not valid: ${errors.join('; ')}`);
     const { routing } = ctx.cfg;
     const publicConfig = deps.storage.publicConfig;

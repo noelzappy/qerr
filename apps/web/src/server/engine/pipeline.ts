@@ -2,7 +2,6 @@
 // loop, status reconciliation, uploads, the design renderer and Buffer deletes. Loaded once, lazily, because the engine
 // is a package outside this one, loaded by name. Nothing here is re-implemented: these are the engine's own functions.
 import { engineImport } from './root.js';
-import { brandState } from '../services/brand-settings.js';
 
 export interface EngineMedia {
   rel: string;
@@ -106,9 +105,9 @@ export interface PictureProbe { w: number; h: number; thumb: { mediaType: string
 
 export interface PipelineEngine {
   root: string;
-  // `brandDir`: the brand folder the engine works with (relative to the root). Until each company has its own brand, the wrappers below
-  // fill in the brand in force (brandState().dir) when a caller names none.
-  validateBatch(raw: unknown, options: { fallbackName?: string; root: string; brandDir?: string }): { errors: string[]; batch?: EngineBatch };
+  // `brandDir`: the company's brand folder the engine works with (relative to the root, from brandDirFor in
+  // services/brand-settings.ts). Required on every call that reads the brand: there is no brand of the process to fall back to.
+  validateBatch(raw: unknown, options: { fallbackName?: string; root: string; brandDir: string }): { errors: string[]; batch?: EngineBatch };
   resolveItems(batch: EngineBatch, options: Record<string, unknown>): EngineItem[];
   planRows(items: EngineItem[], state: EngineState, options: { live: boolean }): EngineRow[];
   runPush(options: Record<string, unknown>): Promise<PushSummary>;
@@ -117,12 +116,12 @@ export interface PipelineEngine {
   createClient(options: { apiKey: string; fetchImpl?: typeof fetch }): Gql;
   planUploads(options: { batch: EngineBatch; items: EngineItem[]; prefix: string; publicBaseUrl: string }): UploadPlanEntry[];
   runUpload(options: Record<string, unknown>): Promise<{ uploaded: number; skipped: number; notPublic: number; stopped: string | null }>;
-  designBlockProblems(design: unknown, options: { root: string; brandDir?: string }): string[];
-  renderDesignBlock(options: Record<string, unknown>): Promise<RenderResult>;
+  designBlockProblems(design: unknown, options: { root: string; brandDir: string }): string[];
+  renderDesignBlock(options: Record<string, unknown> & { brandDir: string }): Promise<RenderResult>;
   // The brand graphics each picture of a design block places with the brand's active look (the composition the renderer will choose).
-  designGraphicNeeds(design: unknown, options: { root: string; brandDir?: string }): Array<{ page: number | null; kind: string; variant: number; name: string; refs: string[] }>;
+  designGraphicNeeds(design: unknown, options: { root: string; brandDir: string }): Array<{ page: number | null; kind: string; variant: number; name: string; refs: string[] }>;
   // The device (phone or tablet) each picture of a design block is drawn on with the brand's active look, only the pictures drawn on one.
-  designScreenNeeds(design: unknown, options: { root: string; brandDir?: string }): Array<{ page: number | null; kind: string; variant: number; name: string; device: 'phone' | 'tablet' }>;
+  designScreenNeeds(design: unknown, options: { root: string; brandDir: string }): Array<{ page: number | null; kind: string; variant: number; name: string; device: 'phone' | 'tablet' }>;
   findChrome(): string | null;
   // The thumbnail and edge colour of one picture (a path relative to the root), in one Chrome behind the lock.
   probePicture(options: { root: string; file: string; size?: number }): Promise<PictureProbe>;
@@ -143,9 +142,9 @@ export interface PipelineEngine {
 // The engine's validateBatch throws (instead of listing an error) for a date such as 2027-13-01, whose month does not
 // exist. Those posts are reported here, as the engine words it for other bad dates, and the rest are still validated.
 function safeValidateBatch(
-  inner: (raw: unknown, options: { fallbackName?: string; root: string; brandDir?: string }) => { errors: string[]; batch?: EngineBatch },
+  inner: (raw: unknown, options: { fallbackName?: string; root: string; brandDir: string }) => { errors: string[]; batch?: EngineBatch },
   raw: unknown,
-  options: { fallbackName?: string; root: string; brandDir?: string },
+  options: { fallbackName?: string; root: string; brandDir: string },
 ): { errors: string[]; batch?: EngineBatch } {
   const posts = raw && typeof raw === 'object' && Array.isArray((raw as { posts?: unknown }).posts) ? ((raw as { posts: Array<Record<string, unknown>> }).posts) : null;
   const impossible = (posts ?? []).filter((p) => typeof p?.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(p.date) && Number.isNaN(Date.parse(`${p.date}T00:00:00Z`)));
@@ -158,8 +157,12 @@ function safeValidateBatch(
 
 let cached: Promise<PipelineEngine> | null = null;
 
-// The engine takes the brand folder per call; the app still has one brand in force (services/brand-settings.ts), named here.
-const withBrand = <T extends object>(options: T): T & { brandDir: string } => ({ brandDir: brandState().dir, ...options });
+// The engine takes the brand folder per call. A call that names none is refused here, before the engine runs, so a caller that
+// forgot the company's brand fails instead of drawing with another.
+function needBrand<T extends { brandDir?: unknown }>(options: T): T {
+  if (typeof options?.brandDir !== 'string' || !options.brandDir) throw new Error("The company's brand folder (brandDir) is required");
+  return options;
+}
 
 export function pipelineEngine(): Promise<PipelineEngine> {
   cached ??= (async () => {
@@ -178,7 +181,7 @@ export function pipelineEngine(): Promise<PipelineEngine> {
     ]);
     return {
       root: core.ROOT,
-      validateBatch: (raw, options) => safeValidateBatch(batch.validateBatch, raw, withBrand(options)),
+      validateBatch: (raw, options) => safeValidateBatch(batch.validateBatch, raw, needBrand(options)),
       resolveItems: batch.resolveItems,
       planRows: push.planRows,
       runPush: push.runPush,
@@ -187,10 +190,10 @@ export function pipelineEngine(): Promise<PipelineEngine> {
       createClient: client.createClient,
       planUploads: upload.planUploads,
       runUpload: upload.runUpload,
-      designBlockProblems: (design, options) => render.designBlockProblems(design, withBrand(options)),
-      renderDesignBlock: (options) => render.renderDesignBlock(withBrand(options)),
-      designGraphicNeeds: (design, options) => render.designGraphicNeeds(design, withBrand(options)),
-      designScreenNeeds: (design, options) => render.designScreenNeeds(design, withBrand(options)),
+      designBlockProblems: (design, options) => render.designBlockProblems(design, needBrand(options)),
+      renderDesignBlock: (options) => render.renderDesignBlock(needBrand(options)),
+      designGraphicNeeds: (design, options) => render.designGraphicNeeds(design, needBrand(options)),
+      designScreenNeeds: (design, options) => render.designScreenNeeds(design, needBrand(options)),
       findChrome: chrome.findChrome,
       probePicture: probe.probePicture,
       deletePost: del.deletePost,

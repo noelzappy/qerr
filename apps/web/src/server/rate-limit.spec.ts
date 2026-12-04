@@ -124,7 +124,7 @@ describe('password reset', () => {
 });
 
 describe('sign-up', () => {
-  const signUp = (email: string, xff: string) => post('/api/auth/sign-up/email', { name: 'Sam', email, password: 'a long enough password' }, xff);
+  const signUp = (email: string, xff: string) => post('/api/auth/sign-up/email', { name: 'Sam', email }, xff);
 
   it('limits sign-ups per email however the address is dressed up, and sends no more mail', async () => {
     for (let i = 0; i < 5; i++) expect((await signUp('flood@example.test', spoof(i))).status).toBe(200);
@@ -134,11 +134,9 @@ describe('sign-up', () => {
     expect(t.mailer.sent.length).toBeLessThanOrEqual(5);
   });
 
-  it('limits sign-ups per address across emails, and counts asking for the link again', async () => {
-    for (let i = 0; i < 19; i++) expect((await signUp(`who${i}@example.test`, spoof(i))).status).toBe(200);
-    expect((await post('/api/auth/send-verification-email', { email: 'who0@example.test' }, spoof(30))).status).toBe(200);
+  it('limits sign-ups per address across emails', async () => {
+    for (let i = 0; i < 20; i++) expect((await signUp(`who${i}@example.test`, spoof(i))).status).toBe(200);
     expect((await signUp('another@example.test', spoof(31))).status).toBe(429);
-    expect((await post('/api/auth/send-verification-email', { email: 'who1@example.test' }, spoof(32))).status).toBe(429);
     expect((await signUp('another@example.test', spoof(33, '198.51.100.99'))).status).toBe(200);
   });
 });

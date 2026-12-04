@@ -3,7 +3,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { decrypt } from './crypto.js';
-import { runSeed, defaultVaultFile } from './seed.js';
+import { seedCompany } from './seed.js';
+import type { LogFn } from './log.js';
 import { getAiConfig } from './services/ai-config.js';
 import { loadAccountsConfig } from './services/buffer-accounts.js';
 import { createTestApp, type TestApp } from './testing.js';
@@ -39,7 +40,12 @@ const capture = () => {
   const lines: Line[] = [];
   return { lines, log: (event: string, fields?: Record<string, unknown>) => { lines.push({ event, fields }); } };
 };
-const deps = () => ({ prisma: t.prisma, config: t.config, now: t.now });
+const deps = () => ({ prisma: t.prisma, config: t.config, now: t.now, storage: t.storage });
+// The demo pack's vault and the secrets; the pack's brand has its own tests (brand-per-company.spec.ts), so it is left out here.
+const PACK = 'brands/demo';
+const runSeed = (scope: typeof t.scope, d: ReturnType<typeof deps>, env: Record<string, string>, log: LogFn, options: { vaultFile?: string } = {}) =>
+  seedCompany(d, scope, PACK, { SEED_BRAND: '0', ...env }, log, options);
+const defaultVaultFile = async () => path.join((await import('./engine/pipeline.js').then((m) => m.pipelineEngine())).root, PACK, 'vault.json');
 const done = (lines: Line[]) => lines.find((l) => l.event === 'seed.done')!.fields!;
 // Everything a key could leak into: logs, the audit table, every settings page.
 async function leaks(lines: Line[]): Promise<string[]> {
@@ -181,7 +187,7 @@ describe('seed: secrets', () => {
   it('creates accounts, routes, the provider, search and budget; keys are encrypted and appear nowhere', async () => {
     const { lines, log } = capture();
     await runSeed(t.scope, deps(), { SEED_VAULT: '0', SEED_SECRETS_B64: secrets() }, log);
-    expect(done(lines)).toEqual({ vault: 0, researchTopics: 0, bufferAccounts: 2, routes: 4, aiProviders: 1, search: 1, budget: 1 });
+    expect(done(lines)).toEqual({ brand: 0, vault: 0, researchTopics: 0, bufferAccounts: 2, routes: 4, aiProviders: 1, search: 1, budget: 1 });
 
     const accounts = await t.prisma.bufferAccount.findMany({ orderBy: { name: 'asc' } });
     expect(accounts.map((a) => a.name)).toEqual(['main', 'second']);
@@ -225,7 +231,7 @@ describe('seed: secrets', () => {
     const before = await snapshot();
     const { lines, log } = capture();
     await runSeed(t.scope, deps(), { SEED_VAULT: '0', SEED_SECRETS_B64: secrets() }, log);
-    expect(done(lines)).toEqual({ vault: 0, researchTopics: 0, bufferAccounts: 0, routes: 0, aiProviders: 0, search: 0, budget: 0 });
+    expect(done(lines)).toEqual({ brand: 0, vault: 0, researchTopics: 0, bufferAccounts: 0, routes: 0, aiProviders: 0, search: 0, budget: 0 });
     expect(await snapshot()).toBe(before);
   });
 
@@ -240,7 +246,7 @@ describe('seed: secrets', () => {
 
     const { lines, log } = capture();
     await runSeed(t.scope, deps(), { SEED_VAULT: '0', SEED_SECRETS_B64: secrets() }, log);
-    expect(done(lines)).toEqual({ vault: 0, researchTopics: 0, bufferAccounts: 1, routes: 3, aiProviders: 0, search: 1, budget: 0 });
+    expect(done(lines)).toEqual({ brand: 0, vault: 0, researchTopics: 0, bufferAccounts: 1, routes: 3, aiProviders: 0, search: 1, budget: 0 });
     const cfg = await loadAccountsConfig(t.scope, deps());
     expect(cfg.accounts.find((a) => a.name === 'main')!.apiKey).toBe(existingKey);
     expect(cfg.routing.x).toEqual({ account: 'main', channelId: 'chan-existing' });
@@ -265,7 +271,7 @@ describe('seed: secrets', () => {
       'bufferAccounts:bufferAccounts.1.name', 'bufferAccounts:bufferAccounts.2.apiKey', 'aiProviders:aiProviders.0.kind',
       'routing:routing.0.network', 'routing:routing.1.account', 'search:search.kind', 'aiMonthlyBudgetUsd:aiMonthlyBudgetUsd',
     ]));
-    expect(done(lines)).toEqual({ vault: 0, researchTopics: 0, bufferAccounts: 1, routes: 1, aiProviders: 0, search: 0, budget: 0 });
+    expect(done(lines)).toEqual({ brand: 0, vault: 0, researchTopics: 0, bufferAccounts: 1, routes: 1, aiProviders: 0, search: 0, budget: 0 });
     expect(JSON.stringify(lines)).not.toContain(badKey);
     expect(JSON.stringify(lines)).not.toContain(MAIN_KEY);
     expect(await t.prisma.bufferAccount.count()).toBe(1);

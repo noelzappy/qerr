@@ -12,6 +12,7 @@ import type { VaultItem } from '@prisma/client';
 import type { Deps } from '../deps.js';
 import { pipelineEngine } from '../engine/pipeline.js';
 import { assertInside, safeFileName } from './post-model.js';
+import { brandDirFor } from './brand-settings.js';
 import { screenFraming } from './screen-framing.js';
 import { dbFor, storageOf, type CompanyScope } from '../scope.js';
 import type { Storage } from '../storage/types.js';
@@ -73,9 +74,9 @@ const insideAssets = (file: string): boolean => {
 // A post drawn by the brand's look: the composition that will draw it may draw a phone (or a tablet) round its picture (designScreenNeeds); then
 // the picture is a screen, a bare phone screenshot or a framed capture, never a desktop screenshot and never a photo. A portrait picture
 // (avatar) and the pictures of a row are photos.
-async function screenProblems(scope: CompanyScope, deps: Pick<Deps, 'prisma' | 'storage'>, design: unknown, photos?: DesignPhoto[]): Promise<string[]> {
+async function screenProblems(scope: CompanyScope, deps: Pick<Deps, 'prisma' | 'storage'>, design: unknown, brandDir: string, photos?: DesignPhoto[]): Promise<string[]> {
   const engine = await pipelineEngine();
-  const devices = engine.designScreenNeeds(withoutVaultIds(design), { root: engine.root });
+  const devices = engine.designScreenNeeds(withoutVaultIds(design), { root: engine.root, brandDir });
   const pages = isObj(design) ? pagesOf(design) : [];
   const deviceOf = (node: Json): string | null => devices.find((d) => (d.page === null ? node === design : node === pages[d.page]))?.device ?? null;
   const out: string[] = [];
@@ -98,12 +99,15 @@ async function screenProblems(scope: CompanyScope, deps: Pick<Deps, 'prisma' | '
 }
 
 // Every problem with a design block a person typed: the engine's validators plus our rule about where pictures may come from.
-// With deps it also checks the kind of each screen picture against the layout (screenProblems).
-export async function designProblems(design: unknown, deps?: Pick<Deps, 'prisma' | 'storage'>, scope?: CompanyScope): Promise<string[]> {
+// With deps it also checks the kind of each screen picture against the layout (screenProblems). The design is checked against the
+// company's brand: `brandDir` when the caller has it, else the company's folder (brandDirFor); without either it is refused.
+export async function designProblems(design: unknown, deps?: Pick<Deps, 'prisma' | 'storage'>, scope?: CompanyScope, brandDir?: string): Promise<string[]> {
   // The vault checks need both; deps without a company would skip them silently.
   if (deps && !scope) throw new Error('designProblems needs the company scope with deps');
+  const dir = brandDir ?? (deps && scope ? (await brandDirFor(deps, scope)).dir : null);
+  if (!dir) throw new Error("designProblems needs the company's brand folder (brandDir) or its scope");
   const engine = await pipelineEngine();
-  const problems = engine.designBlockProblems(withoutVaultIds(design), { root: engine.root });
+  const problems = engine.designBlockProblems(withoutVaultIds(design), { root: engine.root, brandDir: dir });
   designNodes(design).forEach((node) => {
     const where = nodeName(design, node);
     if ('vaultItemId' in node && (typeof node.vaultItemId !== 'string' || !node.vaultItemId)) problems.push(`${where}: vaultItemId must be the id of a vault photo`);
@@ -130,11 +134,11 @@ export async function designProblems(design: unknown, deps?: Pick<Deps, 'prisma'
     // The same for a brand graphic the post's own composition places (a `graphic` element names a vault id).
     // (Only a composition the post carries itself: a graphic its look places is the look's to keep, and render says so.)
     const ownComposition = designNodes(design).some((n) => 'composition' in n);
-    for (const need of ownComposition ? engine.designGraphicNeeds(withoutVaultIds(design), { root: engine.root }) : []) {
+    for (const need of ownComposition ? engine.designGraphicNeeds(withoutVaultIds(design), { root: engine.root, brandDir: dir }) : []) {
       const found = new Set((await dbFor(deps, scope).vaultItem.findMany({ where: { id: { in: need.refs.filter((r) => /^[0-9a-f-]{36}$/i.test(r)) } }, select: { id: true } })).map((i) => i.id));
       for (const ref of need.refs) if (!found.has(ref)) problems.push(need.page === null ? graphicProblem(need.name, ref, undefined, scope.companyId)! : `Page ${need.page + 1}: ${graphicProblem(need.name, ref, undefined, scope.companyId)!}`);
     }
-    if (!problems.length) problems.push(...(await screenProblems(scope, deps, design, photos)));
+    if (!problems.length) problems.push(...(await screenProblems(scope, deps, design, dir, photos)));
   }
   return problems;
 }
@@ -249,12 +253,12 @@ export async function loadGraphics(
   };
 }
 
-// The graphics the brand's active look places on a post design, for the composition the engine will draw it with (the brand pack in
-// force), copied into the run and set on the spec (on the post, or on each carousel page that places one). `spec` is the run's private
+// The graphics the brand's active look places on a post design, for the composition the engine will draw it with (the company's
+// brand folder, o.brandDir), copied into the run and set on the spec (on the post, or on each carousel page that places one). `spec` is the run's private
 // copy and is changed in place. -> the problems (nothing is set then).
-export async function attachGraphics(scope: CompanyScope, deps: Pick<Deps, 'prisma' | 'storage'>, spec: Json, o: { runDir: string }): Promise<string[]> {
+export async function attachGraphics(scope: CompanyScope, deps: Pick<Deps, 'prisma' | 'storage'>, spec: Json, o: { runDir: string; brandDir: string }): Promise<string[]> {
   const engine = await pipelineEngine();
-  const needs = engine.designGraphicNeeds(withoutVaultIds(spec), { root: engine.root });
+  const needs = engine.designGraphicNeeds(withoutVaultIds(spec), { root: engine.root, brandDir: o.brandDir });
   if (!needs.length) return [];
   const { problems, lists } = await loadGraphics(scope, deps, needs, o);
   if (problems.length) return problems;

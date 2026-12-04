@@ -113,6 +113,66 @@ describe('a company that is no longer active', () => {
     expect(run!.error).toMatch(/not active/i);
   });
 
+  it('a refused send-batch ends the batch send record too, so a new send can be queued once the company is active again', async () => {
+    const owner = await t.signedIn('editor');
+    await seedBufferAccounts(t);
+    const { batch } = await seedBatch(t, owner.user, { name: 'june', posts: [{ key: 'p1', status: 'approved', date: '2027-06-01' }] });
+    const sendDraft = async () => {
+      const plan = (await owner.api.get(`/api/schedule/batches/${batch.id}/plan?mode=draft`)).body.plan;
+      return owner.api.post(`/api/schedule/batches/${batch.id}/send`, { mode: 'draft', confirm: { postsXChannels: plan.count, token: plan.token } });
+    };
+    expect((await sendDraft()).status).toBe(202);
+    expect((await owner.api.get(`/api/schedule/batches/${batch.id}/deliveries`)).body.lastRun).toMatchObject({ state: 'queued' });
+
+    await t.prisma.company.update({ where: { id: t.company.id }, data: { status: 'disabled' } });
+    await t.jobs.drain(t.deps);
+    expect(buffer.get().requests).toHaveLength(0);
+    // No other company holds a record for this batch.
+    expect(await t.prisma.companySetting.count({ where: { key: `send:${batch.id}`, NOT: { companyId: t.company.id } } })).toBe(0);
+
+    await t.prisma.company.update({ where: { id: t.company.id }, data: { status: 'active' } });
+    const last = (await owner.api.get(`/api/schedule/batches/${batch.id}/deliveries`)).body.lastRun;
+    expect(last).toMatchObject({ state: 'refused', mode: 'draft', actorId: owner.user.id });
+    expect(last.message).toMatch(/not active/i);
+
+    expect((await sendDraft()).status).toBe(202);
+    expect(t.jobs.enqueued.map((j) => j.name)).toEqual(['send-batch']);
+    expect((await owner.api.get(`/api/schedule/batches/${batch.id}/deliveries`)).body.lastRun).toMatchObject({ state: 'queued' });
+    await t.jobs.drain(t.deps);
+    expect(buffer.get().requests.filter((r) => r.kind === 'create').length).toBeGreaterThan(0);
+  });
+
+  it("a refused send-batch of a removed member ends the send record; a refusal for a batch not the company's writes none", async () => {
+    const owner = await t.signedIn('admin');
+    await seedBufferAccounts(t);
+    const { batch } = await seedBatch(t, owner.user, { name: 'june', posts: [{ key: 'p1', status: 'approved', date: '2027-06-01' }] });
+    const plan = (await owner.api.get(`/api/schedule/batches/${batch.id}/plan?mode=draft`)).body.plan;
+    expect((await owner.api.post(`/api/schedule/batches/${batch.id}/send`, { mode: 'draft', confirm: { postsXChannels: plan.count, token: plan.token } })).status).toBe(202);
+    await t.prisma.membership.delete({ where: { userId_companyId: { userId: owner.user.id, companyId: t.company.id } } });
+    await t.jobs.drain(t.deps);
+    const record = await t.db.companySetting.findUniqueOrThrow({ where: { companyId_key: { companyId: t.company.id, key: `send:${batch.id}` } } });
+    expect(record.value).toMatchObject({ state: 'refused' });
+    expect((record.value as { message: string }).message).toMatch(/no longer a member/i);
+
+    // B names A's batch: B gets no record for it, and A's record is not touched.
+    const b = await t.makeCompany({ status: 'active' });
+    const bMember = await t.createUser('admin', { company: null });
+    await t.addMember(b, bMember, 'admin');
+    await handlers.sendBatch(t.deps, { companyId: b.id, batchId: batch.id, mode: 'draft', actorId: bMember.id });
+    expect(await t.prisma.companySetting.count({ where: { companyId: b.id } })).toBe(0);
+    expect((await t.db.companySetting.findUniqueOrThrow({ where: { companyId_key: { companyId: t.company.id, key: `send:${batch.id}` } } })).value).toEqual(record.value);
+    expect(buffer.get().requests).toHaveLength(0);
+  });
+
+  it('a refused render-post does not leave its post waiting for a render forever', async () => {
+    const { post } = await postOfA();
+    await t.prisma.company.update({ where: { id: t.company.id }, data: { status: 'disabled' } });
+    await handlers.renderPost(t.deps, { companyId: t.company.id, postId: post.id });
+    const row = await t.prisma.post.findUniqueOrThrow({ where: { id: post.id } });
+    expect(row.renderStatus).toBe('failed');
+    expect(row.renderError).toMatch(/not active/i);
+  });
+
   it.each(['waiting', 'declined', 'disabled'] as const)('a %s company runs no job of any kind', async (status) => {
     const { owner, batch, post } = await postOfA();
     await t.prisma.company.update({ where: { id: t.company.id }, data: { status } });

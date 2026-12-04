@@ -26,3 +26,12 @@ export function describeError(err: unknown, secrets: string[] = []): { name: str
   for (const s of secrets) if (s && s.length >= 6) message = message.split(s).join('[hidden]');
   return { name: e?.name ?? 'Error', code: typeof e?.code === 'string' ? e.code : undefined, message: message.slice(0, 300) };
 }
+
+// A request path for the log, with bearer tokens in it replaced: an invite token (/api/invites/<token>, not /accept) and a
+// password reset token (/api/auth/reset-password/<token>, /reset-password/<token>, /accept-invite/<token>).
+export function redactPath(pathname: string): string {
+  return pathname
+    .replace(/^(\/api\/invites\/)(?!accept$)[^/]+/, '$1[token]')
+    .replace(/^((?:\/api\/auth)?\/reset-password\/)[^/]+/, '$1[token]')
+    .replace(/^(\/accept-invite\/)[^/]+/, '$1[token]');
+}

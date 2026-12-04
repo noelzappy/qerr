@@ -7,6 +7,8 @@ export class ApiError extends Error {
     public retryAfter?: number,
     // Why an approval was refused (a 409 from POST /api/posts/:id/approve), one plain sentence each.
     public blockers?: string[],
+    // A machine-readable reason, when the server gives one (Better Auth's `code`, e.g. EMAIL_NOT_VERIFIED).
+    public code?: string,
   ) {
     super(message);
     this.name = 'ApiError';
@@ -15,8 +17,9 @@ export class ApiError extends Error {
 
 // Fired when a request that needs a session gets 401, so the session provider can send the person to sign in.
 export const UNAUTHORISED_EVENT = 'qerr:unauthorised';
-// Requests where a 401 is an ordinary answer (wrong password, no session yet) and not a lost session.
-const QUIET_401 = ['/api/me', '/api/auth/'];
+// Requests where a 401 is an ordinary answer (wrong password, no session yet, the frame asking for a brand while signed out) and not a
+// lost session.
+const QUIET_401 = ['/api/me', '/api/auth/', '/api/brand'];
 
 // True for the error a request raises when its AbortSignal fires: a request someone cancelled, not a failure to show.
 export const isAbort = (err: unknown) => err instanceof DOMException && err.name === 'AbortError';
@@ -40,7 +43,7 @@ async function send<T>(method: string, url: string, body: BodyInit | undefined, 
   let data: unknown = null;
   try { data = text ? JSON.parse(text) : null; } catch { /* not JSON */ }
   if (!res.ok) {
-    const e = (data ?? {}) as { error?: string; message?: string; details?: unknown; blockers?: unknown };
+    const e = (data ?? {}) as { error?: string; message?: string; details?: unknown; blockers?: unknown; code?: unknown };
     const retry = Number(res.headers.get('retry-after'));
     if (res.status === 401 && !QUIET_401.some((p) => url.startsWith(p))) window.dispatchEvent(new Event(UNAUTHORISED_EVENT));
     throw new ApiError(
@@ -49,6 +52,7 @@ async function send<T>(method: string, url: string, body: BodyInit | undefined, 
       Array.isArray(e.details) ? (e.details as ApiError['details']) : undefined,
       Number.isFinite(retry) && retry > 0 ? retry : undefined,
       Array.isArray(e.blockers) ? e.blockers.filter((b): b is string => typeof b === 'string') : undefined,
+      typeof e.code === 'string' ? e.code : undefined,
     );
   }
   return data as T;

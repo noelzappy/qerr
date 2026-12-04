@@ -15,7 +15,7 @@ import { describeError, logger } from '../log.js';
 import { privateKey } from '../storage/types.js';
 import { trackRun, type RunHandle } from './activity.js';
 import { withRenderSlot } from './render-limit.js';
-import { syncBrand } from './brand-settings.js';
+import { brandDirFor } from './brand-settings.js';
 import { attachGraphics, copyVaultFile, designProblems, photosOfDesign, withoutVaultIds } from './design-images.js';
 import { asMedia, assertInside, MEDIA_TYPES, POST_KEY_RE, type MediaEntry } from './post-model.js';
 import { dbFor, storageOf, scopeOf, type CompanyScope } from '../scope.js';
@@ -52,19 +52,19 @@ async function renderNow(scope: CompanyScope, deps: Deps, postId: string, handle
   await dbFor(deps, scope).post.update({ where: { id: post.id }, data: { renderStatus: 'rendering', renderError: null } });
 
   handle.progress({ step: 'Checking the design' });
-  // The engine reads the brand from the pack folder: make it match the brand saved in Settings first.
-  const brand = await syncBrand(scope, deps);
+  // The company's own brand folder (written from Settings, Brand when it changed); the engine is given it on every call below.
+  const brand = await brandDirFor(deps, scope);
   if (brand.logosMissing) return await fail(scope, deps, post, 'Add your logo and its mark in Settings, Brand before images can be made', handle);
   const engine = await pipelineEngine();
   const runDir = path.join(engine.root, 'out', 'app-render', randomUUID());
   try {
     if (!POST_KEY_RE.test(post.postKey)) return await fail(scope, deps, post, 'This post has an id that cannot be used for files', handle);
-    let problems = await designProblems(post.design, deps, scope);
+    let problems = await designProblems(post.design, deps, scope, brand.dir);
     // A post's own design the look no longer takes (the look changed since): the post is still drawn, with the look's design, and says why
     // (the engine falls back and notes it). Only the own design may be the problem; anything else fails the render as before.
     if (problems.length && isObj(post.design) && 'composition' in post.design) {
       const { composition: _own, ...plain } = post.design as Record<string, unknown>;
-      if (!(await designProblems(plain, deps, scope)).length) problems = [];
+      if (!(await designProblems(plain, deps, scope, brand.dir)).length) problems = [];
     }
     if (problems.length) return await fail(scope, deps, post, `The design is not valid: ${problems.join('; ')}`, handle);
 
@@ -79,7 +79,7 @@ async function renderNow(scope: CompanyScope, deps: Deps, postId: string, handle
       photo.node.image = await copyVaultFile(storageOf(deps, scope), photo.item, runDir, ++n);
     }
     // The brand graphics and cut-outs the active look's chosen composition places, found in the vault and copied the same way.
-    const graphicIssues = await attachGraphics(scope, deps, spec, { runDir });
+    const graphicIssues = await attachGraphics(scope, deps, spec, { runDir, brandDir: brand.dir });
     if (graphicIssues.length) return await fail(scope, deps, post, graphicIssues.join('; '), handle);
 
     handle.progress({ step: 'Drawing the images' });
@@ -89,6 +89,7 @@ async function renderNow(scope: CompanyScope, deps: Deps, postId: string, handle
     const result = await engine.renderDesignBlock({
       ...(at >= 0 ? { folio: { n: at + 1, total: siblings.length } } : {}),
       root: engine.root,
+      brandDir: brand.dir,
       design: withoutVaultIds(spec),
       postId: post.postKey,
       outDir: path.relative(engine.root, path.join(runDir, 'out')),

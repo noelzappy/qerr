@@ -10,6 +10,7 @@ import { describeError, logger } from '../log.js';
 import { waitlistReceivedEmail } from '../mail.js';
 import { requireMember, requireUser } from '../middleware.js';
 import { membershipOf, membershipsOf, scopeOf, type CompanyListItem } from '../scope.js';
+import { dropResetLinks } from '../member-reset.js';
 
 const chooseBody = z.object({ companyId: z.string().trim().min(1).max(100) });
 
@@ -84,6 +85,9 @@ export function companyRoutes(deps: Deps): Hono<AppEnv> {
         const wait = Math.max(1, Math.ceil((recent[0]!.createdAt.getTime() + DAY_MS - now.getTime()) / 1000));
         return c.json({ error: `You can create at most ${COMPANIES_PER_DAY} companies a day. Try again later.` }, 429, { 'retry-after': String(wait) });
       }
+      // The account is about to be in another company too: a reset link some company made for it stops working. Done before
+      // the company exists, so a failure here leaves nothing half made.
+      await dropResetLinks(deps.prisma, user.id);
       const status = await startingStatus(deps);
       const base = slugBase(body.name);
       let company: { id: string; name: string; slug: string } | null = null;

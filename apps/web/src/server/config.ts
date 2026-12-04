@@ -1,6 +1,5 @@
 // Environment, parsed once. Failing here is deliberate: a half-configured server must not start.
 import { z } from 'zod';
-import { brandInfo } from './brand.js';
 import { createKeyring, parseOldKeys, type Keyring } from './crypto.js';
 
 const optional = z.string().trim().optional().transform((v) => (v ? v : undefined));
@@ -86,8 +85,9 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
   const appOrigin = new URL(appUrl).origin;
   if (e.ZEPTOMAIL_API_KEY && !e.MAIL_FROM) throw new Error('The environment is not usable:\n  - MAIL_FROM: required when ZEPTOMAIL_API_KEY is set (for example noreply@example.com)');
   const mailFrom = e.MAIL_FROM ?? 'no-reply@localhost';
-  const mailFromName = e.MAIL_FROM_NAME ?? brandInfo().name;
   const appName = e.APP_NAME ?? 'Qerr';
+  // The platform sends mail for every company, so its sender is the app, never one company's brand.
+  const mailFromName = e.MAIL_FROM_NAME ?? appName;
   const s3Env: Record<string, string> = {};
   for (const [k, v] of Object.entries(env)) if (k.startsWith('S3_') && v) s3Env[k] = v;
   return {

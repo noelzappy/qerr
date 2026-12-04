@@ -19,7 +19,7 @@ import { HttpError, readJson } from '../http.js';
 import { describeError, logger } from '../log.js';
 import { requireCompany, requireRole } from '../middleware.js';
 import { getAiConfig, getSetting, SETTING_BUDGET, spentThisMonth } from '../services/ai-config.js';
-import { syncBrand } from '../services/brand-settings.js';
+import { brandDirFor } from '../services/brand-settings.js';
 import { sniffImage } from './vault.js';
 import { dbFor, companyScope, storageOf, type CompanyScope } from '../scope.js';
 
@@ -88,16 +88,16 @@ export function suggestRoutes(deps: Deps): Hono<AppEnv> {
   };
 
   // Ready checks first, so nothing is fetched or read when the AI could not run anyway; then the library with the stored settings.
-  // `call` is given the company's own brand pack folder, taken once, whatever another company's request writes meanwhile.
   const withAi = async <T>(scope: CompanyScope, actorId: string, what: string, call: (ai: AI, brandDir: string) => Promise<T>): Promise<T> => {
     const blocked = await suggestBlocker(scope, deps);
     if (blocked) throw new HttpError(409, blocked);
-    const { dir } = await syncBrand(scope, deps);
+    // The company's own brand folder, handed to the library with the call.
+    const { dir: brandDir } = await brandDirFor(deps, scope);
     const config = await getAiConfig(scope, deps, { actorId });
     const secrets = [...config.providers.map((p) => p.apiKey), ...(config.search ? [config.search.apiKey] : [])].filter(Boolean);
     const { createAI } = await loadAI();
     try {
-      return await call(createAI(config), dir);
+      return await call(createAI(config), brandDir);
     } catch (err) {
       throw aiProblem(err, secrets, what);
     } finally {
