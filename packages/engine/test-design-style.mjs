@@ -87,7 +87,7 @@ test('the defaults: a brand without a style block resolves to the defaults, and 
   assert.deepEqual(resolveStyle(undefined), JSON.parse(JSON.stringify(STYLE_DEFAULTS)));
   assert.equal(styleClasses(brand), '');
   const vars = brandCssVars(brand);
-  for (const t of ['--hw:400', '--aw:300', '--pw:600', '--b-w:400', '--l-w:500', "--display:'Inter'", "--label:'IBM Plex Mono'", '--inv:#FFFFFF']) assert.ok(vars.includes(t), t);
+  for (const t of ['--hw:400', '--aw:300', '--b-w:400', '--l-w:500', "--display:'Inter'", "--label:'IBM Plex Mono'", '--inv:#FFFFFF']) assert.ok(vars.includes(t), t);
   assert.equal(/<html lang="en"(?: class="([^"]*)")?/.exec(page(brand, { kind: 'statement', headline: 'a *b*' }))[1] ?? '', '');
 });
 
@@ -104,7 +104,7 @@ test('colour roles: the inverse text colour and the outline colour can be set, a
 
 test('type roles: the weights reach the page as checked values, and display and label fonts of their own are checked', () => {
   const vars = brandCssVars(withStyle(FULL));
-  for (const t of ['--hw:800', '--pw:800', '--aw:500', '--b-w:400', '--l-w:600']) assert.ok(vars.includes(t), t);
+  for (const t of ['--hw:800', '--aw:500', '--b-w:400', '--l-w:600']) assert.ok(vars.includes(t), t);
   // fonts: a display and a label family, each with its own files (or the sans or mono by name)
   const files = [...RAW.font.files, { role: 'display', weight: '400 900', file: 'design/fonts/inter-v20-latin.woff2', range: 'U+0000-00FF' }];
   assert.deepEqual(validateBrand({ ...RAW, font: { ...RAW.font, display: 'Brand Display', files } }), []);

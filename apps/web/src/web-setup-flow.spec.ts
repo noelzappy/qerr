@@ -97,7 +97,7 @@ describe('what the brand step saves', () => {
   const example = {
     name: 'Acme Savings', website: 'acmesavings.example', tagline: 'Save together', descriptor: 'A fictional brand', timezone: 'Europe/London', language: 'British English',
     money: { local: 'Euros only', foreign: '\\$' }, colours: { primary: '#2F6B5A', accent: '#FFB300', dark: '#14213D', light: '#F5F7FB' },
-    roles: { grounds: { soft: '#EEEEEE' }, text: {}, accents: {}, surfaces: {}, slabs: {} }, headlineWeight: 600, corners: 'soft', contrastDisplay: null,
+    roles: { grounds: { soft: '#EEEEEE' }, text: {}, accents: {}, surfaces: {} }, headlineWeight: 600, corners: 'soft', contrastDisplay: null,
     style: {} as unknown as BrandSettings['style'],
     spellings: [{ wrong: 'acme', right: 'Acme' }],
     voice: 'Warm and plain', visualDirection: 'Green fields', logo: { wordmarkFrom: 0, markGap: 0 },

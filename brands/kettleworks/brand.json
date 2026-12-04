@@ -35,13 +35,6 @@
     "goldDeep": "#A8401A",
     "primary": "#6A3B22"
   },
-  "gradient": {
-    "sage": "#8A6A52",
-    "teal": "#6A3B22",
-    "mint": "#E9C9A6",
-    "gold": "#F26A3D",
-    "amber": "#D9822B"
-  },
   "surfaces": {
     "panel": "#EFE3CE",
     "card": "#FFFFFF",
@@ -104,41 +97,6 @@
       }
     ]
   },
-  "window": {
-    "refWidth": 560,
-    "bar": 32,
-    "dot": 8,
-    "dotGap": 6,
-    "padX": 12,
-    "titleGap": 12,
-    "titleSize": 10,
-    "titlePadX": 8,
-    "titlePadY": 2,
-    "tilt": {
-      "perspective": 1600,
-      "rotateY": -8,
-      "rotateX": 4
-    }
-  },
-  "phone": {
-    "refWidth": 300,
-    "fade": 56
-  },
-  "glow": {
-    "opacity": 0.6,
-    "blur": 64,
-    "inset": 40
-  },
-  "dots": {
-    "size": 1,
-    "spacing": 24,
-    "alpha": 0.08
-  },
-  "figure": {
-    "strong": 0.42,
-    "soft": 0.16,
-    "grid": 0.2
-  },
   "font": {
     "family": "Hanken Grotesk",
     "mono": "JetBrains Mono",
@@ -185,21 +143,6 @@
       }
     ],
     "display": "Fraunces"
-  },
-  "poster": {
-    "headlineWeight": 650,
-    "tracking": -0.035,
-    "leading": 1.06,
-    "slabs": {
-      "myth": "#3A2418",
-      "fact": "#EFE3CE"
-    },
-    "slabRadius": 28,
-    "texture": {
-      "alpha": 0.045,
-      "spacing": 9,
-      "angle": 135
-    }
   },
   "logos": {
     "full": "brands/kettleworks/logos/logo-full.png",

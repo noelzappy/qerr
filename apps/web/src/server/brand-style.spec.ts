@@ -54,7 +54,9 @@ function upload(api: ReturnType<TestApp['api']>, url: string, name: string, body
 describe('the style settings', () => {
   it('fill in to the look before the style layer, so settings saved before it (with the older ground names) keep working', async () => {
     const s = S();
-    expect(s.roles).toEqual({ grounds: {}, text: {}, accents: {}, surfaces: {}, slabs: {} });
+    expect(s.roles).toEqual({ grounds: {}, text: {}, accents: {}, surfaces: {} });
+    // the myth and fact slabs of the classic poster pages are no colour role: a request that sets one is refused
+    expect(brandSettingsSchema.safeParse({ ...BEFORE, roles: { slabs: { myth: '#16161E' } } }).success).toBe(false);
     expect(s.style).toEqual({ type: { display: { font: 'body', weight: null }, body: { weight: null }, label: { font: 'mono', weight: null } }, photo: { treatment: 'none', strength: 0.5, colour: 'primary', shadows: 'dark', highlights: 'light' }, logo: 'auto' });
     const b = expandBrand(s);
     expect(engine.validateBrand(b)).toEqual([]);
@@ -144,7 +146,7 @@ describe('the code design direction (gone with the classic templates)', () => {
     pack.style = { ...pack.style, direction: 'clean' };
     expect(splitPackBrand(pack).settings.style).not.toHaveProperty('direction');
     expect(splitPackBrand(pack).advanced.style).toBeUndefined();
-    const proposal = { colours: {}, display: { case: 'as-typed' }, label: { case: 'upper' }, accent: 'none', surface: 'flat', decoration: { kind: 'none' }, photo: { treatment: 'none' } };
+    const proposal = { colours: {}, display: {}, label: {}, photo: { treatment: 'none' } };
     expect(applyProposal(S(), proposal as never).style).not.toHaveProperty('direction');
     const api = await admin();
     expect((await api.put('/api/settings/brand', { ...BEFORE, style: { direction: 'swiss' } })).status).toBe(400);
@@ -173,7 +175,7 @@ describe('colour roles', () => {
     expect((b.text as Record<string, string>).ink).toBe('#7A7A7A');
     expect((b.accents as Record<string, string>).primary).toBe('#FFD400');
     expect(engine.validateBrand(b)).toEqual([]);
-    expect(explicitRoles(s)).toEqual(['grounds.cool', 'text.ink', 'accents.primary', 'slabs.fact']);
+    expect(explicitRoles(s)).toEqual(['grounds.cool', 'text.ink', 'accents.primary']);
     const failing = contrastChecks(b, explicitRoles(s)).filter((c) => !c.ok);
     expect(failing.length).toBeGreaterThan(0);
     expect(failing.filter((c) => !c.set).map((c) => c.label)).toEqual([]);
@@ -185,7 +187,7 @@ describe('colour roles', () => {
   });
 
   it('let every ground be dark: the inverse, sub line and accent colours are fitted to the dark grounds people set', () => {
-    const s = S({ roles: { grounds: { light: '#0B0B0F', soft: '#111117', cool: '#16161E', warm: '#1B1B24', dark: '#000000', deep: '#0D0D13' }, text: { inverse: '#F5F5F5' }, slabs: { myth: '#16161E', fact: '#1F1F2A' } } });
+    const s = S({ roles: { grounds: { light: '#0B0B0F', soft: '#111117', cool: '#16161E', warm: '#1B1B24', dark: '#000000', deep: '#0D0D13' }, text: { inverse: '#F5F5F5' } } });
     const b = expandBrand(s);
     expect(engine.validateBrand(b)).toEqual([]);
     const checks = contrastChecks(b);

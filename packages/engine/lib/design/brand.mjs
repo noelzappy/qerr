@@ -1,4 +1,4 @@
-// Loads brand.json from the brand pack (BRAND_DIR, see core.mjs), the one place for colours, surfaces, shadows, radii, window chrome, fonts, logos, looks, website,
+// Loads brand.json from the brand pack (BRAND_DIR, see core.mjs), the one place for colours, surfaces, shadows, radii, fonts, logos, looks, website,
 // tagline and spelling rules.
 // Every value is checked here and the CSS is built from the checked numbers, so nothing in the file can become markup.
 import fs from 'node:fs';
@@ -11,10 +11,15 @@ import { numbersProblems } from './chart.mjs';
 import { emojiIn } from './emoji.mjs';
 import { isCountryCode } from '../countries.ts';
 import {
-  FONT_ROLES, GRADIENT_NAMES, GROUND_ALIASES, GROUND_NAMES, HEX, LOGO_PLACES, PHOTO_TREATMENTS, SHADOW_NAMES, STYLE_COLOURS, STYLE_DEFAULTS, groundName, isDarkColour,
+  FONT_ROLES, GROUND_ALIASES, GROUND_NAMES, HEX, LOGO_PLACES, PHOTO_TREATMENTS, SHADOW_NAMES, STYLE_COLOURS, STYLE_DEFAULTS, groundName, isDarkColour,
 } from './tokens.mjs';
 
-const REQUIRED = ['name', 'website', 'tagline', 'grounds', 'text', 'accents', 'surfaces', 'scale', 'radius', 'shadows', 'window', 'phone', 'glow', 'dots', 'gradient', 'figure', 'poster', 'font', 'logos', 'spelling', 'lint', 'contrast', 'photo'];
+const REQUIRED = ['name', 'website', 'tagline', 'grounds', 'text', 'accents', 'surfaces', 'scale', 'radius', 'shadows', 'font', 'logos', 'spelling', 'lint', 'contrast', 'photo'];
+// The keys only the classic templates drew with (the poster pages, the dot and grid textures, the glow behind phones, the phone and window
+// slots, the gradient stops, the drawn figures). No look reads them, so a brand file that still carries one is refused, never read.
+const CLASSIC_KEYS = ['poster', 'dots', 'glow', 'phone', 'window', 'gradient', 'figure'];
+// lint: the length guidance for the words of a post (lint.mjs), by size; feed is the only size.
+const LINT_KEYS = ['headlineMaxChars', 'subMaxChars'];
 const RANGE = /^U\+[0-9A-Fa-f?]{1,6}(-[0-9A-Fa-f]{1,6})?(, ?U\+[0-9A-Fa-f?]{1,6}(-[0-9A-Fa-f]{1,6})?)*$/;
 const FAMILY = /^[A-Za-z0-9 _-]{1,40}$/;
 const isNum = (v, lo, hi) => typeof v === 'number' && Number.isFinite(v) && v >= lo && v <= hi;
@@ -129,6 +134,7 @@ export function validateBrand(b) {
   const errors = [];
   if (!b || typeof b !== 'object') return ['brand.json must be a JSON object'];
   for (const k of REQUIRED) if (b[k] === undefined) errors.push(`brand.json: "${k}" is missing`);
+  for (const k of CLASSIC_KEYS) if (b[k] !== undefined) errors.push(`brand.json: "${k}" is no longer read (only the classic templates drew with it; a look takes its colours from the grounds, text and accents), so remove "${k}"`);
   if (errors.length) return errors;
   for (const k of ['name', 'website', 'tagline', 'descriptor']) {
     if (b[k] === undefined && k === 'descriptor') continue;
@@ -172,7 +178,6 @@ export function validateBrand(b) {
   // inverse: headlines on dark grounds (default: the light ground's colour)
   if (b.text?.inverse !== undefined) hexes(b.text, 'text', ['inverse']);
   hexes(b.accents, 'accents', ['gold', 'goldDeep', 'primary']);
-  hexes(b.gradient, 'gradient', GRADIENT_NAMES); same(b.gradient, 'gradient', GRADIENT_NAMES);
   hexes(b.surfaces, 'surfaces', ['panel', 'card']); colourAlpha(b.surfaces?.line, 'surfaces.line', errors);
   // outline: the line of outlined cards and panels (default: the ink)
   if (b.surfaces?.outline !== undefined) hexes(b.surfaces, 'surfaces', ['outline']);
@@ -185,25 +190,7 @@ export function validateBrand(b) {
     list.forEach((s, i) => errors.push(...shadowProblems(s, `brand.json: shadows.${name}[${i}]`)));
   }
   (b.shadows?.phone ?? []).forEach((s, i) => { if (s?.spread !== 0 || s?.inset) errors.push(`brand.json: shadows.phone[${i}] is a drop shadow: spread must be 0 and it cannot be inset`); });
-  const w = b.window ?? {};
-  for (const [k, lo, hi] of [['refWidth', 100, 4000], ['bar', 8, 200], ['dot', 1, 60], ['dotGap', 0, 60], ['padX', 0, 200], ['titleGap', 0, 200], ['titleSize', 4, 60], ['titlePadX', 0, 60], ['titlePadY', 0, 60]]) {
-    if (!isNum(w[k], lo, hi)) errors.push(`brand.json: window.${k} must be a number from ${lo} to ${hi}`);
-  }
-  if (!isNum(w.tilt?.perspective, 100, 10000)) errors.push('brand.json: window.tilt.perspective must be a number from 100 to 10000');
-  for (const k of ['rotateX', 'rotateY']) if (!isNum(w.tilt?.[k], -30, 30)) errors.push(`brand.json: window.tilt.${k} must be a number of degrees from -30 to 30`);
-  if (!isNum(b.phone?.refWidth, 100, 2000)) errors.push('brand.json: phone.refWidth must be a number from 100 to 2000');
-  if (!isNum(b.phone?.fade, 0, 400)) errors.push('brand.json: phone.fade must be a number from 0 to 400 (website pixels)');
-  for (const [k, lo, hi] of [['opacity', 0, 1], ['blur', 0, 200], ['inset', 0, 200]]) if (!isNum(b.glow?.[k], lo, hi)) errors.push(`brand.json: glow.${k} must be a number from ${lo} to ${hi}`);
-  for (const [k, lo, hi] of [['size', 0.5, 10], ['spacing', 4, 200], ['alpha', 0, 1]]) if (!isNum(b.dots?.[k], lo, hi)) errors.push(`brand.json: dots.${k} must be a number from ${lo} to ${hi}`);
   if (b.art !== undefined) errors.push('brand.json: art is no longer used (it was dropped); remove it');
-  const P = b.poster ?? {};
-  if (!Number.isInteger(P.headlineWeight) || P.headlineWeight < 100 || P.headlineWeight > 900) errors.push('brand.json: poster.headlineWeight must be a whole number from 100 to 900');
-  if (!isNum(P.tracking, -0.1, 0.1)) errors.push('brand.json: poster.tracking must be a number of em from -0.1 to 0.1');
-  if (!isNum(P.leading, 0.9, 1.6)) errors.push('brand.json: poster.leading must be a line height from 0.9 to 1.6');
-  hexes(P.slabs, 'poster.slabs', ['myth', 'fact']);
-  if (!isNum(P.slabRadius, 0, 80)) errors.push('brand.json: poster.slabRadius must be a number from 0 to 80');
-  for (const [k, lo, hi] of [['alpha', 0, 0.2], ['spacing', 3, 60], ['angle', 0, 180]]) if (!isNum(P.texture?.[k], lo, hi)) errors.push(`brand.json: poster.texture.${k} must be a number from ${lo} to ${hi}`);
-  for (const k of ['strong', 'soft', 'grid']) if (!isNum(b.figure?.[k], 0, 1)) errors.push(`brand.json: figure.${k} must be a number from 0 to 1`);
   const f = b.font ?? {};
   for (const k of ['family', 'mono']) if (!FAMILY.test(f[k] ?? '')) errors.push(`brand.json: font.${k} may only use letters, digits, space, _ and -`);
   // display (headlines) and label (labels, footers): optional families of their own, each the sans, the mono, or a family with
@@ -236,6 +223,18 @@ export function validateBrand(b) {
   for (const k of ['wordmarkFrom', 'markGap']) if (!Number.isInteger(lg[k]) || lg[k] < 0 || lg[k] > 20000) errors.push(`brand.json: logos.${k} must be a whole number of pixels`);
   // The classic post types are gone: a look's compositions say how each kind of post is drawn.
   if (b.series !== undefined) errors.push('brand.json: "series" is no longer read (the classic post types are gone; a look\'s compositions draw each kind of post), so remove "series"');
+  // lint: { headlineMaxChars: { feed }, subMaxChars: { feed } }, whole numbers of characters; feed is the only size, so a limit for another
+  // size, or a key lint does not know, is refused
+  if (!isObj(b.lint)) errors.push('brand.json: lint must be an object ({ headlineMaxChars: { feed }, subMaxChars: { feed } })');
+  else {
+    same(b.lint, 'lint', LINT_KEYS);
+    for (const k of LINT_KEYS) {
+      if (!isObj(b.lint[k])) { errors.push(`brand.json: lint.${k} must be an object ({ feed })`); continue; }
+      same(b.lint[k], `lint.${k}`, ['feed']);
+      const v = b.lint[k].feed;
+      if (!Number.isInteger(v) || v < 1 || v > 1000) errors.push(`brand.json: lint.${k}.feed must be a whole number of characters from 1 to 1000`);
+    }
+  }
   for (const k of ['headline', 'accent', 'sub', 'label', 'art', 'artbody']) if (!isNum(b.contrast?.[k], 1, 21)) errors.push(`brand.json: contrast.${k} must be a ratio from 1 to 21`);
   if (b.contrast?.display !== undefined && !isNum(b.contrast.display, 3, 7)) errors.push('brand.json: contrast.display must be a ratio from 3 to 7 (the target for large headlines on look pages; 4.5 when left out)');
   for (const r of b.spelling ?? []) {
@@ -321,34 +320,35 @@ const STYLE_COLOUR_VAR = { primary: 'var(--primary)', accent: 'var(--gold)', ink
 const pickOf = (table, key, fallback) => (typeof key === 'string' && Object.hasOwn(table, key) ? table[key] : fallback);
 
 // The weights of the type roles, as the page's variables carry them: --hw (headlines, and bold words in body text), --aw (the
-// lighter accent and big figures), --pw (poster headlines), --b-w (body text) and --l-w (labels). A display weight set in the
-// style block applies to the editorial and the poster headlines alike; without one each keeps its own (font.* and poster.*).
+// lighter accent and big figures), --b-w (body text) and --l-w (labels). A display weight set in the style block sets the headlines
+// (and, 300 lighter, the accent); without one they keep font.headlineWeight and font.accentWeight.
 // (validateBrand has checked them; a value that is not a number in range is still never copied: it falls back.)
 function typeWeights(brand) {
   const ty = brand.style.type;
   const weight = (v, d) => (Number.isInteger(v) && v >= 100 && v <= 900 ? v : d);
   const dw = weight(ty.display.weight, null);
   return {
-    hw: dw ?? brand.font.headlineWeight, pw: dw ?? brand.poster.headlineWeight, aw: dw ? Math.max(100, dw - 300) : brand.font.accentWeight,
+    hw: dw ?? brand.font.headlineWeight, aw: dw ? Math.max(100, dw - 300) : brand.font.accentWeight,
     bw: weight(ty.body.weight, 400), lw: weight(ty.label.weight, 500),
   };
 }
 
-// The fixed weights each role's family is drawn at besides the variables above: sans 400, 500 and 600, display 600, mono 400 and
-// 500. They are the weights the classic stylesheets set, kept so that a brand's stored fonts (one file per weight) keep their files.
-// test-design-fonts.mjs fails when the kit or a stylesheet sets a weight that is not listed here.
-export const FIXED_ROLE_WEIGHTS = Object.freeze({ sans: [400, 500, 600], display: [600], label: [], mono: [400, 500] });
+// The fixed weights each role's family is drawn at besides the variables above: sans 400, 500, 600 and 800, display 600 and 800,
+// mono 400 and 500. 800 is the bold emphasis of kit.css (.k-em-b em), set in the family of the text it sits in (a headline or body
+// text); the others are the weights the classic stylesheets set, kept so that a brand's stored fonts (one file per weight) keep their
+// files. test-design-fonts.mjs fails when the kit or a stylesheet sets a weight that is not listed here.
+export const FIXED_ROLE_WEIGHTS = Object.freeze({ sans: [400, 500, 600, 800], display: [600, 800], label: [], mono: [400, 500] });
 
 const sortedUnique = (list) => [...new Set(list)].sort((a, b) => a - b);
 
 // The weights the page draws each type role at, for this brand: what a font for that role needs so that no weight is faked
 // by the browser. sans: body text (--b-w), its bold words (--hw) and the fixed weights; display: headlines (--hw), the accent
-// and big figures (--aw), poster headlines (--pw) and 600; label: --l-w; mono: the figures.
+// and big figures (--aw) and the fixed weights; label: --l-w; mono: the figures.
 export function roleWeights(input) {
   const brand = input.darkGrounds ? input : normaliseBrand(input);
-  const { hw, aw, pw, bw, lw } = typeWeights(brand);
+  const { hw, aw, bw, lw } = typeWeights(brand);
   const F = FIXED_ROLE_WEIGHTS;
-  return { sans: sortedUnique([...F.sans, bw, hw]), display: sortedUnique([...F.display, hw, aw, pw]), label: sortedUnique([...F.label, lw]), mono: sortedUnique(F.mono) };
+  return { sans: sortedUnique([...F.sans, bw, hw]), display: sortedUnique([...F.display, hw, aw]), label: sortedUnique([...F.label, lw]), mono: sortedUnique(F.mono) };
 }
 
 // The weights each family of the brand is drawn at: a family that fills several roles (the sans for the headlines as well, a
@@ -401,16 +401,11 @@ export function brandCssVars(input) {
   const brand = input.darkGrounds ? input : normaliseBrand(input);
   const t = brand.text, a = brand.accents, s = brand.surfaces, k = brand.scale, st = brand.style, ph = st.photo;
   const grounds = GROUND_NAMES.map((n) => `--g-${n}:${brand.grounds[n]}`).join(';');
-  const dotA = brand.dots.alpha, texA = brand.poster.texture.alpha;
-  const { hw, aw, pw, bw, lw } = typeWeights(brand);
+  const { hw, aw, bw, lw } = typeWeights(brand);
   const lt = 0.07;
   return [
     grounds,
     `--ink:${t.ink};--body:${t.body};--muted:${t.muted};--muted-inv:${t.mutedInv};--inv-body:${t.invBody};--inv:${t.inverse};--hair:${rgba(t.hair.color, t.hair.alpha)}`,
-    GRADIENT_NAMES.map((n, i) => `--gr-${i + 1}:${brand.gradient[n]}`).join(';'),
-    `--dot:${rgba(t.inverse, dotA)};--dot-l:${rgba(t.ink, dotA)};--dot-r:${num(brand.dots.size * k)}px;--dot-s:${num(brand.dots.spacing * k)}px;--grid-s:${num(brand.dots.spacing * k * 2)}px`,
-    `--glow-o:${num(brand.glow.opacity)};--glow-blur:${num(brand.glow.blur * k)}px;--glow-in:${num(brand.glow.inset * k)}px;--fade:${num(brand.phone.fade * k)}px`,
-    `--fig-strong:${rgba(t.ink, brand.figure.strong)};--fig-soft:${rgba(t.ink, brand.figure.soft)};--fig-grid:${rgba(t.ink, brand.figure.grid)}`,
     `--gold:${a.gold};--gold-deep:${a.goldDeep};--primary:${a.primary}`,
     `--panel:${s.panel};--card:${s.card};--line:${rgba(s.line.color, s.line.alpha)};--outline:${s.outline};--ow:${num(Math.max(1, 1.5 * k))}px`,
     // the light backing of the full colour logo (the logo pill): the light ground, or the inverse text colour when that ground is dark
@@ -418,8 +413,6 @@ export function brandCssVars(input) {
     `--r-card:${num(brand.radius.card * k)}px;--r-btn:${num(brand.radius.button * k)}px`,
     `--shadow-card:${shadowCss(brand.shadows.card, k)}`,
     `--logo-full:url("${brand.logoFullSrc}")`,
-    `--pw:${pw};--p-track:${num(brand.poster.tracking)}em;--p-lead:${num(brand.poster.leading)};--slab-myth:${brand.poster.slabs.myth};--slab-fact:${brand.poster.slabs.fact};--r-slab:${num(brand.poster.slabRadius)}px`,
-    `--tex:${rgba(t.inverse, texA)};--tex-l:${rgba(t.ink, texA)};--tex-s:${num(brand.poster.texture.spacing)}px;--tex-a:${num(brand.poster.texture.angle)}deg`,
     `--font:'${brand.font.family}';--mono:'${brand.font.mono}';--display:'${brand.font.display}';--label:'${brand.font.label}'`,
     `--hw:${hw};--aw:${aw};--h-track:${num(brand.font.tracking)}em;--h-lead:${num(brand.font.leading)};--h-scale:1;--d-case:none`,
     `--b-w:${bw};--b-track:${num(-0.006)}em;--b-case:none`,

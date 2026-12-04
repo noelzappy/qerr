@@ -94,18 +94,21 @@ describe('expanding the settings', () => {
     expect(paletteChanges(loud, lb).map((c) => c.colour).sort()).toEqual(['accent', 'dark', 'primary']);
   });
 
-  it('checks small text and accents too, on every ground and both myth-and-fact slabs', () => {
+  it('checks small text and accents too, on every ground, and nothing else: the classic myth-and-fact slabs are gone', () => {
     const b = expandBrand(SETTINGS);
     const labels = contrastChecks(b).map((c) => c.label);
     expect(labels).toContain('Accent words on the cool ground');
     expect(labels).toContain('Labels on the deep ground');
-    expect(labels).toContain('Accent words on the fact slab');
-    expect(labels).toContain('Accent words on the myth slab');
-    // The fact slab's accent words in the walkthrough's colours, before the fix, were 4.1:1.
+    // four pairs on each of the six grounds
+    expect(labels).toHaveLength(24);
+    expect(labels.filter((l) => / slab$/.test(l))).toEqual([]);
+    // the classic templates' keys are not written
+    for (const k of ['poster', 'dots', 'glow', 'phone', 'window', 'gradient', 'figure']) expect(b, k).not.toHaveProperty(k);
+    // A primary that reaches only 4.1:1 on the cool ground fails there.
     const before = structuredClone(b) as Record<string, any>;
     before.accents.primary = '#B4532A';
-    before.poster.slabs.fact = mix('#B4532A', '#FFFFFF', 0.14);
-    expect(contrastChecks(before).find((c) => c.label === 'Accent words on the fact slab')).toMatchObject({ ok: false, needs: 4.5 });
+    before.grounds.cool = mix('#B4532A', '#FFFFFF', 0.14);
+    expect(contrastChecks(before).find((c) => c.label === 'Accent words on the cool ground')).toMatchObject({ ok: false, needs: 4.5 });
   });
 
   it('reads the demo pack back into the form, and keeps Advanced away from the managed files', () => {
@@ -188,7 +191,7 @@ describe('Settings, Brand', () => {
     expect(res.status).toBe(200);
     expect(res.body.checks.every((c: { ok: boolean }) => c.ok)).toBe(true);
     expect(res.body.changes).toEqual([{ colour: 'primary', from: '#B4532A', to: res.body.palette.accents.primary }]);
-    expect(res.body.palette.slabs.fact).toMatch(/^#[0-9A-F]{6}$/);
+    expect(Object.keys(res.body.palette)).toEqual(['grounds', 'text', 'accents', 'surfaces']);
     expect(await t.prisma.brandProfile.count()).toBe(0);
     expect((await api.post('/api/settings/brand/preview', { ...SETTINGS, colours: { ...SETTINGS.colours, primary: 'red' } })).status).toBe(400);
     const editor = t.api(await t.signIn(await t.createUser('editor')));
@@ -347,6 +350,18 @@ describe('importing a brand pack', () => {
     expect((await api.post('/api/settings/brand/import', form({ brand: PACK('brand.json'), full: Buffer.from('jpeg'), mark: PACK('logos/logo-mark.png') }))).status).toBe(415);
     expect((await api.post('/api/settings/brand/import', form({ brand: PACK('brand.json') }))).status).toBe(400);
     expect((await api.post('/api/settings/brand/import', form({ brand: Buffer.from('{'), full: PACK('logos/logo-full.png'), mark: PACK('logos/logo-mark.png') }))).status).toBe(400);
+    // a pack whose style.direction names none of its looks: nothing could draw its posts
+    const lost = JSON.parse(PACK('brand.json').toString('utf8'));
+    lost.style = { ...lost.style, direction: 'editorial' };
+    const refused = await api.post('/api/settings/brand/import', form({ brand: Buffer.from(JSON.stringify(lost)), full: PACK('logos/logo-full.png'), mark: PACK('logos/logo-mark.png') }));
+    expect(refused.status).toBe(400);
+    expect(JSON.stringify(refused.body)).toMatch(/style\.direction must name one of the brand's own looks/);
+    // a pack that still carries a key only the classic templates read is refused too, never imported without it
+    const classic = JSON.parse(PACK('brand.json').toString('utf8'));
+    classic.poster = { headlineWeight: 600 };
+    const old = await api.post('/api/settings/brand/import', form({ brand: Buffer.from(JSON.stringify(classic)), full: PACK('logos/logo-full.png'), mark: PACK('logos/logo-mark.png') }));
+    expect(old.status).toBe(400);
+    expect(JSON.stringify(old.body)).toMatch(/"poster\\" is no longer read/);
     expect(await t.prisma.brandProfile.count()).toBe(0);
     const editor = t.api(await t.signIn(await t.createUser('editor')));
     expect((await editor.post('/api/settings/brand/import', form({ brand: PACK('brand.json'), full: PACK('logos/logo-full.png'), mark: PACK('logos/logo-mark.png') }))).status).toBe(403);
@@ -414,8 +429,7 @@ describe('design references', () => {
 
   const PROPOSAL = {
     colours: { light: '#0b0b0f', soft: '#111117', cool: '#16161e', warm: '#1b1b24', dark: '#000000', deep: '#0d0d13', ink: '#f4f4f6', body: '#d6d6de', muted: '#b4b4c2', inverse: '#ffffff', primary: '#39ff88', accent: '#39ff88' },
-    display: { case: 'upper', tracking: 0.01, weight: 700 }, label: { case: 'upper', tracking: 0.12, font: 'mono' },
-    accent: 'colour', surface: 'outline', decoration: { kind: 'grid', on: 'all' }, photo: { treatment: 'duotone', strength: 0.8 },
+    display: { weight: 700 }, label: { font: 'mono' }, photo: { treatment: 'duotone', strength: 0.8 },
   };
 
   it('proposes a look from a reference: shown beside the settings in force, saved only when an admin accepts it', async () => {
@@ -424,7 +438,7 @@ describe('design references', () => {
     await upload(api, '/api/settings/brand/references', 'neon.png', DEMO('logo-mark.png'));
     await t.jobs.drain(t.deps);
     const ref = (await api.get('/api/settings/brand/references')).body.references[0];
-    expect(ref.analysis.proposal).toMatchObject({ surface: 'outline', colours: { light: '#0B0B0F', primary: '#39FF88' } });
+    expect(ref.analysis.proposal).toMatchObject({ display: { weight: 700 }, colours: { light: '#0B0B0F', primary: '#39FF88' } });
     // the preview: both sets of settings with their colours and checks; nothing is saved
     const view = await api.get(`/api/settings/brand/references/${ref.id}/proposal`);
     expect(view.status).toBe(200);
@@ -432,9 +446,6 @@ describe('design references', () => {
     expect(view.body.proposed.settings.roles.grounds).toMatchObject({ light: '#0B0B0F', dark: '#000000' });
     expect(view.body.proposed.settings.roles.accents).toMatchObject({ primary: '#39FF88', gold: '#39FF88' });
     expect(view.body.proposed.settings.style).toMatchObject({ photo: { treatment: 'duotone', strength: 0.8 }, type: { display: { weight: 700 }, label: { font: 'mono' } } });
-    // what it says about case, spacing, surfaces and decoration only the classic layouts drew, and is not applied
-    expect(view.body.proposed.settings.style).not.toHaveProperty('surface');
-    expect(view.body.proposed.settings.style.type.display).not.toHaveProperty('case');
     expect(view.body.proposed.palette.grounds.light).toBe('#0B0B0F');
     expect(view.body.proposed.explicit).toContain('grounds.light');
     expect(view.body.proposed.settings.name).toBe('Acme Savings');
@@ -456,8 +467,11 @@ describe('design references', () => {
     const api = await admin();
     const make = (analysis: unknown) => t.prisma.designReference.create({ data: { fileKey: 'brand/x/ref.png', fileName: 'ref.png', contentType: 'image/png', size: 1, status: 'ready', brief: 'b', analysis: analysis as never } });
     const hostile = [
-      { ...PROPOSAL, surface: '"></style><script>alert(1)</script>' }, { ...PROPOSAL, colours: { light: 'url(x)' } }, { ...PROPOSAL, decoration: { kind: 'artwork' } },
-      { ...PROPOSAL, display: { case: 'upper', tracking: 9 } }, { ...PROPOSAL, extra: 1 }, { ...PROPOSAL, colours: { __proto__: '#000000', neon: '#00FF00' } },
+      { ...PROPOSAL, label: { font: '"></style><script>alert(1)</script>' } }, { ...PROPOSAL, colours: { light: 'url(x)' } }, { ...PROPOSAL, display: { weight: 9 } },
+      { ...PROPOSAL, extra: 1 }, { ...PROPOSAL, colours: { __proto__: '#000000', neon: '#00FF00' } },
+      // the words only the classic layouts drew with (what the reference-4 prompt asked for) are refused, not dropped
+      { ...PROPOSAL, display: { case: 'upper', weight: 700 } }, { ...PROPOSAL, display: { tracking: 0.01 } }, { ...PROPOSAL, label: { case: 'upper', font: 'mono' } },
+      { ...PROPOSAL, label: { tracking: 0.12 } }, { ...PROPOSAL, accent: 'colour' }, { ...PROPOSAL, surface: 'outline' }, { ...PROPOSAL, decoration: { kind: 'grid', on: 'all' } },
     ];
     for (const proposal of [...hostile, undefined]) {
       const r = await make({ ...STYLE, ...(proposal ? { proposal } : {}) });

@@ -29,7 +29,6 @@ export const ROLE_GROUPS = {
   text: { title: 'Text', keys: ['ink', 'body', 'muted', 'inverse', 'invBody', 'mutedInv'] },
   accents: { title: 'Accents', keys: ['primary', 'gold', 'goldDeep'] },
   surfaces: { title: 'Panels and cards', keys: ['panel', 'card', 'outline'] },
-  slabs: { title: 'Myth and fact panels', keys: ['myth', 'fact'] },
 } as const;
 export type RoleGroup = keyof typeof ROLE_GROUPS;
 export type BrandRoles = Record<RoleGroup, Record<string, string | undefined>>;
@@ -39,9 +38,8 @@ export const ROLE_LABEL: Record<string, string> = {
   'text.inverse': 'Headlines on dark', 'text.invBody': 'Body on dark', 'text.mutedInv': 'Labels on dark',
   'accents.primary': 'Accent on light', 'accents.gold': 'Accent on dark', 'accents.goldDeep': 'Deep accent',
   'surfaces.panel': 'Panel behind cards', 'surfaces.card': 'Card', 'surfaces.outline': 'Card outline',
-  'slabs.myth': 'Myth panel', 'slabs.fact': 'Fact panel',
 };
-export const emptyRoles = (): BrandRoles => ({ grounds: {}, text: {}, accents: {}, surfaces: {}, slabs: {} });
+export const emptyRoles = (): BrandRoles => ({ grounds: {}, text: {}, accents: {}, surfaces: {} });
 
 export interface BrandNumbers { decimal: '.' | ','; group: ',' | '.' | ' ' | 'thin' | 'none'; currency: string; currencyAt: 'before' | 'after'; currencySpace: boolean; percentSpace: boolean }
 export interface BrandSettings {
@@ -79,7 +77,6 @@ export interface Palette {
   grounds: Record<string, string>;
   text: Record<string, string>;
   accents: Record<string, string>;
-  slabs: Record<string, string>;
   surfaces: Record<string, string>;
 }
 export interface BrandLook { checks: ContrastCheck[]; changes: PaletteChange[]; palette: Palette; explicit: string[] }
@@ -110,11 +107,8 @@ export interface BrandView extends BrandLook {
 // What the AI proposes from a design reference (checked by the server before it is stored or shown).
 export interface StyleProposal {
   colours: Partial<Record<string, string>>;
-  display: { case: string; tracking?: number; weight?: number };
-  label: { case: string; tracking?: number; font?: 'mono' | 'body' };
-  accent: string;
-  surface: string;
-  decoration: { kind: string; on?: string };
+  display: { weight?: number };
+  label: { font?: 'mono' | 'body' };
   photo: { treatment: string; strength?: number };
 }
 

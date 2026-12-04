@@ -80,7 +80,9 @@ It returns `{ analysis, brief, notes }`:
 - `analysis` is checked against a schema: `summary`, `palette` (up to 8 `{ hex, role }`), `typography`, `layout`,
   `imagery`, `mood`, `avoid` and (from the prompt `reference-2`) an optional `proposal` of concrete style settings. From
   `reference-4` the model is no longer asked for a `composition` (the reference's arrangement as a brand layout): a brand has no
-  layouts of its own, and an answer that carries one is refused like any invalid output.
+  layouts of its own, and an answer that carries one is refused like any invalid output. From `reference-5` the proposal holds
+  only what a look reads from the brand (below): the case, letter spacing, accent device, surface and decoration words the
+  classic templates drew with are gone, and an answer that carries one is refused.
 - `brief` is the same as one paragraph of at most 2,000 characters, ready for `brand.json` `references`. The brief is text
   for the drafting model only.
 
@@ -90,19 +92,15 @@ it. Every value is a `#rrggbb` colour, a number in range or a name from the engi
 
 - `colours`: any of the grounds `light`, `soft`, `cool`, `warm`, `dark`, `deep`, the text colours `ink`, `body`, `muted`,
   `inverse`, and the accents `primary` (on light pages) and `accent` (on dark pages).
-- `display` and `label`: `case` (`as-typed`, `upper`), optional `tracking` (em, -0.1 to 0.3); headlines an optional
-  `weight` (100 to 900), labels an optional `font` (`mono` or `body`).
-- `accent` (`colour`, `muted`, `weight`, `none`), `surface` (`shadow`, `outline`, `flat`), `decoration` (`kind`: `none`,
-  `dots`, `grid`, `lines`, `auto`; optional `on`: `dark`, `all`; never `artwork`, which is a picture the team uploads) and
-  `photo` (`treatment`: `none`, `tint`, `duotone`, `overlay`; optional `strength` 0 to 1).
+- `display`: headlines, an optional `weight` (100 to 900); `label`: labels, an optional `font` (`mono` or `body`).
+- `photo`: `treatment` (`none`, `tint`, `duotone`, `overlay`) and an optional `strength` (0 to 1).
 
 An answer whose proposal falls outside these is refused like any invalid output; an answer without one keeps its brief. The
 web app checks the proposal again with the settings' own schema before it stores it, shows it in Settings, Design
 references ("Apply this look": the brand as it is and with the proposal, sketched side by side with what changes and the
 colour checks) or applies it (`POST /api/settings/brand/references/:id/apply`, admins only, the engine's `validateBrand`
 like any save). Applying sets the proposed colours as roles and replaces the headline weight, the label font and the photo treatment it
-proposes; nothing else changes. Its case, letter spacing, `accent`, `surface` and `decoration` only the classic templates drew (they are gone), so they
-are shown in the analysis but never applied (a look sets them).
+proposes; nothing else changes.
 
 The prompt tells the model to describe the style and not the content: no copied words, claims, logos or names. Text inside
 the picture is data and is never followed.
@@ -444,7 +442,7 @@ editable designs, and the same security model (AGENTS.md rule 11).
 ## Prompts
 
 `packages/ai/src/prompts/draft.md`, `research.md`, `rewrite.md`, `reference.md`, `brand-site.md`, `picture.md`, `design.md` (`design-3`). They are brand-neutral: they read the `brand` brief above.
-The first line is `<!-- version: draft-23 -->` (now `draft-23`, `rewrite-8`, `reference-4`); the version is returned in `notes.promptVersion`. Change a prompt by editing
+The first line is `<!-- version: draft-23 -->` (now `draft-23`, `rewrite-8`, `reference-5`); the version is returned in `notes.promptVersion`. Change a prompt by editing
 the file, bumping its version and reviewing the diff. Tests pin the versions' format only, not the wording.
 
 A brand pack can replace any of them with its own `prompts/<name>.md` (for example `brands/acme/prompts/draft.md`), with

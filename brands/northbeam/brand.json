@@ -35,13 +35,6 @@
     "goldDeep": "#7A5A00",
     "primary": "#CC2A1F"
   },
-  "gradient": {
-    "sage": "#8C877D",
-    "teal": "#CC2A1F",
-    "mint": "#F3EEE4",
-    "gold": "#F5C431",
-    "amber": "#E2832A"
-  },
   "surfaces": {
     "panel": "#ECE6DA",
     "card": "#FFFFFF",
@@ -104,41 +97,6 @@
       }
     ]
   },
-  "window": {
-    "refWidth": 560,
-    "bar": 32,
-    "dot": 8,
-    "dotGap": 6,
-    "padX": 12,
-    "titleGap": 12,
-    "titleSize": 10,
-    "titlePadX": 8,
-    "titlePadY": 2,
-    "tilt": {
-      "perspective": 1600,
-      "rotateY": -8,
-      "rotateX": 4
-    }
-  },
-  "phone": {
-    "refWidth": 300,
-    "fade": 56
-  },
-  "glow": {
-    "opacity": 0.6,
-    "blur": 64,
-    "inset": 40
-  },
-  "dots": {
-    "size": 1,
-    "spacing": 24,
-    "alpha": 0.08
-  },
-  "figure": {
-    "strong": 0.42,
-    "soft": 0.16,
-    "grid": 0.2
-  },
   "font": {
     "family": "Inter",
     "mono": "JetBrains Mono",
@@ -172,21 +130,6 @@
         "range": "U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF"
       }
     ]
-  },
-  "poster": {
-    "headlineWeight": 700,
-    "tracking": -0.04,
-    "leading": 1.04,
-    "slabs": {
-      "myth": "#1C1C1C",
-      "fact": "#F3EEE4"
-    },
-    "slabRadius": 0,
-    "texture": {
-      "alpha": 0.045,
-      "spacing": 9,
-      "angle": 135
-    }
   },
   "logos": {
     "full": "brands/northbeam/logos/logo-full.png",

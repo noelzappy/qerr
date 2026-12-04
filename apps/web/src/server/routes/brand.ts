@@ -114,7 +114,7 @@ export function brandRoutes(deps: Deps): Hono<AppEnv> {
       changes: fromAdvanced ? [] : paletteChanges(settings, brand),
       explicit,
       palette: {
-        grounds: pick('grounds'), text: { ...text, inverse: text.inverse ?? '#FFFFFF' }, accents: pick('accents'), slabs: (pick('poster').slabs ?? {}) as Record<string, unknown>,
+        grounds: pick('grounds'), text: { ...text, inverse: text.inverse ?? '#FFFFFF' }, accents: pick('accents'),
         surfaces: { panel: surfaces.panel, card: surfaces.card, outline: surfaces.outline ?? text.ink },
       },
     };

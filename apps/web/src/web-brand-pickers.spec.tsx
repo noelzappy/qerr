@@ -62,11 +62,11 @@ describe('Type', () => {
 describe('the colour roles as a grid of swatches', () => {
   const roles = { ...emptyRoles(), text: { ink: '#000000' } };
   const html = strip(renderToString(<ColourRoles roles={roles} palette={null} onChange={() => {}} />));
-  it('shows twenty swatches, each Automatic or Set by you, with no hex box until one is opened', () => {
-    expect(html.match(/aria-haspopup="dialog"/g)?.length).toBe(20);
+  it('shows eighteen swatches (the classic myth and fact panels are gone), each Automatic or Set by you, with no hex box until one is opened', () => {
+    expect(html.match(/aria-haspopup="dialog"/g)?.length).toBe(18);
     expect(html).not.toContain('hex code');
     expect(html).toContain('aria-label="Headlines on light: #000000, set by you. Change"');
-    expect(html.match(/, automatic\. Change"/g)?.length).toBe(19);
+    expect(html.match(/, automatic\. Change"/g)?.length).toBe(17);
   });
 });
 

@@ -22,8 +22,6 @@ export function isDarkColour(hex) {
   return (1.05 / (l + 0.05)) > ((l + 0.05) / 0.05);
 }
 
-// The brand's gradient stops (the glow behind phones, the map dots), in order. The names are slots, the colours the brand's.
-export const GRADIENT_NAMES = ['sage', 'teal', 'mint', 'gold', 'amber'];
 // card: drawn artefacts and raised photos; window: a desktop screen in its window chrome; phone: the drop shadow under a
 // pre-framed phone capture (a CSS drop-shadow, so its layers have no spread).
 export const SHADOW_NAMES = ['card', 'window', 'phone'];
@@ -52,16 +50,3 @@ export const STYLE_DEFAULTS = Object.freeze({
 
 // What a `post` design is: it says what the post IS (a kind), never which layout to use; the brand's look decides the drawing.
 export const POST_KINDS = ['statement', 'figure', 'list', 'quote', 'photo', 'event', 'offer'];
-
-// ---- the words of an AI design-reference proposal (packages/ai reference.mjs, Settings, Looks, Inspiration) ----------------
-// A proposal describes a reference in these words; only its colours, weights, label font and photo treatment are ever applied, and
-// none of these is a brand.json setting.
-// How the second half of a headline is set: muted, colour, weight or none.
-export const ACCENT_STYLES = ['muted', 'colour', 'weight', 'none'];
-// How a type role is set: as typed, or in capitals.
-export const TYPE_CASES = ['as-typed', 'upper'];
-// Cards, panels and screens: a soft layered shadow and a hairline, a solid outline, or flat fills.
-export const SURFACES = ['shadow', 'outline', 'flat'];
-// The texture behind a page, and which grounds carry it.
-export const DECORATIONS = ['auto', 'none', 'dots', 'grid', 'lines', 'artwork'];
-export const DECORATION_ON = ['dark', 'all'];

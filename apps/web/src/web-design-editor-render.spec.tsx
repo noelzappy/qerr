@@ -18,7 +18,7 @@ const engine = await import('@qerr/engine/design/look' as string) as any;
 const cat = engine.lookCatalogue();
 const dir = path.join(path.dirname(createRequire(import.meta.url).resolve('@qerr/engine/package.json')), 'lib', 'design', 'looks');
 const load = (n: string) => JSON.parse(fs.readFileSync(path.join(dir, `${n}.look.json`), 'utf8'));
-const sw = swatchesFrom({ palette: { grounds: { light: '#fff', dark: '#111', soft: '#eee' }, text: { ink: '#000' }, accents: { primary: '#06f', gold: '#fc0' }, slabs: {}, surfaces: {} } } as any);
+const sw = swatchesFrom({ palette: { grounds: { light: '#fff', dark: '#111', soft: '#eee' }, text: { ink: '#000' }, accents: { primary: '#06f', gold: '#fc0' }, surfaces: {} } } as any);
 const noop = () => '';
 const idle = { status: 'idle', image: '', rects: [], warnings: [], problems: [], fresh: false, error: '' } as any;
 const ready = { status: 'ready', image: 'data:image/png;base64,AAAA', rects: [{ el: '0', x: 10, y: 10, w: 400, h: 300, rot: -2 }], warnings: ['w'], problems: [], fresh: true, error: '' } as any;

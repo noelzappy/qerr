@@ -1,11 +1,11 @@
 // analyseReference: one design reference image -> a written style brief (summary, palette, type, layout, imagery, mood, what
-// to avoid) and a proposal of concrete style settings (colour roles, type case and spacing, the accent device, surfaces,
-// decoration, photo treatment). The brief is what later drafts are told about the team's taste (brand.json `references`); the
+// to avoid) and a proposal of concrete style settings: what a look reads from the brand (colour roles, the headline weight, the
+// label font, the photo treatment). The brief is what later drafts are told about the team's taste (brand.json `references`); the
 // proposal is only shown in Settings, and applied only when an admin accepts it. The image itself never goes into a draft
 // request. The model's answer is untrusted: it is checked against the schema (every proposed value a #rrggbb colour, a
 // number in range or a name from the engine's own lists) and cut to size; the web app checks the proposal again.
 import { ROOT } from '@qerr/engine/core';
-import { ACCENT_STYLES, DECORATION_ON, DECORATIONS, GROUND_NAMES, PHOTO_TREATMENTS, SURFACES, TYPE_CASES } from '@qerr/engine/design/tokens';
+import { GROUND_NAMES, PHOTO_TREATMENTS } from '@qerr/engine/design/tokens';
 import { AIError } from './errors.mjs';
 import { loadPrompt } from './prompts.mjs';
 import { IMAGE_MEDIA_TYPES } from './providers.mjs';
@@ -19,22 +19,12 @@ const hex = { type: 'string', pattern: '^#[0-9a-fA-F]{6}$' };
 export const PROPOSAL_COLOURS = [...GROUND_NAMES, 'ink', 'body', 'muted', 'inverse', 'primary', 'accent'];
 export const PROPOSAL_SCHEMA = {
   type: 'object',
-  required: ['colours', 'display', 'label', 'accent', 'surface', 'decoration', 'photo'],
+  required: ['colours', 'display', 'label', 'photo'],
   additionalProperties: false,
   properties: {
     colours: { type: 'object', additionalProperties: false, properties: Object.fromEntries(PROPOSAL_COLOURS.map((k) => [k, hex])) },
-    display: {
-      type: 'object', required: ['case'], additionalProperties: false,
-      properties: { case: { enum: TYPE_CASES }, tracking: { type: 'number', minimum: -0.1, maximum: 0.3 }, weight: { type: 'integer', minimum: 100, maximum: 900 } },
-    },
-    label: {
-      type: 'object', required: ['case'], additionalProperties: false,
-      properties: { case: { enum: TYPE_CASES }, tracking: { type: 'number', minimum: -0.1, maximum: 0.3 }, font: { enum: ['mono', 'body'] } },
-    },
-    accent: { enum: ACCENT_STYLES },
-    surface: { enum: SURFACES },
-    // Artwork cannot be proposed: it is a picture the team uploads.
-    decoration: { type: 'object', required: ['kind'], additionalProperties: false, properties: { kind: { enum: DECORATIONS.filter((d) => d !== 'artwork') }, on: { enum: DECORATION_ON } } },
+    display: { type: 'object', additionalProperties: false, properties: { weight: { type: 'integer', minimum: 100, maximum: 900 } } },
+    label: { type: 'object', additionalProperties: false, properties: { font: { enum: ['mono', 'body'] } } },
     photo: { type: 'object', required: ['treatment'], additionalProperties: false, properties: { treatment: { enum: PHOTO_TREATMENTS }, strength: { type: 'number', minimum: 0, maximum: 1 } } },
   },
 };

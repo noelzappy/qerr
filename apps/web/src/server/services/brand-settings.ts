@@ -29,8 +29,7 @@ interface EngineBrand {
   familyWeights(b: unknown): Record<string, number[]>; nearestWeight(available: readonly number[], want: number): number | null; weightRanges(weights: readonly number[]): Map<number, string>;
 }
 interface EngineTokens {
-  GROUND_NAMES: string[]; ACCENT_STYLES: string[]; groundName(g: unknown): string | null; isDarkColour(hex: string): boolean;
-  TYPE_CASES: string[]; SURFACES: string[]; DECORATIONS: string[]; DECORATION_ON: string[];
+  GROUND_NAMES: string[]; groundName(g: unknown): string | null; isDarkColour(hex: string): boolean;
   PHOTO_TREATMENTS: string[]; STYLE_COLOURS: string[]; LOGO_PLACES: string[]; POST_KINDS: string[];
 }
 
@@ -63,13 +62,12 @@ export const ROLE_KEYS = {
   text: ['ink', 'body', 'muted', 'inverse', 'invBody', 'mutedInv'],
   accents: ['primary', 'gold', 'goldDeep'],
   surfaces: ['panel', 'card', 'outline'],
-  slabs: ['myth', 'fact'],
 } as const;
 type RoleGroup = keyof typeof ROLE_KEYS;
 const roleGroup = (keys: readonly string[]) => z.object(Object.fromEntries(keys.map((k) => [k, hex.optional()]))).strict().prefault({});
 export const rolesSchema = z.object({
   grounds: roleGroup(ROLE_KEYS.grounds), text: roleGroup(ROLE_KEYS.text), accents: roleGroup(ROLE_KEYS.accents),
-  surfaces: roleGroup(ROLE_KEYS.surfaces), slabs: roleGroup(ROLE_KEYS.slabs),
+  surfaces: roleGroup(ROLE_KEYS.surfaces),
 }).strict().prefault({});
 export type BrandRoles = z.infer<typeof rolesSchema>;
 
@@ -165,15 +163,15 @@ export function fitContrast(c: string, against: string[], min: number, towards: 
   }
   return towards;
 }
-const RADII: Record<(typeof CORNERS)[number], { card: number; device: number; button: number; slab: number }> = {
-  square: { card: 2, device: 6, button: 2, slab: 6 },
-  soft: { card: 8, device: 12, button: 4, slab: 28 },
-  round: { card: 20, device: 24, button: 12, slab: 44 },
+const RADII: Record<(typeof CORNERS)[number], { card: number; device: number; button: number }> = {
+  square: { card: 2, device: 6, button: 2 },
+  soft: { card: 8, device: 12, button: 4 },
+  round: { card: 20, device: 24, button: 12 },
 };
 
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-// The demo pack's brand.json: the layout values (shadows, window chrome, lint and contrast limits, photo rules) every brand
+// The demo pack's brand.json: the values (shadows, fonts, lint and contrast limits, photo rules) every brand
 // starts from. Read fresh each time so a change to the pack is picked up.
 export function baseBrand(): Json {
   return JSON.parse(fs.readFileSync(path.join(core.ROOT, core.DEFAULT_BRAND_DIR, 'brand.json'), 'utf8')) as Json;
@@ -209,12 +207,10 @@ export function expandBrand(s: BrandSettings, base: Json = baseBrand()): Json {
   const inverse = R.text.inverse ?? WHITE;
   const groundDark = R.grounds.dark ?? ink;
   const deep = R.grounds.deep ?? fitContrast(mix(groundDark, textPrimary, 0.78), [inverse], need('headline'), BLACK);
-  const slabMyth = R.slabs.myth ?? fitContrast(mix(groundDark, textPrimary, 0.85), [inverse], need('headline'), BLACK);
   b.grounds = { ...light4, dark: groundDark, deep };
-  // Text is fitted to every surface it is set on: the grounds, and the two slabs of a myth-and-fact page.
-  const slabFact = R.slabs.fact ?? light4.cool;
-  const groundList = [...Object.values(b.grounds as Record<string, string>), slabFact];
-  const lights = groundList.filter((c) => !isDark(c)), darks = [...groundList.filter(isDark), slabMyth];
+  // Text is fitted to every ground it is set on.
+  const groundList = Object.values(b.grounds as Record<string, string>);
+  const lights = groundList.filter((c) => !isDark(c)), darks = groundList.filter(isDark);
   const textInk = R.text.ink ?? (R.grounds.light || R.grounds.soft || R.grounds.cool || R.grounds.warm ? fitContrast(dark, lights, need('headline'), BLACK) : ink);
   b.text = {
     ink: textInk,
@@ -230,7 +226,6 @@ export function expandBrand(s: BrandSettings, base: Json = baseBrand()): Json {
     goldDeep: R.accents.goldDeep ?? fitContrast(mix(accent, dark, 0.55), lights, need('accent'), BLACK),
     primary: textPrimary,
   };
-  b.gradient = { sage: mix(primary, dark, 0.7), teal: primary, mint: mix(primary, WHITE, 0.5), gold: accent, amber: mix(accent, dark, 0.85) };
   b.surfaces = { panel: R.surfaces.panel ?? light, card: R.surfaces.card ?? WHITE, line: { color: textInk, alpha: 0.08 }, ...(R.surfaces.outline ? { outline: R.surfaces.outline } : {}) };
   const shadows = (isObj(base.shadows) ? base.shadows : {}) as Record<string, Array<Json>>;
   b.shadows = Object.fromEntries(Object.entries(shadows).map(([k, layers]) => [k, layers.map((l) => ({ ...l, color: textInk }))]));
@@ -240,7 +235,6 @@ export function expandBrand(s: BrandSettings, base: Json = baseBrand()): Json {
   font.headlineWeight = s.headlineWeight;
   font.accentWeight = Math.max(100, s.headlineWeight - 100);
   b.font = font;
-  b.poster = { ...(base.poster as Json), headlineWeight: Math.min(900, s.headlineWeight + 200), slabs: { myth: slabMyth, fact: slabFact }, slabRadius: r.slab };
   b.spelling = s.spellings.map((x) => ({ wrong: escapeRe(x.wrong), flags: '', right: x.right }));
   b.logos = { ...(base.logos as Json), wordmarkFrom: s.logo.wordmarkFrom, markGap: s.logo.markGap };
   b.style = engineStyle(s.style);
@@ -343,19 +337,16 @@ export function splitPackBrand(b: Json): { settings: BrandSettings; advanced: Js
 export interface ContrastCheck { label: string; ratio: number; needs: number; ok: boolean; set?: boolean }
 
 // The roles people set themselves, as "group.key" (grounds.cool, text.ink ...).
-// (The fact slab is the cool ground unless it is set itself, so a cool ground people set is theirs on the slab too.)
 export function explicitRoles(s: Pick<BrandSettings, 'roles'>): string[] {
-  const out = Object.entries(s.roles as Record<string, Record<string, string | undefined>>).flatMap(([g, o]) => Object.entries(o).filter(([, v]) => !!v).map(([k]) => `${g}.${k}`));
-  return out.includes('grounds.cool') && !out.includes('slabs.fact') ? [...out, 'slabs.fact'] : out;
+  return Object.entries(s.roles as Record<string, Record<string, string | undefined>>).flatMap(([g, o]) => Object.entries(o).filter(([, v]) => !!v).map(([k]) => `${g}.${k}`));
 }
 
-// Every pair of text and page colour the templates draw, with the ratio the design checks need (the brand's contrast
-// limits): headlines, sub lines, labels and accent words on each ground, and on the two slabs of a myth-and-fact page.
+// Every pair of text and page colour a look draws from the brand's roles, with the ratio the design checks need (the brand's
+// contrast limits): headlines, sub lines, labels and accent words on each ground.
 export function contrastChecks(b: Json, explicit: string[] = []): ContrastCheck[] {
   const grounds = engineBrand.canonicalGrounds(b.grounds), text = b.text as Record<string, string>, accents = b.accents as Record<string, string>;
   const inverse = text.inverse ?? (tokens.isDarkColour(grounds.light ?? WHITE) ? WHITE : grounds.light ?? WHITE);
   const limits = b.contrast as Record<string, number>;
-  const slabs = (isObj(b.poster) && isObj(b.poster.slabs) ? b.poster.slabs : {}) as Record<string, string>;
   const out: ContrastCheck[] = [];
   const set = new Set(explicit);
   const add = (label: string, fg: string, fgRole: string, bg: string, bgRole: string, needs: number) => {
@@ -363,12 +354,8 @@ export function contrastChecks(b: Json, explicit: string[] = []): ContrastCheck[
     const ratio = contrast(fg, bg);
     out.push({ label, ratio, needs, ok: ratio >= needs, ...(set.has(fgRole) || set.has(bgRole) ? { set: true } : {}) });
   };
-  const surfaces: Array<[string, string, string, boolean]> = [
-    // Which grounds are dark is worked out from their colours, as the engine does.
-    ...tokens.GROUND_NAMES.map((g): [string, string, string, boolean] => [`the ${g} ground`, grounds[g]!, `grounds.${g}`, !!grounds[g] && tokens.isDarkColour(grounds[g]!)]),
-    ['the myth slab', slabs.myth!, 'slabs.myth', true],
-    ['the fact slab', slabs.fact!, 'slabs.fact', false],
-  ];
+  // Which grounds are dark is worked out from their colours, as the engine does.
+  const surfaces = tokens.GROUND_NAMES.map((g): [string, string, string, boolean] => [`the ${g} ground`, grounds[g]!, `grounds.${g}`, !!grounds[g] && tokens.isDarkColour(grounds[g]!)]);
   for (const [where, bg, bgRole, dark] of surfaces) {
     add(`Headline on ${where}`, dark ? inverse : text.ink!, dark ? 'text.inverse' : 'text.ink', bg, bgRole, limits.headline!);
     add(`Sub line on ${where}`, dark ? text.invBody! : text.body!, dark ? 'text.invBody' : 'text.body', bg, bgRole, limits.sub!);
@@ -509,14 +496,10 @@ export function applyAssets(b: Json, s: BrandSettings, p: AssetProfile): Array<{
 // is untrusted: it is checked again here, against the same lists, before it is stored, shown or applied. A proposal only ever
 // changes the colour roles and the style; it is applied over the settings in force only when an admin accepts it.
 const PROPOSAL_COLOURS = [...tokens.GROUND_NAMES, 'ink', 'body', 'muted', 'inverse', 'primary', 'accent'];
-const caseOf = z.string().refine((v) => tokens.TYPE_CASES.includes(v));
 export const proposalSchema = z.object({
   colours: z.object(Object.fromEntries(PROPOSAL_COLOURS.map((k) => [k, hex.optional()]))).strict(),
-  display: z.object({ case: caseOf, tracking: z.number().min(-0.1).max(0.3).optional(), weight: z.number().int().min(100).max(900).optional() }).strict(),
-  label: z.object({ case: caseOf, tracking: z.number().min(-0.1).max(0.3).optional(), font: z.enum(['mono', 'body']).optional() }).strict(),
-  accent: z.string().refine((v) => tokens.ACCENT_STYLES.includes(v)),
-  surface: z.string().refine((v) => tokens.SURFACES.includes(v)),
-  decoration: z.object({ kind: z.string().refine((v) => tokens.DECORATIONS.includes(v) && v !== 'artwork'), on: z.string().refine((v) => tokens.DECORATION_ON.includes(v)).optional() }).strict(),
+  display: z.object({ weight: z.number().int().min(100).max(900).optional() }).strict(),
+  label: z.object({ font: z.enum(['mono', 'body']).optional() }).strict(),
   photo: z.object({ treatment: z.string().refine((v) => tokens.PHOTO_TREATMENTS.includes(v)), strength: z.number().min(0).max(1).optional() }).strict(),
 }).strict();
 export type StyleProposal = z.infer<typeof proposalSchema>;
@@ -534,9 +517,8 @@ const COLOUR_ROLE: Record<string, [RoleGroup, string]> = {
 };
 
 // The settings with a proposal applied: the colours it names become set roles (the others keep what they were), and the headline
-// weight, label font and photo treatment it names replace the current ones. What it says about case, letter spacing, the second
-// half of a headline, surfaces and decoration only the classic layouts drew, so it is not applied (a look sets those itself). The
-// result is parsed by the settings schema again, so it can only hold what the form could.
+// weight, label font and photo treatment it names replace the current ones. The result is parsed by the settings schema again, so it
+// can only hold what the form could.
 export function applyProposal(s: BrandSettings, p: StyleProposal): BrandSettings {
   const roles = structuredClone(s.roles) as Record<RoleGroup, Record<string, string | undefined>>;
   for (const [k, v] of Object.entries(p.colours)) if (v && COLOUR_ROLE[k]) { const [g, key] = COLOUR_ROLE[k]; roles[g][key] = v; }

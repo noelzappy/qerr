@@ -48,7 +48,7 @@ These apply to anyone who changes or runs this repository or a Qerr deployment.
 10. **Design rules.** Images are made by the engine's renderer (`packages/engine/lib/design-render.mjs`, run by the web
     app's `render-post` job) from the brand and the templates. The brand is the one saved in Settings, Brand and look,
     which the app writes out as a pack under `state/brand/`; until one is saved, it is the pack `BRAND_DIR` names (default
-    `brands/demo`: `brand.json`, logos, optional `map.json`). Change a brand in Settings or in its pack, never as literals
+    `brands/demo`: `brand.json`, logos). Change a brand in Settings or in its pack, never as literals
     in the templates, the CSS, the AI library or the web app. Every brand value, from a file or from the Settings forms,
     passes the engine's `validateBrand`; never bypass it. A photo needs a licence that allows commercial use and a record
     of where it came from (a vault photo's source and licence, or a line in

@@ -201,8 +201,8 @@ An admin sets the brand in **Settings, Brand and look** (`/api/settings/brand`, 
   `contrast.display` only when set, and only when the engine's `validateBrand` knows the key (`withoutUnreadContrast` drops it, and logs
   `brand.contrast_display_unsupported` once, for an engine that does not); read back from a pack's `contrast.display`). While people pick
   colours, the page asks `POST /api/settings/brand/preview` (nothing is saved). The answer gives the colours posts will
-  use, which colours were adjusted, and 32 contrast checks: headlines, sub lines, labels and accent words on every page
-  colour and on both slabs of a myth-and-fact page, against the brand's contrast limits.
+  use, which colours were adjusted, and 24 contrast checks: headlines, sub lines, labels and accent words on every page
+  colour, against the brand's contrast limits.
 - **Type:** each role's font (headlines, body, labels): built in (Inter for
   the body; headlines in the body or label font; labels in IBM Plex Mono or the body font), a family from the curated
   Google Fonts list (in every weight the role is drawn at), or a woff2 file of your own. See "Google Fonts" below.
@@ -212,7 +212,7 @@ An admin sets the brand in **Settings, Brand and look** (`/api/settings/brand`, 
   "Custom…" for the exact value. The look sets case, letter spacing, headline size, cards and panels, decoration and what goes
   beside the logo, so the brand stores none of them: a brand saved before, or a pack imported, that carries them is read without
   them, and the brand file the app writes never holds them (the uploaded decoration artwork went with them). With a logo uploaded, Colours offers the logo's own colours (read in the
-  browser; nothing is sent anywhere), and Fine-tune shows the 20 colour roles as swatches, each Automatic or Set by you, with its hex code
+  browser; nothing is sent anywhere), and Fine-tune shows the 18 colour roles as swatches, each Automatic or Set by you, with its hex code
   one click away. The logo's offsets can be measured from the uploaded logo.
 - **Voice and visual direction:** in the team's own words, with names to spell exactly, and the switch for emoji in post images
   (off by default; on, each text on an image may carry up to three standard emoji, never the brand name).
@@ -229,13 +229,13 @@ be able to read images. On each described picture "Apply this look" proposes bra
 
 How it reaches the engine (`src/server/services/brand-settings.ts`):
 
-- **Expanding the settings.** The four colours are spread over the engine's grounds, text, accents, gradient and
+- **Expanding the settings.** The four colours are spread over the engine's grounds, text, accents and
   surfaces. Each text colour is then fitted to the page colours it is set on (`fitContrast`). A colour that already
   reads is kept exactly; one that does not is moved towards black on light pages, or towards white on dark ones, only as
-  far as the contrast limits need. The page says which colours moved. The layout values (shadows, window and phone chrome, lint and contrast limits, photo rules) come from the
+  far as the contrast limits need. The page says which colours moved. The other values (shadows, fonts, lint and contrast limits, photo rules) come from the
   demo pack. Then the Advanced fragment is merged. Everything is checked by the engine's own `validateBrand` before it is
   saved.
-- **Writing the pack folder.** `syncBrand` writes the result, the uploaded logos and font and the map as a pack folder
+- **Writing the pack folder.** `syncBrand` writes the result, the uploaded logos and font as a pack folder
   under `state/brand/<hash>/` and points `BRAND_DIR` at it. It runs at start, after every change, and before every render
   and AI job, so several processes agree.
 - **Before the logos exist.** Images are refused until the logos are uploaded.
