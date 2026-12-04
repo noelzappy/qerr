@@ -23,7 +23,7 @@ vi.mock('./ai.js', async (importOriginal) => ({
   loadAI: async () => ({
     createAI: (options: CreateAiOptions) => {
       fake.options = options;
-      if (fake.fetch) return realCreateAI({ ...options, fetch: fake.fetch, now: () => new Date('2026-11-20T10:00:00Z'), sleep: async () => {} } as never) as never;
+      if (fake.fetch) return realCreateAI({ ...options, fetch: fake.fetch, now: () => new Date() /* the app's clock is the real one here, so the month its spend reports covers is the month the calls are stamped in */, sleep: async () => {} } as never) as never;
       return {
         research: async (input: unknown) => { fake.calls.push({ task: 'research', input }); options.log?.({ costUsd: 0.1 }); if (fake.research instanceof Error) throw fake.research; return fake.research; },
         draftBatch: async (input: unknown) => { fake.calls.push({ task: 'draft', input }); if (fake.draft instanceof Error) throw fake.draft; return fake.draft; },
