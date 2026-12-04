@@ -18,6 +18,7 @@ import { DELIVERY_COUNT_LABEL, type FlowCommand } from './flow/status';
 import { deliveryState } from './labels';
 import type { BatchView, DeliveriesResponse, DeliveryRow, Plan, PlanRow } from './types';
 import { detailLines, localLabel, utcLabel } from './util';
+import { isCompanyAdmin } from '../../lib/company';
 
 interface Plans {
   draft: Plan | null;
@@ -60,7 +61,7 @@ export function ScheduleView({ batch, deliveries, mode: wanted, command, onComma
   onChanged: () => void;
 }) {
   const { me } = useSession();
-  const isAdmin = me?.role === 'admin';
+  const isAdmin = isCompanyAdmin(me?.role);
   const isOwner = !!me && me.id === batch.ownerId;
   const canGoLive = isAdmin || isOwner;
 

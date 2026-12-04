@@ -31,13 +31,20 @@ export function swatchesFrom(view: Pick<BrandView, 'palette'> | null): Swatches 
 export const swatchOf = (s: Swatches, role: string): string => s[role] ?? NEUTRAL;
 
 let cached: Swatches | null = null;
+/** Forget the loaded palette (the company changed). */
+export const resetSwatchesCache = (): void => { cached = null; };
+/** The one request behind useSwatches, made again only after a reset. */
+export async function loadSwatches(): Promise<Swatches> {
+  if (!cached) cached = swatchesFrom(await api.get<BrandView>('/api/settings/brand'));
+  return cached;
+}
 // The brand's swatches, loaded once (an empty set while loading or when the brand cannot be read: the pickers then show names alone).
 export function useSwatches(): Swatches {
   const [sw, setSw] = useState<Swatches>(cached ?? {});
   useEffect(() => {
     if (cached) return;
     let live = true;
-    api.get<BrandView>('/api/settings/brand').then((v) => { cached = swatchesFrom(v); if (live) setSw(cached); }).catch(() => { /* names alone */ });
+    loadSwatches().then((v) => { if (live) setSw(v); }).catch(() => { /* names alone */ });
     return () => { live = false; };
   }, []);
   return sw;

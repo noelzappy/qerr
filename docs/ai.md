@@ -505,3 +505,8 @@ batch it made). Month-to-date spend on the AI settings page is the sum of that m
 output price per million tokens (set on the provider) for the library to estimate a cost; calls without prices are logged with
 an unknown cost, counted on the settings page, and do not count against the budget.
 
+Providers, the search key, the monthly budget and the research topics are per company (the budget and topics are company settings
+under the keys `monthlyBudgetUsd` and `researchTopics`). Every `ai_calls` row records the `companyId` of the run that made it, and
+spend, the unpriced count and the `budget` handed to `createAI` are summed over that company's rows only: one company's spend never
+counts against another's budget, and a company without a provider of its own cannot call the AI at all.
+

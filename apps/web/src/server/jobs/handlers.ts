@@ -2,17 +2,71 @@
 // Later work replaces the stubs below one line at a time; keep the keys and signatures.
 import type { Deps } from '../deps.js';
 import { runAnalyseReference, runDraftBatch, runResearch, runRewrite } from '../services/ai-jobs.js';
-import { pruneSystemRuns } from '../services/activity.js';
+import { pruneSystemRuns, refuseRun } from '../services/activity.js';
 import { renderPost } from '../services/render.js';
 import { runRedesign } from '../services/ai-design.js';
 import { refreshDeliveries, sendBatch } from '../services/schedule.js';
-import type { JobName, JobPayloads } from './types.js';
-import { dbFor, scopeOf } from '../scope.js';
+import type { CompanyJobName, JobName, JobPayloads } from './types.js';
+import { dbFor, scopeOf, type CompanyScope } from '../scope.js';
+import { logger } from '../log.js';
 
 export type JobHandler<N extends JobName> = (deps: Deps, payload: JobPayloads[N]) => Promise<void>;
 export type Handlers = { [N in JobName as CamelName<N>]: JobHandler<N> };
 
 type CamelName<S extends string> = S extends `${infer A}-${infer B}` ? `${A}${Capitalize<CamelName<B>>}` : S;
+
+// ---- the company check every company job makes first ----
+
+// The row a job works on, by job: the payload field holding its id and the model it lives in. Jobs that name no row (a draft,
+// a research run) only check the company.
+type NamedRow = { field: 'postId' | 'batchId' | 'referenceId'; model: 'post' | 'batch' | 'designReference'; what: string };
+const NAMED: Record<CompanyJobName, NamedRow | null> = {
+  'render-post': { field: 'postId', model: 'post', what: 'post' },
+  'rewrite-post': { field: 'postId', model: 'post', what: 'post' },
+  'refresh-delivery': { field: 'batchId', model: 'batch', what: 'batch' },
+  'send-batch': { field: 'batchId', model: 'batch', what: 'batch' },
+  'redesign-batch': { field: 'batchId', model: 'batch', what: 'batch' },
+  'analyse-reference': { field: 'referenceId', model: 'designReference', what: 'design reference' },
+  'draft-batch': null,
+  'research-run': null,
+};
+
+// What the refused run is called in the activity list (it never names the row: that may be another company's).
+const REFUSED_TITLE: Record<CompanyJobName, string> = {
+  'render-post': 'Render', 'rewrite-post': 'Rewrite', 'refresh-delivery': 'Buffer status check', 'send-batch': 'Send batch to Buffer',
+  'redesign-batch': 'Redesign with AI', 'analyse-reference': 'Describe design reference', 'draft-batch': 'AI draft', 'research-run': 'Research run',
+};
+
+export const REFUSED_NO_COMPANY = 'Refused: the job names no company';
+export const refusedNotActive = (status: string) => `Refused: the company is not active (${status})`;
+export const refusedNotFound = (what: string) => `Refused: the ${what} was not found in this company`;
+
+// Checks a company job before it does anything, from the database, never from the payload alone: the company must exist and
+// be active, and the row the job names must be that company's (a job queued for a row that has since gone, been moved, or that
+// was never the company's, does nothing). A refusal ends the job's run with the reason and returns null: the handler returns
+// without throwing, so the queue never retries it (a send that may reach Buffer is never repeated on its own).
+export async function jobScope<N extends CompanyJobName>(deps: Deps, name: N, payload: JobPayloads[N]): Promise<CompanyScope | null> {
+  const raw = (payload ?? {}) as unknown as Record<string, unknown>;
+  const companyId = raw.companyId;
+  const refuse = async (scope: CompanyScope | null, reason: string) => {
+    logger.warn('jobs.refused', { queue: name, ...(scope ? { companyId: scope.companyId } : {}), reason });
+    if (scope) await refuseRun(scope, deps, name, raw, `${REFUSED_TITLE[name]} (refused)`, reason);
+    return null;
+  };
+  if (typeof companyId !== 'string' || !companyId) return refuse(null, REFUSED_NO_COMPANY);
+  const company = await deps.prisma.company.findUnique({ where: { id: companyId }, select: { id: true, status: true } });
+  if (!company) return refuse(null, 'Refused: the company does not exist');
+  const scope = scopeOf(company.id);
+  if (company.status !== 'active') return refuse(scope, refusedNotActive(company.status));
+  const named = NAMED[name];
+  if (named) {
+    const id = raw[named.field];
+    const db = dbFor(deps, scope) as unknown as Record<string, { findFirst(args: unknown): Promise<unknown> }>;
+    const row = typeof id === 'string' && id ? await db[named.model]!.findFirst({ where: { id }, select: { id: true } }) : null;
+    if (!row) return refuse(scope, refusedNotFound(named.what));
+  }
+  return scope;
+}
 
 // refresh-sweep: for each active company, look for batches with live or draft deliveries and queue a status refresh for each.
 // The timer belongs to no company, so it keeps no run of its own; each check makes its own run, in its company, when its job
@@ -22,21 +76,47 @@ async function refreshSweep(deps: Deps, _payload: { activityId?: string } = {}):
   for (const c of companies) {
     const scope = scopeOf(c.id);
     const batches = await dbFor(deps, scope).batch.findMany({ where: { status: { in: ['scheduled'] } }, select: { id: true } });
-    for (const b of batches) await deps.jobs.enqueue('refresh-delivery', { companyId: c.id, batchId: b.id }, { singletonKey: b.id });
+    for (const b of batches) await deps.jobs.enqueue('refresh-delivery', { companyId: scope.companyId, batchId: b.id }, { singletonKey: b.id });
     await pruneSystemRuns(scope, deps).catch(() => undefined);
   }
 }
 
+// Every company job starts with jobScope and hands the service the company it checked.
 export const handlers: Handlers = {
-  renderPost,
-  refreshDelivery: async (deps, payload) => { await refreshDeliveries(deps, payload); },
+  renderPost: async (deps, payload) => {
+    const scope = await jobScope(deps, 'render-post', payload);
+    if (scope) await renderPost(deps, { ...payload, companyId: scope.companyId });
+  },
+  refreshDelivery: async (deps, payload) => {
+    const scope = await jobScope(deps, 'refresh-delivery', payload);
+    if (scope) await refreshDeliveries(deps, { ...payload, companyId: scope.companyId });
+  },
   refreshSweep,
-  draftBatch: async (deps, payload) => { await runDraftBatch(deps, payload); },
-  researchRun: async (deps, payload) => { await runResearch(deps, payload); },
-  rewritePost: async (deps, payload) => { await runRewrite(deps, payload); },
-  sendBatch,
-  analyseReference: async (deps, payload) => { await runAnalyseReference(deps, payload); },
-  redesignBatch: async (deps, payload) => { await runRedesign(deps, payload); },
+  draftBatch: async (deps, payload) => {
+    const scope = await jobScope(deps, 'draft-batch', payload);
+    if (scope) await runDraftBatch(deps, { ...payload, companyId: scope.companyId });
+  },
+  researchRun: async (deps, payload) => {
+    const scope = await jobScope(deps, 'research-run', payload);
+    if (scope) await runResearch(deps, { ...payload, companyId: scope.companyId });
+  },
+  rewritePost: async (deps, payload) => {
+    const scope = await jobScope(deps, 'rewrite-post', payload);
+    if (scope) await runRewrite(deps, { ...payload, companyId: scope.companyId });
+  },
+  // retryLimit 0 (jobs/index.ts) and a refusal that never throws: a send is never repeated on its own.
+  sendBatch: async (deps, payload) => {
+    const scope = await jobScope(deps, 'send-batch', payload);
+    if (scope) await sendBatch(deps, { ...payload, companyId: scope.companyId });
+  },
+  analyseReference: async (deps, payload) => {
+    const scope = await jobScope(deps, 'analyse-reference', payload);
+    if (scope) await runAnalyseReference(deps, { ...payload, companyId: scope.companyId });
+  },
+  redesignBatch: async (deps, payload) => {
+    const scope = await jobScope(deps, 'redesign-batch', payload);
+    if (scope) await runRedesign(deps, { ...payload, companyId: scope.companyId });
+  },
 };
 
 const KEYS: Record<JobName, keyof Handlers> = {

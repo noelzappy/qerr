@@ -303,7 +303,7 @@ try changes without touching posts.
 
 | Route | Does |
 |---|---|
-| `GET /api/settings/looks` | `{ activeRef, shipped, own, catalogue, limits, fonts }` (`fonts`: the font library's families with their lowest and highest weight and whether they have an italic and a width axis, for the typeface pickers) |
+| `GET /api/settings/looks` | `{ activeRef, shipped, own, catalogue, limits, fonts }` (`activeRef`: the company's look in use; before its brand is saved, the look the configured pack draws with: `shipped:<id>` when the pack holds that shipped look unchanged, `null` when the pack's look is its own; another company's looks are never listed or reachable, 404; `fonts`: the font library's families with their lowest and highest weight and whether they have an italic and a width axis, for the typeface pickers) |
 | `GET /api/settings/looks/:ref` | one look in full; an own look with its drafts and gate records |
 | `POST /api/settings/looks/duplicate` | `{ source, name?, slug? }` |
 | `POST /api/settings/looks/blank` | `{ name, slug? }`: a look started blank from the engine's starter, a draft of the brand's own; the slug is derived from the name when not given (`-2`, `-3`... when taken; the panel's page addresses `new`, `add-design`, `inspiration` and `series` are never one) |
@@ -469,6 +469,14 @@ accounts; AI and search), and they are stored encrypted with `APP_ENCRYPTION_KEY
 with the key version). The pages show only their last four characters; keys are never returned to the browser, logged or
 put in a job payload. A new deployment can be seeded with them once (see "Seeding a new deployment").
 
+Settings, Channels and AI and search are per company. Buffer accounts (a name is unique within a company: two companies may both
+have "Main"), channel routes (one per network per company), AI providers, the search key, the monthly budget
+(`monthlyBudgetUsd`) and the research topics (`researchTopics`) belong to the active company; the last two are `CompanySetting`
+keys. Month-to-date spend is the sum of that month's `ai_calls` rows of the company (every call written records its
+`companyId`), so one company's spend never counts against another's budget. A company with no AI provider cannot draft, research
+or rewrite, whatever other companies have; the message says to add one and names nothing of another company's. Another
+company's account, route or provider by id answers 404 with the missing-id body. Pinned by `src/server/keys-isolation.spec.ts`.
+
 ### Client address and rate limits
 
 The client address is worked out in one place (`clientIp` in `src/server/middleware.ts`). A middleware that runs first
@@ -604,7 +612,12 @@ own company, arrives later in this stage.
 ## Jobs
 
 Background work runs in pg-boss, started with the server (`src/server/jobs/`). Payloads hold ids only, never secrets; every payload but `refresh-sweep`'s carries the `companyId` the work belongs to, and
-the handler works through that company's scope. The
+the handler works through that company's scope. Each handler first checks that company again, from the database: the company
+must still exist and be `active`, and the row the job names (the post, batch or design reference) must be that company's. A job
+that fails the check does nothing: its run ends as failed with the reason ("Refused: the company is not active (disabled)",
+"Refused: the post was not found in this company"), and the handler returns without throwing, so the queue never retries it.
+A payload with no `companyId` is refused when it is queued and again when it runs. "One waiting job per key" is per company:
+the queue keys each job by `<companyId>:<key>`, so one company's waiting job never stands in for another's. The
 handlers are plain functions (`src/server/jobs/handlers.ts`), so tests call them directly.
 
 | Job | Payload | Does |

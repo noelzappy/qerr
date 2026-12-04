@@ -51,15 +51,17 @@ export async function previewDesign(
   scope: CompanyScope,
   deps: Deps,
   design: Json,
+  // `brandDir`: the company's brand folder (what brandDirFor gave the route), so the picture is drawn with this company's brand and look;
+  // without it the company's folder is asked for here.
   // `render` replaces the engine's renderer (tests only; the route never passes it).
-  opts: { size?: string; lock: <T>(fn: () => Promise<T>) => Promise<T>; render?: (options: Record<string, unknown> & { brandDir: string }) => Promise<RenderResult> },
+  opts: { size?: string; brandDir?: string; lock: <T>(fn: () => Promise<T>) => Promise<T>; render?: (options: Record<string, unknown> & { brandDir: string }) => Promise<RenderResult> },
 ): Promise<DesignPreviewResult> {
   const problems = await designPreviewProblems(design, deps, scope);
   if (problems.length) throw new HttpError(422, 'The post is not valid', problems);
 
   const engine = await pipelineEngine();
   // The company's own brand folder: the preview is drawn with it, never with another's.
-  const brandDir = (await brandDirFor(deps, scope)).dir;
+  const brandDir = opts.brandDir ?? (await brandDirFor(deps, scope)).dir;
   const size = sizeFor(design, opts.size ?? 'feed');
   const runDir = path.join(engine.root, 'out', 'design-preview', randomUUID());
   return opts.lock(async (): Promise<DesignPreviewResult> => {

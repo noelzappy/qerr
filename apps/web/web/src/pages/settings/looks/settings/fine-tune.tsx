@@ -32,6 +32,8 @@ export function FineVisual({ c, value }: { c: Pick<FineControl, 'visual' | 'min'
 // The engine's problems with a whole definition, asked of the server once per definition (nothing is stored). A failed request
 // answers null: unknown, and the number is let through (saving checks again).
 const checked = new Map<string, Promise<string[] | null>>();
+/** Forget the engine's answers (the company changed). */
+export const resetEngineProblemsCache = (): void => { checked.clear(); };
 function engineProblems(definition: Json): Promise<string[] | null> {
   const key = JSON.stringify(definition);
   let hit = checked.get(key);

@@ -3,7 +3,7 @@
 //
 //   GET /  -> { direction, kinds: [{ kind, fields, required, variants: [{ variant, name, describe }] }], limits }
 //
-// `direction` is the id of the look the brand in force draws with (its active look; the shipped Clean look when its brand file names
+// `direction` is the id of the look the company's brand draws with (its active look; the shipped Clean look when its brand file names
 // none); null when the brand file cannot be read or names none of its looks. `variants` are its layouts for each kind. `fields` lists
 // every field some shipped look or the brand's own look draws for the kind, whatever look is in force.
 // `limits` are the engine's own: characters per field, and the list.
@@ -49,7 +49,7 @@ function brandOf(dir: string): Record<string, unknown> | null {
     return null;
   }
 }
-// What the brand in force draws with: the id of its look (lookOfBrand: the one style.direction names, or the shipped Clean look when it
+// What the company's brand draws with: the id of its look (lookOfBrand: the one style.direction names, or the shipped Clean look when it
 // names none); else null.
 function directionOf(brand: Record<string, unknown> | null): string | null {
   const look = brand ? directions.lookOfBrand(brand) : null;

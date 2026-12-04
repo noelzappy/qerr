@@ -107,7 +107,8 @@ export function overviewRoutes(deps: Deps): Hono<AppEnv> {
         dbFor(deps, companyScope(c)).channelRoute.count(),
         dbFor(deps, companyScope(c)).aiProvider.count({ where: { enabled: true } }),
         dbFor(deps, companyScope(c)).vaultItem.count({ where: { deletedAt: null, status: 'confirmed' } }),
-        deps.prisma.user.count({ where: { disabled: false } }),
+        // the company's people, not every account on the platform
+        dbFor(deps, companyScope(c)).membership.count({ where: { user: { disabled: false } } }),
         dbFor(deps, companyScope(c)).invite.count(),
         dbFor(deps, companyScope(c)).batch.count(),
         getSetting<unknown>(companyScope(c), deps, SETTING_BUDGET, null),

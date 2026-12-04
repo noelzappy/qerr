@@ -751,7 +751,7 @@ describe('the brand pack', () => {
     expect(packWithLook(brand, null)).toBe(brand);
   });
 
-  it('is written by syncBrand for the active look, and the engine reads the brand file with it', async () => {
+  it('is written by brandDirFor for the active look, and the engine reads the brand file with it', async () => {
     const api = await admin();
     await saveBrand();
     await brandDirFor(t.deps, t.scope);

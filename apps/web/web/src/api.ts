@@ -71,14 +71,13 @@ export const api = {
 
 export type CompanyRole = 'owner' | 'admin' | 'editor';
 export interface CompanyInfo { id: string; name: string; slug: string; role: CompanyRole; status: 'waiting' | 'active' | 'declined' | 'disabled' }
-// The person, and their role in the session's company. `role` is what the pages check today: an owner counts as an admin there
-// (companyRole is the real one); without a company it reads as editor.
-export interface Me { id: string; email: string; name: string; role: 'admin' | 'editor'; companyRole: CompanyRole | null; companies: CompanyInfo[]; active: CompanyInfo | null }
+// The person, and their role in the session's active company (null while none is chosen). The UI knows all three roles; pages ask
+// isCompanyAdmin(role) for "owner or admin".
+export interface Me { id: string; email: string; name: string; role: CompanyRole | null; companies: CompanyInfo[]; active: CompanyInfo | null }
 export interface MeResponse { user: { id: string; email: string; name: string }; companies: CompanyInfo[]; active: CompanyInfo | null }
 export const meFrom = (r: MeResponse): Me => ({
   ...r.user,
-  role: r.active?.role === 'owner' || r.active?.role === 'admin' ? 'admin' : 'editor',
-  companyRole: r.active?.role ?? null,
+  role: r.active?.role ?? null,
   companies: r.companies,
   active: r.active,
 });

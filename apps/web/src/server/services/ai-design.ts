@@ -251,6 +251,7 @@ export async function previewOwnDesign(scope: CompanyScope, deps: Deps, postId: 
   const problems = await ownDesignProblems(scope, deps, postId, composition);
   if (problems.length) return { rects: [], warnings: [], problems };
   const post = await loadPost(scope, deps, postId);
+  const { dir } = await brandDirFor(deps, scope);
   const engine = await pipelineEngine();
   const mods = await engineMods();
   const runDir = path.join(engine.root, 'out', 'app-design', randomUUID());
@@ -263,12 +264,11 @@ export async function previewOwnDesign(scope: CompanyScope, deps: Deps, postId: 
       if (!photo.item || photo.item.deletedAt || !photo.item.fileKey) return { rects: [], warnings: [], problems: [{ path: 'definition', message: 'A vault photo of the post is missing' }] };
       photo.node.image = await copyVaultFile(deps, photo.item, runDir, ++n);
     }
-    const state = await brandDirFor(deps, scope);
-    const issues = await attachGraphics(scope, deps, spec, { runDir, brandDir: state.dir });
+    const issues = await attachGraphics(scope, deps, spec, { runDir, brandDir: dir });
     if (issues.length) return { rects: [], warnings: [], problems: issues.map((message) => ({ path: 'definition', message })) };
     const chromePath = mods.chrome.findChrome();
     if (!chromePath) throw new HttpError(503, 'Chrome is not installed on this server, so pictures cannot be drawn');
-    const brand = mods.brand.loadBrand({ root: engine.root, file: path.join(engine.root, state.dir, 'brand.json') });
+    const brand = mods.brand.loadBrand({ root: engine.root, file: path.join(engine.root, dir, 'brand.json') });
     browser = await mods.chrome.Browser.launch({ chromePath });
     const outFile = path.join(runDir, 'preview.jpg');
     try {
