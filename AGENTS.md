@@ -49,9 +49,10 @@ These apply to anyone who changes or runs this repository or a Qerr deployment.
 10. **Design rules.** Images are made by the engine's renderer (`packages/engine/lib/design-render.ts`, run by the web
     app's `render-post` job) from the brand and the templates. Each company's brand is the one it saved in Settings, Brand and
     look, which the app writes out as a pack under `state/brands/<companyId>/` and hands to the engine and the AI library on every
-    call; until a company saves one, it draws with the pack `BRAND_DIR` names (default `brands/demo`: `brand.json`, logos),
-    read-only. Never let one company render or draft with another's brand folder, and never write `BRAND_DIR` from the app:
-    it is read only for that default, by the command-line tools and by the tests. Change a brand in Settings or in its pack, never as literals
+    call; until a company first saves one, it draws with the fictional demo pack `brands/demo` (`brand.json`, logos), read-only,
+    and a company whose saved brand cannot be written out is refused, never drawn with another brand. Never let one company
+    render or draft with another's brand folder. `BRAND_DIR` is for the command-line tools and the tests only: the app never
+    reads or writes it. Change a brand in Settings or in its pack, never as literals
     in the templates, the CSS, the AI library or the web app. Every brand value, from a file or from the Settings forms,
     passes the engine's `validateBrand`; never bypass it. A photo needs a licence that allows commercial use and a record
     of where it came from (a vault photo's source and licence, or a line in
@@ -114,7 +115,7 @@ These apply to anyone who changes or runs this repository or a Qerr deployment.
     are invented, with no real organisation, person, place or amount, and are the only packs `scripts/export-public.ts`
     copies into a public repository. A private pack holds a company's own data and is never copied into a public repository.
     A pack reaches a company only through Settings, Brand (import) or `apps/web/scripts/seed-company.ts --company <slug> --pack
-    brands/<name>`, which seeds that one named company; the brand the app writes for a company under `state/brands/<companyId>/`
+    brands/<name>`, which seeds that one named company (its keys only with `--secrets`, into a company that holds none); the brand the app writes for a company under `state/brands/<companyId>/`
     is that company's data, never shared with another company and never committed.
 
 Commit messages: imperative, conventional, one logical change per commit, for example `fix(web): refuse live sends in

@@ -9,7 +9,7 @@ modules by subpath (`engineImport('batch')` is `@qerr/engine/batch`, see `src/se
 `src/server/ai.ts`.
 
 Each company's brand is set by its admin in Settings, Brand and look, and kept in the database: no file to edit. Until a
-company saves one it draws, read-only, with the brand pack named by `BRAND_DIR` (default `brands/demo`, the fictional Acme Savings; `brands/pennyhive`
+company saves one it draws, read-only, with the demo pack `brands/demo` (the fictional Acme Savings; `BRAND_DIR` does not change it; `brands/pennyhive`
 is a second fictional test brand, a savings-club app, and `brands/northbeam` a third, a product studio for the studio look). The seed
 command imports a pack's brand and `vault.json` into one named company. See "The brand" below.
 
@@ -236,13 +236,18 @@ How it reaches the engine (`src/server/services/brand-settings.ts`):
   logos and font as a pack folder of that company, `state/brands/<companyId>/<hash>/`, when the profile, its files or the
   reference briefs changed, and returns it. Every render, check, preview and AI call of the company asks it first and passes
   the folder to the engine and the AI library (`brandDir`); the engine wrappers in `engine/pipeline.ts` refuse a call without
-  one. One write runs at a time per company, never across companies. The app never writes `BRAND_DIR`. A folder with the
+  one. One write runs at a time per company, never across companies. The app never reads or writes `BRAND_DIR`. A folder with the
   same hash is reused (a save that changes nothing writes nothing); a company's older folders are removed an hour after a
   newer one is written, so a render that started on one never loses it. `brandInfoFor(state)` (`brand.ts`) reads the name,
   website, time zone, country, money and logo mark of a company's folder.
 - **Before the logos exist.** Images are refused until the logos are uploaded.
-- **Without a saved brand.** With no saved brand and no reference briefs, the company draws with the configured pack
-  (`BRAND_DIR`, default `brands/demo`) as it is, read-only; Settings, Brand says so (`drawnWith` in `GET /api/settings/brand`).
+- **Without a saved brand.** With no saved brand and no reference briefs, the company draws with the demo pack
+  (`brands/demo`, whatever `BRAND_DIR` says) as it is, read-only; Settings, Brand says so (`drawnWith` in `GET /api/settings/brand`).
+- **A saved brand that cannot be written out.** When a company's saved brand cannot be written (storage or the database
+  fails, or it no longer passes `validateBrand`), the company keeps its own last good folder; without one, `brandDirFor`
+  refuses (`BrandUnavailable`, 409, naming the company's own brand as the problem). Renders fail with that reason, AI jobs
+  and approval stop, `GET /api/brand` answers 409 and the logo 404; Settings, Brand still opens and shows why
+  (`drawnWith.source: 'unavailable'`). It is never drawn with the demo pack or another company's brand.
 
 ### Google Fonts
 
@@ -452,9 +457,9 @@ that names the variable, never its value.
 | `BETTER_AUTH_SECRET` | Session secret, 32 or more random characters |
 | `APP_ENCRYPTION_KEY` | Base64 of 32 random bytes; encrypts stored Buffer and AI keys |
 | `APP_ENCRYPTION_KEY_VERSION`, `APP_ENCRYPTION_KEY_OLD` | Key rotation: the current key's version (default 1) and older keys as `version:base64,version:base64` |
-| `BRAND_DIR` | The brand pack, a folder under `brands/` relative to the repository root, for example `brands/acme`. Default `brands/demo`. It must stay inside the repository; a blank value counts as unset. Read by the app (and the engine's command-line tools and tests); the engine and the AI library never read it, the app passes them the brand folder on every call. The app reads it once, as the read-only brand of a company that has saved none, and never writes it; a saved brand is written to `state/brands/<companyId>/<hash>/`. |
+| `BRAND_DIR` | Not read by the web app. Only the engine's command-line tools and tests read it (a folder under `brands/`, default `brands/demo`). A company that has never saved a brand draws with `brands/demo`; a saved brand is written to `state/brands/<companyId>/<hash>/`. |
 | `APP_NAME` | The name in page titles, emails and the sign-in page. Default: `Qerr`. |
-| `SEED_VAULT`, `SEED_BRAND`, `SEED_SECRETS_B64` | Read by the seed command (`npm run seed -- --company <slug> --pack brands/<name>`): `SEED_VAULT=0` leaves the vault out; `SEED_BRAND=0` leaves the pack's brand out; `SEED_SECRETS_B64` is the one-time secrets seed, removed after the run (see Seeding a new deployment) |
+| `SEED_VAULT`, `SEED_BRAND`, `SEED_SECRETS_B64` | Read by the seed command (`npm run seed -- --company <slug> --pack brands/<name> [--secrets]`): `SEED_VAULT=0` leaves the vault out; `SEED_BRAND=0` leaves the pack's brand out; `SEED_SECRETS_B64` is read only with `--secrets`, a one-off for one company, removed from the environment straight after the run (see Seeding a new deployment) |
 | `TRUSTED_ORIGINS` | Extra origins allowed to make changes, comma separated (for the Vite dev server) |
 | `TRUSTED_PROXY_HOPS` | How many proxies in front of the app append to `X-Forwarded-For`, default 1 (Traefik on Dokploy). The client address is the Nth entry from the end; everything before it is caller-written and ignored. With no header the socket address is used. |
 | `RATE_LIMIT` | `on` or `off`. Default: on in production, off elsewhere. Set `on` to try the limits locally or in a spec. |
@@ -518,7 +523,7 @@ If both are set, ZeptoMail is used.
 |---|---|
 | `ZEPTOMAIL_API_KEY` | ZeptoMail send-mail token. Sent as `Authorization: Zoho-enczapikey <key>` to `https://api.zeptomail.com/v1.1/email`. Never logged. |
 | `MAIL_FROM` | Sender address, for example `noreply@example.com`. Required with `ZEPTOMAIL_API_KEY`, also used by SMTP. Without it the sender is `no-reply@localhost`. |
-| `MAIL_FROM_NAME` | Sender name. Default: the brand's name from the pack's `brand.json`. |
+| `MAIL_FROM_NAME` | Sender name. Default: the app's name (`APP_NAME`, default `Qerr`). Mail is the platform's, not one company's, so no company's brand name is used. |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` | The SMTP alternative; port defaults to 587 |
 
 When an invite's send fails, the invite link is still created and returned. The response has `emailed: false` and
@@ -530,22 +535,25 @@ Every value placed in the HTML body (names, links, addresses) is escaped.
 
 `seedCompany(deps, scope, pack)` (`src/server/seed.ts`) seeds one named company from one brand pack, run by hand on the server
 through `scripts/seed-company.ts` (it never runs on start-up: which company a seed is for is a person's decision):
-`npm run seed --workspace @qerr/web -- --company <slug or id> --pack brands/<name>` (after `npm run build`). Nothing reaches another
-company, and `SEED_SECRETS_B64`'s keys go to the named company only. It only fills what is
-empty in that company, so a second run changes nothing, and it logs counts, names and field paths, never a key (`seed.done {vault: 13, ...}` for the demo
-pack; a start with nothing to do logs nothing).
+`npm run seed --workspace @qerr/web -- --company <slug or id> --pack brands/<name> [--secrets]` (after `npm run build`). Nothing
+reaches another company. Without `--secrets` it seeds the pack only (brand, vault, examples) and never reads a key, even when
+`SEED_SECRETS_B64` or a search key variable is still set (it logs a `seed.note` saying so). With `--secrets` it also imports
+`SEED_SECRETS_B64` and `BRAVE_SEARCH_API_KEY`, `TAVILY_API_KEY` or `EXA_API_KEY`, and only into a company that holds no Buffer
+account, channel route, AI provider or search key: otherwise it refuses before writing anything. `SEED_SECRETS_B64` is a
+one-off for one company: remove it from the environment straight after the run. The pack parts only fill what is empty, so a
+second run without `--secrets` changes nothing. It logs counts, names and field paths, never a key (`seed.done {vault: 13, ...}`
+for the demo pack; a start with nothing to do logs nothing).
 
 | Variable | What it does |
 |---|---|
 | (none; `SEED_BRAND=0` turns it off) | While the company has saved no brand, imports the pack's `brand.json`, its two logos and its first body font file as the company's brand, as Settings, Brand, Import does (`importBrandPack` in `routes/brand.ts`); notes about fonts it cannot carry are logged as `seed.note`. |
 | (none; `SEED_VAULT=0` turns it off) | On a run where the company's vault has never held an item, imports the pack's `vault.json` (`brands/demo/vault.json` holds invented facts only) and, when no research topics were ever saved, its `research.topics`. A marker setting (`seedVaultImportedAt`) records the import, so it never returns, even after every item is deleted. |
-| `SEED_SECRETS_B64` | Opt-in. Base64 of `{ bufferAccounts: [{ name, apiKey, keyExpiresAt?, organizationId?, captionLimits? }], routing: [{ network, account, channelId }], aiProviders: [{ kind, baseUrl?, model, apiKey, tasks, priceInPerMTok?, priceOutPerMTok? }], search?: { kind, apiKey }, aiMonthlyBudgetUsd? }`. Remove it after the run (`seed.remove_env` reminds you). |
+| `SEED_SECRETS_B64` | Read only with `--secrets`. Base64 of `{ bufferAccounts: [{ name, apiKey, keyExpiresAt?, organizationId?, captionLimits? }], routing: [{ network, account, channelId }], aiProviders: [{ kind, baseUrl?, model, apiKey, tasks, priceInPerMTok?, priceOutPerMTok? }], search?: { kind, apiKey }, aiMonthlyBudgetUsd? }`. A one-off for one company: remove it from the environment after the run (`seed.remove_env` reminds you). |
 
 The secrets go through the same service functions as the admin pages (`services/buffer-accounts.ts`,
 `services/routing.ts`, `services/ai-settings.ts`) and the same validators, so keys are encrypted with
-`APP_ENCRYPTION_KEY` as usual. A Buffer account is created only if no account has that name; a route only for a network
-with no route yet (to an account that exists); AI providers only when there are none; search and the budget only when
-unset. An invalid part is skipped with `seed.invalid {part, field, problem}`; the other parts still run.
+`APP_ENCRYPTION_KEY` as usual. The company must hold no keys yet (checked before anything is written); a route goes only to
+an account the same seed made; the budget only when unset. An invalid part is skipped with `seed.invalid {part, field, problem}`; the other parts still run.
 
 Vault items keep the `status` the file gives them, with no creator and no confirming user: whoever wrote the pack's
 `vault.json` vouches for the confirmed ones, and each item has an audit entry `seed.vault_import` by actor `system` (with a
