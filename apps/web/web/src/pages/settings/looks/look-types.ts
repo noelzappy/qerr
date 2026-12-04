@@ -51,7 +51,7 @@ export interface OwnSummary {
   ref: string; source: 'own'; id: string; slug: string; name: string; description: string; origin: string; status: 'draft' | 'ready' | string;
   gate: GateSummary | null; kinds: Record<string, number>; compositionCount: number; needsAttention: boolean; problems?: string[]; createdAt: string; updatedAt: string;
 }
-export interface LooksAnswer { activeRef: string; shipped: ShippedSummary[]; own: OwnSummary[]; catalogue: LookCatalogue; limits: LookLimits; fonts: FontFamilyInfo[] }
+export interface LooksAnswer { activeRef: string | null; shipped: ShippedSummary[]; own: OwnSummary[]; catalogue: LookCatalogue; limits: LookLimits; fonts: FontFamilyInfo[] }
 
 export interface GateCheck { name: string; passed: boolean; message?: string }
 export interface GateRecord { engineVersion?: string; definitionHash?: string; at?: string; passed: boolean; checks: GateCheck[] }
