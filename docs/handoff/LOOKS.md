@@ -213,7 +213,7 @@ Reuse: `LayoutEditor.tsx` shell, `LayoutSketch.tsx` drag/resize/snap maths, `lay
 number/place editors, the `layout-model.ts` "JSON is the state, round-trip tested" pattern as `look-model.ts`.
 
 ## 6. AI and post editor
-Kinds, fields, budgets and variant names come from `lookBrief(resolvedLook)`; `packages/ai/src/direction.mjs`
+Kinds, fields, budgets and variant names come from `lookBrief(resolvedLook)`; `packages/ai/src/direction.ts`
 reads it; a kind with no enabled composition is not offered; `accepts` rules are exported as hints.
 One server function `lookBriefs()` feeds the post page.
 
