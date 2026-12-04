@@ -1,6 +1,7 @@
 // Choosing a company from the switcher or the picker: tell the server, forget what the last company's pages cached, reload who
 // the person is, and open Home (or the waiting page for a company that is not active).
 import { useCallback, useState } from 'react';
+import { toast } from 'sonner';
 import { useNavigate } from 'react-router-dom';
 import { api, type CompanyInfo } from '../api';
 import { useAppInfo } from '../app-info';
@@ -19,11 +20,12 @@ export function useCompanySwitch() {
     setBusyId(company.id);
     setError('');
     try {
-      const to = await switchCompany(company, { post: (url, body) => api.post(url, body), clearCaches: clearCompanyCaches, refresh });
+      await switchCompany(company, { post: (url, body) => api.post(url, body), clearCaches: clearCompanyCaches, navigate: (to) => navigate(to, { replace: true }), refresh });
       app.reload();
-      navigate(to, { replace: true });
     } catch (e) {
-      setError(errorMessage(e, 'That company could not be opened. Try again.'));
+      const message = errorMessage(e, 'That company could not be opened. Try again.');
+      setError(message);
+      toast.error(message);
     } finally {
       setBusyId(null);
     }

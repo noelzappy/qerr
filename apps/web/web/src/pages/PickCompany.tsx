@@ -4,7 +4,7 @@ import { Plus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { LoadingBlock, Notice } from '@/components/kit';
 import { useDocumentTitle } from '../hooks';
-import { CREATE_COMPANY_PATH, HOME_PATH, ROLE_LABEL, STATUS_LABEL } from '../lib/company';
+import { CREATE_COMPANY_PATH, HOME_PATH, landingFor, PICK_COMPANY_PATH, ROLE_LABEL, STATUS_LABEL } from '../lib/company';
 import { useSession } from '../session';
 import { AuthLayout } from '../shell/AuthLayout';
 import { useCompanySwitch } from '../shell/useCompanySwitch';
@@ -16,7 +16,10 @@ export function PickCompany() {
   const navigate = useNavigate();
   if (loading) return <div className="flex min-h-dvh items-center justify-center"><LoadingBlock /></div>;
   if (!me) return <Navigate to="/login" replace />;
-  if (me.active) return <Navigate to={HOME_PATH} replace />;
+  // Nothing to pick (none, or the company is already chosen): go where the person belongs.
+  const landing = landingFor(me);
+  if (landing.kind === 'stay') return <Navigate to={HOME_PATH} replace />;
+  if (landing.kind === 'go' && landing.to !== PICK_COMPANY_PATH) return <Navigate to={landing.to} replace />;
   return (
     <AuthLayout title="Choose a company">
       <p className="text-[13px] text-muted-foreground">You belong to more than one company. Pick the one to work in. You can switch later from the top of the menu.</p>
