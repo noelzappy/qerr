@@ -1,8 +1,8 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { changeMembers } from './routes/team.js';
-import { forCompany } from './scope.js';
+import { dbFor, forCompany } from './scope.js';
 import { createTestApp, TEST_ORIGIN, type TestApp } from './testing.js';
-import { inviteAs, roleIn, sessionsOf } from './testing-team.js';
+import { inviteAs, roleIn, sessionsOf, tokenOf } from './testing-team.js';
 
 let t: TestApp;
 beforeAll(async () => { t = await createTestApp(); });
@@ -336,12 +336,114 @@ describe('password reset links for members', () => {
     expect(res.body.link).toBeUndefined();
   });
 
+  // A link for an editor of t.company who is in no other company, made by its owner without emailing it.
+  async function keptLink() {
+    const owner = await t.createUser('owner');
+    const editor = await t.createUser('editor');
+    const ownerCookies = await t.signIn(owner);
+    const res = await t.api(ownerCookies).post(`/api/team/members/${editor.id}/reset-link`, {});
+    expect(res.status).toBe(200);
+    return { owner, ownerCookies, editor, token: new URL(res.body.link).searchParams.get('token')! };
+  }
+  // Deleted at the moment the membership changed, not only refused later.
+  const expectDropped = async (userId: string) =>
+    expect(await t.prisma.verification.count({ where: { OR: [{ value: userId }, { value: { startsWith: `${userId}|` } }] } })).toBe(0);
+  const expectLinkDead = async (token: string, editor: { email: string; password: string }) => {
+    expect((await resetThrough(token, 'taken over password')).status).toBeGreaterThanOrEqual(400);
+    expect(await signInStatus(editor.email, 'taken over password')).toBe(401);
+    expect(await signInStatus(editor.email, editor.password)).toBe(200);
+  };
+
+  it('stops working once the person accepts an invitation to another company', async () => {
+    const { editor, token } = await keptLink();
+    const b = await t.makeCompany({ ownerEmail: 'owner-b@example.test' });
+    const inv = await t.api(await t.asMember(b.owner!, b)).post('/api/team/invites', { email: editor.email, role: 'admin' });
+    const cookies = await t.signIn(editor);
+    expect((await t.api(cookies).post('/api/invites/accept', { token: tokenOf(inv.body.link) })).status).toBe(200);
+    await expectDropped(editor.id);
+    await expectLinkDead(token, editor);
+  });
+
+  it('stops working once the person is removed from the company', async () => {
+    const { ownerCookies, editor, token } = await keptLink();
+    expect((await t.api(ownerCookies).delete(`/api/team/members/${editor.id}`)).status).toBe(200);
+    await expectDropped(editor.id);
+    await expectLinkDead(token, editor);
+  });
+
+  it('stops working once the person leaves the company', async () => {
+    const { editor, token } = await keptLink();
+    expect((await t.api(await t.signIn(editor)).delete(`/api/team/members/${editor.id}`)).status).toBe(200);
+    await expectDropped(editor.id);
+    await expectLinkDead(token, editor);
+  });
+
+  it('stops working once the person creates a company of their own', async () => {
+    const { editor, token } = await keptLink();
+    expect((await t.api(await t.signIn(editor)).post('/api/companies', { name: 'Side project' })).status).toBe(201);
+    await expectDropped(editor.id);
+    await expectLinkDead(token, editor);
+  });
+
+  it('is checked again when used: refused if the person has joined another company by any route', async () => {
+    const { editor, token } = await keptLink();
+    await t.addMember(await t.makeCompany(), editor, 'editor'); // straight into the database, past every route
+    const res = await resetThrough(token, 'taken over password');
+    expect(res.status).toBe(400);
+    expect(res.body.error).toMatch(/no longer valid/);
+    await expectLinkDead(token, editor);
+  });
+
   it('answers 404 for a member of another company', async () => {
     const owner = await t.createUser('owner');
     const stranger = await t.createUser('editor', { company: await t.makeCompany() });
     const res = await t.api(await t.signIn(owner)).post(`/api/team/members/${stranger.id}/reset-link`, {});
     expect(res.status).toBe(404);
     expect(res.body.link).toBeUndefined();
+  });
+});
+
+describe('the target as it is under the lock', () => {
+  // The first read (outside the transaction) sees the row as it was; the change then happens before the lock is taken.
+  async function staleFirstRead(userId: string) {
+    const scoped = dbFor(t.deps, t.scope);
+    const before = await scoped.membership.findUnique({ where: { userId_companyId: { userId, companyId: t.company.id } }, include: { user: { select: { id: true, email: true, name: true } } } });
+    const spy = vi.spyOn(scoped.membership, 'findUnique').mockResolvedValueOnce(before as never);
+    return () => spy.mockRestore();
+  }
+
+  it('refuses an admin removing someone an owner promoted to admin in the meantime', async () => {
+    await t.createUser('owner');
+    const admin = await t.createUser('admin');
+    const x = await t.createUser('editor');
+    const cookies = await t.signIn(admin);
+    const restore = await staleFirstRead(x.id);
+    await t.db.membership.updateMany({ where: { userId: x.id }, data: { role: 'admin' } });
+    try {
+      expect((await t.api(cookies).delete(`/api/team/members/${x.id}`)).status).toBe(403);
+    } finally {
+      restore();
+    }
+    expect(await roleIn(t, x.id)).toBe('admin');
+  });
+
+  it('answers 404, not 500, for a member removed while the request ran', async () => {
+    const owner = await t.createUser('owner');
+    const x = await t.createUser('editor');
+    const cookies = await t.signIn(owner);
+    for (const call of [
+      () => t.api(cookies).patch(`/api/team/members/${x.id}`, { role: 'admin' }),
+      () => t.api(cookies).delete(`/api/team/members/${x.id}`),
+    ]) {
+      await t.addMember(t.company, x, 'editor').catch(() => {});
+      const restore = await staleFirstRead(x.id);
+      await t.db.membership.deleteMany({ where: { userId: x.id } });
+      try {
+        expect((await call()).status).toBe(404);
+      } finally {
+        restore();
+      }
+    }
   });
 });
 

@@ -6,7 +6,7 @@ import { Hono, type Context } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { buildDeps } from './build-deps.js';
 import type { AppDeps, AppEnv, Deps, Member } from './deps.js';
-import { describeError, logger } from './log.js';
+import { describeError, logger, redactPath } from './log.js';
 import { HttpError } from './http.js';
 import { noStore, originCheck, requestBodyLimit, requestId, requireActiveCompany, requireMember, requireUser, securityHeaders, trustedClientIp } from './middleware.js';
 import { companyScope, membershipsOf } from './scope.js';
@@ -36,6 +36,7 @@ import { vaultRoutes } from './routes/vault.js';
 import { spaHandler } from './static.js';
 import { brandInfo, readBrandInfo } from './brand.js';
 import { brandState, syncBrand } from './services/brand-settings.js';
+import { companyResetGuard } from './member-reset.js';
 
 export function createAppAndDeps(input: AppDeps | Deps, options: { webDir?: string } = {}): { app: Hono<AppEnv>; deps: Deps } {
   const deps = 'auth' in input && 'limits' in input && input.limits ? (input as Deps) : buildDeps(input);
@@ -138,6 +139,8 @@ export function createAppAndDeps(input: AppDeps | Deps, options: { webDir?: stri
     if (wait !== null) return tooMany(c, wait, 'password reset requests');
     return deps.auth.handler(c.req.raw);
   });
+  // A reset link a company made works only while its person is in that company alone (member-reset.ts).
+  app.use('/api/auth/reset-password', companyResetGuard(deps));
   app.on(['POST'], '/api/auth/reset-password', async (c) => {
     if (!on) return deps.auth.handler(c.req.raw);
     const ip = c.get('clientIp');
@@ -205,7 +208,7 @@ export function createAppAndDeps(input: AppDeps | Deps, options: { webDir?: stri
     if (err instanceof HTTPException) {
       return c.json({ error: err.message || 'The request could not be handled', requestId: id }, err.status);
     }
-    logger.error('request.failed', { requestId: id, method: c.req.method, path: new URL(c.req.url).pathname, ...describeError(err, [deps.config.authSecret]) });
+    logger.error('request.failed', { requestId: id, method: c.req.method, path: redactPath(new URL(c.req.url).pathname), ...describeError(err, [deps.config.authSecret]) });
     return c.json({ error: 'Something went wrong on our side. Try again, and tell an admin if it keeps happening.', requestId: id }, 500);
   });
 

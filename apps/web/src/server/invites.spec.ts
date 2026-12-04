@@ -1,4 +1,5 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { logger, redactPath } from './log.js';
 import { cookieHeader, createTestApp, TEST_ORIGIN, type TestApp } from './testing.js';
 
 let t: TestApp;
@@ -199,5 +200,31 @@ describe('the company behind an invite', () => {
     await expectSameAsUnknown(await t.api().get(`/api/invites/${token}`));
     await expectSameAsUnknown(await t.api().post('/api/invites/accept', { token, name: 'A', password: 'a long enough password' }));
     expect(await t.prisma.user.count({ where: { email: 'new@example.test' } })).toBe(0);
+  });
+});
+
+describe('tokens in the error log', () => {
+  it('logs an invite lookup that fails unexpectedly without its token', async () => {
+    const { token } = await invite();
+    const lines: string[] = [];
+    const error = vi.spyOn(logger, 'error').mockImplementation((event, fields) => { lines.push(JSON.stringify({ event, ...fields })); });
+    const find = vi.spyOn(t.prisma.invite, 'findUnique').mockRejectedValueOnce(new Error('database went away'));
+    try {
+      expect((await t.api().get(`/api/invites/${token}`)).status).toBe(500);
+    } finally {
+      find.mockRestore();
+      error.mockRestore();
+    }
+    expect(lines.join('\n')).toContain('/api/invites/[token]');
+    expect(lines.join('\n')).not.toContain(token);
+  });
+
+  it('redacts invite and reset tokens from any logged path', () => {
+    expect(redactPath('/api/invites/abc123')).toBe('/api/invites/[token]');
+    expect(redactPath('/api/invites/accept')).toBe('/api/invites/accept');
+    expect(redactPath('/api/auth/reset-password/abc123')).toBe('/api/auth/reset-password/[token]');
+    expect(redactPath('/reset-password/abc123')).toBe('/reset-password/[token]');
+    expect(redactPath('/accept-invite/abc123')).toBe('/accept-invite/[token]');
+    expect(redactPath('/api/team/invites')).toBe('/api/team/invites');
   });
 });

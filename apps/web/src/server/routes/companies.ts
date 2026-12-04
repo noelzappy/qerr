@@ -10,6 +10,7 @@ import { describeError, logger } from '../log.js';
 import { waitlistReceivedEmail } from '../mail.js';
 import { requireMember, requireUser } from '../middleware.js';
 import { membershipOf, membershipsOf, scopeOf, type CompanyListItem } from '../scope.js';
+import { dropResetLinks } from '../member-reset.js';
 
 const chooseBody = z.object({ companyId: z.string().trim().min(1).max(100) });
 
@@ -103,6 +104,8 @@ export function companyRoutes(deps: Deps): Hono<AppEnv> {
           if (!(err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') || attempt >= 5) throw err;
         }
       }
+      // The account is now in another company too: a reset link some company made for it stops working.
+      await dropResetLinks(deps.prisma, user.id);
       const scope = scopeOf(company.id);
       await audit(scope, deps, user, 'company.create', 'company', company.id, { status });
       await deps.prisma.session.update({ where: { id: c.get('session').id }, data: { activeCompanyId: company.id } });

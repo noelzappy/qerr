@@ -5,7 +5,8 @@
 //    email verified. Invited people are confirmed by the invite itself (routes/invites.ts);
 //  - every password reset, the first one included, ends all of the account's sessions;
 //  - no role on the user: roles are per company (Membership); a `disabled` flag is kept on the user row;
-//  - the session carries the company it works in (activeCompanyId, set only by POST /api/session/company);
+//  - the session carries the company it works in (activeCompanyId: set by POST /api/session/company, by creating a company and
+//    by accepting an invite; cleared when the person is removed from or leaves that company);
 //  - a disabled user can neither sign in nor keep using a session (the session hook here, and requireUser per request);
 //  - sessions live in the database; the cookie is httpOnly, sameSite lax, and secure in production.
 import { betterAuth } from 'better-auth';
