@@ -5,7 +5,7 @@
 // modules those files import are part of the same program and are checked strictly too, although they are still loosely typed.
 // So this runs tsc on the config and fails only on errors in the listed files. Paths are relative to the repository root.
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -15,6 +15,10 @@ const configPath = path.resolve(root, configArg);
 const config = JSON.parse(readFileSync(configPath, 'utf8')) as { files?: string[] };
 const listed = new Set((config.files ?? []).map((f) => path.relative(root, path.resolve(path.dirname(configPath), f))));
 if (!listed.size) { console.error(`${configArg} lists no files`); process.exit(2); }
+// tsc reports a listed file that does not exist as a location-less error, which the filter below would drop; check it here.
+const missing = [...listed].filter((f) => !existsSync(path.join(root, f)));
+if (missing.length) { console.error(`strict typecheck (${configArg}): listed file(s) missing: ${missing.join(', ')}`); process.exit(1); }
+const configRel = path.normalize(path.relative(root, configPath));
 
 let out = '';
 try {
@@ -26,11 +30,14 @@ try {
 }
 
 // A diagnostic starts a line with "file(line,col): error TSnnnn" (the file relative to the root); the indented lines after it belong to it.
+// Every error that has no file (program-level, e.g. TS6053, TS2688) or sits in the tsconfig itself (e.g. TS5023) is kept: those
+// mean the strict check did not run as configured.
 const mine: string[] = [];
 let keep = false;
 for (const line of out.split('\n')) {
   const m = /^(.+?)\(\d+,\d+\): error TS\d+/.exec(line);
-  if (m) keep = listed.has(path.normalize(m[1]));
+  if (m) { const f = path.normalize(m[1]); keep = listed.has(f) || f === configRel || /(^|\/)tsconfig[^/]*\.json$/.test(f); }
+  else if (/^error TS\d+/.test(line)) keep = true;
   else if (!/^\s/.test(line)) keep = false;
   if (keep) mine.push(line);
 }
