@@ -45,9 +45,7 @@
   },
   "scale": 2,
   "radius": {
-    "card": 8,
-    "device": 12,
-    "button": 4
+    "card": 8
   },
   "shadows": {
     "card": [
@@ -67,34 +65,6 @@
         "color": "#161210",
         "alpha": 0.22
       }
-    ],
-    "window": [
-      {
-        "x": 0,
-        "y": 13,
-        "blur": 27,
-        "spread": -5,
-        "color": "#161210",
-        "alpha": 0.18
-      },
-      {
-        "x": 0,
-        "y": 8,
-        "blur": 16,
-        "spread": -8,
-        "color": "#161210",
-        "alpha": 0.22
-      }
-    ],
-    "phone": [
-      {
-        "x": 0,
-        "y": 24,
-        "blur": 32,
-        "spread": 0,
-        "color": "#161210",
-        "alpha": 0.22
-      }
     ]
   },
   "font": {
@@ -102,8 +72,6 @@
     "mono": "JetBrains Mono",
     "headlineWeight": 500,
     "accentWeight": 400,
-    "tracking": -0.02,
-    "leading": 1.18,
     "files": [
       {
         "role": "sans",

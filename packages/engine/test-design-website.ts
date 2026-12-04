@@ -1,5 +1,6 @@
 // node --test   (the brand file's keys: the colours and type a look reads are checked; the keys only the classic templates drew with
-// (poster, dots, glow, phone, window, gradient, figure) are refused; lint holds the feed's length guidance and nothing else; a pack whose
+// (poster, dots, glow, phone, window, gradient, figure) are refused, as are shadows.window, shadows.phone, radius.device, radius.button,
+// font.tracking and font.leading, which nothing draws with; lint holds the feed's length guidance and nothing else; a pack whose
 // style.direction names none of its looks is refused; and the dot map (map.json), which no design draws, is no longer read; no Chrome needed)
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -16,7 +17,6 @@ const mod = (f) => { const b = structuredClone(GOOD); f(b); return validateBrand
 test('brand file: the text colours and the type a look reads are checked', () => {
   assert.deepEqual(validateBrand(GOOD), []);
   assert.ok(has(mod((b) => { b.text.mutedInv = 'url(x)'; }), 'text.mutedInv'));
-  assert.ok(has(mod((b) => { b.font.leading = '1.2;x'; }), 'font.leading') && has(mod((b) => { b.font.tracking = 1; }), 'font.tracking'));
   assert.ok(has(mod((b) => { b.art = { silk: 'x.webp' }; }), 'art is no longer used'));
 });
 
@@ -45,6 +45,27 @@ test('brand file: the keys only the classic templates drew with are refused, nev
   for (const v of ['--gr-1', '--dot', '--dot-r', '--grid-s', '--glow-o', '--fade', '--fig-strong', '--pw', '--p-track', '--slab-myth', '--r-slab', '--tex']) {
     assert.equal(new RegExp(`(^|;)${v}:`).test(vars), false, `${v} is still a page variable`);
   }
+});
+
+test('brand file: the shadows, radii and type fields no look reads are refused, never dropped', () => {
+  // the demo pack carries none of them
+  for (const k of ['window', 'phone']) assert.equal(k in GOOD.shadows, false, `brands/demo/brand.json still has shadows.${k}`);
+  for (const k of ['device', 'button']) assert.equal(k in GOOD.radius, false, `brands/demo/brand.json still has radius.${k}`);
+  for (const k of ['tracking', 'leading']) assert.equal(k in GOOD.font, false, `brands/demo/brand.json still has font.${k}`);
+  // one refusal per field, each naming it, also when its value is one the brand once carried
+  const layer = { x: 0, y: 8, blur: 24, spread: 0, color: '#14213D', alpha: 0.1 };
+  assert.ok(has(mod((b) => { b.shadows.window = [layer]; }), '"shadows.window" is no longer read'));
+  assert.ok(has(mod((b) => { b.shadows.phone = [layer]; }), '"shadows.phone" is no longer read'));
+  assert.ok(has(mod((b) => { b.radius.device = 12; }), '"radius.device" is no longer read'));
+  assert.ok(has(mod((b) => { b.radius.button = 4; }), '"radius.button" is no longer read'));
+  assert.ok(has(mod((b) => { b.font.tracking = -0.02; }), '"font.tracking" is no longer read'));
+  assert.ok(has(mod((b) => { b.font.leading = 1.2; }), '"font.leading" is no longer read'));
+  // what stays is still checked
+  assert.ok(has(mod((b) => { b.radius.card = 99; }), 'radius.card must be a number from 0 to 64'));
+  assert.ok(has(mod((b) => { b.shadows.card = []; }), 'shadows.card must be a list of 1 to 8 layers'));
+  // and the page carries none of the variables they made
+  const vars = brandCssVars(loadBrand());
+  for (const v of ['--r-btn', '--h-track', '--h-lead']) assert.equal(new RegExp(`(^|;)${v}:`).test(vars), false, `${v} is still a page variable`);
 });
 
 test('brand file: lint holds the feed\'s length guidance and nothing else', () => {
