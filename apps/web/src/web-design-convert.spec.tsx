@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { DesignFields } from '../web/src/pages/batches/DesignFields';
 import { convertToPost } from '../web/src/pages/batches/design-model';
+import { useBrandSaved } from '../web/src/pages/settings/looks/use-brand-saved';
 import { canAddDesign } from '../web/src/pages/settings/looks/look-model';
 import type { DesignBlock } from '../web/src/pages/batches/types';
 
@@ -59,5 +60,9 @@ describe('Add to my look waits for a saved brand', () => {
     expect(canAddDesign(true, false)).toBe(false);
     expect(canAddDesign(true, null)).toBe(false);
     expect(canAddDesign(false, true)).toBe(false);
+  });
+  it('is held back on a page drawn before the brand answers (shared by the gallery and a look\'s own page)', () => {
+    function Probe() { return <p>{String(canAddDesign(true, useBrandSaved()))}</p>; }
+    expect(renderToString(<Probe />)).toContain('false');
   });
 });

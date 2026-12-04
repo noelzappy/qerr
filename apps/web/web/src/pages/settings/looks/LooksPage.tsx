@@ -8,7 +8,6 @@ import { Link, useNavigate } from 'react-router-dom';
 import { Plus } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAppInfo } from '../../../app-info';
-import { api } from '../../../api';
 import { useDocumentTitle, useLoad } from '../../../hooks';
 import { errorMessage } from '../../../lib/errors';
 import { BusyButton, ConfirmAction, EmptyBlock, ErrorBlock, MoreMenu, Notice, ToneBadge, type MoreMenuItem } from '@/components/kit';
@@ -22,7 +21,7 @@ import { SeriesPanel } from './SeriesPanel';
 import { BRAND_FIRST, canAddDesign, kindOrder, kindsSummary, LOOK_STATUS, lookStatus, originText, whenText } from './look-model';
 import type { LooksAnswer, OwnSummary, ShippedSummary } from './look-types';
 import { afterLookChange, lookApi } from './looks-api';
-import type { BrandView } from '../brand-types';
+import { useBrandSaved } from './use-brand-saved';
 import { useLookSamples } from './use-look-samples';
 import { addDesignHref } from './AddDesignPage';
 import { NewLookDialog } from './NewLookDialog';
@@ -103,9 +102,7 @@ function InUse({ data, kinds, onChange }: { data: LooksAnswer; kinds: string[]; 
 export function LooksPage({ tab = 'looks' }: { tab?: Tab }) {
   useDocumentTitle(tab === 'looks' ? 'Looks' : tab === 'series' ? 'Series' : 'Inspiration');
   const data = useLoad(() => lookApi.list(), []);
-  // Only to know whether the brand is saved yet (a design cannot be added to the look in use before).
-  const brand = useLoad(() => api.get<BrandView>('/api/settings/brand'), []);
-  const brandSaved = brand.data ? brand.data.saved : null;
+  const brandSaved = useBrandSaved();
   const navigate = useNavigate();
   const appInfo = useAppInfo();
   const [using, setUsing] = useState<Summary | null>(null);
