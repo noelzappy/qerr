@@ -15,14 +15,10 @@
 //   Only as many queued jobs as RENDER_CONCURRENCY are handed to it at a time, so a post that arrives while a gate job waits goes first.
 // - A job submitted while RENDER_QUEUE_MAX jobs already wait, or while RENDER_QUEUE_MAX_PER_COMPANY (default ceil(max / 2)) of its own
 //   company's jobs already wait, is not queued: { status: 'busy' } at once, never run.
-//
-// Not wired in yet: renderPost (services/render.ts) is class `post`; the previews in routes/design-preview.ts
-// pass `lock: withPreviewSlot` and would pass a `preview` submit instead; the look gate is class `gate`.
-import { renderConcurrency, renderQueueMax, renderQueueMaxPerCompany, withRenderSlot } from './render-limit.js';
+import { renderConcurrency, defaultQueueMaxPerCompany, renderQueueMax, renderQueueMaxPerCompany, withRenderSlot } from './render-limit.js';
 
 export type RenderClass = 'post' | 'preview' | 'gate';
 export interface RenderTicket { companyId: string; class: RenderClass; supersedeKey?: string; deadline?: number }
-export const queueMaxPerCompanyDefault = (max: number): number => Math.ceil(max / 2);
 export type RenderResult<T> = { status: 'done'; value: T } | { status: 'superseded' } | { status: 'expired' } | { status: 'busy' };
 
 const RANK: Record<RenderClass, number> = { post: 0, preview: 1, gate: 2 };
@@ -40,8 +36,9 @@ export function createRenderQueue(opts: { run?: <T>(fn: () => Promise<T>) => Pro
   const now = opts.now ?? Date.now;
   const concurrency = opts.concurrency ?? renderConcurrency;
   const queueMax = opts.queueMax ?? renderQueueMax;
-  const perCompanyOpt = opts.queueMaxPerCompany;
-  const queueMaxPerCompany = (): number => perCompanyOpt ? perCompanyOpt() : opts.queueMax ? queueMaxPerCompanyDefault(queueMax()) : renderQueueMaxPerCompany();
+  // The per-company cap: an explicit option wins; else, when a test injects its own global cap, half of that one; else the process-wide
+  // setting (RENDER_QUEUE_MAX_PER_COMPANY, or half of RENDER_QUEUE_MAX).
+  const queueMaxPerCompany = opts.queueMaxPerCompany ?? (opts.queueMax ? () => defaultQueueMaxPerCompany(queueMax()) : renderQueueMaxPerCompany);
   const waiting: Entry[] = [];
   // The sequence number at which each company's last job was handed out; a company not in the map was never served.
   const lastServed = new Map<string, number>();

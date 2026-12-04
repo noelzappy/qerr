@@ -226,6 +226,31 @@ describe('the render queue', () => {
       expect(log).not.toContain('a3');
     });
 
+    it('with no cap options, takes the process-wide cap from setRenderLimits: its own setting, else half of RENDER_QUEUE_MAX', async () => {
+      const fill = async (): Promise<string> => {
+        const q = createRenderQueue({ run: (fn) => fn(), concurrency: () => 1 }), log: string[] = [];
+        const first = job(log, 'first'), more = [1, 2, 3, 4].map((n) => job(log, `m${n}`));
+        q.submit({ companyId: 'A', class: 'post' }, first.run);
+        await tick();
+        const rs = more.map((j) => q.submit({ companyId: 'A', class: 'post' }, j.run));
+        await tick();
+        const n = q.pending();
+        first.release(); for (const j of more) { await tick(); j.release(); }
+        await Promise.all(rs);
+        return String(n);
+      };
+      try {
+        setRenderLimits({ concurrency: 1, queueMax: 10 });
+        expect(await fill()).toBe('4');
+        setRenderLimits({ concurrency: 1, queueMax: 6 });
+        expect(await fill()).toBe('3');
+        setRenderLimits({ concurrency: 1, queueMax: 10, queueMaxPerCompany: 2 });
+        expect(await fill()).toBe('2');
+      } finally {
+        setRenderLimits({ concurrency: 1, queueMax: 50 });
+      }
+    });
+
     it('defaults the per-company cap to half the global one, rounded up', async () => {
       const q = mk({ queueMax: 5 }), log: string[] = [];
       const run = job(log, 'run'), subs = [1, 2, 3, 4].map((n) => job(log, `a${n}`));
@@ -234,6 +259,8 @@ describe('the render queue', () => {
       const rs = subs.map((j) => q.submit({ companyId: 'A', class: 'post' }, j.run));
       expect(await rs[3]).toEqual({ status: 'busy' });
       expect(q.pending()).toBe(3);
+      for (const j of [run, ...subs.slice(0, 3)]) { await tick(); j.release(); }
+      expect((await Promise.all(rs.slice(0, 3))).map((r) => r.status)).toEqual(['done', 'done', 'done']);
     });
   });
 });

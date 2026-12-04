@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { loadConfig } from './config.js';
-import { BUSY_MESSAGE, createRenderLimiter, RenderBusyError } from './services/render-limit.js';
+import { BUSY_MESSAGE, createRenderLimiter, RenderBusyError, renderQueueMaxPerCompany, setRenderLimits } from './services/render-limit.js';
 
 const tick = () => new Promise<void>((r) => setTimeout(r, 5));
 // A job that runs until the test lets it finish, and notes when it started.
@@ -74,4 +74,33 @@ describe('RENDER_CONCURRENCY and RENDER_QUEUE_MAX in the environment', () => {
       expect(message).toContain(name);
       expect(message).not.toContain(`=${value}`);
     });
+
+  describe('RENDER_QUEUE_MAX_PER_COMPANY', () => {
+    it('is unset by default, and an empty value (compose passes one) counts as unset', () => {
+      expect(loadConfig(base).renderQueueMaxPerCompany).toBeNull();
+      expect(loadConfig({ ...base, RENDER_QUEUE_MAX_PER_COMPANY: '' }).renderQueueMaxPerCompany).toBeNull();
+    });
+    it('takes whole numbers from 1 to 10000', () => {
+      expect(loadConfig({ ...base, RENDER_QUEUE_MAX_PER_COMPANY: '7' }).renderQueueMaxPerCompany).toBe(7);
+      expect(loadConfig({ ...base, RENDER_QUEUE_MAX_PER_COMPANY: '10000' }).renderQueueMaxPerCompany).toBe(10000);
+    });
+    it.each(['0', '-1', '10001', '1.5', 'lots'])('stops the server on %s, naming the variable, never the value', (value) => {
+      let message = '';
+      try { loadConfig({ ...base, RENDER_QUEUE_MAX_PER_COMPANY: value }); } catch (e) { message = (e as Error).message; }
+      expect(message).toContain('RENDER_QUEUE_MAX_PER_COMPANY');
+      expect(message).not.toContain(`=${value}`);
+    });
+    it('is half of RENDER_QUEUE_MAX rounded up until setRenderLimits sets it, and falls back when it is null again', () => {
+      try {
+        setRenderLimits({ concurrency: 1, queueMax: 5 });
+        expect(renderQueueMaxPerCompany()).toBe(3);
+        setRenderLimits({ concurrency: 1, queueMax: 5, queueMaxPerCompany: 2 });
+        expect(renderQueueMaxPerCompany()).toBe(2);
+        setRenderLimits({ concurrency: 1, queueMax: 8, queueMaxPerCompany: null });
+        expect(renderQueueMaxPerCompany()).toBe(4);
+      } finally {
+        setRenderLimits({ concurrency: 1, queueMax: 50 });
+      }
+    });
+  });
 });

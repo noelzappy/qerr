@@ -68,7 +68,8 @@ export function setRenderLimits(next: { concurrency: number; queueMax: number; q
 }
 export const renderConcurrency = (): number => concurrency;
 export const renderQueueMax = (): number => queueMax;
-export const renderQueueMaxPerCompany = (): number => queueMaxPerCompany ?? Math.ceil(queueMax / 2);
+export const defaultQueueMaxPerCompany = (max: number): number => Math.ceil(max / 2);
+export const renderQueueMaxPerCompany = (): number => queueMaxPerCompany ?? defaultQueueMaxPerCompany(queueMax);
 
 const limiter = createRenderLimiter({ concurrency: renderConcurrency, queueMax: renderQueueMax });
 

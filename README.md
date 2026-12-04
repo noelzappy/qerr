@@ -187,7 +187,7 @@ with a message that names the variable, never its value. The main ones:
 | `CHROME_PATH` | The Chrome or Chromium binary the engine renders with. |
 | `RENDER_CONCURRENCY` | How many images are drawn at the same time, 1 to 16, default 1. Each render runs its own Chrome (about 300 to 500 MB of memory), so raise it only on a server with the memory. Renders beyond it wait their turn: post renders in the database's job queue, previews in memory. |
 | `RENDER_QUEUE_MAX` | How many previews may wait for a free render, 0 to 10000, default 50. One more is answered at once with "busy, try again" (HTTP 503), so a burst of traffic cannot pile up on the server. Post renders are never refused. |
-| `RENDER_QUEUE_MAX_PER_COMPANY` | How many of one company's previews may wait at once, 0 to 10000, default half of `RENDER_QUEUE_MAX` rounded up. A company past it is answered "busy" at once, so one company cannot fill the queue. Waiting renders are handed out company by company in turn. |
+| `RENDER_QUEUE_MAX_PER_COMPANY` | How many of one company's previews may wait at once, 1 to 10000, default half of `RENDER_QUEUE_MAX` rounded up. A company past it is answered "busy" at once, so one company cannot fill the queue. Waiting renders are handed out company by company in turn. |
 | `BRAND_DIR` | The brand pack shown until a brand is saved in Settings, and the source of the first vault. Default `brands/demo`. |
 | `APP_NAME` | The app's name in titles, emails and the sign-in page. Default `Qerr`. |
 | `ZEPTOMAIL_API_KEY`, `MAIL_FROM` or `SMTP_*` | Invite and reset emails. Without them the admin page shows the link to copy. |

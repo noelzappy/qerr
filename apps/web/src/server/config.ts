@@ -36,7 +36,7 @@ const schema = z.object({
   // Images drawn at the same time, each in its own Chrome (about 300 to 500 MB of memory each). Raise it on a server with the memory.
   RENDER_CONCURRENCY: z.coerce.number({ message: 'RENDER_CONCURRENCY must be a whole number from 1 to 16' }).int('RENDER_CONCURRENCY must be a whole number from 1 to 16').min(1, 'RENDER_CONCURRENCY must be a whole number from 1 to 16').max(16, 'RENDER_CONCURRENCY must be a whole number from 1 to 16').default(1),
   // Previews that may wait for a free render; one more is refused at once with "busy, try again" (503).
-  RENDER_QUEUE_MAX_PER_COMPANY: z.preprocess((v) => (v === '' ? undefined : v), z.coerce.number({ message: 'RENDER_QUEUE_MAX_PER_COMPANY must be a whole number from 0 to 10000' }).int('RENDER_QUEUE_MAX_PER_COMPANY must be a whole number from 0 to 10000').min(0, 'RENDER_QUEUE_MAX_PER_COMPANY must be a whole number from 0 to 10000').max(10000, 'RENDER_QUEUE_MAX_PER_COMPANY must be a whole number from 0 to 10000').optional()),
+  RENDER_QUEUE_MAX_PER_COMPANY: z.preprocess((v) => (v === '' ? undefined : v), z.coerce.number({ message: 'RENDER_QUEUE_MAX_PER_COMPANY must be a whole number from 1 to 10000' }).int('RENDER_QUEUE_MAX_PER_COMPANY must be a whole number from 1 to 10000').min(1, 'RENDER_QUEUE_MAX_PER_COMPANY must be a whole number from 1 to 10000').max(10000, 'RENDER_QUEUE_MAX_PER_COMPANY must be a whole number from 1 to 10000').optional()),
   RENDER_QUEUE_MAX: z.coerce.number({ message: 'RENDER_QUEUE_MAX must be a whole number from 0 to 10000' }).int('RENDER_QUEUE_MAX must be a whole number from 0 to 10000').min(0, 'RENDER_QUEUE_MAX must be a whole number from 0 to 10000').max(10000, 'RENDER_QUEUE_MAX must be a whole number from 0 to 10000').default(50),
 });
 
