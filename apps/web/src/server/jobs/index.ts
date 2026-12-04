@@ -3,7 +3,7 @@ import { PgBoss } from 'pg-boss';
 import type { Deps } from '../deps.js';
 import { describeError, logger } from '../log.js';
 import { handlerFor } from './handlers.js';
-import { JOB_NAMES, type EnqueueOptions, type JobName, type JobPayloads, type Jobs } from './types.js';
+import { assertCompanyPayload, JOB_NAMES, queueKey, type EnqueueOptions, type JobName, type JobPayloads, type Jobs } from './types.js';
 
 export * from './types.js';
 export { handlers } from './handlers.js';
@@ -53,8 +53,9 @@ export function createBossJobs(options: { databaseUrl: string; schema?: string; 
 
   return {
     async enqueue<N extends JobName>(name: N, payload: JobPayloads[N], opts: EnqueueOptions = {}) {
+      assertCompanyPayload(name, payload);
       await ensureStarted();
-      return boss.send(name, payload as object, { singletonKey: opts.singletonKey, startAfter: opts.startAfter });
+      return boss.send(name, payload as object, { singletonKey: queueKey(payload, opts.singletonKey), startAfter: opts.startAfter });
     },
 
     async start(deps: Deps) {

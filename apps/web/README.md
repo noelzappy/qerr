@@ -612,7 +612,12 @@ own company, arrives later in this stage.
 ## Jobs
 
 Background work runs in pg-boss, started with the server (`src/server/jobs/`). Payloads hold ids only, never secrets; every payload but `refresh-sweep`'s carries the `companyId` the work belongs to, and
-the handler works through that company's scope. The
+the handler works through that company's scope. Each handler first checks that company again, from the database: the company
+must still exist and be `active`, and the row the job names (the post, batch or design reference) must be that company's. A job
+that fails the check does nothing: its run ends as failed with the reason ("Refused: the company is not active (disabled)",
+"Refused: the post was not found in this company"), and the handler returns without throwing, so the queue never retries it.
+A payload with no `companyId` is refused when it is queued and again when it runs. "One waiting job per key" is per company:
+the queue keys each job by `<companyId>:<key>`, so one company's waiting job never stands in for another's. The
 handlers are plain functions (`src/server/jobs/handlers.ts`), so tests call them directly.
 
 | Job | Payload | Does |
