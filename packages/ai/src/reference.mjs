@@ -5,7 +5,7 @@
 // request. The model's answer is untrusted: it is checked against the schema (every proposed value a #rrggbb colour, a
 // number in range or a name from the engine's own lists) and cut to size; the web app checks the proposal again.
 import { ROOT } from '@qerr/engine/core';
-import { ACCENT_DEVICES, ACCENT_STYLES, DECORATION_ON, DECORATIONS, GROUND_NAMES, PHOTO_TREATMENTS, SURFACES, TYPE_CASES } from '@qerr/engine/design/tokens';
+import { ACCENT_STYLES, DECORATION_ON, DECORATIONS, GROUND_NAMES, PHOTO_TREATMENTS, SURFACES, TYPE_CASES } from '@qerr/engine/design/tokens';
 import { AIError } from './errors.mjs';
 import { loadPrompt } from './prompts.mjs';
 import { IMAGE_MEDIA_TYPES } from './providers.mjs';
@@ -31,7 +31,7 @@ export const PROPOSAL_SCHEMA = {
       type: 'object', required: ['case'], additionalProperties: false,
       properties: { case: { enum: TYPE_CASES }, tracking: { type: 'number', minimum: -0.1, maximum: 0.3 }, font: { enum: ['mono', 'body'] } },
     },
-    accent: { enum: ACCENT_DEVICES.filter((a) => a !== 'series') },
+    accent: { enum: ACCENT_STYLES },
     surface: { enum: SURFACES },
     // Artwork cannot be proposed: it is a picture the team uploads.
     decoration: { type: 'object', required: ['kind'], additionalProperties: false, properties: { kind: { enum: DECORATIONS.filter((d) => d !== 'artwork') }, on: { enum: DECORATION_ON } } },

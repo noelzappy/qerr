@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { ENGINE_DIR, ROOT } from './lib/core.mjs';
-import { loadBrand, loadDirection, loadLook, loadSeries } from './lib/design/brand.mjs';
+import { loadBrand, loadDirection, loadLook } from './lib/design/brand.mjs';
 import { validateBatchDesigns } from './lib/design/batch.mjs';
 import { postProblems, POST_KINDS } from './lib/design/post-spec.mjs';
 import { lookBrief } from './lib/design/look.mjs';
@@ -41,7 +41,7 @@ test('the Outabout spelling rules catch the wrong forms and leave the brand name
 
 test('the Outabout example batch covers every post kind and every composition of the look, within its budgets', () => {
   const brand = loadBrand({ file }), brief = lookBrief(loadLook({ file })), kinds = postKinds(brand);
-  assert.deepEqual(validateBatchDesigns(batch.posts, { series: loadSeries({ file }) }), []);
+  assert.deepEqual(validateBatchDesigns(batch.posts, {}), []);
   assert.ok(batch.posts.length >= 8);
   assert.deepEqual([...new Set(batch.posts.map((p) => p.design.kind))].sort(), [...POST_KINDS].sort());
   const drawn = new Set(batch.posts.map((p) => `${p.design.kind}/${p.design.variant ?? 0}`));

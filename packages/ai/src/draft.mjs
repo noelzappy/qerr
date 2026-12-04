@@ -59,7 +59,7 @@ export async function draftBatch(rt, input = {}) {
   const brand = readBrand({ root, override: brandOverride });
   // Every post is designed with the `post` template and a kind, drawn by the brand's look (the shipped Clean look when it names none).
   const direction = directionOf(brand);
-  if (!direction) throw new AIError('The brand file names a design direction the engine does not know (style.direction)', { code: 'config' });
+  if (!direction) throw new AIError('The brand file\'s style.direction names none of its looks (brand.json looks)', { code: 'config' });
   const prompt = loadPrompt('draft', { root });
   const per = parsePeriod(period);
   const chans = parseChannels(channels);

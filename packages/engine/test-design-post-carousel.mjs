@@ -26,8 +26,8 @@ test('each page is held to the look: kind, budgets and required fields, with the
   const errs = validateDesign(carousel([cover, { template: 'post', kind: 'quote', quote: 'Said' }, { template: 'post', kind: 'list', headline: 'x', items: ['a'] }]), 'd', { look: thin });
   assert.ok(errs.some((e) => /^d page 2: the Swiss look has no quote composition/.test(e)), errs.join('|'));
   assert.ok(errs.some((e) => /^d page 3: items must be a list of 2 to 5/.test(e)), errs.join('|'));
-  const noLook = validateDesign(carousel([cover, closing]), 'd', { direction: null });
-  assert.ok(noLook.some((e) => /^d page 1: a post is drawn in the brand's design direction/.test(e)));
+  const noLook = validateDesign(carousel([cover, closing]), 'd', { direction: 'gone' });
+  assert.ok(noLook.some((e) => /^d page 1: the brand's style\.direction "gone" names none of its looks/.test(e)), noLook.join('|'));
 });
 
 test('post pages and the older templates do not mix, and the carousel itself carries no words', () => {

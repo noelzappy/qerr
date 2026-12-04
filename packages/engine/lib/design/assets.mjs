@@ -76,18 +76,6 @@ export function readBrandAsset(rel, { root, type }) {
   return dataUri(type, buf);
 }
 
-// The brand's artwork (the decoration behind pages): a PNG, JPEG or WebP picture whose bytes say so (never SVG or anything
-// that can carry script), at most 8 MB, embedded.
-export const ARTWORK_TYPES = ['image/png', 'image/jpeg', 'image/webp'];
-export const MAX_ARTWORK_BYTES = 8 * 1024 * 1024;
-export function readBrandImage(rel, { root }) {
-  const buf = brandBytes(rel, { root });
-  const type = sniff(buf);
-  if (!ARTWORK_TYPES.includes(type)) throw new Error(`brand artwork ${rel} is not a PNG, JPEG or WebP picture`);
-  if (buf.length > MAX_ARTWORK_BYTES) throw new Error(`brand artwork ${rel} is larger than ${MAX_ARTWORK_BYTES / 1048576} MB`);
-  return dataUri(type, buf);
-}
-
 function brandBytes(rel, { root }) {
   if (typeof rel !== 'string' || !rel || rel.includes('\0')) throw new Error('brand asset: the path is empty or not text');
   const abs = repoPath(rel, root);

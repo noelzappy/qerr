@@ -38,7 +38,7 @@ const INTER = () => fs.readFileSync(path.join(root, 'packages', 'engine', 'desig
 const SETTINGS_BEFORE = {
   name: 'Globex Garden', website: 'globex.example', tagline: 'Grow with us.', descriptor: 'A fictional garden centre.', timezone: 'America/New_York',
   language: 'American English', money: null, colours: { primary: '#2E7D32', accent: '#F9A825', dark: '#1B2A1E', light: '#F3F7F2' },
-  headlineWeight: 500, corners: 'round', series: [{ key: 'tips', name: 'Garden tips', ground: 'white', accent: 'colour' }, { key: 'news', name: 'News', ground: 'tint', accent: 'muted' }],
+  headlineWeight: 500, corners: 'round',
   spellings: [{ wrong: 'GlobexGarden', right: 'Globex Garden' }], voice: 'Friendly and practical.', visualDirection: 'Airy pages, one plant photo, lots of white.',
   logo: { wordmarkFrom: 0, markGap: 0 },
 };
@@ -68,8 +68,7 @@ describe('expanding the settings', () => {
     expect(contrastChecks(b).filter((c) => !c.ok)).toEqual([]);
     expect((b.grounds as Record<string, string>).dark).toBe('#1B2A1E');
     expect((b.radius as Record<string, number>).card).toBe(20);
-    // the fixture names its grounds by their older names (white, tint); the brand gets the new ones
-    expect(b.series).toEqual({ tips: { name: 'Garden tips', ground: 'light', accent: 'colour' }, news: { name: 'News', ground: 'soft', accent: 'muted' } });
+    expect(b).not.toHaveProperty('series');
     expect(b.spelling).toEqual([{ wrong: 'GlobexGarden', flags: '', right: 'Globex Garden' }]);
     expect(b.voice).toBe('Friendly and practical.');
     expect(JSON.stringify(b)).not.toContain('Acme');
@@ -113,7 +112,7 @@ describe('expanding the settings', () => {
     const s = settingsFromBrand(baseBrand());
     expect(s.name).toBe('Acme Savings');
     expect(s.colours.primary).toBe('#2F5BB7');
-    expect(s.series.length).toBeGreaterThan(0);
+    expect(s).not.toHaveProperty('series');
     const b = mergeAdvanced(expandBrand(SETTINGS), { logos: { full: 'evil.png', wordmarkFrom: 12 }, font: { files: [] }, contrast: { headline: 4.5 }, ['__proto__' as string]: { x: 1 } });
     expect((b.logos as Record<string, unknown>).full).not.toBe('evil.png');
     expect((b.logos as Record<string, unknown>).wordmarkFrom).toBe(12);
@@ -164,7 +163,7 @@ describe('Settings, Brand', () => {
     const app = await t.api().get('/api/app');
     expect(app.body.brand.name).toBe('Globex Garden');
     expect(app.body.brand.timezone).toBe('America/New_York');
-    expect(app.body.brand.series).toEqual([{ key: 'tips', name: 'Garden tips' }, { key: 'news', name: 'News' }]);
+    expect(app.body.brand).not.toHaveProperty('series');
     // Not the demo logo: there is none until one is uploaded.
     expect(app.body.brand.logo).toBeNull();
     expect((await t.prisma.auditLog.findFirstOrThrow({ where: { action: 'brand.update' } })).detail).toMatchObject({ name: 'Globex Garden', firstSave: true });
@@ -243,8 +242,6 @@ describe('Settings, Brand', () => {
     const api = await admin();
     expect((await api.put('/api/settings/brand', { ...SETTINGS, colours: { ...SETTINGS.colours, primary: 'red' } })).status).toBe(400);
     expect((await api.put('/api/settings/brand', { ...SETTINGS, css: 'body{}' })).status).toBe(400);
-    expect((await api.put('/api/settings/brand', { ...SETTINGS, series: [{ key: 'Bad Key', name: 'x', ground: 'white', accent: 'muted' }] })).status).toBe(400);
-    expect((await api.put('/api/settings/brand', { ...SETTINGS, series: [{ key: 'a', name: 'x', ground: 'neon', accent: 'muted' }] })).status).toBe(400);
     expect((await api.put('/api/settings/brand', { ...SETTINGS, timezone: 'Mars/Base' })).status).toBe(400);
     expect((await api.put('/api/settings/brand', { ...SETTINGS, name: 'Two\nlines' })).status).toBe(400);
     expect(await t.prisma.brandProfile.count()).toBe(0);
@@ -254,7 +251,7 @@ describe('Settings, Brand', () => {
     const api = await admin();
     await api.put('/api/settings/brand', SETTINGS);
     const editor = await t.createUser('editor');
-    const { posts } = await seedBatch(t, editor, { posts: [{ key: 'p1', design: { template: 'photo', headline: 'Hello', image: 'design/assets/photos/cocoa-pods.jpg' }, renderStatus: 'queued', images: [] }] });
+    const { posts } = await seedBatch(t, editor, { posts: [{ key: 'p1', design: { template: 'post', kind: 'photo', headline: 'Hello', image: 'design/assets/photos/cocoa-pods.jpg' }, renderStatus: 'queued', images: [] }] });
     await renderPost(t.deps, { postId: posts[0]!.id });
     expect(await t.prisma.post.findUniqueOrThrow({ where: { id: posts[0]!.id } })).toMatchObject({ renderStatus: 'failed', renderError: expect.stringContaining('Add your logo') });
 
@@ -316,7 +313,7 @@ describe('importing a brand pack', () => {
     expect(written.grounds).toEqual(pack.grounds);
     expect(written.text).toEqual(pack.text);
     expect(written.spelling).toEqual(pack.spelling);
-    expect(written.series).toEqual(pack.series);
+    expect(written).not.toHaveProperty('series');
     expect(written.logos.full).toBe(`${process.env.BRAND_DIR}/logos/logo-full.png`);
     expect(fs.existsSync(path.join(root, process.env.BRAND_DIR!, 'map.json'))).toBe(true);
     expect((await t.prisma.auditLog.findFirstOrThrow({ where: { action: 'brand.import' } })).detail).toMatchObject({ name: 'Acme Savings', map: true });
@@ -493,7 +490,7 @@ describe.skipIf(!chrome)('a brand saved in Settings, rendered by real Chrome', (
     await upload(api, '/api/settings/brand/logo/full?wordmarkFrom=360&markGap=39', 'logo.png', DEMO('logo-full.png'));
     await upload(api, '/api/settings/brand/logo/mark', 'mark.png', DEMO('logo-mark.png'));
     const editor = await t.createUser('editor');
-    const { posts } = await seedBatch(t, editor, { posts: [{ key: 'p1', design: { template: 'number', big: '1,200+', line: 'gardens planted this year', stats: ['9,400+|seedlings shared'] }, renderStatus: 'queued', images: [] }] });
+    const { posts } = await seedBatch(t, editor, { posts: [{ key: 'p1', design: { template: 'post', kind: 'figure', big: '1,200+', unit: 'gardens planted', sub: 'Globex Garden members shared 9,400+ seedlings this year.' }, renderStatus: 'queued', images: [] }] });
     await renderPost(t.deps, { postId: posts[0]!.id });
     const row = await t.prisma.post.findUniqueOrThrow({ where: { id: posts[0]!.id } });
     expect(row.renderError).toBeNull();
@@ -502,6 +499,6 @@ describe.skipIf(!chrome)('a brand saved in Settings, rendered by real Chrome', (
     expect(media.filter((m) => m.source === 'render').length).toBeGreaterThan(0);
     const first = await t.storage.getObject(media[0]!.key);
     fs.mkdirSync(path.join(root, 'out', 'brand-check'), { recursive: true });
-    fs.writeFileSync(path.join(root, 'out', 'brand-check', 'number.jpg'), first);
+    fs.writeFileSync(path.join(root, 'out', 'brand-check', 'figure.jpg'), first);
   }, 240_000);
 });

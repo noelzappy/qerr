@@ -70,9 +70,6 @@ describe('a bare phone screenshot', () => {
     // a carousel page is named
     const page = await problems({ template: 'carousel', pages: [{ template: 'post', kind: 'statement', headline: 'Hello' }, phonePost(d.id)] });
     expect(page.join(' ')).toMatch(/design page 2: "Desk" is a desktop screenshot/);
-    // a classic phone layout still takes only a capture with the phone drawn round it
-    const classic = await problems({ template: 'product', headline: 'Every euro, *on record*', image: `design/assets/screens/vault-${b.id}.png`, vaultItemId: b.id, ground: 'cool' });
-    expect(classic).toEqual([expect.stringMatching(/"Bare" is a phone screenshot without the phone drawn round it, but this layout shows a phone/)]);
   });
 });
 

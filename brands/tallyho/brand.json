@@ -208,33 +208,6 @@
   "style": {
     "direction": "loud"
   },
-  "series": {
-    "dear-founders": {
-      "name": "Dear founders",
-      "ground": "soft",
-      "accent": "muted"
-    },
-    "truth-metric": {
-      "name": "Truth metric",
-      "ground": "light",
-      "accent": "colour"
-    },
-    "unfair-advantage": {
-      "name": "Your unfair advantage",
-      "ground": "dark",
-      "accent": "colour"
-    },
-    "next-gen": {
-      "name": "Next-gen",
-      "ground": "cool",
-      "accent": "colour"
-    },
-    "meetups": {
-      "name": "Meetups",
-      "ground": "warm",
-      "accent": "muted"
-    }
-  },
   "spelling": [
     {
       "wrong": "Tally[ -]ho",

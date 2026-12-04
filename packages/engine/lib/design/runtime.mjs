@@ -232,32 +232,6 @@ window.__ds = {
     cv.style.setProperty('--acc', accent && worst(accent) >= 4.5 ? 'rgb(' + accent.join(',') + ')' : light ? '#fff' : 'var(--ink)');
   },
   setScale(k) { document.documentElement.style.setProperty('--hs', String(k)); this.setScrim(this.peak); },
-  // A page cover's tagline (lib/design/layout-cover.mjs) at k times the size its layout gave it, in whole pixels, on one line or,
-  // with wrap, balanced over several lines (the renderer allows two). The layout's own size is read once from the page.
-  setCoverScale(k, wrap) {
-    this.coverBase = this.coverBase || new WeakMap();
-    for (const el of document.querySelectorAll('.pc .col [data-role="headline"]')) {
-      if (!this.coverBase.has(el)) this.coverBase.set(el, parseFloat(el.style.fontSize));
-      el.style.fontSize = Math.max(1, Math.round(this.coverBase.get(el) * k)) + 'px';
-      // white-space and text-wrap share text-wrap-mode: the one set last decides, so the order matters.
-      if (wrap) { el.style.whiteSpace = 'normal'; el.style.textWrap = 'balance'; } else { el.style.textWrap = ''; el.style.whiteSpace = 'nowrap'; }
-    }
-  },
-  // A page cover's word boxes: each box's rectangle, and the rectangles of the words in it (the tagline, descriptor and website
-  // line by line, the logo picture whole), with the number of lines each takes.
-  coverBoxes() {
-    const box = (b) => ({ x0: b.left, y0: b.top, x1: b.right, y1: b.bottom });
-    const lines = (rects) => { let n = 0, y = -Infinity; for (const r of [...rects].sort((a, b) => a.y0 - b.y0)) if (r.y0 > y) { n++; y = r.y0 + (r.y1 - r.y0) / 2; } return n; };
-    return [...document.querySelectorAll('.pc .col')].map((col) => ({
-      box: box(col.getBoundingClientRect()),
-      words: [...col.querySelectorAll('[data-role], img')].map((el) => {
-        const img = el.tagName === 'IMG', g = document.createRange();
-        g.selectNodeContents(el);
-        const rects = (img ? [el.getBoundingClientRect()] : [...g.getClientRects()]).filter((b) => b.width > 1 && b.height > 1).map(box);
-        return { role: img ? 'logo' : el.dataset.role, text: img ? '' : (el.innerText || el.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 50), rects, lines: img ? 1 : lines(rects), size: img ? 0 : parseFloat(getComputedStyle(el).fontSize) };
-      }),
-    }));
-  },
   setScrim(peak) {
     this.peak = peak;
     const sc = document.getElementById('scrim'), pt = document.getElementById('pt');
@@ -267,30 +241,6 @@ window.__ds = {
     const reach = Math.round((atTop ? r.bottom : H - r.top) * 1.25), hold = this.hold;
     const stops = Array.from({ length: 14 }, (_, i) => { const t = i / 13, u = Math.min(1, Math.max(0, (t - hold) / (1 - hold))); return 'rgba(0,0,0,' + (peak * (1 - u * u * (3 - 2 * u))).toFixed(4) + ') ' + (t * 100).toFixed(1) + '%'; }).join(',');
     sc.style.cssText = (atTop ? 'top' : 'bottom') + ':0;height:' + reach + 'px;background:linear-gradient(to ' + (atTop ? 'bottom' : 'top') + ',' + stops + ')';
-  },
-  setFootFade(peak) {
-    const f = document.getElementById('fade');
-    if (!f) return;
-    if (peak <= 0) { f.style.cssText = 'display:none'; return; }
-    // Behind the footer: from 80 px past its outer edge, at the bottom, or at the top when the brand's logo put it there (.up).
-    const up = document.querySelector('.footer.up');
-    const fb = up ? up.getBoundingClientRect().top : parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--fbot'));
-    const ss = (e0, e1, x) => { const u = Math.min(1, Math.max(0, (x - e0) / (e1 - e0))); return u * u * (3 - 2 * u); };
-    const stops = Array.from({ length: 17 }, (_, i) => { const t = i / 16; return 'rgba(0,0,0,' + (peak * ss(0, 0.4, t) * (1 - ss(0.6, 1, t))).toFixed(4) + ') ' + (t * 100).toFixed(1) + '%'; }).join(',');
-    f.style.cssText = (up ? 'top:' : 'bottom:') + (fb - 80) + 'px;height:220px;background:linear-gradient(to ' + (up ? 'bottom' : 'top') + ',' + stops + ')';
-  },
-  // Only <path> elements with a handful of plain attributes are copied in; anything else in the string is ignored.
-  setLines(svg) {
-    const s = document.getElementById('lines');
-    if (!s) return;
-    s.textContent = '';
-    const doc = new DOMParser().parseFromString('<svg xmlns="http://www.w3.org/2000/svg">' + svg + '</svg>', 'image/svg+xml');
-    for (const p of doc.documentElement.children) {
-      if (p.localName !== 'path') continue;
-      const q = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-      for (const a of ['d', 'stroke', 'stroke-width', 'opacity', 'stroke-linejoin']) if (p.hasAttribute(a) && /^[-\w #.,]+$/.test(p.getAttribute(a))) q.setAttribute(a, p.getAttribute(a));
-      s.appendChild(q);
-    }
   },
   // ---- the design directions (lib/design/directions/) ----
   // Every [data-fitlines] headline is broken into lines and each line is sized to fill the measure ({ w } px, at most cap px, the

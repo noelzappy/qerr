@@ -15,7 +15,7 @@ export async function rewrite(rt, { post, instruction, vault, channels, series }
   if (typeof instruction !== 'string' || !instruction.trim() || instruction.length > 1500) throw new AIError('instruction must be a text of 1 to 1500 characters', { code: 'config' });
   const now = rt.now();
   const brand = readBrand({ root: rt.root ?? ROOT });
-  if (!directionOf(brand)) throw new AIError('The brand file names a design direction the engine does not know (style.direction)', { code: 'config' });
+  if (!directionOf(brand)) throw new AIError('The brand file\'s style.direction names none of its looks (brand.json looks)', { code: 'config' });
   const prompt = loadPrompt('rewrite', { root: rt.root ?? ROOT });
   // The channels decide which network overrides may be written: naming X on a post sends it to X, so never add one.
   const chans = parseChannels(channels ?? [...new Set(['instagram', 'linkedin', 'facebook', ...Object.keys(post.networks ?? {})])]);

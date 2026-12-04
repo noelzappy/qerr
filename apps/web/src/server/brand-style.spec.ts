@@ -19,7 +19,6 @@ afterAll(() => { resetBrandState(); return t.close(); });
 beforeEach(async () => { await t.reset(); resetBrandState(); });
 
 const engine = await import('@qerr/engine/design/brand' as string) as { validateBrand(b: unknown): string[] };
-const tokens = await import('@qerr/engine/design/tokens' as string) as { DIRECTIONS: string[] };
 const DEMO = (f: string) => fs.readFileSync(path.join(root, 'brands', 'demo', f));
 const INTER = () => fs.readFileSync(path.join(root, 'packages', 'engine', 'design', 'fonts', 'inter-v20-latin.woff2'));
 const activeBrand = () => JSON.parse(fs.readFileSync(path.join(root, process.env.BRAND_DIR!, 'brand.json'), 'utf8'));
@@ -38,7 +37,7 @@ const STYLE = {
 const CLASSIC = {
   type: { display: { font: 'body', case: 'upper', tracking: 0.02, weight: 700 }, body: { case: 'as-typed', tracking: null, weight: null }, label: { font: 'body', case: 'as-typed', tracking: 0, weight: 600 }, scale: 1.1, accent: 'none' },
   surface: 'outline', decoration: { kind: 'grid', on: 'all', alpha: 0.1, fit: 'cover', opacity: 1 },
-  photo: { treatment: 'duotone', strength: 0.5, colour: 'primary', shadows: 'dark', highlights: 'warm' }, logo: 'bottom-right', footer: 'pill',
+  photo: { treatment: 'duotone', strength: 0.5, colour: 'primary', shadows: 'dark', highlights: 'warm' }, logo: 'bottom-right', footer: 'pill', direction: 'swiss',
 };
 const STYLE_WRITTEN = { type: { display: {}, body: {}, label: {} }, photo: { treatment: 'none', strength: 0.5, colour: 'primary', shadows: 'dark', highlights: 'light' }, logo: 'auto' };
 
@@ -54,8 +53,9 @@ describe('the style settings', () => {
   it('fill in to the look before the style layer, so settings saved before it (with the older ground names) keep working', async () => {
     const s = S();
     expect(s.roles).toEqual({ grounds: {}, text: {}, accents: {}, surfaces: {}, slabs: {} });
-    expect(s.style).toEqual({ type: { display: { font: 'body', weight: null }, body: { weight: null }, label: { font: 'mono', weight: null } }, photo: { treatment: 'none', strength: 0.5, colour: 'primary', shadows: 'dark', highlights: 'light' }, logo: 'auto', direction: null });
-    expect(s.series.map((x) => x.ground)).toEqual(['warm', 'dark']);
+    expect(s.style).toEqual({ type: { display: { font: 'body', weight: null }, body: { weight: null }, label: { font: 'mono', weight: null } }, photo: { treatment: 'none', strength: 0.5, colour: 'primary', shadows: 'dark', highlights: 'light' }, logo: 'auto' });
+    // the classic post types (series) a row saved before carries are read as nothing
+    expect(s).not.toHaveProperty('series');
     const b = expandBrand(s);
     expect(engine.validateBrand(b)).toEqual([]);
     expect(b.style).toEqual(STYLE_WRITTEN);
@@ -66,7 +66,7 @@ describe('the style settings', () => {
     expect('surface' in read.style).toBe(false);
     const api = await admin();
     expect((await api.put('/api/settings/brand', BEFORE)).status).toBe(200);
-    expect(activeBrand().series.tips.ground).toBe('warm');
+    expect(activeBrand()).not.toHaveProperty('series');
   });
 
   it('check every field against its list or range and refuse anything else', async () => {
@@ -84,31 +84,32 @@ describe('the style settings', () => {
     expect(await t.prisma.brandProfile.count()).toBe(0);
   });
 
-  it('save a brand sent without the classic post types (series): the pack gets the default one and passes the engine', async () => {
+  it('read the classic post types (series) of a request or a row saved before as nothing, and never write them', async () => {
     const { series: _series, ...noSeries } = BEFORE;
-    expect(brandSettingsSchema.parse(noSeries).series).toEqual([{ key: 'posts', name: 'Posts', ground: 'light', accent: 'muted' }]);
+    expect(brandSettingsSchema.parse(noSeries)).toEqual(brandSettingsSchema.parse(BEFORE));
+    expect(expandBrand(S())).not.toHaveProperty('series');
     const api = await admin();
-    const put = await api.put('/api/settings/brand', noSeries);
-    expect(put.status).toBe(200);
-    expect(activeBrand().series).toEqual({ posts: { name: 'Posts', ground: 'light', accent: 'muted' } });
+    expect((await api.put('/api/settings/brand', BEFORE)).status).toBe(200);
+    expect((await t.prisma.brandProfile.findUniqueOrThrow({ where: { id: 'brand' } })).settings).not.toHaveProperty('series');
+    expect(activeBrand()).not.toHaveProperty('series');
     expect(engine.validateBrand(activeBrand())).toEqual([]);
-    // a list it is given is still checked
-    expect((await api.put('/api/settings/brand', { ...noSeries, series: [] })).status).toBe(400);
+    // the engine refuses a brand file that still names them
+    expect(engine.validateBrand({ ...activeBrand(), series: { posts: { name: 'Posts', ground: 'light', accent: 'muted' } } }).join('; ')).toMatch(/"series" is no longer read/);
   });
 
   it('never store or write the keys only the classic layouts drew, from a request or a row saved before', async () => {
     // read without them, whether a form sends them or a row was saved with them
     const s = S({ style: CLASSIC });
-    expect(s.style).toEqual({ ...STYLE, direction: null });
+    expect(s.style).toEqual(STYLE);
     const b = expandBrand(s);
-    for (const k of ['surface', 'decoration', 'footer']) expect(b.style, k).not.toHaveProperty(k);
+    for (const k of ['surface', 'decoration', 'footer', 'direction']) expect(b.style, k).not.toHaveProperty(k);
     for (const k of ['scale', 'accent']) expect((b.style as { type: object }).type, k).not.toHaveProperty(k);
     for (const r of ['display', 'body', 'label']) for (const k of ['case', 'tracking']) expect((b.style as { type: Record<string, object> }).type[r], `${r}.${k}`).not.toHaveProperty(k);
     expect(engine.validateBrand(b)).toEqual([]);
     const api = await admin();
     expect((await api.put('/api/settings/brand', { ...BEFORE, style: CLASSIC })).status).toBe(200);
     const stored = (await t.prisma.brandProfile.findUniqueOrThrow({ where: { id: 'brand' } })).settings as { style: Record<string, unknown> & { type: Record<string, Record<string, unknown>> } };
-    for (const k of ['surface', 'decoration', 'footer']) expect(stored.style, k).not.toHaveProperty(k);
+    for (const k of ['surface', 'decoration', 'footer', 'direction']) expect(stored.style, k).not.toHaveProperty(k);
     for (const k of ['scale', 'accent']) expect(stored.style.type, k).not.toHaveProperty(k);
     for (const r of ['display', 'body', 'label']) for (const k of ['case', 'tracking']) expect(stored.style.type[r], `${r}.${k}`).not.toHaveProperty(k);
     const written = activeBrand().style;
@@ -132,57 +133,24 @@ describe('the style settings', () => {
   });
 });
 
-describe('the design direction', () => {
-  const STYLE_BEFORE = STYLE_WRITTEN;
-
-  it('is none by default, and a brand without one writes exactly the style block it wrote before', () => {
-    expect(S().style.direction).toBeNull();
-    expect(brandSettingsSchema.parse({ ...BEFORE, style: { direction: null } }).style.direction).toBeNull();
-    expect('direction' in engineStyle(S().style)).toBe(false);
-    expect(JSON.stringify(engineStyle(S().style))).toBe(JSON.stringify(STYLE_BEFORE));
-    expect(JSON.stringify(expandBrand(S()).style)).toBe(JSON.stringify(STYLE_BEFORE));
-  });
-
-  it('is written into the style block when chosen, and the engine accepts every one of its directions', () => {
-    for (const direction of tokens.DIRECTIONS) {
-      const b = expandBrand(S({ style: { direction } }));
-      expect((b.style as { direction: string }).direction).toBe(direction);
-      expect(engine.validateBrand(b)).toEqual([]);
-    }
-  });
-
-  it('is saved, comes back through GET, reaches the pack folder in use and is refused when it is not in the list', async () => {
-    const api = await admin();
-    expect((await api.get('/api/settings/brand')).body.settings.style.direction).toBeNull();
-    const put = await api.put('/api/settings/brand', S({ style: { direction: 'swiss' } }));
-    expect(put.status).toBe(200);
-    expect(put.body.settings.style.direction).toBe('swiss');
-    expect((await api.get('/api/settings/brand')).body.settings.style.direction).toBe('swiss');
-    // Every post is drawn by a look: a newly saved brand starts on the Clean look, which the pack names over the saved setting.
-    expect(activeBrand().style.direction).toBe('clean');
-    expect(engine.validateBrand(activeBrand())).toEqual([]);
-    expect((await api.put('/api/settings/brand', S({ style: { direction: null } }))).status).toBe(200);
-    expect((await api.get('/api/settings/brand')).body.settings.style.direction).toBeNull();
-    expect(activeBrand().style.direction).toBe('clean');
-    for (const bad of ['cubist', '', 'Swiss', 7, ['swiss']]) {
-      expect((await api.put('/api/settings/brand', { ...BEFORE, style: { direction: bad } })).status, String(bad)).toBe(400);
-      expect((await api.post('/api/settings/brand/preview', { ...BEFORE, style: { direction: bad } })).status, String(bad)).toBe(400);
-    }
-  });
-
-  it('is kept when a reference proposal is applied and when a brand pack is read back into the form', () => {
-    const proposal = { colours: {}, display: { case: 'as-typed' }, label: { case: 'upper' }, accent: 'none', surface: 'flat', decoration: { kind: 'none' }, photo: { treatment: 'none' } };
-    const next = applyProposal(S({ style: { direction: 'retail' } }), proposal as never);
-    expect(next.style.direction).toBe('retail');
-    expect('surface' in next.style).toBe(false);
+describe('the code design direction (gone with the classic templates)', () => {
+  it('is never a setting: a request, a row saved before or a pack that names one is read without it, and the style block never carries it', async () => {
+    expect(S({ style: { direction: 'swiss' } }).style).not.toHaveProperty('direction');
+    expect(JSON.stringify(engineStyle(S().style))).toBe(JSON.stringify(STYLE_WRITTEN));
+    expect(JSON.stringify(expandBrand(S({ style: { direction: 'editorial' } })).style)).toBe(JSON.stringify(STYLE_WRITTEN));
     const pack = JSON.parse(DEMO('brand.json').toString('utf8'));
     pack.style = { ...pack.style, direction: 'editorial' };
-    expect(splitPackBrand(pack).settings.style.direction).toBe('editorial');
-    expect(settingsFromBrand(pack).style.direction).toBe('editorial');
+    expect(splitPackBrand(pack).settings.style).not.toHaveProperty('direction');
     expect(splitPackBrand(pack).advanced.style).toBeUndefined();
-    // a direction the engine does not know is read as none, not as an error
-    pack.style.direction = 'cubist';
-    expect(settingsFromBrand(pack).style.direction).toBeNull();
+    const proposal = { colours: {}, display: { case: 'as-typed' }, label: { case: 'upper' }, accent: 'none', surface: 'flat', decoration: { kind: 'none' }, photo: { treatment: 'none' } };
+    expect(applyProposal(S(), proposal as never).style).not.toHaveProperty('direction');
+    // what the pack's style.direction names is the active look (Settings, Looks): a newly saved brand starts on the Clean look
+    const api = await admin();
+    const put = await api.put('/api/settings/brand', S({ style: { direction: 'swiss' } }));
+    expect(put.status).toBe(200);
+    expect(put.body.settings.style).not.toHaveProperty('direction');
+    expect(activeBrand().style.direction).toBe('clean');
+    expect(engine.validateBrand(activeBrand())).toEqual([]);
   });
 });
 

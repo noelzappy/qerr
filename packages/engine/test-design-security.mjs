@@ -7,17 +7,16 @@ import path from 'node:path';
 import { ENGINE_DIR, ROOT, brandFile } from './lib/core.mjs';
 import { loadBrand, normaliseBrand, validateBrand } from './lib/design/brand.mjs';
 import { readBrandAsset, readImage } from './lib/design/assets.mjs';
-import { cleanShape, linesToSvg, shapeProblems } from './lib/design/checks.mjs';
+import { DesignError } from './lib/design/errors.mjs';
 import { buildPage } from './lib/design/page.mjs';
 import { SIZES } from './lib/design/sizes.mjs';
 import { focalToCss, validateDesign } from './lib/design/spec.mjs';
-import { TEMPLATE_FNS } from './lib/design/builtin-layouts.mjs';
-import { esc, fmt, fmtE } from './design/templates/common.mjs';
+import { POST_KINDS } from './lib/design/tokens.mjs';
+import { esc, fmt, fmtE } from './lib/design/html.mjs';
 import { pngBytes } from './testlib/png.mjs';
-import { renderPostWithLook } from './lib/design/directions/index.mjs';
+import { renderPost, renderPostWithLook, shippedLooks } from './lib/design/directions/index.mjs';
 
-// The silk ribbon is the website's artwork (ignored by git); a stand-in keeps these tests independent of it.
-const brand = { ...loadBrand(), silkSrc: 'data:image/png;base64,iVBORw0KGgo=' };
+const brand = loadBrand();
 const PIXEL = 'data:image/png;base64,iVBORw0KGgo=';
 const HOSTILE = [
   '"><script>window.__pwn=1</script>',
@@ -43,58 +42,20 @@ test('esc and fmt: markup is produced only after escaping, from a whitelist', ()
   assert.equal(esc(`"'\`<>&`), '&quot;&#39;&#96;&lt;&gt;&amp;');
 });
 
-test('shapes: every field must be a finite number in range; colours only gold or white', () => {
-  const arc = { t: 'arc', x: 0.5, y: 0.5, r: 0.3, a0: 10, a1: 200 };
-  assert.deepEqual(shapeProblems(arc), []);
-  assert.deepEqual(shapeProblems({ t: 'br', x: 0.9, y: 0.1, l: 0.07, dx: -1, dy: 1, c: 'gold', o: 0.5, w: 2 }), []);
-  const bad = [
-    { ...arc, x: '"><script>alert(1)</script>' }, { ...arc, x: '0.5' }, { ...arc, y: NaN }, { ...arc, r: Infinity }, { ...arc, r: 50 },
-    { ...arc, a0: null }, { ...arc, a1: 99999 }, { ...arc, c: 'red;}</style><script>' }, { ...arc, c: '#fff' }, { ...arc, o: 2 }, { ...arc, w: 500 },
-    { t: 'br', x: 0.1, y: 0.1, l: 0.1, dx: 2 }, { t: 'br', x: 0.1, y: 0.1, l: -1 }, { t: 'path', x: 0, y: 0 }, null, 'arc', [],
-  ];
-  for (const b of bad) assert.ok(shapeProblems(b).length > 0, JSON.stringify(b));
-  // at the spec boundary
-  const errs = validateDesign({ template: 'photo', image: 'a.jpg', headline: 'x', lines: [{ ...arc, x: '"><script>' }, { ...arc, c: 'url(x)' }] }, 'p');
-  assert.ok(errs.some((e) => e.includes('lines[0] x must be a number')) && errs.some((e) => e.includes('lines[1] c must be')), errs.join('|'));
-  assert.ok(validateDesign({ template: 'photo', image: 'a.jpg', headline: 'x', lines: { feed: [{ ...arc, r: 'big' }] } }, 'p').some((e) => e.includes('lines.feed[0] r must be')));
-  assert.ok(validateDesign({ template: 'photo', image: 'a.jpg', headline: 'x', lines: Array(13).fill(arc) }, 'p').some((e) => e.includes('up to 12')));
-  assert.deepEqual(validateDesign({ template: 'photo', image: 'a.jpg', headline: 'x', lines: [arc] }, 'p'), []);
-});
-
-test('drawing: a shape that slips past validation is coerced or dropped, and the markup is numbers and fixed colours only', () => {
-  const svg = linesToSvg([
-    { t: 'arc', x: 0.5, y: 0.5, r: 0.3, a0: 0, a1: 90, c: 'gold' },
-    { t: 'arc', x: '"><script>alert(1)</script>', y: 1, r: 1, a0: 0, a1: 1 },
-    { t: 'arc', x: 0.5, y: 0.5, r: 0.3, a0: 0, a1: 90, c: '"/><script>alert(2)</script>' },
-    { t: 'br', x: 0.9, y: 0.1, l: 0.07, dx: '1" onload="alert(3)' },
-    { t: 'arc', x: NaN, y: 0, r: 1, a0: 0, a1: 1 },
-    { t: 'br', x: 0.9, y: 0.1, l: 0.07, dx: -1 },
-  ], 1080, 1350, '"/><script>alert(4)</script>');
-  assert.ok(!/script|alert|onload|"><|\bNaN\b|undefined/.test(svg), svg);
-  const paths = svg.match(/<path [^>]*\/>/g);
-  assert.equal(paths.length, 4); // the two with strings/NaN in a number field are dropped; the odd colour and odd dx are coerced
-  for (const p of paths) assert.match(p, /^<path d="M [-\d. ALMlargev]+" stroke="#[0-9a-f]{3,6}" stroke-width="[\d.]+" opacity="[\d.]+"( stroke-linejoin="round")?\/>$/);
-  assert.ok(svg.includes('#ecb12a')); // a hostile brand colour falls back to the brand gold
-  assert.equal(cleanShape({ t: 'arc', x: 1, y: 1, r: 1, a0: 0, a1: 'x' }), null);
-  assert.equal(linesToSvg('not a list', 10, 10, '#000'), '');
-});
-
-test('other spec fields: focal, textAt, scrim, sizes, device, kind, name and images are strict', () => {
-  const p = (o) => validateDesign({ template: 'photo', image: 'a.jpg', headline: 'x', ...o }, 'p');
+test('other spec fields: focal, zoom, variant, sizes, kind, name and images are strict', () => {
+  const p = (o) => validateDesign({ template: 'post', kind: 'photo', image: 'a.jpg', headline: 'x', ...o }, 'p');
+  assert.deepEqual(p({}), []);
   for (const focal of ['50% 50%;background:url(http://evil/x)', 'center</style>', '50% 50% 50%', 'url(x)', { x: '1);', y: 0 }, { x: 5, y: 0 }, [101, 0], 'calc(1px) 2px']) {
     assert.ok(p({ focal }).some((e) => e.includes('focal must look like')), JSON.stringify(focal));
   }
   assert.equal(focalToCss('50% 50%;color:red'), null);
-  assert.ok(p({ textAt: 'top;x' }).length && p({ scrim: 'black;x' }).length && p({ scrimPeak: '0.5' }).length && p({ scrimPeak: NaN }).length);
+  assert.ok(p({ zoom: '2;x' }).length && p({ zoom: NaN }).length && p({ variant: '0"><script>' }).length);
   assert.ok(p({ sizes: ['feed"><script>'] }).length && p({ sizes: 'feed,<x>' }).length);
   assert.ok(p({ name: '../../etc/passwd' }).length && p({ name: 'a"b' }).length);
   assert.ok(p({ image: 'javascript:alert(1)' }).length && p({ image: 'x.svg' }).length && p({ image: '/etc/passwd' }).length && p({ image: 5 }).length);
-  assert.ok(validateDesign({ template: 'screen', image: 'a.png', headline: 'x', statusFill: 'red;background:url(x)' }, 's').length);
-  const sc = (o) => validateDesign({ template: 'screen', image: 'a.png', headline: 'x', device: 'desktop', ...o }, 's');
-  assert.ok(sc({ device: 'desktop"><script>' }).length && sc({ region: '0.5;background:url(x)' }).length && sc({ region: NaN }).length && sc({ tilt: 'rotate(90deg)' }).length && sc({ framed: 'no' }).length && sc({ title: 'a\nb' }).length);
-  assert.ok(validateDesign({ template: 'pagecover', kind: 'x"><script>' }, 'c').length);
-  assert.ok(validateDesign({ template: 'text', headline: ['x'] }, 'c').length);
-  assert.ok(validateDesign({ template: 'stats', big: '1', stats: [['a', { b: 1 }]] }, 's').length);
+  assert.ok(p({ kind: 'photo"><script>' }).length && p({ headline: ['x'] }).length && p({ textAt: 'top;x' }).length);
+  // the classic templates are gone: their names, and anything else, are not a design
+  for (const template of ['text', 'photo', 'screen', 'pagecover', 'post"><script>', '__proto__']) assert.ok(validateDesign({ template, headline: 'x' }, 'p').some((e) => e.includes('template must be post')), template);
 });
 
 test('pictures: only existing, allowed, genuine images are read, and they become data: URIs', () => {
@@ -131,7 +92,6 @@ test('brand file: font family, weight and asset paths are checked', () => {
 });
 
 // Attribute names of every real tag, read with a quote-aware pattern (a quoted value cannot hide or fake one).
-const SAFE_ATTRS = new Set(['lang', 'style', 'data-family', 'charset', 'http-equiv', 'content', 'nonce', 'class', 'src', 'alt', 'viewBox', 'aria-hidden', 'data-user', 'data-name', 'data-fit', 'data-avoid', 'data-role', 'data-textat', 'data-mono', 'data-editorial', 'data-flex', 'data-min', 'data-onpanel', 'data-phone', 'data-obj', 'data-bleed', 'data-sampled', 'data-sample', 'data-fx', 'data-fy', 'aria-label', 'role', 'x', 'y', 'x1', 'y1', 'x2', 'y2', 'points', 'text-anchor', 'id', 'width', 'height', 'viewbox', 'fill', 'stroke', 'stroke-width', 'stroke-linecap', 'stroke-linejoin', 'd', 'cx', 'cy', 'r', 'opacity']);
 function attributeNames(html) {
   const names = [];
   const body = html.replace(/<script[^>]*>[\s\S]*?<\/script>/g, '<script>').replace(/<style>[\s\S]*?<\/style>/g, '<style>');
@@ -143,67 +103,43 @@ function attributeNames(html) {
 
 assert.deepEqual(attributeNames('<p class="a b" onerror=x><img src="y" onload=\'z\'>'), ['class', 'onerror', 'src', 'onload']); // the helper itself sees real attributes
 
-const LEDGER = (h) => ({ type: 'ledger', columns: [{ label: h.slice(0, 16), align: 'end' }, { label: 'b' }], rows: [[h.slice(0, 16), h.slice(0, 16)]], mark: [{ row: 0, col: 0 }], notes: [h.slice(0, 60)] });
-const hostileSpecs = (h) => ({
-  cover: { template: 'cover', image: h, headline: h, sub: h, series: 'explainers', label: h, headRight: h },
-  object: { template: 'object', image: h, headline: h, sub: h, ground: 'photo', focalCss: `50% 50%;background:url(${h})` },
-  objectToned: { template: 'object', image: h, headline: h, sub: h, ground: 'mint', align: 'center' },
-  number: { template: 'number', big: h, line: h, stats: [[h, h], [h, h]], image: h },
-  product: { template: 'product', image: h, headline: h, sub: h },
-  productSide: { template: 'product', layout: 'side', image: h, headline: h, sub: h, ground: 'gold-pale' },
-  closingMap: { template: 'closing', headline: h, line: h, map: true },
-  textPassbook: { template: 'text', headline: h, sub: h, headRight: h, artefact: { type: 'passbook', days: 31, ticked: 3 } },
-  textPlain: { template: 'text', headline: h, sub: h, label: h },
-  textLedger: { template: 'text', headline: h, sub: h, artefact: LEDGER(h) },
-  textRegister: { template: 'text', headline: h, artefact: { type: 'register', title: h.slice(0, 26), rows: [[h.slice(0, 17), h.slice(0, 8)]] } },
-  ledger: { template: 'ledger', headline: h, sub: h, ...LEDGER(h) },
-  passbook: { template: 'passbook', headline: h, sub: h, days: 31, ticked: 3, today: 4, tick: 'gold', register: { title: h.slice(0, 26), rows: [[h.slice(0, 17), h.slice(0, 8)]], mark: 0 } },
-  mythFact: { template: 'myth-fact', myth: h, factLead: h, fact: h, label: h },
-  stats: { template: 'stats', big: h, line: h, stats: [[h, h], [h, h]] },
-  statsPhoto: { template: 'stats', big: h, line: h, stats: [[h, h]], image: h },
-  screen: { template: 'screen', image: h, headline: h, sub: h, pills: [h, h], checks: [h] },
-  screenFade: { template: 'screen', image: h, headline: h, sub: h, fade: true, glow: true, pills: [h], checks: [h, h] },
-  screenDesktop: { template: 'screen', device: 'desktop', image: h, headline: h, sub: h, title: h, tilt: true, region: 0.75 },
-  screenFramedDesktop: { template: 'screen', device: 'desktop', framed: true, image: h, headline: h, region: h },
-  screenBeside: { template: 'screen', image: h, headline: h, sub: h, beside: { days: 30, ticked: 5 } },
-  panel: { template: 'photo-story', image: h, headline: h, sub: h, label: h },
-  print: { template: 'photo-story', layout: 'print', image: h, headline: h, sub: h },
-  closing: { template: 'closing', headline: h, line: h },
-  photo: { template: 'photo', image: h, headline: h, sub: h, eyebrow: h, focalCss: `50% 50%;background:url(${h})`, textAtResolved: h },
-});
+// Every attribute a page of a look writes itself (the interpreter's full grammar is in test-design-look-render.mjs).
+const SAFE_ATTRS = new Set(['lang', 'style', 'charset', 'http-equiv', 'content', 'nonce', 'class', 'src', 'alt', 'viewBox', 'aria-hidden', 'aria-label', 'role', 'id', 'href', 'width', 'height', 'd', 'fill', 'textLength', 'lengthAdjust']);
+const safeAttr = (a) => SAFE_ATTRS.has(a) || /^data-[a-z0-9-]+$/.test(a);
+const FIELDS = ['label', 'headline', 'sub', 'big', 'unit', 'quote', 'by', 'meta', 'tag'];
+const hostilePost = (kind, h) => ({ template: 'post', kind, ...Object.fromEntries(FIELDS.map((f) => [f, h])), items: [h, h], image: 'design/assets/demo/object-jar.jpg' });
+const copyOf = (id) => ({ ...structuredClone(shippedLooks()[id]), origin: `copy:shipped:${id}` });
 
-// The same brand with every style choice that changes the markup: outlined surfaces, artwork, a photo treatment, the logo bar at
-// the bottom right in a pill, capitals and no accent device.
+// The same brand with every style choice that still changes a page: a photo treatment, the logo in a corner and the type weights.
 const raw = JSON.parse(fs.readFileSync(brandFile('brand.json'), 'utf8'));
-const styled = {
-  ...brand,
-  ...normaliseBrand({ ...raw, style: { type: { display: { case: 'upper', weight: 700 }, label: { case: 'as-typed' }, accent: 'none' }, surface: 'outline', decoration: { kind: 'artwork', artwork: 'x.png', on: 'all', fit: 'corner' }, photo: { treatment: 'duotone' }, logo: 'bottom-right', footer: 'pill' } }),
-  artworkSrc: PIXEL,
-};
+const styled = { ...brand, ...normaliseBrand({ ...raw, style: { type: { display: { weight: 700 }, label: { weight: 600 } }, photo: { treatment: 'duotone' }, logo: 'bottom-right' } }) };
 
-for (const [which, b] of [['the demo brand', brand], ['a fully styled brand', styled]]) test(`generated pages: hostile text in every field of every template stays inert (${which})`, () => {
-  for (const [name, spec] of Object.entries(hostileSpecs('X'))) {
-    const S = SIZES.feed;
-    const run = (s) => { const t = TEMPLATE_FNS[s.template](s, { size: S, brand: b, counter: { n: 2, total: 5 }, image: () => PIXEL, imageSize: () => ({ w: 1640, h: 1025 }) }); return buildPage({ brand: b, size: S, ...t }); };
-    const base = run(spec);
-    for (const h of HOSTILE) {
-      const html = run(hostileSpecs(h)[name]);
-      assert.equal((html.match(/<script/gi) ?? []).length, 1, `${name}: ${h}`); // only the runtime script
-      assert.equal((html.match(/<\/style>/g) ?? []).length, (base.match(/<\/style>/g) ?? []).length, `${name}: ${h}`);
-      assert.equal((html.match(/<img/g) ?? []).length, (base.match(/<img/g) ?? []).length, `${name}: ${h}`);
-      assert.equal((html.match(/<svg/g) ?? []).length, (base.match(/<svg/g) ?? []).length, `${name}: ${h}`);
-      assert.equal((html.match(/<text/g) ?? []).length, (base.match(/<text/g) ?? []).length, `${name}: ${h}`);
-      assert.deepEqual(attributeNames(html).filter((a) => /^on/i.test(a)), [], `${name}: ${h}`); // no event-handler attribute on any tag
-      assert.deepEqual([...new Set(attributeNames(html))].filter((a) => !SAFE_ATTRS.has(a)), [], `${name}: ${h}`); // and no attribute the templates do not write themselves
-      for (const st of html.match(/ style="[^"]*"/g) ?? []) assert.ok(!/url\(|http|expression|;\s*background/.test(st), `${name}: ${h}: ${st}`); // spec values never reach a style
-      assert.ok(!html.includes('object-position:50% 50%;background'), `${name}: ${h}`); // the bad focal value was refused
+for (const [which, b0] of [['the demo brand', brand], ['a fully styled brand', styled]]) test(`generated pages: hostile text in every field of every kind, in every shipped look, stays inert (${which})`, () => {
+  const S = SIZES.feed;
+  for (const id of Object.keys(shippedLooks())) {
+    const b = { ...b0, looks: [copyOf(id)], style: { ...b0.style, direction: id } };
+    for (const kind of POST_KINDS) {
+      const run = (spec) => { const t = renderPost(spec, { size: S, brand: b, counter: { n: 2, total: 5 }, image: () => PIXEL, imageSize: () => ({ w: 1640, h: 1025 }) }); return buildPage({ brand: b, size: S, ...t }); };
+      let base;
+      try { base = run(hostilePost(kind, 'X')); } catch (e) { if (e instanceof DesignError) continue; throw e; }
+      for (const h of HOSTILE) {
+        let html;
+        try { html = run(hostilePost(kind, h)); } catch (e) { if (e instanceof DesignError) continue; throw e; }
+        const where = `${id} ${kind}: ${h}`;
+        assert.equal((html.match(/<script/gi) ?? []).length, 1, where); // only the runtime script
+        assert.equal((html.match(/<\/style>/g) ?? []).length, (base.match(/<\/style>/g) ?? []).length, where);
+        assert.equal((html.match(/<img/g) ?? []).length, (base.match(/<img/g) ?? []).length, where);
+        assert.deepEqual(attributeNames(html).filter((a) => /^on/i.test(a)), [], where); // no event-handler attribute on any tag
+        assert.deepEqual([...new Set(attributeNames(html))].filter((a) => !safeAttr(a)), [], where); // and no attribute the look does not write itself
+        for (const st of html.match(/ style="[^"]*"/g) ?? []) assert.ok(!/evil\.example|__pwn|javascript:|expression\(/.test(st), `${where}: ${st}`); // spec values never reach a style
+      }
     }
   }
 });
 
 test('generated pages: strict Content-Security-Policy first in the head, no remote or file sources anywhere', () => {
   const S = SIZES.feed;
-  const t = TEMPLATE_FNS.text({ template: 'text', headline: 'Hello' }, { size: S, brand, image: () => PIXEL });
+  const t = renderPost({ template: 'post', kind: 'statement', headline: 'Hello' }, { size: S, brand, image: () => PIXEL, imageSize: () => null });
   const html = buildPage({ brand, size: S, ...t });
   assert.ok(html.indexOf('Content-Security-Policy') < html.indexOf('<style'));
   const csp = html.match(/Content-Security-Policy" content="([^"]+)"/)[1];
@@ -292,7 +228,7 @@ test('looks: hostile pill words, icon names, info rows, button words and picture
   for (const h of HOSTILE) {
     const spec = { template: 'post', kind: 'event', name: 'sec', headline: `[[${h.slice(0, 20)}]] ${h} {{star}} {{${h}}}`, meta: h, cta: h,
       info: [{ key: 'When', value: h }, { key: h, value: h }], gallery: [{ image: h, caption: h }, { image: `${h}.jpg`, caption: h }] };
-    assert.ok(validateDesign(spec, 'design', { direction: 'swiss' }).length > 0, `${h}: refused before drawing`);
+    assert.ok(validateDesign(spec, 'design').length > 0, `${h}: refused before drawing`);
     const r = renderPostWithLook(look, spec, { size: SIZES.feed, brand: { ...brand, name: h }, image: () => PIXEL, imageSize: () => ({ w: 600, h: 600 }) }, { shipped: false });
     const tags = [...r.body.matchAll(/<[^>]*>/g)].map((t) => t[0]);
     assert.ok(!tags.some((t) => /<\/?script|\son[a-z]+=|javascript:/i.test(t.replace(/ data-name="[^"]*"/g, ''))), h);
@@ -326,7 +262,7 @@ test('charts: hostile labels, kinds, units, numbers and a hostile currency never
   for (const h of [...HOSTILE, 'a‮b', 'x'.repeat(15)]) {
     for (const chart of [{ kind: h, series: [{ value: 1 }, { value: 2 }] }, { unit: h, series: [{ value: 1 }, { value: 2 }] }, { highlight: h, series: [{ value: 1 }, { value: 2 }] },
       { series: [{ label: h, value: 1 }, { value: 2 }] }, { series: [{ value: h }, { value: 2 }] }, { series: [{ value: 1, [h]: 1 }, { value: 2 }] }]) {
-      const e = validateDesign({ template: 'post', kind: 'figure', big: '12', chart }, 'design', { direction: 'swiss' });
+      const e = validateDesign({ template: 'post', kind: 'figure', big: '12', chart }, 'design');
       const body = draw(chart);
       // a label of plain words (no bracket, mark or control character, up to 14 characters) is words like any other: drawn, escaped
       if (!e.length) {
@@ -390,5 +326,5 @@ test('a post\'s own design: hostile values are refused before drawing and never 
     for (const m of r.body.matchAll(/<path d="([^"]*)" style="([^"]*)"/g)) assert.match(m[1], /^[MLQCZAa0-9 .-]+$/);
   }
   // without a look there is nothing to draw it with
-  assert.ok(validateDesign(post(base()), 'design', { direction: 'retail' }).some((m) => /drawn with the brand's look/.test(m)));
+  assert.ok(validateDesign(post(base()), 'design').some((m) => /drawn with the brand's look/.test(m)));
 });

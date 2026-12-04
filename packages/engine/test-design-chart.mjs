@@ -284,14 +284,13 @@ test('the shipped designs: a chart on the ledger Big number page, a sparkline un
 });
 
 test('the chart check: a mark or a word outside the chart\'s box is a problem, named and measured', async () => {
-  const { findLayoutProblems, explainProblems, explainPostFit } = await import('./lib/design/checks.mjs');
+  const { findLayoutProblems, explainPostFit } = await import('./lib/design/checks.mjs');
   const m = (ink) => ({ W: 1080, H: 1350, roles: [], objs: [], charts: [{ box: { x0: 80, y0: 700, x1: 1000, y1: 1000 }, ink }] });
   const S0 = { pad: 0, top: 0, bottom: 0 };
   assert.deepEqual(findLayoutProblems(m({ x0: 80, y0: 700, x1: 1000, y1: 1000 }), S0), []);
   assert.deepEqual(findLayoutProblems(m({ x0: 80, y0: 700.5, x1: 1000.9, y1: 1000 }), S0), [], 'within a pixel');
   const p = findLayoutProblems(m({ x0: 80, y0: 690, x1: 1000, y1: 1000 }), S0);
   assert.deepEqual(p, [{ kind: 'chart', role: 'chart', text: 'chart', edge: 'top', px: 10 }]);
-  assert.match(explainProblems(p, 'feed'), /the chart runs 10 px out of the top of its box/);
   assert.match(explainPostFit(p), /the chart runs 10 px out of the top of its box/);
   assert.deepEqual(findLayoutProblems(m(null), S0), []);
 });

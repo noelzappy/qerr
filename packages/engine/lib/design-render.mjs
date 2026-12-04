@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { ROOT } from './core.mjs';
-import { loadBrand, loadDirection, loadEmoji, loadLook, loadSeries } from './design/brand.mjs';
+import { loadBrand, loadDirection, loadEmoji, loadLook } from './design/brand.mjs';
 import { stemOf } from './design/batch.mjs';
 import { Browser, NO_CHROME, findChrome } from './design/chrome.mjs';
 import { detectConverter } from './design/convert.mjs';
@@ -15,23 +15,18 @@ import { postCompositionDevice, postCompositionGraphics } from './design/directi
 import { usesPostTemplate } from './design/post-spec.mjs';
 
 // Every problem with a design block, as the batch validator would list them. No Chrome needed.
+// A post (and each page of a carousel of posts) is held to the brand's look: its kinds, variants and word budgets (its brief). When the brand's
+// style.direction names none of its looks, nothing can draw it, and the post is refused saying so.
 export function designBlockProblems(design, { root = ROOT } = {}) {
-  const series = loadSeries({ root });
-  // A `post` design needs the brand's design direction (style.direction); it is only looked up for one.
-  // When the direction is a look written as data (brand.looks), the post is held to that look's compositions and budgets (its brief).
-  // A carousel of post pages is held to the same: each page is a post.
-  const post = usesPostTemplate(design);
-  const direction = post ? loadDirection({ root }) : undefined;
-  const look = post ? loadLook({ root }) ?? undefined : undefined;
-  const errors = validateDesign(design, 'design', { series, direction, look, emoji: post ? loadEmoji({ root }) : false });
-  if (design?.template === 'pagecover') errors.push('design: page-cover makes profile and cover images, not post images, so it cannot be used in a batch');
-  return errors;
+  const look = loadLook({ root }) ?? undefined;
+  const direction = look ? undefined : loadDirection({ root }) ?? undefined;
+  return validateDesign(design, 'design', { direction, look, emoji: loadEmoji({ root }) });
 }
 
 // The brand graphics each picture of a design block places: for a post, and each post page of a carousel, drawn with the brand's own look
 // (brand.looks named by style.direction), the composition the renderer will choose for it and the vault ids its graphic elements name.
 // -> [{ page: null (the post) | index from 0 (a carousel page), kind, variant, name, refs }], only the pictures that place a graphic.
-// Empty for a code direction, a classic layout, or a design that cannot be drawn (rendering it says why). No Chrome; reads only brand.json.
+// Empty for a design that cannot be drawn (rendering it says why). No Chrome; reads only brand.json.
 export function designGraphicNeeds(design, { root = ROOT } = {}) {
   if (!usesPostTemplate(design)) return [];
   const look = loadLook({ root });
@@ -73,7 +68,7 @@ const brandWarnings =(spec, brand) => [...new Set(spec.sizes.flatMap((s) => lint
 // `only` limits the sizes rendered (a list of size names). `outDir` is resolved against root; `stem` overrides the file name stem.
 // `slides` limits a carousel's pages rendered (a list of page indexes, from 0).
 // `folio` ({ n, total }): the post's place in its batch, shown in a look's folio cell; without it a single post has no folio.
-// `png` (tests only: the template baseline harness, testlib/template-baseline.mjs) writes lossless PNG files instead of JPEGs,
+// `png` (tests and pixel comparisons only) writes lossless PNG files instead of JPEGs,
 // so that a pixel comparison sees real differences and not the JPEG encoder's noise. Posts are always JPEGs.
 // A post's own design (design.composition, on the post or a page of a carousel of posts) is drawn in place of the look's variant. When it cannot be
 // drawn (the look changed since and refuses it, or a check of the finished page refuses it), the page is drawn with the look's own variant instead
@@ -111,15 +106,6 @@ export async function renderDesignBlock({ root = ROOT, design, postId, outDir, s
     if (!files.length) return fail(`none of the pages ${slides.map((i) => i + 1).join(', ')} is in this design`);
   }
   const warnings = brandWarnings(spec, brand);
-  // A brand without a dot map (the usual case for a brand set up in the web app) still gets its closing page: the map is left
-  // off and the post carries a warning, instead of the whole post failing.
-  if (!brand.map) {
-    const pages = spec.template === 'carousel' ? spec.pages : [spec];
-    if (pages.some((p) => p?.map)) {
-      for (const p of pages) if (p?.map) p.map = false;
-      warnings.push('this brand has no dot map, so the map was left off the closing page (add one in Settings, Brand and look, Advanced)');
-    }
-  }
   const notes = [];
   if (own.reasons.length) notes.push(`the post's own design was not used (${own.reasons.slice(0, 2).join('; ').slice(0, 300)}); the look's design drew it`);
   const chrome = findChrome();

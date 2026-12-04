@@ -65,7 +65,7 @@ describe('a post design', () => {
       expect(newPostDesign(kind)).toEqual({ template: 'post', kind });
       expect(isPostDesign(newPostDesign(kind))).toBe(true);
       const d = filled(kind, POST_KIND_FIELDS[kind].required);
-      expect(e.postProblems(d, 'design', { direction: 'swiss' })).toEqual([]);
+      expect(e.postProblems(d, 'design')).toEqual([]);
       expect(keysOk(d, e.POST_KEYS)).toEqual([]);
     }
     expect(isPostDesign({ template: 'cover' })).toBe(false);
@@ -124,7 +124,7 @@ describe('converting an old layout to a post', () => {
       expect(NAMES(r)).toEqual({ template: 'post', kind: 'photo', label: 'L', headline: 'H', sub: 'S', image: 'media/a.jpg', vaultItemId: 'v', focal: '10% 20%', zoom: 2 });
       // the server strips the app's vaultItemId before the engine sees the design
       const { vaultItemId: _v, ...forEngine } = r.design;
-      expect(e.postProblems(forEngine, 'design', { direction: 'swiss' })).toEqual([]);
+      expect(e.postProblems(forEngine, 'design')).toEqual([]);
     }
   });
 
@@ -135,7 +135,7 @@ describe('converting an old layout to a post', () => {
       const r = convertToPost({ template, headline: 'H', sub: 'S', image: 'media/a.jpg', series: 'tips', stats: [] })!;
       expect(r.kind).toBe('statement');
       expect(r.design).toEqual({ template: 'post', kind: 'statement', headline: 'H', sub: 'S' });
-      expect(e.postProblems(r.design, 'design', { direction: 'swiss' })).toEqual([]);
+      expect(e.postProblems(r.design, 'design')).toEqual([]);
     }
     expect(convertToPost({ template: 'closing', line: 'Thanks', headline: '' })!.design).toEqual({ template: 'post', kind: 'statement', headline: 'Thanks' });
   });
@@ -145,7 +145,7 @@ describe('converting an old layout to a post', () => {
     for (const template of ['number', 'stats']) {
       const r = convertToPost({ template, big: '74%', line: 'of tasks', label: 'Numbers', stats: [{ n: 1 }] })!;
       expect(r).toEqual({ kind: 'figure', design: { template: 'post', kind: 'figure', big: '74%', sub: 'of tasks', label: 'Numbers' } });
-      expect(e.postProblems(r.design, 'design', { direction: 'retail' })).toEqual([]);
+      expect(e.postProblems(r.design, 'design')).toEqual([]);
     }
     const mf = convertToPost({ template: 'myth-fact', myth: 'M', factLead: 'Fact lead', fact: 'The detail' })!;
     expect(mf).toEqual({ kind: 'statement', design: { template: 'post', kind: 'statement', headline: 'Fact lead', sub: 'The detail' } });

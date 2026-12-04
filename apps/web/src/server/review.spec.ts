@@ -109,7 +109,7 @@ describe('editing a post', () => {
   it('queues a render only when the design changes, and drops rendered files when the design goes', async () => {
     const { api, posts, batch } = await setup([{ key: 'a' }]);
     const id = posts[0]!.id;
-    const design = { template: 'photo', headline: 'Every euro, *on record*', image: 'design/assets/photos/cocoa-pods.jpg' };
+    const design = { template: 'post', kind: 'photo', headline: 'Every euro, *on record*', image: 'design/assets/photos/cocoa-pods.jpg' };
     const res = await api.patch(`/api/posts/${id}`, { design });
     expect(res.status, JSON.stringify(res.body)).toBe(200);
     expect(res.body.post.renderStatus).toBe('queued');
@@ -149,7 +149,7 @@ describe('what stops an approval', () => {
   });
 
   it('blocks a design whose images are not ready or failed', async () => {
-    const design = { template: 'photo', headline: 'Hello *world*', image: 'design/assets/photos/cocoa-pods.jpg' };
+    const design = { template: 'post', kind: 'photo', headline: 'Hello *world*', image: 'design/assets/photos/cocoa-pods.jpg' };
     const { api, posts } = await setup([
       { key: 'queued', design, renderStatus: 'queued', images: [] },
       { key: 'failed', design, renderStatus: 'failed', images: [] },
@@ -205,7 +205,7 @@ describe('what stops an approval', () => {
     const unsure = await photo('Unsure photo', { licence: 'rights_to_confirm' });
     const people = await photo('Crowd photo', { peoplePresent: true });
     const fine = await photo('Fine photo');
-    const design = (vaultItemId: string) => ({ template: 'photo', headline: 'Hello *world*', image: 'design/assets/photos/placeholder.jpg', vaultItemId });
+    const design = (vaultItemId: string) => ({ template: 'post', kind: 'photo', headline: 'Hello *world*', image: 'design/assets/photos/placeholder.jpg', vaultItemId });
     const { batch } = await seedBatch(t, editor.user, {
       defaultNetworks: NETS,
       posts: [{ key: 'src', sources: [unsure.id] }, { key: 'design', design: design(people.id) }, { key: 'ok', design: design(fine.id), sources: [fine.id] }],
@@ -219,7 +219,7 @@ describe('what stops an approval', () => {
   it('treats a design image with the file name of exactly one vault photo as that photo', async () => {
     const editor = await t.signedIn('editor');
     await t.prisma.vaultItem.create({ data: { kind: 'photo', title: 'Cocoa', body: '', status: 'confirmed', fileKey: 'vault/c.jpg', fileName: 'cocoa-pods.jpg', contentType: 'image/jpeg', size: 1, licence: 'rights_to_confirm', createdById: editor.user.id } });
-    const { posts } = await seedBatch(t, editor.user, { defaultNetworks: NETS, posts: [{ key: 'a', design: { template: 'photo', headline: 'Hello *x*', image: 'design/assets/photos/cocoa-pods.jpg' } }] });
+    const { posts } = await seedBatch(t, editor.user, { defaultNetworks: NETS, posts: [{ key: 'a', design: { template: 'post', kind: 'photo', headline: 'Hello *x*', image: 'design/assets/photos/cocoa-pods.jpg' } }] });
     expect((await approveBlockers(editor.api, posts[0]!.id)).join('\n')).toContain('rights to confirm');
   });
 
@@ -248,7 +248,7 @@ describe('approve all without warnings', () => {
   it('approves clean posts and explains every skipped one', async () => {
     const editor = await t.signedIn('editor');
     const unconfirmed = await t.prisma.vaultItem.create({ data: { kind: 'fact', title: 'Maybe', body: 'b', status: 'unconfirmed', createdById: editor.user.id } });
-    const design = { template: 'photo', headline: 'Hello *world*', image: 'design/assets/photos/cocoa-pods.jpg' };
+    const design = { template: 'post', kind: 'photo', headline: 'Hello *world*', image: 'design/assets/photos/cocoa-pods.jpg' };
     const { batch } = await seedBatch(t, editor.user, {
       defaultNetworks: NETS,
       posts: [
@@ -304,7 +304,7 @@ describe('remove, restore, unapprove and render', () => {
   });
 
   it('queues a render with 202, and refuses a post that has no design', async () => {
-    const design = { template: 'photo', headline: 'Hello *world*', image: 'design/assets/photos/cocoa-pods.jpg' };
+    const design = { template: 'post', kind: 'photo', headline: 'Hello *world*', image: 'design/assets/photos/cocoa-pods.jpg' };
     const { api, posts } = await setup([{ key: 'plain' }, { key: 'designed', design }]);
     expect((await api.post(`/api/posts/${posts[0]!.id}/render`)).status).toBe(409);
     const res = await api.post(`/api/posts/${posts[1]!.id}/render`);

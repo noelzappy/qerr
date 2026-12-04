@@ -1,4 +1,4 @@
-// Loads brand.json from the brand pack (BRAND_DIR, see core.mjs), the one place for colours, surfaces, shadows, radii, window chrome, fonts, logos, series, website,
+// Loads brand.json from the brand pack (BRAND_DIR, see core.mjs), the one place for colours, surfaces, shadows, radii, window chrome, fonts, logos, looks, website,
 // tagline and spelling rules.
 // Every value is checked here and the CSS is built from the checked numbers, so nothing in the file can become markup.
 import fs from 'node:fs';
@@ -6,16 +6,15 @@ import path from 'node:path';
 import { ROOT, brandFile, repoPath } from '../core.mjs';
 import { validateLooks } from './look.mjs';
 import { lookOfBrand } from './directions/index.mjs';
-import { readBrandAsset, readBrandImage } from './assets.mjs';
+import { readBrandAsset } from './assets.mjs';
 import { numbersProblems } from './chart.mjs';
 import { emojiIn } from './emoji.mjs';
 import { isCountryCode } from '../countries.ts';
 import {
-  ACCENT_DEVICES, ACCENT_STYLES, ARTWORK_FITS, DECORATION_ON, DECORATIONS, FONT_ROLES, FOOTERS, GRADIENT_NAMES, GROUND_ALIASES, GROUND_NAMES, HEX, LOGO_PLACES,
-  DIRECTIONS, PHOTO_TREATMENTS, SERIES_KEY, SHADOW_NAMES, STYLE_COLOURS, STYLE_DEFAULTS, SURFACES, TYPE_CASES, groundName, isDarkColour,
+  FONT_ROLES, GRADIENT_NAMES, GROUND_ALIASES, GROUND_NAMES, HEX, LOGO_PLACES, PHOTO_TREATMENTS, SHADOW_NAMES, STYLE_COLOURS, STYLE_DEFAULTS, groundName, isDarkColour,
 } from './tokens.mjs';
 
-const REQUIRED = ['name', 'website', 'tagline', 'grounds', 'text', 'accents', 'surfaces', 'scale', 'radius', 'shadows', 'window', 'phone', 'glow', 'dots', 'gradient', 'figure', 'poster', 'font', 'logos', 'series', 'spelling', 'lint', 'contrast', 'photo'];
+const REQUIRED = ['name', 'website', 'tagline', 'grounds', 'text', 'accents', 'surfaces', 'scale', 'radius', 'shadows', 'window', 'phone', 'glow', 'dots', 'gradient', 'figure', 'poster', 'font', 'logos', 'spelling', 'lint', 'contrast', 'photo'];
 const RANGE = /^U\+[0-9A-Fa-f?]{1,6}(-[0-9A-Fa-f]{1,6})?(, ?U\+[0-9A-Fa-f?]{1,6}(-[0-9A-Fa-f]{1,6})?)*$/;
 const FAMILY = /^[A-Za-z0-9 _-]{1,40}$/;
 const isNum = (v, lo, hi) => typeof v === 'number' && Number.isFinite(v) && v >= lo && v <= hi;
@@ -77,7 +76,9 @@ export function canonicalGrounds(g) {
 }
 
 // The style block (brand.json `style`): every field optional, each a value from a fixed list or a number in a range. Nothing in
-// it is ever written into the page as it is: it picks class names and variables from tables (see styleCss).
+// it is ever written into the page as it is: it picks class names and variables from tables (see brandCssVars and styleClasses).
+//   type.display / type.body / type.label: { weight } (100 to 900);  photo: the photo treatment;  logo: where the logo goes;
+//   direction: the id of the look the brand draws with, one of its own looks (brand.looks); without it, the shipped Clean look.
 export function styleProblems(s, where = 'brand.json: style', { looks } = {}) {
   if (s === undefined) return [];
   if (!isObj(s)) return [`${where} must be an object`];
@@ -85,32 +86,16 @@ export function styleProblems(s, where = 'brand.json: style', { looks } = {}) {
   const only = (o, keys, w) => { const extra = Object.keys(o).filter((k) => !keys.includes(k)); if (extra.length) e.push(`${w} has unknown entries (${extra.join(', ')})`); };
   const pick = (v, list, w) => { if (v !== undefined && !list.includes(v)) e.push(`${w} must be one of ${list.join(', ')}`); };
   const obj = (v, w) => { if (v === undefined) return false; if (!isObj(v)) { e.push(`${w} must be an object`); return false; } return true; };
-  only(s, ['type', 'surface', 'decoration', 'photo', 'logo', 'footer', 'direction'], where);
+  only(s, ['type', 'photo', 'logo', 'direction'], where);
   if (obj(s.type, `${where}.type`)) {
     const t = s.type;
-    only(t, ['display', 'body', 'label', 'scale', 'accent'], `${where}.type`);
+    only(t, ['display', 'body', 'label'], `${where}.type`);
     for (const role of ['display', 'body', 'label']) {
       const w = `${where}.type.${role}`;
       if (!obj(t[role], w)) continue;
-      only(t[role], ['case', 'tracking', 'weight'], w);
-      pick(t[role].case, TYPE_CASES, `${w}.case`);
-      if (t[role].tracking !== undefined && !isNum(t[role].tracking, -0.1, 0.3)) e.push(`${w}.tracking must be a number of em from -0.1 to 0.3`);
+      only(t[role], ['weight'], w);
       if (t[role].weight !== undefined && !(Number.isInteger(t[role].weight) && t[role].weight >= 100 && t[role].weight <= 900)) e.push(`${w}.weight must be a whole number from 100 to 900`);
     }
-    if (t.scale !== undefined && !isNum(t.scale, 0.8, 1.25)) e.push(`${where}.type.scale must be a number from 0.8 to 1.25 (the headline sizes are multiplied by it)`);
-    pick(t.accent, ACCENT_DEVICES, `${where}.type.accent`);
-  }
-  pick(s.surface, SURFACES, `${where}.surface`);
-  if (obj(s.decoration, `${where}.decoration`)) {
-    const d = s.decoration, w = `${where}.decoration`;
-    only(d, ['kind', 'on', 'artwork', 'fit', 'opacity', 'alpha'], w);
-    pick(d.kind, DECORATIONS, `${w}.kind`);
-    pick(d.on, DECORATION_ON, `${w}.on`);
-    pick(d.fit, ARTWORK_FITS, `${w}.fit`);
-    if (d.artwork !== undefined && (typeof d.artwork !== 'string' || d.artwork.length > 300 || d.artwork.includes('\0') || !/\.(png|jpe?g|webp)$/i.test(d.artwork))) e.push(`${w}.artwork must be the path of a .png, .jpg or .webp picture`);
-    if (d.kind === 'artwork' && d.artwork === undefined) e.push(`${w}.artwork is needed when the decoration is artwork`);
-    if (d.opacity !== undefined && !isNum(d.opacity, 0.05, 1)) e.push(`${w}.opacity must be a number from 0.05 to 1`);
-    if (d.alpha !== undefined && !isNum(d.alpha, 0.01, 0.4)) e.push(`${w}.alpha must be a number from 0.01 to 0.4 (how strong dots, grid and lines are)`);
   }
   if (obj(s.photo, `${where}.photo`)) {
     const p = s.photo, w = `${where}.photo`;
@@ -120,10 +105,11 @@ export function styleProblems(s, where = 'brand.json: style', { looks } = {}) {
     if (p.strength !== undefined && !isNum(p.strength, 0, 1)) e.push(`${w}.strength must be a number from 0 to 1`);
   }
   pick(s.logo, LOGO_PLACES, `${where}.logo`);
-  // a shipped direction (the engine's own looks) or the id of one of the brand's own looks (brand.looks)
-  const own = (Array.isArray(looks) ? looks : []).map((l) => (l && typeof l === 'object' && typeof l.id === 'string' ? l.id : null)).filter(Boolean);
-  pick(s.direction, [...DIRECTIONS, ...own.filter((x) => !DIRECTIONS.includes(x))], `${where}.direction`);
-  pick(s.footer, FOOTERS, `${where}.footer`);
+  // the id of one of the brand's own looks (brand.looks)
+  if (s.direction !== undefined) {
+    const own = (Array.isArray(looks) ? looks : []).map((l) => (l && typeof l === 'object' && typeof l.id === 'string' ? l.id : null)).filter(Boolean);
+    if (typeof s.direction !== 'string' || !own.includes(s.direction)) e.push(`${where}.direction must name one of the brand's own looks (brand.json looks${own.length ? `: ${own.join(', ')}` : ', which has none'}); leave it out to draw with the shipped Clean look`);
+  }
   return e;
 }
 
@@ -131,16 +117,10 @@ export function styleProblems(s, where = 'brand.json: style', { looks } = {}) {
 export function resolveStyle(s = {}) {
   const D = STYLE_DEFAULTS, t = s.type ?? {};
   return {
-    type: {
-      display: { ...D.type.display, ...t.display }, body: { ...D.type.body, ...t.body }, label: { ...D.type.label, ...t.label },
-      scale: t.scale ?? D.type.scale, accent: t.accent ?? D.type.accent,
-    },
-    surface: s.surface ?? D.surface,
-    decoration: { ...D.decoration, ...s.decoration },
+    type: { display: { ...t.display }, body: { ...t.body }, label: { ...t.label } },
     photo: { ...D.photo, ...s.photo },
     logo: s.logo ?? D.logo,
-    footer: s.footer ?? D.footer,
-    // the design direction (the `post` template): absent means none, and the style block then equals the defaults exactly
+    // the look the brand draws with: absent means the shipped Clean look
     ...(s.direction !== undefined ? { direction: s.direction } : {}),
   };
 }
@@ -254,13 +234,8 @@ export function validateBrand(b) {
   if (typeof lg.full !== 'string' || typeof lg.mark !== 'string') errors.push('brand.json: logos.full and logos.mark must be paths');
   if (!Array.isArray(lg.fullSize) || lg.fullSize.length !== 2 || !lg.fullSize.every((n) => Number.isInteger(n) && n > 0 && n < 20000)) errors.push('brand.json: logos.fullSize must be [width, height] in pixels');
   for (const k of ['wordmarkFrom', 'markGap']) if (!Number.isInteger(lg[k]) || lg[k] < 0 || lg[k] > 20000) errors.push(`brand.json: logos.${k} must be a whole number of pixels`);
-  if (!b.series || typeof b.series !== 'object' || Array.isArray(b.series)) errors.push('brand.json: series must be an object of series');
-  else for (const [key, s] of Object.entries(b.series)) {
-    if (!SERIES_KEY.test(key)) errors.push(`brand.json: series key "${key}" may only use lowercase letters, digits and -`);
-    if (typeof s?.name !== 'string' || !s.name.trim() || s.name.length > 40 || /[\n\r]/.test(s.name)) errors.push(`brand.json: series.${key}.name must be a short text (up to 40 characters, one line)`);
-    if (!groundName(s?.ground)) errors.push(`brand.json: series.${key}.ground must be one of ${GROUND_NAMES.join(', ')} (or an older name: ${Object.keys(GROUND_ALIASES).join(', ')})`);
-    if (!ACCENT_STYLES.includes(s?.accent)) errors.push(`brand.json: series.${key}.accent must be one of ${ACCENT_STYLES.join(', ')}`);
-  }
+  // The classic post types are gone: a look's compositions say how each kind of post is drawn.
+  if (b.series !== undefined) errors.push('brand.json: "series" is no longer read (the classic post types are gone; a look\'s compositions draw each kind of post), so remove "series"');
   for (const k of ['headline', 'accent', 'sub', 'label', 'art', 'artbody']) if (!isNum(b.contrast?.[k], 1, 21)) errors.push(`brand.json: contrast.${k} must be a ratio from 1 to 21`);
   if (b.contrast?.display !== undefined && !isNum(b.contrast.display, 3, 7)) errors.push('brand.json: contrast.display must be a ratio from 3 to 7 (the target for large headlines on look pages; 4.5 when left out)');
   for (const r of b.spelling ?? []) {
@@ -273,12 +248,7 @@ export function validateBrand(b) {
   return errors;
 }
 
-// The series keys of the brand file, without reading fonts or images (used to validate specs and batches).
-export function loadSeries({ root = ROOT, file = brandFile('brand.json', { root }) } = {}) {
-  try { return Object.keys(JSON.parse(fs.readFileSync(file, 'utf8')).series ?? {}); } catch { return []; }
-}
-
-// The brand file's design direction (style.direction) or null, without reading fonts or images (used to validate a `post` design).
+// The brand file's style.direction (the id of the look it draws with) or null, without reading fonts or images (used to validate a `post` design).
 export function loadDirection({ root = ROOT, file = brandFile('brand.json', { root }) } = {}) {
   try { return JSON.parse(fs.readFileSync(file, 'utf8')).style?.direction ?? null; } catch { return null; }
 }
@@ -289,7 +259,7 @@ export function loadEmoji({ root = ROOT, file = brandFile('brand.json', { root }
 }
 
 // The look the brand draws with (directions/index.mjs lookOfBrand): the entry of brand.looks style.direction names, as written in the file,
-// or the shipped Clean look for a brand file that names no direction; null for a code direction or no file. Not validated here: loadBrand
+// or the shipped Clean look for a brand file that names no direction; null when it names no look of the brand, or for no file. Not validated here: loadBrand
 // validates the whole file, and the interpreter validates the look again.
 export function loadLook({ root = ROOT, file = brandFile('brand.json', { root }) } = {}) {
   try {
@@ -307,13 +277,12 @@ export function loadBrand({ root = ROOT, file = brandFile('brand.json', { root }
   return { ...normaliseBrand(raw), root, css, ...brandAssets(raw, { root }), map: loadMap(path.join(path.dirname(file), 'map.json')) };
 }
 
-// A checked brand file in the engine's own terms: grounds and series grounds under their neutral names, the optional colours
+// A checked brand file in the engine's own terms: grounds under their neutral names, the optional colours
 // filled in, the style block with its defaults, and which grounds are dark (worked out from their colours). No file is read.
 export function normaliseBrand(raw) {
   const grounds = canonicalGrounds(raw.grounds);
-  const series = Object.fromEntries(Object.entries(raw.series).map(([k, s]) => [k, { ...s, ground: groundName(s.ground) }]));
   return {
-    ...raw, grounds, series,
+    ...raw, grounds,
     // inverse (type on dark grounds) defaults to the light ground, or to white when the brand's light ground is itself dark
     text: { ...raw.text, inverse: raw.text.inverse ?? (isDarkColour(grounds.light) ? '#FFFFFF' : grounds.light) },
     surfaces: { ...raw.surfaces, outline: raw.surfaces.outline ?? raw.text.ink },
@@ -326,16 +295,13 @@ export function normaliseBrand(raw) {
 // Whether a ground (by name or older name) of a loaded brand is dark: white type on it, the dark decoration.
 export const groundIsDark = (brand, g) => (brand.darkGrounds ?? []).includes(groundName(g));
 
-// The brand's files, read, checked and embedded as data: URIs: the fonts (each under the family of its role), the logos and
-// the artwork of the decoration.
+// The brand's files, read, checked and embedded as data: URIs: the fonts (each under the family of its role) and the logos.
 function brandAssets(raw, { root }) {
   const familyOf = { sans: raw.font.family, mono: raw.font.mono, display: raw.font.display, label: raw.font.label };
-  const d = raw.style?.decoration;
   return {
     fontFaces: raw.font.files.map((x) => ({ ...x, family: familyOf[x.role], src: readBrandAsset(x.file, { root, type: 'font/woff2' }) })),
     logoFullSrc: readBrandAsset(raw.logos.full, { root, type: 'image/png' }),
     logoMarkSrc: readBrandAsset(raw.logos.mark, { root, type: 'image/png' }),
-    artworkSrc: d?.kind === 'artwork' && d.artwork ? readBrandImage(d.artwork, { root }) : null,
   };
 }
 
@@ -379,7 +345,6 @@ export const rgbaOf = (o) => rgba(o.color, o.alpha);
 
 // The brand colours a photo treatment may name (STYLE_COLOURS), as the variables that hold them.
 const STYLE_COLOUR_VAR = { primary: 'var(--primary)', accent: 'var(--gold)', ink: 'var(--ink)', inverse: 'var(--inv)', ...Object.fromEntries(GROUND_NAMES.map((n) => [n, `var(--g-${n})`])) };
-const CASE = { 'as-typed': 'none', upper: 'uppercase' };
 // An entry of one of these tables, or the fallback: a key that is not the table's own (even "__proto__") never picks anything.
 const pickOf = (table, key, fallback) => (typeof key === 'string' && Object.hasOwn(table, key) ? table[key] : fallback);
 
@@ -397,11 +362,9 @@ function typeWeights(brand) {
   };
 }
 
-// The fixed weights the stylesheets (design/brand.css, design/layout.css) and the templates set in each role's family, besides
-// the variables above. sans (var(--font), the page's own family): plain text 400, the website and pills 500 (.purl, .pill,
-// .ly-url), tags and the brand name in a footer 600 (.tag, .ly-tag, .pmark span). display (var(--display)): the plain brand
-// name of a layout, 600 (.ly-plain). mono (var(--mono)): the labels and values of drawn figures, 400 and 500 (svg.fig .fl,
-// .fv, .fn). test-design-fonts.mjs fails when a stylesheet sets a weight that is not listed here.
+// The fixed weights each role's family is drawn at besides the variables above: sans 400, 500 and 600, display 600, mono 400 and
+// 500. They are the weights the classic stylesheets set, kept so that a brand's stored fonts (one file per weight) keep their files.
+// test-design-fonts.mjs fails when the kit or a stylesheet sets a weight that is not listed here.
 export const FIXED_ROLE_WEIGHTS = Object.freeze({ sans: [400, 500, 600], display: [600], label: [], mono: [400, 500] });
 
 const sortedUnique = (list) => [...new Set(list)].sort((a, b) => a - b);
@@ -464,13 +427,11 @@ export function weightRanges(weights) {
 // or gives numbers in their ranges; nothing in it is copied into the CSS as it is.
 export function brandCssVars(input) {
   const brand = input.darkGrounds ? input : normaliseBrand(input);
-  const t = brand.text, a = brand.accents, s = brand.surfaces, k = brand.scale, st = brand.style, ty = st.type, deco = st.decoration, ph = st.photo;
+  const t = brand.text, a = brand.accents, s = brand.surfaces, k = brand.scale, st = brand.style, ph = st.photo;
   const grounds = GROUND_NAMES.map((n) => `--g-${n}:${brand.grounds[n]}`).join(';');
-  const dotA = deco.alpha ?? brand.dots.alpha, texA = deco.alpha ?? brand.poster.texture.alpha;
-  const em = (v, d) => (isNum(v, -0.1, 0.3) ? v : d);
-  const dt = em(ty.display.tracking, null);
+  const dotA = brand.dots.alpha, texA = brand.poster.texture.alpha;
   const { hw, aw, pw, bw, lw } = typeWeights(brand);
-  const lt = em(ty.label.tracking, 0.07);
+  const lt = 0.07;
   return [
     grounds,
     `--ink:${t.ink};--body:${t.body};--muted:${t.muted};--muted-inv:${t.mutedInv};--inv-body:${t.invBody};--inv:${t.inverse};--hair:${rgba(t.hair.color, t.hair.alpha)}`,
@@ -485,22 +446,19 @@ export function brandCssVars(input) {
     `--r-card:${num(brand.radius.card * k)}px;--r-btn:${num(brand.radius.button * k)}px`,
     `--shadow-card:${shadowCss(brand.shadows.card, k)}`,
     `--logo-full:url("${brand.logoFullSrc}")`,
-    `--pw:${pw};--p-track:${num(dt ?? brand.poster.tracking)}em;--p-lead:${num(brand.poster.leading)};--slab-myth:${brand.poster.slabs.myth};--slab-fact:${brand.poster.slabs.fact};--r-slab:${num(brand.poster.slabRadius)}px`,
+    `--pw:${pw};--p-track:${num(brand.poster.tracking)}em;--p-lead:${num(brand.poster.leading)};--slab-myth:${brand.poster.slabs.myth};--slab-fact:${brand.poster.slabs.fact};--r-slab:${num(brand.poster.slabRadius)}px`,
     `--tex:${rgba(t.inverse, texA)};--tex-l:${rgba(t.ink, texA)};--tex-s:${num(brand.poster.texture.spacing)}px;--tex-a:${num(brand.poster.texture.angle)}deg`,
     `--font:'${brand.font.family}';--mono:'${brand.font.mono}';--display:'${brand.font.display}';--label:'${brand.font.label}'`,
-    `--hw:${hw};--aw:${aw};--h-track:${num(dt ?? brand.font.tracking)}em;--h-lead:${num(brand.font.leading)};--h-scale:${num(isNum(ty.scale, 0.8, 1.25) ? ty.scale : 1)};--d-case:${pickOf(CASE, ty.display.case, 'none')}`,
-    `--b-w:${bw};--b-track:${num(em(ty.body.tracking, -0.006))}em;--b-case:${pickOf(CASE, ty.body.case, 'none')}`,
-    `--l-w:${lw};--l-track:${num(lt)}em;--l-track-n:${num(Math.min(lt, 0.01))}em;--l-case:${pickOf(CASE, ty.label.case, 'uppercase')}`,
+    `--hw:${hw};--aw:${aw};--h-track:${num(brand.font.tracking)}em;--h-lead:${num(brand.font.leading)};--h-scale:1;--d-case:none`,
+    `--b-w:${bw};--b-track:${num(-0.006)}em;--b-case:none`,
+    `--l-w:${lw};--l-track:${num(lt)}em;--l-track-n:${num(Math.min(lt, 0.01))}em;--l-case:uppercase`,
     `--ph-k:${num(isNum(ph.strength, 0, 1) ? ph.strength : 0.5)};--ph-c:${pickOf(STYLE_COLOUR_VAR, ph.colour, 'var(--primary)')};--ph-lo:${pickOf(STYLE_COLOUR_VAR, ph.shadows, 'var(--g-dark)')};--ph-hi:${pickOf(STYLE_COLOUR_VAR, ph.highlights, 'var(--g-light)')}`,
-    ...(brand.artworkSrc ? [`--art:url("${brand.artworkSrc}");--art-o:${num(isNum(deco.opacity, 0.05, 1) ? deco.opacity : 1)}`] : []),
   ].join(';');
 }
 
 // The style choices that the stylesheet keys on, as class names for the page's root element: names from fixed tables only.
-const SURFACE_CLASS = { shadow: '', outline: 'st-outline', flat: 'st-flat' };
 const PHOTO_CLASS = { none: '', tint: 'st-ph-tint', duotone: 'st-ph-duotone', overlay: 'st-ph-overlay' };
-const FIT_CLASS = { cover: '', corner: 'st-art-corner' };
 export function styleClasses(input) {
   const st = (input.darkGrounds ? input : normaliseBrand(input)).style;
-  return [pickOf(SURFACE_CLASS, st.surface, ''), pickOf(PHOTO_CLASS, st.photo.treatment, ''), st.decoration.kind === 'artwork' ? pickOf(FIT_CLASS, st.decoration.fit, '') : ''].filter(Boolean).join(' ');
+  return pickOf(PHOTO_CLASS, st.photo.treatment, '');
 }

@@ -27,7 +27,7 @@ const runDirs = () => {
   const dir = path.join(root, 'out', 'app-render');
   return fs.existsSync(dir) ? fs.readdirSync(dir) : [];
 };
-const PHOTO_DESIGN = { template: 'photo', headline: 'Every euro, *on record*', image: 'design/assets/photos/cocoa-pods.jpg' };
+const PHOTO_DESIGN = { template: 'post', kind: 'photo', headline: 'Every euro, *on record*', image: 'design/assets/photos/cocoa-pods.jpg' };
 
 async function postWith(design: Record<string, unknown> | undefined, extra: Record<string, unknown> = {}) {
   const editor = await t.createUser('editor');
@@ -60,7 +60,7 @@ describe('render job without Chrome', () => {
     const row = await t.prisma.post.findUniqueOrThrow({ where: { id: post.id } });
     expect(row.renderStatus).toBe('failed');
     expect(row.renderError).toContain('The design is not valid');
-    expect(row.renderError).toContain('template must be one of');
+    expect(row.renderError).toContain('template must be post');
     expect(await t.prisma.auditLog.count({ where: { action: 'post.render.failed' } })).toBe(1);
   });
 

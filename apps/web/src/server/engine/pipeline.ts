@@ -135,7 +135,6 @@ export interface PipelineEngine {
   // Whether a picture has an alpha channel (a pre-framed phone capture does), read from its header; null when it cannot tell (GIF).
   hasAlpha(bytes: Buffer): boolean | null;
   // Which kind of screen picture a design block needs: 'phone', 'desktop' or null.
-  screenDeviceOf(spec: unknown): 'phone' | 'desktop' | null;
 }
 
 // The engine's validateBatch throws (instead of listing an error) for a date such as 2027-13-01, whose month does not
@@ -158,7 +157,7 @@ let cached: Promise<PipelineEngine> | null = null;
 
 export function pipelineEngine(): Promise<PipelineEngine> {
   cached ??= (async () => {
-    const [batch, push, client, upload, render, del, chrome, core, networks, assets, layout, probe] = await Promise.all([
+    const [batch, push, client, upload, render, del, chrome, core, networks, assets, probe] = await Promise.all([
       engineImport<any>('batch'),
       engineImport<any>('push'),
       engineImport<any>('client'),
@@ -169,7 +168,6 @@ export function pipelineEngine(): Promise<PipelineEngine> {
       engineImport<any>('core'),
       engineImport<any>('networks'),
       engineImport<any>('design/assets'),
-      engineImport<any>('design/layout'),
       engineImport<any>('design/picture-probe'),
     ]);
     return {
@@ -199,7 +197,6 @@ export function pipelineEngine(): Promise<PipelineEngine> {
       classicNetworks: networks.CLASSIC_NETWORKS,
       imageTypes: assets.IMAGE_TYPES,
       hasAlpha: assets.hasAlpha,
-      screenDeviceOf: layout.screenDeviceOf,
     } satisfies PipelineEngine;
   })();
   return cached;

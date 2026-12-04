@@ -1,9 +1,10 @@
 // The `post` template's design block: { "template": "post", "kind": "figure", "variant"?: 0, ...fields }. A post says WHAT it is (a
-// kind) and gives its words; the brand's direction (brand.json style.direction) decides how it is composed. Pure: no Chrome, no files
+// kind) and gives its words; the brand's look (the entry of brand.looks its style.direction names, else the shipped Clean look) decides how
+// it is composed. Pure: no Chrome, no files
 // (the picture is checked when rendering). Spec text is untrusted: every limit is enforced here, and again nowhere else is needed
-// because compositions only ever write these fields through their escaping helpers (lib/design/directions/kit.mjs).
+// because a look's compositions only ever write these fields through the kit's escaping helpers (lib/design/directions/kit.mjs).
 import path from 'node:path';
-import { DIRECTIONS, POST_KINDS } from './tokens.mjs';
+import { POST_KINDS } from './tokens.mjs';
 import { ICON_NAMES } from './icons.mjs';
 import { chartProblems, chartKindFor, POST_CHART } from './chart.mjs';
 
@@ -103,25 +104,24 @@ const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 const clip = (v) => String(v).slice(0, 40);
 const isNum = (v, lo, hi) => typeof v === 'number' && Number.isFinite(v) && v >= lo && v <= hi;
 
-// Problems of a post design (a list of texts, empty when fine). opts.direction: the brand's direction when known (null: none, so a
-// post is refused; undefined: not known here, so only the design itself is judged); focalOk(f): the spec's focal checker.
-// brief: lookBrief(look) of a look written as data when the brand's direction is one (then kind, variant and the word budgets are held to
-// the look's own compositions, and `direction` is not looked up among the engine's).
+// Problems of a post design (a list of texts, empty when fine). focalOk(f): the spec's focal checker.
+// brief: lookBrief(look) of the brand's look (then kind, variant and the word budgets are held to the look's own compositions); without it only the
+// design itself is judged. direction: the brand's style.direction when the caller read it and found no look of the brand by that name (the post
+// is refused then: nothing can draw it).
 // emoji: whether the brand turns emoji on (brand.json "emoji"); off (the default), any emoji in a text is refused; on, each text takes at most
 // EMOJI_MAX real emoji (emoji.mjs).
 // ownDesign(composition, kind): the problems of a post's own composition held to the brand's look (look.mjs postCompositionProblems, passed by
-// spec.mjs when the brand's direction is a look); without it a post that carries one is refused, as a code direction cannot draw it.
+// spec.mjs when the brand's look is known); without it a post that carries one is refused.
 export function postProblems(d, where = 'design', { direction, focalOk, brief, emoji = false, ownDesign } = {}) {
   const e = [];
   // a post's own design (one composition, the look's schema, drawn with the look's settings in place of a variant of the look)
   if (d.composition !== undefined) {
-    if (typeof ownDesign !== 'function') e.push(`${where}: composition: a post's own design is drawn with the brand's look, and this brand's design direction is not a look`);
+    if (typeof ownDesign !== 'function') e.push(`${where}: composition: a post's own design is drawn with the brand's look, and the brand's look is not known here`);
     else for (const p of ownDesign(d.composition, d.kind).slice(0, 12)) e.push(`${where}: composition: ${p}`);
   }
   if (!POST_KINDS.includes(d.kind)) e.push(`${where}: kind must be one of ${POST_KINDS.join(', ')} (got "${clip(d.kind)}")`);
   if (brief) e.push(...briefProblems(d, where, brief));
-  if (brief) { /* the look is the direction */ } else if (direction === null) e.push(`${where}: a post is drawn in the brand's design direction, and this brand has none; set style.direction in brand.json to one of ${DIRECTIONS.join(', ')} (Settings, Brand and look)`);
-  else if (direction !== undefined && !DIRECTIONS.includes(direction)) e.push(`${where}: the brand's design direction "${clip(direction)}" is not one of ${DIRECTIONS.join(', ')}`);
+  if (!brief && typeof direction === 'string') e.push(`${where}: the brand's style.direction "${clip(direction)}" names none of its looks (brand.json looks), so nothing can draw this post; choose a look in Settings, Looks`);
   for (const k of Object.keys(d)) if (!POST_KEYS.includes(k)) e.push(`${where}: "${clip(k)}" is not a field of a post (fields: ${[...Object.keys(POST_FIELDS), 'items', 'info', 'gallery', 'avatar', 'chart', 'image', 'focal', 'zoom'].join(', ')}; also kind, variant)`);
   if (d.variant !== undefined && !(Number.isInteger(d.variant) && d.variant >= 0 && d.variant <= MAX_VARIANT)) e.push(`${where}: variant must be a whole number from 0 to ${MAX_VARIANT} (leave it out and the post picks one itself)`);
   for (const [f, { max }] of Object.entries(POST_FIELDS)) {
@@ -178,7 +178,7 @@ export function postCarouselProblems(d, where = 'design', opts = {}) {
   if (!Array.isArray(d.pages) || d.pages.length < min || d.pages.length > max) return [...e, `${where}: pages needs ${min} to ${max} pages (a cover, body pages and a closing page)`];
   d.pages.forEach((p, i) => {
     const pw = `${where} page ${i + 1}`;
-    if (!isObjLike(p) || p.template !== 'post') return e.push(`${pw}: every page of this carousel must be a post page ({"template": "post", "kind": ...}), not ${isObjLike(p) ? `"${clip(p.template)}"` : 'that'}; pages of the older templates and post pages do not mix`);
+    if (!isObjLike(p) || p.template !== 'post') return e.push(`${pw}: every page of this carousel must be a post page ({"template": "post", "kind": ...}), not ${isObjLike(p) ? `"${clip(p.template)}"` : 'that'}`);
     for (const k of PAGE_OWN) if (p[k] !== undefined) e.push(`${pw}: ${k} belongs to the carousel, not to a page`);
     e.push(...postProblems(p, pw, opts));
   });

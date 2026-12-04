@@ -145,8 +145,8 @@ test('the budget stops the designer: the rest keep the look\'s design', async ()
   assert.match(out.results[0].reasons[0], /budget/);
 });
 
-test('a brand drawn with a code direction (no look written as data) is refused before any call', async () => {
-  // no shipped pack draws with a code direction any more, so one is written for the test under out/ (render scratch space, git-ignored)
+test('a brand whose style.direction names none of its looks is refused before any call', async () => {
+  // the pack is written for the test under out/ (render scratch space, git-ignored)
   const before = process.env.BRAND_DIR, dir = path.join(ROOT, 'out', `test-code-direction-${process.pid}`);
   const { looks: _l, ...brand } = JSON.parse(fs.readFileSync(path.join(ROOT, 'brands', 'pennyhive', 'brand.json'), 'utf8'));
   fs.mkdirSync(dir, { recursive: true });
@@ -154,7 +154,7 @@ test('a brand drawn with a code direction (no look written as data) is refused b
   process.env.BRAND_DIR = path.relative(ROOT, dir);
   try {
     const ai = fake(answer({ why: 'x', composition: statement() }));
-    await assert.rejects(make(ai).designBatch({ posts: [{ id: 'a', design: POST }] }), (e) => e.code === 'config' && /code directions/.test(e.message));
+    await assert.rejects(make(ai).designBatch({ posts: [{ id: 'a', design: POST }] }), (e) => e.code === 'config' && /style\.direction names none of its looks/.test(e.message));
     assert.equal(ai.calls.length, 0);
   } finally { process.env.BRAND_DIR = before; fs.rmSync(dir, { recursive: true, force: true }); }
 });

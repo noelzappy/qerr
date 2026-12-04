@@ -214,28 +214,6 @@
   "style": {
     "direction": "plate"
   },
-  "series": {
-    "tonights-special": {
-      "name": "Tonight's special",
-      "ground": "dark",
-      "accent": "colour"
-    },
-    "from-the-fire": {
-      "name": "From the fire",
-      "ground": "dark",
-      "accent": "colour"
-    },
-    "the-kitchen": {
-      "name": "The kitchen",
-      "ground": "deep",
-      "accent": "muted"
-    },
-    "book-a-table": {
-      "name": "Book a table",
-      "ground": "light",
-      "accent": "muted"
-    }
-  },
   "spelling": [
     {
       "wrong": "Salt and Ember|Salt ?\\+ ?Ember|Salt&Ember",

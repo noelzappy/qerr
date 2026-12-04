@@ -761,7 +761,21 @@ import { directionBrief, directionKinds } from './src/direction.mjs';
 import { lookBrief, shippedLooks } from '@qerr/engine/design/directions/index';
 import { POST_KINDS } from '@qerr/engine/design/post-spec';
 
-// A throw-away repository root with a brand pack (the demo brand plus style.direction), and the env that points at it.
+// The brand's own look the tests draw with: a copy of a shipped look, or "thin", a copy of the shipped Clean look that draws no figure and no
+// photo post (so a kind the look cannot draw can be proved) and draws a statement headline of at most 48 characters (a budget under the field's
+// own most of 70, so the look's budget can be proved).
+const lookCopy = (id) => {
+  const c = structuredClone(shippedLooks()[id === 'thin' ? 'clean' : id]);
+  return id === 'thin'
+    ? { ...c, id: 'thin', name: 'Thin', origin: 'copy:shipped:clean', compositions: c.compositions.filter((k) => !['figure', 'photo'].includes(k.kind)).map((k) => (k.kind === 'statement' ? { ...k, fields: { ...k.fields, headline: { ...k.fields.headline, max: 48 } } } : k)) }
+    : { ...c, origin: `copy:shipped:${id}` };
+};
+const withLook = (id) => ({ looks: [lookCopy(id)], style: { direction: id } });
+const DEMO_BRAND = JSON.parse(fs.readFileSync(brandFile('brand.json'), 'utf8')); // read before any test points BRAND_DIR elsewhere
+const lookBrand = (id) => ({ ...DEMO_BRAND, ...withLook(id) });
+const briefOf = (id) => directionBrief(id, lookBrand(id)), kindsOf = (id) => directionKinds(id, lookBrand(id));
+
+// A throw-away repository root with a brand pack (the demo brand plus a look of its own that style.direction names), and the env that points at it.
 async function withDirection(direction, fn, edit = (b) => b) {
   const os = await import('node:os'), path = await import('node:path');
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'qerr-dir-'));
@@ -769,7 +783,7 @@ async function withDirection(direction, fn, edit = (b) => b) {
   try {
     const brand = JSON.parse(fs.readFileSync(brandFile('brand.json'), 'utf8'));
     fs.mkdirSync(path.join(root, 'brands', 'dir'), { recursive: true });
-    fs.writeFileSync(path.join(root, 'brands', 'dir', 'brand.json'), JSON.stringify(edit({ ...brand, ...(direction ? { style: { direction } } : {}) })));
+    fs.writeFileSync(path.join(root, 'brands', 'dir', 'brand.json'), JSON.stringify(edit({ ...brand, ...(direction ? withLook(direction) : {}) })));
     process.env.BRAND_DIR = 'brands/dir';
     return await fn(root);
   } finally {
@@ -820,7 +834,7 @@ test('postcheck: a design that is not a post is rejected with a reason that name
 });
 
 test('direction brand: gets draft-23 with the engine\'s kinds and budgets, and no layouts, screens or old templates', async () => {
-  await withDirection('editorial', async (root) => {
+  await withDirection('thin', async (root) => {
     const vault = [...VAULT, { id: 'scr-1', kind: 'screen', title: 'Passbook', body: 'The passbook.', status: 'confirmed', file: 'design/assets/screens/p.png', framing: 'phone' }];
     const { f, ai } = draftIn(root, { posts: [dirPost()] }, { posts: [] });
     const { batch, notes } = await ai.draftBatch(req({ vault }));
@@ -828,16 +842,16 @@ test('direction brand: gets draft-23 with the engine\'s kinds and budgets, and n
     assert.equal(f.calls[0].body.system, loadPrompt('draft').text);
     assert.match(f.calls[0].body.system, /never use the same kind three posts running/);
     const asked = askedOf(f);
-    assert.equal(asked.design.direction, 'editorial');
-    assert.deepEqual(asked.design, { ...directionBrief('editorial'), carousel: { pages: { min: 3, max: 4 } } }, 'the kinds, fields and budgets come from the engine; X on the channels holds a carousel to 4 pages');
-    assert.deepEqual(Object.keys(asked.design.kinds), directionKinds('editorial'));
+    assert.equal(asked.design.direction, 'thin');
+    assert.deepEqual(asked.design, { ...briefOf('thin'), carousel: { pages: { min: 3, max: 4 } } }, 'the kinds, fields and budgets come from the engine; X on the channels holds a carousel to 4 pages');
+    assert.deepEqual(Object.keys(asked.design.kinds), kindsOf('thin'));
     assert.equal(asked.design.kinds.statement.fields.headline.max, 70);
-    assert.ok(asked.design.kinds.statement.fields.headline.budget <= 70);
+    assert.equal(asked.design.kinds.statement.fields.headline.budget, 48, 'the look draws a statement headline of at most 48 characters');
     assert.equal(asked.layouts, undefined);
     assert.ok(!asked.vault.some((i) => i.kind === 'screen'), 'no screens for a direction brand');
     assert.equal(batch.posts[0].design.template, 'post');
     assert.equal(batch.posts[0].design.kind, 'statement');
-    assert.equal(notes.direction, 'editorial');
+    assert.equal(notes.direction, 'thin');
     assert.deepEqual(notes.kindMix, { statement: 1 });
     assert.deepEqual(validateBatch(batch, { fallbackName: 'x', root }).errors, []);
   });
@@ -850,7 +864,7 @@ async function withEmojiBrand(on, fn) {
   try {
     const brand = JSON.parse(fs.readFileSync(brandFile('brand.json'), 'utf8'));
     fs.mkdirSync(path.join(root, 'brands', 'emo'), { recursive: true });
-    fs.writeFileSync(path.join(root, 'brands', 'emo', 'brand.json'), JSON.stringify({ ...brand, style: { direction: 'editorial' }, emoji: on }));
+    fs.writeFileSync(path.join(root, 'brands', 'emo', 'brand.json'), JSON.stringify({ ...brand, emoji: on }));
     process.env.BRAND_DIR = 'brands/emo';
     return await fn(root);
   } finally {
@@ -901,27 +915,28 @@ test('direction brand: only post designs are accepted; the old templates, layout
   });
 });
 
-test('direction brand: a variant is removed (reported), and a unusable-kind or unknown field is rejected', async () => {
-  await withDirection('editorial', async (root) => {
+test('direction brand: a variant the look draws is kept, and a unusable-kind or unknown field is rejected', async () => {
+  await withDirection('thin', async (root) => {
+    assert.ok(briefOf('thin').kinds.statement.variants.length > 1);
     const { ai } = draftIn(root, { posts: [dirPost({ id: 'a' }, { variant: 1 })] });
     const { batch, notes } = await ai.draftBatch(req());
-    assert.equal(batch.posts[0].design.variant, undefined);
-    assert.match(JSON.stringify(notes.repaired), /variant removed/);
+    assert.equal(batch.posts[0].design.variant, 1);
+    assert.doesNotMatch(JSON.stringify(notes.repaired ?? []), /variant removed/);
   });
-  await withDirection('editorial', async (root) => {
-    const undrawable = POST_KINDS.find((k) => !directionKinds('editorial').includes(k));
+  await withDirection('thin', async (root) => {
+    const undrawable = POST_KINDS.find((k) => !kindsOf('thin').includes(k));
     const posts = [dirPost({ id: 'b' }, { series: 'the-numbers' }), dirPost({ id: 'c' }, { image: 'vault:ph-1' }), ...(undrawable ? [dirPost({ id: 'd' }, { kind: undrawable, big: '1' })] : [])];
     const { ai } = draftIn(root, { posts }, { posts: [] });
     await assert.rejects(ai.draftBatch(req({ count: 3 })), (e) => {
       const all = allReasons(e);
-      return /"series" is not a field of a post/.test(all) && /does not draw a picture; remove image/.test(all) && (!undrawable || new RegExp(`kind "${undrawable}" cannot be drawn in the "editorial" direction`).test(all));
+      return /"series" is not a field of a post/.test(all) && /does not draw a picture; remove image/.test(all) && (!undrawable || new RegExp(`the Thin look has no ${undrawable} composition`).test(all));
     });
   });
 });
 
 test('direction brand: words over the direction\'s budget, bad emphasis and unsourced numbers are rejected with reasons the model can act on', async () => {
-  await withDirection('editorial', async (root) => {
-    const budget = directionBrief('editorial').kinds.statement.fields.headline.budget;
+  await withDirection('thin', async (root) => {
+    const budget = briefOf('thin').kinds.statement.fields.headline.budget;
     const long = 'word '.repeat(Math.ceil((budget + 2) / 5)).trim().slice(0, budget + 2);
     const posts = [
       dirPost({ id: 'a' }, { headline: long }),
@@ -934,7 +949,7 @@ test('direction brand: words over the direction\'s budget, bad emphasis and unso
     const { ai } = draftIn(root, { posts }, { posts: [] });
     await assert.rejects(ai.draftBatch(req({ count: 6 })), (e) => {
       const by = Object.fromEntries(e.notes.rejected.map((r) => [r.id, r.reasons.join(' ')]));
-      return new RegExp(`headline is ${budget + 2} characters; a statement post in the "editorial" direction draws at most ${budget}\\. Shorten it to about`).test(by.a)
+      return new RegExp(`headline is ${[...long].length} characters; the Thin look draws it with up to ${budget}`).test(by.a)
         && /more than one emphasis phrase/.test(by.b) && /emphasis in headline is the whole text/.test(by.c) && /is 5 words; mark a phrase of 1 to 4 words/.test(by.d)
         && /image text \(headline\) has a number not found in its sources: 99/.test(by.e) && /sub has asterisks; only headline and quote/.test(by.f);
     });
@@ -942,7 +957,7 @@ test('direction brand: words over the direction\'s budget, bad emphasis and unso
 });
 
 test('direction brand: the same kind three posts running (by date) is rejected', async () => {
-  await withDirection('editorial', async (root) => {
+  await withDirection('thin', async (root) => {
     const posts = ['02', '03', '04'].map((d) => dirPost({ id: `p${d}`, date: `2026-12-${d}` }));
     const { ai } = draftIn(root, { posts }, { posts: [] });
     const { batch, notes } = await ai.draftBatch(req({ count: 3 }));
@@ -952,8 +967,8 @@ test('direction brand: the same kind three posts running (by date) is rejected',
 });
 
 test('direction brand: a post may not use an unconfirmed picture, and a photo post takes a photo item', async () => {
-  await withDirection('editorial', async (root) => {
-    if (!directionKinds('editorial').includes('photo')) return; // the direction draws no photo kind yet: nothing more to prove here
+  await withDirection('clean', async (root) => {
+    assert.ok(kindsOf('clean').includes('photo'));
     const vault = [...VAULT, { id: 'ph-unc', kind: 'photo', title: 'Draft', body: 'x', status: 'unconfirmed', file: 'design/assets/photos/u.jpg' }];
     const photo = (image) => dirPost({ id: 'ph', imageReason: 'A market, matching the post.' }, { kind: 'photo', headline: 'Every euro, *on the record*', image });
     const { ai } = draftIn(root, { posts: [photo('vault:ph-unc')] }, { posts: [] });
@@ -967,7 +982,7 @@ const page = (design = {}) => ({ template: 'post', kind: 'statement', headline: 
 const withCarousel = (pages, over = {}) => ({ ...dirPost({ id: 'car', caption: 'Swipe to see how a deposit is recorded.\n\n#AcmeSavings #Savings #the region', ...over }), design: { template: 'carousel', pages } });
 
 test('direction brand: a carousel of post pages (cover, body, closing) is drafted page by page and passes the engine', async () => {
-  await withDirection('editorial', async (root) => {
+  await withDirection('thin', async (root) => {
     const pages = [page({ label: 'How it works' }), page({ headline: 'Agents *record each deposit*', sub: 'On their phone, as it happens.' }), page({ headline: 'The office *confirms the cash*', sub: 'At the end of the day.' })];
     const { f, ai } = draftIn(root, { posts: [withCarousel(pages)] });
     const { batch, notes } = await ai.draftBatch(req({ channels: ['instagram', 'linkedin'] }));
@@ -981,9 +996,9 @@ test('direction brand: a carousel of post pages (cover, body, closing) is drafte
 });
 
 test('direction brand: a carousel is held to its channels\' image limits, its pages to the budgets, and old pages are refused', async () => {
-  await withDirection('editorial', async (root) => {
+  await withDirection('thin', async (root) => {
     const five = Array.from({ length: 5 }, () => page());
-    const budget = directionBrief('editorial').kinds.statement.fields.headline.budget;
+    const budget = briefOf('thin').kinds.statement.fields.headline.budget;
     const posts = [
       withCarousel(five, { id: 'five' }),
       withCarousel([page(), page({ headline: 'x'.repeat(budget + 1) }), page()], { id: 'long' }),
@@ -994,7 +1009,7 @@ test('direction brand: a carousel is held to its channels\' image limits, its pa
     await assert.rejects(ai.draftBatch(req({ count: 4 })), (e) => {
       const by = Object.fromEntries(e.notes.rejected.map((r) => [r.id, r.reasons.join(' ')]));
       return /the carousel has 5 pages; X takes 4 images in one post, so a carousel for these channels has at most 4/.test(by.five)
-        && new RegExp(`carousel page 2: headline is ${budget + 1} characters`).test(by.long)
+        && new RegExp(`page 2: headline is ${budget + 1} characters; the Thin look draws it with up to ${budget}`).test(by.long)
         && /carousel page 2 uses template "closing", which is not allowed/.test(by.old)
         && /page 2 headline\) has a number not found in its sources: 77/.test(by.num);
     });
@@ -1004,7 +1019,7 @@ test('direction brand: a carousel is held to its channels\' image limits, its pa
 const tipSeries = (over = {}) => ({ slug: 'tip-of-the-week', name: 'Tip of the week', kind: 'statement', variants: [], mark: 'Tip #{n}', markField: 'label', cadence: 'weekly', weekday: 1, nextNumber: 12, ...over });
 
 test('named series: the plan goes to the model, the app sets the slot\'s date, the mark and the number', async () => {
-  await withDirection('editorial', async (root) => {
+  await withDirection('thin', async (root) => {
     const posts = [
       dirPost({ id: 'c', date: '2026-12-09', series: 'no-such-series' }),
       dirPost({ id: 'a', date: '2026-12-03', series: 'tip-of-the-week' }, { label: 'Tips' }),
@@ -1027,16 +1042,16 @@ test('named series: the plan goes to the model, the app sets the slot\'s date, t
 });
 
 test('named series: numbers follow the date order with no gap, a wrong kind is refused, and a series the look cannot draw is left out', async () => {
-  await withDirection('editorial', async (root) => {
+  await withDirection('thin', async (root) => {
     const posts = [dirPost({ id: 'late', date: '2026-12-15', series: 'tip-of-the-week' }), dirPost({ id: 'early', date: '2026-12-01', series: 'tip-of-the-week' })];
     const { ai } = draftIn(root, { posts }, { posts: [] });
     const { batch, notes } = await ai.draftBatch(req({ count: 3, recurring: [tipSeries(), tipSeries({ slug: 'figures', name: 'Figures', kind: 'figure', mark: undefined })] }));
     assert.deepEqual(batch.posts.map((p) => [p.id, p.series.number, p.design.label]), [['early', 12, 'Tip #12'], ['late', 13, 'Tip #13']]);
     const msgs = notes.messages.join('\n');
-    assert.match(msgs, /series figures was not planned: series figures: the editorial look draws no figure post/);
+    assert.match(msgs, /series figures was not planned: series figures: the Thin look draws no figure post/);
     assert.match(msgs, /1 series post\(s\) were not drafted: Tip of the week on 2026-12-08/);
   });
-  await withDirection('editorial', async (root) => {
+  await withDirection('thin', async (root) => {
     const carousel = { ...dirPost({ id: 'x', series: 'tip-of-the-week' }), design: { template: 'carousel', pages: [page(), page()] } };
     const { ai } = draftIn(root, { posts: [carousel] }, { posts: [] });
     await assert.rejects(ai.draftBatch(req({ recurring: [tipSeries()] })), (e) => /a "Tip of the week" post is a single statement post \(template "post"\), not a carousel/.test(allReasons(e)));
@@ -1096,7 +1111,7 @@ test('rewrite: a revision that leaves a bare figure is sent back with the stand-
 });
 
 test('rewrite for a direction brand: keeps the post design within the budgets, and an old template is refused', async () => {
-  await withDirection('editorial', async (root) => {
+  await withDirection('thin', async (root) => {
     const original = { id: '01-notes', date: '2026-12-02', title: 'Notes', caption: 'Old caption.', design: { template: 'post', kind: 'statement', headline: 'Old *line*' }, sources: ['fact-1'] };
     const mk = (design) => dirPost({ id: 'x' }, design);
     const f = fakeFetch(anthropicOk(mk({ headline: 'Short, *clear*' })));
@@ -1106,10 +1121,10 @@ test('rewrite for a direction brand: keeps the post design within the budgets, a
     assert.equal(out.design.kind, 'statement');
     assert.equal(out.notes.promptVersion, 'rewrite-8');
     assert.equal(f.calls[0].body.system, loadPrompt('rewrite').text);
-    assert.equal(askedOf(f).design.direction, 'editorial');
+    assert.equal(askedOf(f).design.direction, 'thin');
     const old = anthropicOk(good({ caption: 'Agents record each deposit on their phone.\n\n#AcmeSavings', design: { template: 'closing', headline: 'Old' }, sources: ['fact-1'] }));
     const ai2 = createAI({ providers: [anthropic], fetch: fakeFetch(old), now: NOW, prices: PRICES, root });
-    await assert.rejects(ai2.rewrite({ post: original, instruction: 'x', vault: VAULT }), (e) => e.code === 'invalid_output' && /template "closing" is not allowed: every post is drawn by the "editorial" look/.test(e.message));
+    await assert.rejects(ai2.rewrite({ post: original, instruction: 'x', vault: VAULT }), (e) => e.code === 'invalid_output' && /template "closing" is not allowed: every post is drawn by the "thin" look/.test(e.message));
   });
 });
 

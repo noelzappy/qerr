@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { ENGINE_DIR, ROOT } from './lib/core.mjs';
-import { loadBrand, loadSeries, validateBrand } from './lib/design/brand.mjs';
+import { loadBrand, validateBrand } from './lib/design/brand.mjs';
 import { validateBatchDesigns } from './lib/design/batch.mjs';
 import { postProblems, POST_KINDS } from './lib/design/post-spec.mjs';
 import { lookBrief, shippedLooks } from './lib/design/directions/index.mjs';
@@ -46,7 +46,7 @@ test('the Tallyho example batch covers every post kind and fits the loud look', 
   const brand = loadBrand({ file }), brief = lookBrief(shippedLooks().loud);
   // Tallyho turns emoji on (brand.json emoji), and its letter post carries two
   assert.equal(brand.emoji, true);
-  assert.deepEqual(validateBatchDesigns(batch.posts, { series: loadSeries({ file }), emoji: brand.emoji }), []);
+  assert.deepEqual(validateBatchDesigns(batch.posts, { emoji: brand.emoji }), []);
   assert.ok(batch.posts.some((p) => /\p{Extended_Pictographic}/u.test(JSON.stringify(p.design))), 'a post shows emoji');
   assert.ok(batch.posts.length >= 8);
   assert.deepEqual([...new Set(batch.posts.map((p) => p.design.kind))].sort(), [...POST_KINDS].sort());

@@ -98,8 +98,8 @@ describe('what the brand step saves', () => {
     name: 'Acme Savings', website: 'acmesavings.example', tagline: 'Save together', descriptor: 'A fictional brand', timezone: 'Europe/London', language: 'British English',
     money: { local: 'Euros only', foreign: '\\$' }, colours: { primary: '#2F6B5A', accent: '#FFB300', dark: '#14213D', light: '#F5F7FB' },
     roles: { grounds: { soft: '#EEEEEE' }, text: {}, accents: {}, surfaces: {}, slabs: {} }, headlineWeight: 600, corners: 'soft', contrastDisplay: null,
-    style: { direction: null } as unknown as BrandSettings['style'],
-    series: [{ key: 'myth-vs-fact', name: 'Myths vs facts', ground: 'dark', accent: 'colour' }], spellings: [{ wrong: 'acme', right: 'Acme' }],
+    style: {} as unknown as BrandSettings['style'],
+    spellings: [{ wrong: 'acme', right: 'Acme' }],
     voice: 'Warm and plain', visualDirection: 'Green fields', logo: { wordmarkFrom: 0, markGap: 0 },
   } as BrandSettings;
   const typed = { ...emptyDraft('Europe/Dublin', 'British English'), name: ' Fernhill Bakery ', website: 'https://fernhill.example/', tagline: 'Bread every morning' };
@@ -107,7 +107,6 @@ describe('what the brand step saves', () => {
   it('on the first save keeps none of the example brand\'s words', () => {
     const s = brandSettingsFor(example, typed, true);
     expect(s).toMatchObject({ name: 'Fernhill Bakery', website: 'fernhill.example', tagline: 'Bread every morning', descriptor: '', voice: '', visualDirection: '', timezone: 'Europe/Dublin', money: null, spellings: [] });
-    expect(s.series).toEqual([{ key: 'posts', name: 'Posts', ground: 'light', accent: 'muted' }]);
     expect(s.roles.grounds).toEqual({});
     // the neutral start: colours, type and shapes stay until the logo and look steps change them
     expect(s.colours).toEqual(example.colours);
@@ -115,7 +114,7 @@ describe('what the brand step saves', () => {
   });
   it('on a later visit changes only the fields of the step', () => {
     const s = brandSettingsFor(example, { ...typed, voice: 'Friendly' }, false);
-    expect(s).toMatchObject({ name: 'Fernhill Bakery', voice: 'Friendly', money: example.money, spellings: example.spellings, series: example.series, visualDirection: 'Green fields' });
+    expect(s).toMatchObject({ name: 'Fernhill Bakery', voice: 'Friendly', money: example.money, spellings: example.spellings, visualDirection: 'Green fields' });
   });
   it('fills the country in from the time zone, follows a new zone until the person picks one, and saves it', () => {
     expect(typed.country).toBe('IE');

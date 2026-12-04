@@ -184,7 +184,7 @@ export function brandRoutes(deps: Deps): Hono<AppEnv> {
     if (existing?.logoFullWidth && settings.logo.wordmarkFrom >= existing.logoFullWidth) throw badRequest('The brand is not valid', ['The wordmark must start inside the logo']);
     const json = settings as unknown as Prisma.InputJsonValue;
     await deps.prisma.brandProfile.upsert({ where: { id: 'brand' }, create: { settings: json, updatedById: actor.id }, update: { settings: json, updatedById: actor.id } });
-    await audit(deps, actor, 'brand.update', 'brand', 'brand', { name: settings.name, series: settings.series.length, firstSave: !existing });
+    await audit(deps, actor, 'brand.update', 'brand', 'brand', { name: settings.name, firstSave: !existing });
     return c.json(await view());
   });
 
@@ -447,7 +447,7 @@ export function brandRoutes(deps: Deps): Hono<AppEnv> {
     };
     await deps.prisma.brandProfile.upsert({ where: { id: 'brand' }, create: data, update: data });
     for (const old of [before?.logoFullKey, before?.logoMarkKey, ...fontFileKeys(before ? bodyFont(before) : null)]) if (old) await deps.storage.deleteObject(old).catch(() => undefined);
-    await audit(deps, actor, 'brand.import', 'brand', 'brand', { name: settings.name, series: settings.series.length, map: map !== null, font: !!fontKey, advancedKeys: Object.keys(split.advanced).length });
+    await audit(deps, actor, 'brand.import', 'brand', 'brand', { name: settings.name, map: map !== null, font: !!fontKey, advancedKeys: Object.keys(split.advanced).length });
     return c.json({ ...(await view()), notes });
   });
 

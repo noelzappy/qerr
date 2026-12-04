@@ -10,15 +10,10 @@ export const LOGO_PLACES = ['auto', 'top-left', 'top-right', 'bottom-left', 'bot
 export const DISPLAY_FONTS = ['body', 'label', 'own'] as const;
 export const LABEL_FONTS = ['mono', 'body', 'own'] as const;
 
-// The engine's code directions a brand file may name (null: none; the brand's look in Settings, Looks draws every post).
-export const DIRECTIONS = ['editorial', 'swiss', 'retail'] as const;
-export type Direction = (typeof DIRECTIONS)[number];
-
 // What a look reads from the brand's style besides colours (the server stores nothing else): each role's font and weight, the
-// photo treatment, the logo's place and the look the brand draws with.
+// photo treatment and the logo's place. (The look the brand draws with is chosen in Settings, Looks.)
 export interface TypeRole { weight: number | null }
 export interface StyleSettings {
-  direction: Direction | null;
   type: {
     display: TypeRole & { font: (typeof DISPLAY_FONTS)[number] };
     body: TypeRole;
@@ -68,7 +63,6 @@ export interface BrandSettings {
   // The contrast large headlines need (3 to 7); null: the standard 4.5.
   contrastDisplay: number | null;
   style: StyleSettings;
-  series: Array<{ key: string; name: string; ground: string; accent: string }>;
   spellings: Array<{ wrong: string; right: string }>;
   voice: string;
   visualDirection: string;
@@ -144,7 +138,7 @@ export interface DesignReference {
 export const GROUND_LABEL: Record<string, string> = { light: 'Light', soft: 'Soft', cool: 'Cool', warm: 'Warm', dark: 'Dark', deep: 'Deep' };
 export const ACCENT_LABEL: Record<string, string> = { muted: 'Second half in grey', colour: 'Second half in the accent colour', weight: 'Second half in a lighter weight', none: 'No second-half device' };
 export const LABELS: Record<string, string> = {
-  'as-typed': 'As typed', upper: 'Capitals', series: 'As each post type says', ...ACCENT_LABEL,
+  'as-typed': 'As typed', upper: 'Capitals', ...ACCENT_LABEL,
   shadow: 'Soft shadow', outline: 'Outlined', flat: 'Flat',
   auto: 'Dots on dark pages, lines on dark posters', dots: 'Dots', grid: 'Grid', lines: 'Fine lines', artwork: 'Our artwork', dark: 'Dark pages only', all: 'Every page',
   cover: 'Fill the page', corner: 'Top right corner',

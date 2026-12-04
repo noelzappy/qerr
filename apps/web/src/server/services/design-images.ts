@@ -91,14 +91,6 @@ async function screenProblems(deps: Pick<Deps, 'prisma' | 'storage'>, design: un
       else if (kind === 'desktop') out.push(`${where}: "${item.title}" is a desktop screenshot, but this design draws a ${device} round a ${device} screenshot. Pick a ${device} screenshot (with or without the ${device} drawn round it)`);
       continue;
     }
-    if (item.kind !== 'screen') continue;
-    const need = engine.screenDeviceOf(node);
-    if (!need) continue;
-    const kind = await screenFraming(deps, item);
-    if (!kind || kind === need) continue;
-    out.push(need === 'phone'
-      ? `${where}: "${item.title}" is ${kind === 'phone-bare' ? 'a phone screenshot without the phone drawn round it' : 'a desktop screenshot'}, but this layout shows a phone and needs a phone screen (a capture with the phone already drawn around it). Pick a phone screen, or a layout made for a desktop screenshot`
-      : kind === 'phone-bare' ? '' : `${where}: "${item.title}" is a phone screen, but this layout shows a desktop screenshot. Pick a desktop screenshot, or a layout that shows a phone`);
   }
   return out.filter(Boolean);
 }

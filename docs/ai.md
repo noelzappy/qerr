@@ -101,7 +101,7 @@ web app checks the proposal again with the settings' own schema before it stores
 references ("Apply this look": the brand as it is and with the proposal, sketched side by side with what changes and the
 colour checks) or applies it (`POST /api/settings/brand/references/:id/apply`, admins only, the engine's `validateBrand`
 like any save). Applying sets the proposed colours as roles and replaces the headline weight, the label font and the photo treatment it
-proposes; nothing else changes. Its case, letter spacing, `accent`, `surface` and `decoration` only the classic layouts drew, so they
+proposes; nothing else changes. Its case, letter spacing, `accent`, `surface` and `decoration` only the classic templates drew (they are gone), so they
 are shown in the analysis but never applied (a look sets them).
 
 The prompt tells the model to describe the style and not the content: no copied words, claims, logos or names. Text inside

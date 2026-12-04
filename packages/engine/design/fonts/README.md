@@ -118,7 +118,7 @@ unicode-range declared for it leaves out € (U+20AC), which every library font 
 ## Noto Sans Symbols (arrows only)
 
 The arrows (U+2190 to U+2199: ← ↑ → ↓ ↔ ↕ ↖ ↗ ↘ ↙), which Inter, Hanken Grotesk and IBM Plex Mono lack (Plex's range names them, its file has
-only ↑ and ↓); classic templates write → in their footers. Listed in `symbols.json` with the currency signs and embedded the same way, under
+only ↑ and ↓); a post's words may carry them. Listed in `symbols.json` with the currency signs and embedded the same way, under
 `VF Symbols`, only on a page whose words hold an arrow.
 
 - Source: https://fonts.googleapis.com/css2?family=Noto+Sans+Symbols:wght@100..900&text=... (the text: U+2190 to U+2199)

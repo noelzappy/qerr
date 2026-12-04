@@ -1,5 +1,5 @@
 // The headline's markup and the editor's model of it, both ways. The stored value stays the markup string the engine reads
-// (packages/engine/lib/design/post-spec.mjs INLINE, design/templates/common.mjs fmtE): *words* in the second colour, [[words]] in a pill,
+// (packages/engine/lib/design/post-spec.mjs INLINE, lib/design/html.mjs fmtE): *words* in the second colour, [[words]] in a pill,
 // {{name}} an icon, and a line break as a new line (or the two characters \n). The editor works on runs of words instead, so a person
 // selects words and presses Colour, Pill or Plain and never types a mark. Pure: tested without a browser (web-headline-markup.spec.ts).
 //

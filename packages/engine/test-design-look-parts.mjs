@@ -33,7 +33,7 @@ const HOSTILE = [
   'url(http://evil.example/x.png)', '`${window.__pwn=6}`', '&lt;b&gt;', '}}{{', ']]', '[[', '{{../../etc/passwd}}', '[[<b>x</b>]]', '{{star" onload="x}}',
 ];
 const post = (extra) => ({ template: 'post', kind: 'event', headline: 'Meet the *roasters*', meta: '12 Dec · 6pm · The roastery', ...extra });
-const problems = (extra) => postProblems(post(extra), 'design', { direction: 'swiss' });
+const problems = (extra) => postProblems(post(extra), 'design');
 
 // ======================================================================= 1. the post fields
 test('icons: a fixed, shipped table of plain path data', () => {
@@ -110,7 +110,7 @@ test('gallery: two to five pictures, image files only, each once, a caption of o
     assert.ok(ps.some((p) => why.test(p)), `${JSON.stringify(g).slice(0, 80)}: ${ps.join(' | ')}`);
     for (const p of ps) assert.ok(!p.includes('javascript:'), 'a hostile path is not echoed');
   }
-  assert.deepEqual(validateDesign(post({ gallery: [pic(1), pic(2)], info: [{ key: 'Where', value: 'Here' }], cta: 'Go' }), 'design', { direction: 'swiss' }), []);
+  assert.deepEqual(validateDesign(post({ gallery: [pic(1), pic(2)], info: [{ key: 'Where', value: 'Here' }], cta: 'Go' }), 'design'), []);
 });
 
 // ======================================================================= 2. the look schema

@@ -201,23 +201,6 @@
   "style": {
     "direction": "guide"
   },
-  "series": {
-    "seven-days-out": {
-      "name": "Seven days out",
-      "ground": "light",
-      "accent": "colour"
-    },
-    "listings": {
-      "name": "Listings",
-      "ground": "light",
-      "accent": "muted"
-    },
-    "jobs": {
-      "name": "Jobs",
-      "ground": "dark",
-      "accent": "colour"
-    }
-  },
   "spelling": [
     {
       "wrong": "Out[ -]about",

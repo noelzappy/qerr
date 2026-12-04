@@ -203,38 +203,6 @@
   "style": {
     "direction": "retail"
   },
-  "series": {
-    "money-basics": {
-      "name": "Money basics",
-      "ground": "light",
-      "accent": "muted"
-    },
-    "myth-vs-fact": {
-      "name": "Myths vs facts",
-      "ground": "dark",
-      "accent": "colour"
-    },
-    "the-numbers": {
-      "name": "The numbers",
-      "ground": "light",
-      "accent": "muted"
-    },
-    "member-voices": {
-      "name": "Member voices",
-      "ground": "warm",
-      "accent": "muted"
-    },
-    "news": {
-      "name": "News",
-      "ground": "soft",
-      "accent": "muted"
-    },
-    "meetups": {
-      "name": "Meetups",
-      "ground": "cool",
-      "accent": "muted"
-    }
-  },
   "spelling": [
     {
       "wrong": "Penny[ -]hive",

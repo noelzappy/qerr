@@ -164,8 +164,8 @@ test('a character no bundled font has fails the render, naming the character and
   assert.equal(fs.existsSync(path.join(tmp, 'baht.png')), false, 'nothing is saved');
 });
 
-test('a classic template with a ₵ price and an arrow draws them with the fallback', { skip }, async () => {
+test('the demo brand with no looks (shipped Clean) draws a ₵ price and an arrow with the fallback', { skip }, async () => {
   const brand = loadBrand({ file: path.join(ROOT, 'brands', 'demo', 'brand.json') });
-  const spec = normaliseDesign({ template: 'text', name: 'cedi', headline: 'Save GH₵ 5 a week →' });
-  await renderImage(browser, brand, { spec, sizeName: 'feed', outFile: path.join(tmp, 'classic.png') }, { tmpDir: tmp });
+  const spec = normaliseDesign({ template: 'post', name: 'cedi', kind: 'statement', headline: 'Save GH₵ 5 a week →' });
+  await renderImage(browser, brand, { spec, sizeName: 'feed', outFile: path.join(tmp, 'clean-cedi.png') }, { tmpDir: tmp });
 });

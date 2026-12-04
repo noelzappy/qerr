@@ -7,67 +7,73 @@ import path from 'node:path';
 import { validateBatch } from './lib/batch.mjs';
 import { loadBrand } from './lib/design/brand.mjs';
 import { stemOf } from './lib/design/batch.mjs';
-import { autoLines, arcPoints, contrastRatio, ratioBelow, explainProblems, findLayoutProblems, imageSize, luminance, upscaleFactor, upscaleWarning, worstContrast } from './lib/design/checks.mjs';
+import { contrastRatio, ratioBelow, explainPostFit, findLayoutProblems, imageSize, luminance, upscaleFactor, upscaleWarning, worstContrast } from './lib/design/checks.mjs';
 import { Browser, findChrome } from './lib/design/chrome.mjs';
 import http from 'node:http';
 import { buildPage } from './lib/design/page.mjs';
-import { TEMPLATE_FNS } from './lib/design/builtin-layouts.mjs';
+import { renderPost } from './lib/design/directions/index.mjs';
 import { detectConverter } from './lib/design/convert.mjs';
 import { foreignMoneyIn, foreignMoneyWarning, lintText } from './lib/design/lint.mjs';
 import { SIZES } from './lib/design/sizes.mjs';
 import { pngBytes } from './testlib/png.mjs';
 import { renderSpec } from './testlib/render.mjs';
-import { focalToCss, normaliseDesign, outputFiles, parseStat, pdfFile, validateDesign } from './lib/design/spec.mjs';
+import { TEMPLATES, focalToCss, normaliseDesign, outputFiles, pdfFile, validateDesign } from './lib/design/spec.mjs';
 
 const brand = loadBrand();
-const photo = (extra = {}) => ({ template: 'photo', image: 'a.jpg', headline: 'Every euro, *on record.*', ...extra });
+const post = (extra = {}) => ({ template: 'post', kind: 'photo', image: 'a.jpg', headline: 'Every euro, *on record.*', ...extra });
+const statement = (extra = {}) => ({ template: 'post', kind: 'statement', headline: 'Hi', ...extra });
+
+test('the classic templates are gone: only a post (or a carousel of posts) is a design', async () => {
+  assert.deepEqual(TEMPLATES, ['post']);
+  const problems = validateDesign({ template: 'number', value: '1' });
+  assert.equal(problems.length, 1, problems.join('; '));
+  assert.match(problems[0], /template must be post/);
+  for (const template of ['photo', 'text', 'stats', 'screen', 'cover', 'object', 'closing', 'pagecover', 'poster', undefined]) {
+    assert.ok(validateDesign({ template, headline: 'x' }).some((p) => /template must be post/.test(p)), String(template));
+  }
+  // a carousel's pages are posts too
+  assert.ok(validateDesign({ template: 'carousel', pages: [statement(), { template: 'closing' }] }).some((p) => /post/.test(p)));
+  // the classic modules are gone: no layout or built-in layout module, no template folder, no code direction
+  const here = path.dirname(new URL(import.meta.url).pathname);
+  assert.deepEqual(fs.readdirSync(path.join(here, 'lib', 'design')).filter((f) => /^(layout|builtin)/.test(f)), []);
+  assert.equal(fs.existsSync(path.join(here, 'design', 'templates')), false);
+  assert.deepEqual(fs.readdirSync(path.join(here, 'lib', 'design', 'directions'), { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name).sort(), ['primitives']);
+});
 
 test('a brand\'s own layouts are gone: { template: "layout" } is refused, naming template', () => {
   const problems = validateDesign({ template: 'layout', layout: 'x' });
   assert.ok(problems.length > 0 && problems.every((p) => /template/.test(p)), problems.join('; '));
   // a carousel page of that kind too
-  const carousel = validateDesign({ template: 'carousel', pages: [{ template: 'layout', layout: 'x' }, { template: 'closing' }] });
-  assert.ok(carousel.some((p) => /page 1: template must be one of/.test(p)), carousel.join('; '));
+  const carousel = validateDesign({ template: 'carousel', pages: [{ template: 'layout', layout: 'x' }, statement()] });
+  assert.ok(carousel.length > 0, carousel.join('; '));
 });
 
-test('spec validation: every template, with the problems named', () => {
-  assert.deepEqual(validateDesign(photo()), []);
-  assert.deepEqual(validateDesign({ template: 'text', headline: 'Hi' }), []);
-  assert.deepEqual(validateDesign({ template: 'stats', big: '14.8M+', stats: ['3,900+|members', ['400+', 'organisations']] }), []);
-  assert.deepEqual(validateDesign({ template: 'screen', image: 's.png', headline: 'x' }), []);
-  assert.match(validateDesign({ template: 'poster' })[0], /template must be one of/);
-  const bad = validateDesign({ template: 'photo', headline: '', image: 'a.txt', sizes: ['huge'], focal: 'sideways', textAt: 'middle', scrim: 'green', scrimPeak: 0.9, lines: 5 }, 'post x');
-  for (const frag of ['headline', 'image "a.txt"', 'sizes must be from', 'focal must look like', 'textAt must be', 'scrim must be', 'scrimPeak', 'lines must be']) assert.ok(bad.some((e) => e.includes(frag)), frag);
-  assert.ok(validateDesign({ template: 'stats', big: '1', stats: ['no label here'] })[0].includes('number|label'));
-  assert.ok(validateDesign({ template: 'stats', big: '1', stats: ['a|b', 'a|b', 'a|b', 'a|b'] })[0].includes('most is 3'));
-  assert.ok(validateDesign({ template: 'screen', headline: 'x' }).some((e) => e.includes('image is required')));
-  assert.ok(validateDesign({ template: 'carousel', pages: [{ template: 'text', headline: 'a' }] })[0].includes('2 to 10'));
-  assert.ok(validateDesign({ template: 'carousel', pages: [{ template: 'text', headline: 'a' }, { template: 'cover', headline: 'b' }] }).some((e) => e.includes('page 2') && e.includes('image is required')));
-  assert.ok(validateDesign({ template: 'text', headline: 'x'.repeat(300) })[0].includes('300 characters'));
-  assert.ok(validateDesign(photo({ networkSizes: { linkedin: 'wide' } })).some((e) => e.includes('not in sizes')));
-  assert.deepEqual(validateDesign(photo({ sizes: ['feed', 'wide'], networkSizes: { linkedin: 'wide' } })), []);
+test('spec validation: a post and a carousel of posts, with the problems named', () => {
+  assert.deepEqual(validateDesign(post()), []);
+  assert.deepEqual(validateDesign(statement()), []);
+  const bad = validateDesign(post({ headline: '', image: 'a.txt', sizes: ['huge'], focal: 'sideways' }), 'post x');
+  for (const frag of ['headline', 'image "a.txt"', 'focal must look like']) assert.ok(bad.some((e) => e.includes(frag)), `${frag}: ${bad.join(' | ')}`);
+  assert.ok(validateDesign(post({ image: undefined })).some((e) => e.includes('a photo post needs image')));
+  assert.ok(validateDesign({ template: 'carousel', pages: [statement()] })[0].includes('2 to 10'));
+  assert.ok(validateDesign({ template: 'carousel', pages: [statement(), post({ image: undefined })] }).some((e) => e.includes('page 2') && e.includes('needs image')));
+  assert.ok(validateDesign(statement({ headline: 'x'.repeat(300) }))[0].includes('300 characters'));
+  assert.ok(validateDesign(post({ sizes: ['square'] })).some((e) => e.includes('feed format')));
 });
 
-test('parseStat, focal points and normalising', () => {
-  assert.deepEqual(parseStat('€ 14.8M+|processed'), ['€ 14.8M+', 'processed']);
-  assert.deepEqual(parseStat(['3,900+', 'members']), ['3,900+', 'members']);
-  assert.equal(parseStat('nolabel'), null);
-  assert.equal(parseStat('|label'), null);
+test('focal points and normalising', () => {
   assert.equal(focalToCss('60% 40%'), '60% 40%');
   assert.equal(focalToCss('center'), '50% 50%');
   assert.equal(focalToCss('left top'), '0% 0%');
   assert.equal(focalToCss({ x: 0.6, y: 0.4 }), '60% 40%');
   assert.equal(focalToCss('nowhere'), null);
   assert.equal(focalToCss(undefined), '50% 50%');
-  const n = normaliseDesign({ template: 'screen', image: 's.png', headline: 'x' });
-  assert.deepEqual(n.sizes, ['feed']);
+  assert.deepEqual(normaliseDesign(statement()).sizes, ['feed']);
 });
 
-test('file naming: one image per size, per slide, and the stem rules', () => {
-  const s = (o) => normaliseDesign({ template: 'photo', image: 'a.jpg', headline: 'x', ...o });
+test('file naming: one image per post, per page of a carousel, and the stem rules', () => {
+  const s = (o) => normaliseDesign(post(o));
   assert.deepEqual(outputFiles(s({}), { stem: '01-x' }).map((f) => f.file), ['01-x-feed.jpg']);
-  assert.deepEqual(outputFiles(s({ sizes: ['feed', 'wide', 'story'] }), { stem: 'p' }).map((f) => f.file), ['p-feed.jpg', 'p-wide.jpg', 'p-story.jpg']);
-  const c = normaliseDesign({ template: 'carousel', pages: [{ template: 'text', headline: 'a' }, { template: 'closing' }] });
+  const c = normaliseDesign({ template: 'carousel', pages: [statement({ headline: 'a' }), statement({ headline: 'b' })] });
   assert.deepEqual(outputFiles(c, { stem: '04-pass' }).map((f) => f.file), ['04-pass-1.jpg', '04-pass-2.jpg']);
   assert.equal(pdfFile('04-pass'), '04-pass.pdf');
   assert.deepEqual(outputFiles(s({}), { stem: 'p', ext: '.png' }).map((f) => f.file), ['p-feed.png']);
@@ -77,10 +83,10 @@ test('file naming: one image per size, per slide, and the stem rules', () => {
 
 const rawBatch = (posts) => ({ name: 't', timezone: 'UTC', defaultTime: '09:00', mediaRoot: 'media/t', posts: posts.map((p, i) => ({ id: `0${i + 1}-p`, date: '2026-12-01', caption: 'Hello', ...p })) });
 
-test('batch validation reports design block errors, and pagecover is refused in a batch', () => {
-  const r = validateBatch(rawBatch([{ design: { template: 'photo', headline: 'x' } }, { design: { template: 'pagecover', kind: 'x' } }]));
-  assert.ok(r.errors.some((e) => e.includes('01-p: design') && e.includes('image is required')));
-  assert.ok(r.errors.some((e) => e.includes('page-cover')));
+test('batch validation reports design block errors, and a classic template is refused in a batch', () => {
+  const r = validateBatch(rawBatch([{ design: post({ image: undefined }) }, { design: { template: 'pagecover', kind: 'x' } }]));
+  assert.ok(r.errors.some((e) => e.includes('01-p: design') && e.includes('needs image')), r.errors.join(' | '));
+  assert.ok(r.errors.some((e) => e.includes('02-p: design') && e.includes('template must be post')), r.errors.join(' | '));
 });
 
 test('upscale warning maths', () => {
@@ -155,27 +161,6 @@ test('contrast maths: WCAG ratios and worst-case against the pixels behind the t
   assert.equal(worstContrast(white, []), Infinity);
 });
 
-test('thin lines: automatic placement keeps clear of the text and the footer, and is deterministic', () => {
-  const S = SIZES.feed;
-  const text = [{ x0: 72, y0: 84, x1: 700, y1: 330 }, { x0: 72, y0: 340, x1: 800, y1: 440 }];
-  const footer = { x0: 72, y0: S.h - 64 - 58, x1: S.w - 72, y1: S.h - 64 };
-  const args = { W: S.w, H: S.h, avoid: [...text, footer], zone: { y0: 470, y1: footer.y0 - 20 }, seed: 'a|feed' };
-  const a = autoLines(args), b = autoLines(args);
-  assert.deepEqual(a, b);
-  assert.ok(a.shapes.length >= 2 && a.shapes[0].t === 'arc');
-  assert.equal(a.shapes[1].c, 'gold');
-  for (const sh of a.shapes.filter((x) => x.t === 'arc')) {
-    for (const [x, y] of arcPoints(sh, S.w, S.h)) {
-      if (x < 0 || x > S.w || y < 0 || y > S.h) continue;
-      for (const r of [...text, footer]) assert.ok(!(x > r.x0 && x < r.x1 && y > r.y0 && y < r.y1), `arc point ${x},${y} is inside text`);
-    }
-  }
-  // a text block that fills the picture leaves no room: nothing is drawn, with a note
-  const full = autoLines({ ...args, avoid: [{ x0: -50, y0: -50, x1: S.w + 50, y1: S.h + 50 }] });
-  assert.deepEqual(full.shapes, []);
-  assert.match(full.note, /no free space/);
-});
-
 test('layout problems: overflow, collisions and a clear message that says to shorten the text', () => {
   const S = SIZES.feed;
   const role = (r, rects, extra = {}) => ({ role: r, rects, color: 'rgb(255,255,255)', overX: 0, text: `${r} text`, ...extra });
@@ -186,11 +171,10 @@ test('layout problems: overflow, collisions and a clear message that says to sho
   const p = findLayoutProblems(tall, S);
   assert.equal(p[0].kind, 'outside');
   assert.equal(p[0].edge, 'bottom');
-  const msg = explainProblems(p, 'feed', { headline: 90 });
-  assert.match(msg, /does not fit the feed format/);
-  assert.match(msg, /past the bottom of the text area/);
-  assert.match(msg, /Shorten the text/);
-  assert.match(msg, /90 characters/);
+  const msg = explainPostFit(p, { chars: 90, fraction: 0.5 });
+  assert.match(msg, /does not fit the post at the smallest size allowed/);
+  assert.match(msg, /the headline \("headline text"\)/);
+  assert.match(msg, /Shorten the headline to about \d+ characters \(it is 90\)/);
   const clash = { ...base, roles: [role('headline', [{ x0: 72, y0: 90, x1: 900, y1: 300 }]), role('sub', [{ x0: 72, y0: 200, x1: 800, y1: 280 }])] };
   assert.equal(findLayoutProblems(clash, S)[0].kind, 'overlap');
   const wide = { ...base, roles: [role('stat', [{ x0: 72, y0: 90, x1: 900, y1: 200 }], { overX: 120 })] };
@@ -217,12 +201,8 @@ const NO_CHROME_SKIP = 'Google Chrome not found (set CHROME_PATH); skipping the 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ss-design-test-'));
 test.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
 
-// A pale, bright synthetic "photo": white text on it fails contrast until the scrim is raised.
-const synthetic = path.join(tmp, 'pale-field.png');
-fs.writeFileSync(synthetic, pngBytes(1600, 1200, (x, y) => { const v = 225 + Math.round(30 * (x / 1600)); return [v, v - 6 + (y % 7), v - 12]; }));
-
-test('end to end: a text page renders at the exact size', { skip: chrome ? false : NO_CHROME_SKIP }, async () => {
-  const r = await renderSpec({ template: 'text', headline: 'Every euro,\n*on record.*', sub: 'One place to run savings, passbooks, goals, loans and welfare funds.' }, path.join(tmp, 'text.jpg'));
+test('end to end: a post renders at the exact size', { skip: chrome ? false : NO_CHROME_SKIP }, async () => {
+  const r = await renderSpec(statement({ variant: 0, headline: 'Every euro,\n*on record.*', sub: 'One place to run savings, passbooks, goals, loans and welfare funds.' }), path.join(tmp, 'text.jpg'));
   assert.equal(r.code, 0, r.text);
   assert.equal(r.files.length, 1);
   assert.deepEqual(imageSize(fs.readFileSync(r.out)), { w: 1080, h: 1350 });
@@ -230,23 +210,10 @@ test('end to end: a text page renders at the exact size', { skip: chrome ? false
   assert.ok(fs.statSync(r.out).size > 20000);
 });
 
-test('end to end: a photo post raises the scrim for contrast, draws the lines, and writes every size', { skip: chrome ? false : NO_CHROME_SKIP }, async () => {
-  const r = await renderSpec({ template: 'photo', image: synthetic, headline: 'Every euro,\n*on record.*', sub: 'Savings, passbooks, goals, loans and welfare funds in one place.', sizes: ['feed', 'wide'] }, path.join(tmp, 'photo.jpg'));
-  const { text } = r;
-  assert.equal(r.code, 0, text);
-  assert.deepEqual(imageSize(fs.readFileSync(path.join(tmp, 'photo-feed.jpg'))), { w: 1080, h: 1350 });
-  assert.deepEqual(imageSize(fs.readFileSync(path.join(tmp, 'photo-wide.jpg'))), { w: 1200, h: 675 });
-  assert.match(text, /scrim raised to 0\.\d+/); // white text on a pale picture needed more than the starting scrim
-  // the same picture with the scrim switched off and no lines: the tool says so instead of hiding it
-  const off = await renderSpec({ template: 'photo', image: synthetic, headline: 'Every euro, on record.', scrim: 'none', lines: false }, path.join(tmp, 'off.jpg'));
-  assert.equal(off.code, 0, off.text);
-  assert.match(off.text, /low contrast: the headline text is/);
-});
-
 test('end to end: text that cannot fit fails with a message that says to shorten it; nothing is written', { skip: chrome ? false : NO_CHROME_SKIP }, async () => {
-  const r = await renderSpec({ template: 'stats', big: 'WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW', line: 'Every deposit and payout, written down the moment it happens.' }, path.join(tmp, 'long.jpg'));
-  assert.equal(r.code, 1);
-  assert.match(r.text, /does not fit the feed format.*Shorten the text/s);
+  const r = await renderSpec(statement({ variant: 0, headline: 'Supercalifragilisticexpialidocious', sub: 'Every deposit and payout, written down the moment it happens.' }), path.join(tmp, 'long.jpg'));
+  assert.equal(r.code, 1, r.text);
+  assert.match(r.text, /Shorten the/);
   assert.equal(fs.existsSync(r.out), false);
 });
 
@@ -255,7 +222,7 @@ const HOSTILE_HEADLINE = '</div><script>window.__pwn=1</script><img src=x onerro
 const PIXEL_URI = `data:image/png;base64,${pngBytes(2, 2, () => [200, 30, 30]).toString('base64')}`;
 const loadPage = async (browser, spec, tweak = (h) => h) => {
   const S = SIZES.feed;
-  const t = TEMPLATE_FNS[spec.template](spec, { size: S, brand, image: () => PIXEL_URI });
+  const t = renderPost(spec, { size: S, brand, image: () => PIXEL_URI, imageSize: () => ({ w: 2, h: 2 }) });
   const page = await browser.page(S.w, S.h);
   await page.setContent(tweak(buildPage({ brand, size: S, ...t })));
   await page.evaluate('window.__ds.ready()');
@@ -265,23 +232,23 @@ const loadPage = async (browser, spec, tweak = (h) => h) => {
 test('end to end: a hostile headline is shown as literal text and no script runs', { skip: chrome ? false : NO_CHROME_SKIP }, async () => {
   const browser = await Browser.launch({ chromePath: chrome });
   try {
-    for (const spec of [{ template: 'text', headline: HOSTILE_HEADLINE, sub: HOSTILE_HEADLINE }, { template: 'stats', big: HOSTILE_HEADLINE, stats: [[HOSTILE_HEADLINE, HOSTILE_HEADLINE]] }, { template: 'photo', image: 'x.png', headline: HOSTILE_HEADLINE, eyebrow: HOSTILE_HEADLINE }]) {
+    for (const spec of [statement({ headline: HOSTILE_HEADLINE, sub: HOSTILE_HEADLINE, label: HOSTILE_HEADLINE.slice(0, 28) }), { template: 'post', kind: 'figure', big: '12', sub: HOSTILE_HEADLINE }, post({ image: 'x.png', headline: HOSTILE_HEADLINE })]) {
       const page = await loadPage(browser, spec);
       const r = await page.evaluate(`({
         pwn: window.__pwn, scripts: document.scripts.length, onerror: document.querySelectorAll('[onerror],[onload]').length,
-        injected: document.querySelectorAll('svg:not(.lines):not([data-ok]), body img[src="x"]').length,
-        headline: document.querySelector('[data-role=headline],[data-role=stat]').textContent.replace(/\\s+/g, ' ').trim() })`);
-      assert.equal(r.pwn, undefined, `${spec.template}: a script ran`);
-      assert.equal(r.scripts, 1, `${spec.template}: extra script elements`);
+        injected: document.querySelectorAll('body img[src="x"]').length,
+        text: document.body.textContent.replace(/\\s+/g, ' ') })`);
+      assert.equal(r.pwn, undefined, `${spec.kind}: a script ran`);
+      assert.equal(r.scripts, 1, `${spec.kind}: extra script elements`);
       assert.equal(r.onerror, 0);
       assert.equal(r.injected, 0);
-      assert.equal(r.headline, HOSTILE_HEADLINE.replace(/\s+/g, ' ').trim(), `${spec.template}: the text must appear literally`);
+      assert.ok(r.text.includes('<script>window.__pwn=1</script>'), `${spec.kind}: the text must appear literally`);
       assert.deepEqual(page.blocked, []);
       await page.close();
     }
   } finally { browser.close(); }
   // and through the whole render, as the web app runs it: the text is just text, and the image is made
-  const r = await renderSpec({ template: 'text', headline: '"> <script> window.__pwn=1 </script>', sub: '<img src=x onerror=alert(1)>' }, path.join(tmp, 'hostile.jpg'));
+  const r = await renderSpec(statement({ variant: 0, headline: 'A "> <script> x </script> line', sub: '<img src=x onerror=alert(1)>' }), path.join(tmp, 'hostile.jpg'));
   assert.equal(r.code, 0, r.text);
   assert.deepEqual(imageSize(fs.readFileSync(r.out)), { w: 1080, h: 1350 });
 });
@@ -297,14 +264,14 @@ test('end to end: the rendered page cannot reach the network or the disk (CSP, r
   const browser = await Browser.launch({ chromePath: chrome });
   try {
     // 1. with the policy in place
-    let page = await loadPage(browser, { template: 'text', headline: 'x' }, (h) => h.replace('</body>', `${attack}</body>`));
+    let page = await loadPage(browser, statement({ headline: 'x' }), (h) => h.replace('</body>', `${attack}</body>`));
     await new Promise((r) => setTimeout(r, 400));
     assert.deepEqual(hits, []);
     assert.equal(await page.evaluate('window.__pwn'), undefined); // an inline script without the nonce does not run
     assert.equal(await page.evaluate('document.getElementById("b").naturalWidth'), 0); // a file: picture does not load
     await page.close();
     // 2. with the policy removed, the request filter alone still stops everything
-    page = await loadPage(browser, { template: 'text', headline: 'x' }, (h) => h.replace(/<meta http-equiv="Content-Security-Policy"[^>]*>/, '').replace('</body>', `${attack}</body>`));
+    page = await loadPage(browser, statement({ headline: 'x' }), (h) => h.replace(/<meta http-equiv="Content-Security-Policy"[^>]*>/, '').replace('</body>', `${attack}</body>`));
     await new Promise((r) => setTimeout(r, 400));
     assert.deepEqual(hits, []);
     assert.ok(page.blocked.some((u) => u.startsWith('http://127.0.0.1')), page.blocked.join(' ')); // (a file: picture on an about:blank page is refused by Chrome itself, before the filter)

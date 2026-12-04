@@ -10,14 +10,13 @@ beforeAll(async () => { t = await createTestApp(); });
 afterAll(async () => { await t.close(); });
 
 describe('the brand pack in the web app', () => {
-  it('GET /api/app answers without a session with the app name and the brand\'s name, website, time zone and series', async () => {
+  it('GET /api/app answers without a session with the app name and the brand\'s name, website, and time zone', async () => {
     const res = await t.app.request('/api/app');
     expect(res.status).toBe(200);
-    const body = await res.json() as { appName: string; brand: { name: string; website: string; timezone: string; series: Array<{ key: string; name: string }>; logo: string | null } };
+    const body = await res.json() as { appName: string; brand: { name: string; website: string; timezone: string; logo: string | null } };
     const b = brandInfo();
     expect(body.appName).toBe('Qerr');
-    expect(body.brand).toEqual({ name: b.name, website: b.website, timezone: b.timezone, series: b.series, logo: expect.stringMatching(/^\/brand\/logo-mark\.png\?v=/) });
-    expect(body.brand.series.length).toBeGreaterThan(0);
+    expect(body.brand).toEqual({ name: b.name, website: b.website, timezone: b.timezone, logo: expect.stringMatching(/^\/brand\/logo-mark\.png\?v=/) });
     expect(JSON.stringify(body)).not.toMatch(/logos\/|brands\/|#[0-9A-Fa-f]{6}/);
   });
 
@@ -37,12 +36,12 @@ describe('the brand pack in the web app', () => {
     expect(named.mailFromName).toBe('Studio');
   });
 
-  it('reads a brand file: series in order, an unknown time zone falls back to UTC, a logo outside the repository is ignored', () => {
+  it('reads a brand file: an unknown time zone falls back to UTC, a logo outside the repository is ignored', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qerr-brand-'));
     try {
       const file = path.join(dir, 'brand.json');
       fs.writeFileSync(file, JSON.stringify({ name: 'Studio', website: 'studio.example', tagline: 'Hello.', timezone: 'Mars/Base', series: { b: { name: 'Bee' }, a: {} }, logos: { mark: '/etc/passwd.png' } }));
-      expect(readBrandInfo(file)).toEqual({ name: 'Studio', website: 'studio.example', tagline: 'Hello.', timezone: 'UTC', country: null, series: [{ key: 'b', name: 'Bee' }, { key: 'a', name: 'a' }], logoMarkFile: null, money: null });
+      expect(readBrandInfo(file)).toEqual({ name: 'Studio', website: 'studio.example', tagline: 'Hello.', timezone: 'UTC', country: null, logoMarkFile: null, money: null });
       fs.writeFileSync(file, '{nope');
       expect(() => readBrandInfo(file)).toThrow(/could not be read .*Set BRAND_DIR/);
     } finally {

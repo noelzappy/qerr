@@ -41,7 +41,7 @@ describe('render-post runs', () => {
 
   it('makes its own run when the job has none, and a retried job puts a failed run back to running', async () => {
     const { post } = await postWithDesign();
-    await t.prisma.post.update({ where: { id: post.id }, data: { design: { template: 'photo', headline: 'x' } } });
+    await t.prisma.post.update({ where: { id: post.id }, data: { design: { template: 'post', kind: 'photo', headline: 'x' } } });
     await handlers.renderPost(t.deps, { postId: post.id });
     const own = await t.prisma.activityRun.findFirstOrThrow();
     expect(own).toMatchObject({ kind: 'render-post', actorId: null, postId: post.id });
