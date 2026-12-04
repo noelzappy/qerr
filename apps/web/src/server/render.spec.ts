@@ -132,9 +132,9 @@ describe.skipIf(!chromeAvailable)('render job with real Chrome', () => {
     const ext = path.extname(coverFile).toLowerCase(), coverType = ext === '.webp' ? 'image/webp' : ext === '.png' ? 'image/png' : 'image/jpeg';
     const editor = await t.createUser('editor');
     const photo = await t.db.vaultItem.create({
-      data: { companyId: t.company.id, kind: 'photo', title: 'Cover', body: '', status: 'confirmed', fileKey: `vault/cover${ext}`, fileName: `cover${ext}`, contentType: coverType, size: photoBytes.length, licence: 'own', createdById: editor.id },
+      data: { companyId: t.company.id, kind: 'photo', title: 'Cover', body: '', status: 'confirmed', fileKey: `${t.company.id}/vault/cover${ext}`, fileName: `cover${ext}`, contentType: coverType, size: photoBytes.length, licence: 'own', createdById: editor.id },
     });
-    await t.storage.putObject(`vault/cover${ext}`, photoBytes, coverType);
+    await t.storage.putObject(`${t.company.id}/vault/cover${ext}`, photoBytes, coverType);
     design.pages[0].vaultItemId = photo.id;
 
     const { batch, posts } = await seedBatch(t, editor, { posts: [{ key: '01-savings-sense', design, renderStatus: 'queued', status: 'approved', images: ['hand.jpg'] }] });
@@ -163,7 +163,7 @@ describe.skipIf(!chromeAvailable)('render job with real Chrome', () => {
     // The hand upload stays; the old render is gone from the post and from the bucket.
     expect(media.filter((m) => m.source === 'upload').map((m) => m.rel)).toEqual(['hand.jpg']);
     expect(t.storage.objects.has(old.key)).toBe(false);
-    expect([...t.storage.objects.keys()].every((k) => k.startsWith('renders/') || k.startsWith('vault/'))).toBe(true);
+    expect([...t.storage.objects.keys()].every((k) => k.startsWith(`${t.company.id}/renders/`) || k.startsWith(`${t.company.id}/vault/`))).toBe(true);
     // New pictures are new content: the earlier approval no longer stands.
     expect(row.status).toBe('draft');
     expect(await t.prisma.auditLog.count({ where: { action: 'post.unapprove' } })).toBe(1);
