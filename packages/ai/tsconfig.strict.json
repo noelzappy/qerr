@@ -1,0 +1,8 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "strict": true,
+    "noImplicitAny": true
+  },
+  "files": ["src/vault.ts", "src/postcheck.ts", "src/occasions.ts"]
+}
