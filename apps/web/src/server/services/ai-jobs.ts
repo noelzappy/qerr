@@ -305,7 +305,7 @@ export const draftBriefSchema = z.strictObject({
   // look's design as the post's other design so a person can switch back per post.
   design: z.enum(['look', 'ai']).optional(),
   // The occasions of the period the person kept ticked: from the calendar, their own (at most 5), or found on the web (with its
-  // source). Context for the AI, never vault facts (packages/ai occasions.mjs).
+  // source). Context for the AI, never vault facts (packages/ai occasions.ts).
   occasions: z.array(occasionSchema).max(40)
     .refine((list) => list.filter((o) => o.origin === 'own').length <= MAX_OWN_OCCASIONS, `Add at most ${MAX_OWN_OCCASIONS} occasions of your own`)
     .optional(),

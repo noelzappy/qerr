@@ -24,7 +24,6 @@ apps/web/.data
 .gitignore
 .DS_Store
 docs/
-**/test*.mjs
 **/test*.ts
 **/testlib/
 **/*.spec.ts

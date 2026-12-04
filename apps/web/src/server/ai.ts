@@ -17,7 +17,7 @@ export interface CreateAiOptions {
 }
 
 export type AiProgress = { step: string; done?: number; total?: number };
-// An occasion of the batch's period (packages/ai occasions.mjs): from the calendar, the team's own, or found on the web (source).
+// An occasion of the batch's period (packages/ai occasions.ts): from the calendar, the team's own, or found on the web (source).
 export interface Occasion { name: string; date?: string; end?: string; observed?: string; kind: 'holiday' | 'observance' | 'season' | 'commerce'; note?: string; source?: string }
 export interface DraftBatchInput { vault: unknown[]; period: unknown; count: number; channels: string[]; brand: unknown; timezone: string; recurring?: unknown[]; occasions?: Occasion[]; onProgress?: (p: AiProgress) => void }
 // A fact the model took from a web search while drafting: the app saves it as an unconfirmed vault item and points the posts
@@ -36,14 +36,14 @@ export interface ResearchResult {
 }
 export interface AnalyseReferenceInput { image: { mediaType: string; data: Buffer }; note?: string | null }
 export interface AnalyseReferenceResult { analysis: Record<string, unknown>; brief: string; notes?: Record<string, unknown> }
-// Suggestions a person reviews; nothing is saved by the library (src/suggest.mjs in @qerr/ai).
+// Suggestions a person reviews; nothing is saved by the library (src/suggest.ts in @qerr/ai).
 export interface SuggestBrandFromSiteInput { website: string }
 export interface BrandSiteSuggestion { descriptor?: string; tagline?: string; voice?: string; visualDirection?: string; colours?: { primary?: string; accent?: string } }
 export interface SuggestBrandFromSiteResult { suggestion: BrandSiteSuggestion; source?: { url: string; title: string | null }; notes?: Record<string, unknown> }
 export interface DescribePictureInput { image: { mediaType: string; data: Buffer }; hints?: { title?: string; fileName?: string; role?: string } }
 export interface PictureSuggestion { title?: string; description: string; tags?: string[]; peopleVisible: boolean }
 export interface DescribePictureResult { suggestion: PictureSuggestion; notes?: Record<string, unknown> }
-// The AI designer (packages/ai src/design.mjs): a composition in the look's schema for each post, or null with the reasons it was not kept.
+// The AI designer (packages/ai src/design.ts): a composition in the look's schema for each post, or null with the reasons it was not kept.
 export interface DesignPostInput { id: string; design: unknown; picture?: { w: number; h: number; thumb: { mediaType: string; data: string }; edge: unknown } }
 export interface DesignBatchInput { posts: DesignPostInput[]; check?: (id: string, composition: Record<string, unknown>) => Promise<string[]>; onProgress?: (p: AiProgress) => void }
 export interface DesignResult { id: string; composition: Record<string, unknown> | null; reasons: string[]; why?: string; tries: number }

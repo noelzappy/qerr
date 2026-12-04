@@ -1,4 +1,4 @@
-# Secrets and local files. .env and accounts.json are what apps/web/scripts/make-seed-secrets.mjs reads; channels.json,
+# Secrets and local files. .env and accounts.json are what apps/web/scripts/make-seed-secrets.ts reads; channels.json,
 # schema-cache.json and media/ are left over from the old command-line tool and stay ignored so they are never committed.
 .env
 .env.*

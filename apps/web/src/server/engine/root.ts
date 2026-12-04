@@ -1,5 +1,5 @@
 // The engine (the design renderer and the Buffer client) and the AI library are workspace packages, @qerr/engine and
-// @qerr/ai, run by Node as they are (the engine is TypeScript run by type stripping, the AI library plain .mjs). They are loaded
+// @qerr/ai, run by Node as they are (both are TypeScript, run by type stripping). They are loaded
 // with a dynamic import by name and the caller casts the result to the interface it uses, kept next to the wrapper that needs it.
 import fs from 'node:fs';
 import path from 'node:path';

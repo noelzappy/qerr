@@ -5,7 +5,7 @@
 //                        SEED_VAULT=0 turns this off. Once an item exists, or the import has run, it never runs again
 //                        (a marker setting records it, so deleting items later does not bring the seed back).
 //   SEED_SECRETS_B64     base64 of a JSON object { bufferAccounts, routing, aiProviders, search?, aiMonthlyBudgetUsd? },
-//                        made on the owner's machine by scripts/make-seed-secrets.mjs, so keys never pass through chat or git.
+//                        made on the owner's machine by scripts/make-seed-secrets.ts, so keys never pass through chat or git.
 //
 // Every part only fills what is empty, so a second start with the same environment changes nothing. Keys go through the
 // same service functions the admin pages use (encrypted with APP_ENCRYPTION_KEY). Nothing here logs, audits or returns

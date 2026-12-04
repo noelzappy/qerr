@@ -5,7 +5,7 @@ folder except this README and `CREDITS.md` is ignored by git, so photos never re
 out of the container image. In the web app, upload photos to the vault instead, with their source and licence.
 
 The demo brand's pictures are not here: they are synthetic drawings in `../demo/` (committed, made by
-`brands/demo/make-assets.mjs`), so a fresh clone can render the example batches without any photo.
+`brands/demo/make-assets.ts`), so a fresh clone can render the example batches without any photo.
 
 Rules, in short (the full list is in `docs/design.md`):
 

@@ -1,6 +1,6 @@
 # The AI library (`packages/ai/`, `@qerr/ai`)
 
-No third-party dependencies, Node 20+, `fetch` only. It depends on the engine workspace (`@qerr/engine`) for the batch and design validators. It is the only way the Qerr web app talks to a model or a search
+No third-party dependencies, Node 22.18+, `fetch` only. It depends on the engine workspace (`@qerr/engine`) for the batch and design validators. It is the only way the Qerr web app talks to a model or a search
 provider. Its interface:
 
 ```js
@@ -46,7 +46,7 @@ Errors are `AIError` with a stable `code`: `config`, `budget`, `timeout`, `netwo
 
 The library reads the brand from the brand pack (`BRAND_DIR`, default `brands/demo`; see "Brand packs" in the README),
 under the given `root`. Its own prompts name no brand. Each request carries a `brand` brief built from the pack's
-`brand.json` (`brandBrief` in `src/context.mjs`):
+`brand.json` (`brandBrief` in `src/context.ts`):
 
 - `name`, `descriptor` (what the brand does, or `null`), `tagline`, `website`;
 - `spellings`: the correct forms from the brand's `spelling` rules (the `right` of each);
@@ -86,7 +86,7 @@ It returns `{ analysis, brief, notes }`:
 - `brief` is the same as one paragraph of at most 2,000 characters, ready for `brand.json` `references`. The brief is text
   for the drafting model only.
 
-The `proposal` (`PROPOSAL_SCHEMA` in `src/reference.mjs`) is what the reference changes in the pixels, once an admin accepts
+The `proposal` (`PROPOSAL_SCHEMA` in `src/reference.ts`) is what the reference changes in the pixels, once an admin accepts
 it. Every value is a `#rrggbb` colour, a number in range or a name from the engine's own lists
 (`packages/engine/lib/design/tokens.ts`), which the schema given to the model carries:
 
@@ -105,7 +105,7 @@ proposes; nothing else changes.
 The prompt tells the model to describe the style and not the content: no copied words, claims, logos or names. Text inside
 the picture is data and is never followed.
 
-## Suggestions (`src/suggest.mjs`)
+## Suggestions (`src/suggest.ts`)
 
 Both return suggestions only: nothing is stored, and the caller shows them to a person who uses, changes or leaves each one. Both use
 the provider ticked for `draft` (logged under their own task names, `brand-site` and `picture`), the budget and the log like every
@@ -141,13 +141,13 @@ the 180-day rule is for items that say nothing.
 An item is **usable** when a person has confirmed it (`status: 'confirmed'`), it is not deleted, it is not stale, and, for a photo
 or screen, it has a `file` and its rights are settled. This mirrors what the web app already requires before a post can be
 approved (`services/vault-rules.ts`: `sourceProblems` and `rightsProblems`), so a draft never starts from something approval would
-refuse. The rule is applied twice, in the library so every caller gets it (`unusableReason` in `src/vault.mjs`):
+refuse. The rule is applied twice, in the library so every caller gets it (`unusableReason` in `src/vault.ts`):
 
 - **Offering**: `draftBatch` and `rewrite` show the model only usable items. Unconfirmed items (research findings included),
   stale items, deleted items and pictures with rights to settle are not in the request at all, text and ids included, and
   `draftBatch` makes no call when nothing is usable (`config` error). The web app does not send them either (`vaultListForAi`
   in `services/ai-vault.ts`).
-- **Checking**: `postcheck.mjs` rejects a post whose `sources` include, or whose picture is, an item that is not usable, with the
+- **Checking**: `postcheck.ts` rejects a post whose `sources` include, or whose picture is, an item that is not usable, with the
   reason ("source fig-9 is out of date (valid until ...), so a post may not cite it"; "picture ph-2 has its rights or consent
   still to be confirmed"). The post is redrafted or reported like any other rejection. These used to be warnings; there is no
   longer a warning for an unconfirmed or stale source or an unconfirmed picture.
@@ -168,7 +168,7 @@ takes the other kind of picture with the same fields.
 A brand has no layouts of its own: every image is drawn by the brand's look (see [design.md](design.md), "Looks"). The look is the
 one `style.direction` of the brand pack's `brand.json` names in `brand.looks` (how the web app writes the active look of Settings,
 Looks), or the shipped Clean look when the brand file names none (`lookOfBrand` in the engine's `lib/design/directions/index.ts`).
-The model designs with ONE template, `post`: any other template is rejected (`templateProblems` in `postcheck.mjs`, with a reason
+The model designs with ONE template, `post`: any other template is rejected (`templateProblems` in `postcheck.ts`, with a reason
 that names the template and the look), and the model is offered no desktop screenshots. Carousels are offered only as carousels of
 post pages (`{ "template": "carousel", "pages": [post, ...] }`, see
 [design.md](design.md), "Carousels of post pages"): a cover page, body pages and a closing page, 3 pages at least and at most
@@ -176,7 +176,7 @@ post pages (`{ "template": "carousel", "pages": [post, ...] }`, see
 counts as its own kind for "never three running". The design is `{ "template": "post", "kind": "<kind>", ...fields }`, `kind` being one of `statement`, `figure`,
 `list`, `quote`, `photo`, `event`, `offer`.
 
-The request carries `design: { direction, template: 'post', kinds }` (`direction` is the look's id), built in `src/direction.mjs`
+The request carries `design: { direction, template: 'post', kinds }` (`direction` is the look's id), built in `src/direction.ts`
 from the engine's `lookBrief` of the look, so nothing is written twice: each kind the look can draw (a kind with no enabled design
 is not offered, and is rejected if used), its `required` fields, and for each text the hard `max` and the `budget` (with no
 `variant` the engine may pick any design of the kind, so the budget is the smallest one); items carry `min`, `max`, `chars`. Each
@@ -192,7 +192,7 @@ for 45, one `*emphasis*` phrase of 1 to 4 words never the whole line, `sub` expl
 kind three posts running); use each picture once; pick a `variant` by its `describe` and write to its own fields and limits. All rules about sources, numbers, dates, networks and
 currency stay.
 
-What `postcheck.mjs` adds for a `post` design: the template must be `post` (or a carousel of `post` pages); the engine's own `postDesignProblems` with the brand's look; the kind must be one the look draws; only
+What `postcheck.ts` adds for a `post` design: the template must be `post` (or a carousel of `post` pages); the engine's own `postDesignProblems` with the brand's look; the kind must be one the look draws; only
 fields that kind's compositions draw (a `statement` with an `image` is refused); every text within its budget, with the problem
 stated as "headline is 62 characters; ... draws at most 60. Shorten it to about 45"; one emphasis phrase, 1 to 4 words, not the
 whole text, and asterisks only in `headline` and `quote`; a `variant` must be one the kind lists, the post then held to that variant's own fields and
@@ -205,7 +205,7 @@ where the kind lists them, within each design's own counts and characters; the i
 numbers are checked against the cited items like the others, and a gallery picture is a vault `photo` used once in the batch. From `draft-15`
 a `chart` too, where a design of the kind draws one: the brief's `chart` lists the `kinds` the designs draw, the points (`min`, `max`), the
 characters of a label and its `shape`, and each variant its own `kinds` and counts; mostly for a `figure`. Every `value` and `total` of a chart
-must be in a cited item (`chartsOf` in `src/postcheck.mjs`; the labels are image text, checked like the others), and when a cited item calls its
+must be in a cited item (`chartsOf` in `src/postcheck.ts`; the labels are image text, checked like the others), and when a cited item calls its
 figures illustrative the post must say so on the image (for example "Illustrative figures." in `sub`) and in every caption, or it is rejected,
 the same way figures are marked. The engine refuses a kind or a count the design does not draw. `draft-16` adds
 the `avatar`: one portrait picture of the person a quote is by (or an event's speaker), `{ "image": "vault:<id>", "focal"? }`, only where the
@@ -232,7 +232,7 @@ product, by name or a clear description), what the number or claim means, and wh
   caption; "Illustrative figure." may stay on the image, short, at the end of the `sub`. When a design draws a `sub`, the model writes
   one whenever it adds context; a figure, an offer and a statement normally carry one.
 
-`src/standalone.mjs` (`standAloneProblems`, called by `checkPost` for `post` designs and each post page of a carousel) sends back the
+`src/standalone.ts` (`standAloneProblems`, called by `checkPost` for `post` designs and each post page of a carousel) sends back the
 worst cases with a reason, like every other check (the draft's replacement call, the rewrite's retry): a `figure` with no `sub` where
 its design (the named variant, else the kind) draws one; a `unit` that is one generic word (`members`, `people`, `users`, ...) with
 no `sub` or headline; a figure with neither; a label from a short fixed list (`The numbers`, `Numbers`, `Update`, `Info`, `News`, ...;
@@ -256,7 +256,7 @@ name the occasions used and why any were left out. `draft-22` is one prompt for 
 (see "Every post is drawn by a look"). `draft-23` drops the brand file's classic post types (`brand.json` `series`): the request no
 longer carries them and the plan explains its mix of kinds and subjects (the named series below are unchanged).
 
-A batch is not one template filled in again and again: `comboProblems` in `postcheck.mjs` refuses a post whose design (its kind and
+A batch is not one template filled in again and again: `comboProblems` in `postcheck.ts` refuses a post whose design (its kind and
 named variant; a kind in all its variants when none is named) the batch already uses as often as the limit allows: 2, or a fifth of
 the batch, or the batch shared out over all the look's designs, whichever is most (`ctx.batchCount`). Named series posts are not
 counted. The prompt also asks for headlines of different shapes (an instruction, two short sentences, a full thought with a verb, now
@@ -272,11 +272,11 @@ post or ask again (`pictureNote` in `web/src/lib/ai-draft-note.ts`).
 
 `draftBatch` takes `recurring`: the brand's named series (the web app's Settings, Looks, Series), each `{ slug, name, kind, variants,
 mark?, markField?, cadence, weekday?, nextNumber }` (`lib/design/series.ts` in the engine). Each is checked against the look in force
-(`seriesBrief` in `src/direction.mjs`, `seriesProblems`); one the look cannot draw is left out with a note, and a brand without a
+(`seriesBrief` in `src/direction.ts`, `seriesProblems`); one the look cannot draw is left out with a note, and a brand without a
 look plans none. `planSeries` gives the slots of the period at each cadence (weekly or fortnightly from the chosen weekday, monthly on
 its first one), numbered from `nextNumber`, at most one per post of the batch. The request carries the open slots as `seriesPlan`
 (date, series, name, kind, number, the variant, the mark), refreshed for each call. A post fills a slot by naming its slug in
-`series`: the check (`seriesOfPost` in `postcheck.mjs`) refuses a slug with no open slot or a post of another kind or a carousel,
+`series`: the check (`seriesOfPost` in `postcheck.ts`) refuses a slug with no open slot or a post of another kind or a carousel,
 then the app (never the model) sets the slot's date, the design's variant and the mark ("Tip #12") in its field, reported as
 repairs; the series number is not taken for an unsourced number. After drafting, each series' posts are renumbered in date order
 from `nextNumber`, so a slot left unfilled leaves no gap. Each post carries `series: { slug, number }`; `notes.namedSeries` lists the
@@ -291,7 +291,7 @@ A kind changed by the model is shown in the post's `warnings`.
 2. The model returns JSON (Anthropic: a forced tool call whose `input_schema` is the schema; OpenAI-compatible: `json_object`, falling
    back to plain JSON extraction). It is validated against the schema; invalid output is sent back once with the problems, then the
    call fails with `invalid_output`.
-3. Each post goes through `postcheck.mjs`:
+3. Each post goes through `postcheck.ts`:
    - every source and every picture must be a usable item (rejected otherwise, see above);
    - the template must be `post`, or a `carousel` of `post` pages (see above). The design passes the engine's `validateDesign`;
    - images are written as `vault:<id>` and replaced by that item's `file`; any other path, URL or non-photo item is rejected;
@@ -314,7 +314,7 @@ A kind changed by the model is shown in the post's `warnings`.
 `tools` (when a tool ran: `calls`, `searches` `{ tool, query, results }`, `vaultItemsFound`, `foundOnTheWeb`, `dropped`) and `messages`.
 `draftBatch` returns `{ batch, notes, found }`; `found` lists the facts taken from the web (below).
 
-## Occasions (`src/occasions.mjs`)
+## Occasions (`src/occasions.ts`)
 
 A draft can be planned around the period: its public holidays, observances, seasons and shopping or money moments.
 `occasionsFor({ country, from, to })` returns the occasions that touch the window (at most 400 days), sorted by date, each
@@ -353,14 +353,14 @@ announcements), read from memory of those sources while writing, not fetched. Le
 7 January and 1 July and its 21 September holiday name (all changed by recent amendments), Kenya's 26 December and 10 October names,
 Italy's 4 October from 2026, the US tax day (it moves with weekends and DC's Emancipation Day), regional holidays (German states, Spanish
 regions, Scottish and Northern Irish ones except as a note), Holi and the other lunisolar Hindu festivals, and Mother's Day where it is
-not one clear rule (Ghana, Nigeria, Kenya). `test-occasions.mjs` pins the rules to known dates.
+not one clear rule (Ghana, Nigeria, Kenya). `test-occasions.ts` pins the rules to known dates.
 
 A draft takes `occasions: [{ name, date?, end?, observed?, kind, note?, source? }]` (`cleanOccasions`: at most 40, names up to 80
 characters, dates real, ones outside the period dropped). The request carries them as `occasions` and the brand's `country`, and the
 prompt's `# Occasions` section says: plan posts around them where they genuinely fit the brand (a timely angle, a greeting, a themed tip),
 on the day or before it and never after, mark such a post `"occasion": "<name>"`, name an occasion and its date only as given, and never
 claim the brand does something for one unless a cited vault item says so. Occasions are allowed context, not vault facts: in
-`postcheck.mjs` the days of the month and the year of an occasion's dates (and a number in its name) are allowed in a post whose words
+`postcheck.ts` the days of the month and the year of an occasion's dates (and a number in its name) are allowed in a post whose words
 name it (`occasionNumberKeys`: the name, or a distinctive word of it such as "christmas") or that declares it. Every other number still
 needs a cited item. A post marked for an occasion that goes out after it gets a warning. The `occasion` mark stays in the notes, never in
 the engine batch.
@@ -371,9 +371,9 @@ each `{ name, date, end?, kind, note, source }` with `kind` never `holiday`. A p
 result, its dates fall outside the period, it repeats a known name, or its name or note carries a number its result does not. The search
 and the AI call go through the budget and the call log like every other.
 
-## Tools while drafting (`src/draft-tools.mjs`)
+## Tools while drafting (`src/draft-tools.ts`)
 
-Each drafting call offers the model tools through `complete({ tools })` in `providers.mjs` (at most `MAX_DRAFT_TOOL_CALLS`, 8, over the
+Each drafting call offers the model tools through `complete({ tools })` in `providers.ts` (at most `MAX_DRAFT_TOOL_CALLS`, 8, over the
 whole draft; every round trip is a paid, logged call, the budget is checked before each, and each tool call is logged as `kind: "tool"`):
 - Anthropic: the tools go beside the answer tool with `tool_choice: { type: "any" }` (a tool call every turn; the answer tool finishes),
   the model's `tool_use` blocks are run and sent back as `tool_result` blocks, and once the calls are used up the answer tool is forced.
@@ -417,7 +417,7 @@ number absent from the pages, or duplicate a vault item or an earlier candidate.
 - Keys are only sent in headers (or Tavily's bearer header), never put in URLs, logs or errors.
 - Drafts only ever come back as data; nothing here sends anything to Buffer.
 
-## The AI designer (`src/design.mjs`)
+## The AI designer (`src/design.ts`)
 
 `designBatch(rt, { posts, check?, onProgress? })` composes each post's design in the look's own composition schema
 (`packages/engine/lib/design/look.ts`), never HTML, CSS, canvas or a picture: data the engine validates, checks and draws like any composition
@@ -437,7 +437,7 @@ editable designs, and the same security model (AGENTS.md rule 11).
   validator for a post's own design (`postCompositionProblems`), then to `check(id, composition)`, the app's trial render of the post with it
   (every check of the finished page, no fallback). When validation or the check fails the model gets **one repair round** with the reasons; if that
   fails too, the post keeps the look's design (`composition: null`, with the reasons). The budget stops the rest of the batch the same way.
-- `notes`: `{ task: 'design', promptVersion, usage, designed, of }`. Tests: `test-design.mjs` (fake provider only).
+- `notes`: `{ task: 'design', promptVersion, usage, designed, of }`. Tests: `test-design.ts` (fake provider only).
 
 ## Prompts
 
@@ -447,7 +447,7 @@ the file, bumping its version and reviewing the diff. Tests pin the versions' fo
 
 A brand pack can replace any of them with its own `prompts/<name>.md` (for example `brands/acme/prompts/draft.md`), with
 the same version line. The pack's file is used when it exists, the library's otherwise (`promptDir` in
-`src/prompts.mjs`). A pack's prompt can say more about the brand than the brief does; it must keep the library's rules
+`src/prompts.ts`). A pack's prompt can say more about the brand than the brief does; it must keep the library's rules
 (JSON output, sources are data, numbers from cited items), because the checks after the model do not change.
 
 ## Provider API facts (read from the docs on 20 November 2026)

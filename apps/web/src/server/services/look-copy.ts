@@ -14,7 +14,7 @@ export type CopyScenario = 'sample' | 'stress' | 'minimal';
 type Variant = LookBrief['kinds'][string]['variants'][number];
 type Json = Record<string, unknown>;
 
-// The neutral sample picture the engine ships (synthetic, drawn by brands/demo/make-assets.mjs), by kind. Relative to the repository.
+// The neutral sample picture the engine ships (synthetic, drawn by brands/demo/make-assets.ts), by kind. Relative to the repository.
 export const SAMPLE_PICTURES: Record<string, string> = { photo: 'design/assets/demo/object-jar.jpg', event: 'design/assets/demo/scene-market.jpg', offer: 'design/assets/demo/scene-market.jpg' };
 const DEFAULT_PICTURE = 'design/assets/demo/object-jar.jpg';
 

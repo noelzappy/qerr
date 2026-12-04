@@ -30,4 +30,4 @@ What to record:
 | `example-phone-660.webp` | Example product, capture tool, commit `<hash>` | framed phone, home screen | 660 x 1354 | demo organisation, invented members | 2026-01-01 | spare |
 
 Replace the example row with your own. The demo brand's synthetic screen is not here: it is
-`packages/engine/design/assets/demo/screen-desk.png`, drawn by `brands/demo/make-assets.mjs`.
+`packages/engine/design/assets/demo/screen-desk.png`, drawn by `brands/demo/make-assets.ts`.

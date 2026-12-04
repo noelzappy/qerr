@@ -88,7 +88,7 @@ for a real brand. The **secrets** are opt-in with `SEED_SECRETS_B64`:
    key, another env file you point it at, and prints only which parts it included, never a value:
 
    ```sh
-   node apps/web/scripts/make-seed-secrets.mjs --anthropic-env <path to the env file with AI_ANTHROPIC_API_KEY>
+   node apps/web/scripts/make-seed-secrets.ts --anthropic-env <path to the env file with AI_ANTHROPIC_API_KEY>
    ```
 
    It writes `SEED_SECRETS_B64=...` to `deploy/staging.env.local` (git-ignored, mode 600),

@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-const SCRIPT = path.resolve(import.meta.dirname, '..', '..', 'scripts', 'make-seed-secrets.mjs');
+const SCRIPT = path.resolve(import.meta.dirname, '..', '..', 'scripts', 'make-seed-secrets.ts');
 const MAIN = 'fixture-main-key-1111AAAA';
 const SECOND = 'fixture-second-key-2222BBBB';
 const AI = 'fixture-anthropic-key-3333CCCC';
