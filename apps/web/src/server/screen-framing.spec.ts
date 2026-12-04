@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { vaultForAi } from './services/ai-vault.js';
 import { currentSettings, resetBrandState, syncBrand } from './services/brand-settings.js';
-import { currencyWarnings } from './services/currency-check.js';
+import { companyBrandInfo, currencyWarnings } from './services/currency-check.js';
 import { designProblems } from './services/design-images.js';
 import { ensureScreenFraming, framingOfBytes } from './services/screen-framing.js';
 import { seedBatch } from './testing-batches.js';
@@ -141,12 +141,12 @@ describe('another currency in a post a person wrote', () => {
   it('warns about the brand\'s other currencies in the caption, a network caption and the image text, in any case', async () => {
     const post = (caption: string, extra: Record<string, unknown> = {}) => ({ caption, networks: {}, design: null, ...extra }) as Parameters<typeof currencyWarnings>[0];
     const money = /another currency/;
-    expect((await currencyWarnings(post('It costs 9 dollars a month'))).join()).toMatch(money);
-    expect((await currencyWarnings(post('It costs 9 DOLLARS a month'))).join()).toMatch(money);
-    expect((await currencyWarnings(post('It costs $9 a month'))).join()).toMatch(money);
-    expect(await currencyWarnings(post('It costs 9 euros a month'))).toEqual([]);
-    expect((await currencyWarnings(post('Fine', { networks: { x: { caption: 'Only 9 dollars' } } }))).join()).toMatch(/^x caption: mentions another currency \("dollars"\)/);
-    const image = await currencyWarnings(post('Fine', { design: { template: 'post', kind: 'statement', headline: 'Only 9 dollars a month' } }));
+    expect((await currencyWarnings(post('It costs 9 dollars a month'), (await companyBrandInfo(t.scope, t.deps)).money)).join()).toMatch(money);
+    expect((await currencyWarnings(post('It costs 9 DOLLARS a month'), (await companyBrandInfo(t.scope, t.deps)).money)).join()).toMatch(money);
+    expect((await currencyWarnings(post('It costs $9 a month'), (await companyBrandInfo(t.scope, t.deps)).money)).join()).toMatch(money);
+    expect(await currencyWarnings(post('It costs 9 euros a month'), (await companyBrandInfo(t.scope, t.deps)).money)).toEqual([]);
+    expect((await currencyWarnings(post('Fine', { networks: { x: { caption: 'Only 9 dollars' } } }), (await companyBrandInfo(t.scope, t.deps)).money)).join()).toMatch(/^x caption: mentions another currency \("dollars"\)/);
+    const image = await currencyWarnings(post('Fine', { design: { template: 'post', kind: 'statement', headline: 'Only 9 dollars a month' } }), (await companyBrandInfo(t.scope, t.deps)).money);
     expect(image.join()).toMatch(/image text \(headline\): mentions another currency \("dollars"\)/);
   });
 

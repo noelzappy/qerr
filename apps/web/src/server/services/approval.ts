@@ -6,7 +6,7 @@ import type { Batch, Post } from '@prisma/client';
 import type { Deps } from '../deps.js';
 import { pipelineEngine, type EngineItem } from '../engine/pipeline.js';
 import { isHardWarning } from './approval-rules.js';
-import { currencyWarnings } from './currency-check.js';
+import { companyBrandInfo, currencyWarnings } from './currency-check.js';
 import { designProblems, photosOfDesign } from './design-images.js';
 import { POST_KEY_RE, rawBatchForEngine } from './post-model.js';
 import { rightsProblems, sourceProblems } from './vault-rules.js';
@@ -53,7 +53,7 @@ export async function itemsForPosts(scope: CompanyScope, deps: Pick<Deps, 'prism
   return { errors: [], items };
 }
 
-export async function approvalReport(scope: CompanyScope, deps: Pick<Deps, 'prisma' | 'now' | 'storage'>, post: PostWithBatch): Promise<ApprovalReport> {
+export async function approvalReport(scope: CompanyScope, deps: Deps, post: PostWithBatch): Promise<ApprovalReport> {
   const engine = await pipelineEngine();
   const blockers: string[] = [];
   const warnings: string[] = [...post.warnings];
@@ -80,7 +80,7 @@ export async function approvalReport(scope: CompanyScope, deps: Pick<Deps, 'pris
     }
   }
 
-  warnings.push(...(await currencyWarnings(post)));
+  warnings.push(...(await currencyWarnings(post, (await companyBrandInfo(scope, deps)).money)));
 
   const staleDays = await staleFigureDays(scope, deps);
   const now = deps.now();
@@ -105,4 +105,4 @@ export async function approvalReport(scope: CompanyScope, deps: Pick<Deps, 'pris
   return { blockers: [...new Set(blockers)], warnings: [...new Set(warnings)] };
 }
 
-export const approvalProblems = async (scope: CompanyScope, deps: Pick<Deps, 'prisma' | 'now' | 'storage'>, post: PostWithBatch): Promise<string[]> => (await approvalReport(scope, deps, post)).blockers;
+export const approvalProblems = async (scope: CompanyScope, deps: Deps, post: PostWithBatch): Promise<string[]> => (await approvalReport(scope, deps, post)).blockers;
