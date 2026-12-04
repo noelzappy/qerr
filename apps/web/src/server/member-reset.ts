@@ -39,13 +39,18 @@ const NO_LONGER_VALID = 'This reset link is no longer valid. Ask for a new one, 
 /** In front of POST /api/auth/reset-password: a company-made link works only while its person is in that company alone. */
 export const companyResetGuard = (deps: Pick<Deps, 'prisma'>): MiddlewareHandler<AppEnv> => async (c, next) => {
   if (c.req.method !== 'POST') return next();
-  let token: unknown;
+  // The token exactly as Better Auth takes it: `ctx.body.token || ctx.query?.token` (better-auth/dist/api/routes/password.mjs).
+  let bodyToken: unknown;
   try {
-    token = ((await c.req.raw.clone().json()) as { token?: unknown }).token;
+    bodyToken = ((await c.req.raw.clone().json()) as { token?: unknown } | null)?.token;
   } catch {
-    return next(); // Better Auth answers a bad body itself
+    bodyToken = undefined; // Better Auth refuses a bad body itself; a token in the query is still checked here
   }
-  if (typeof token !== 'string' || !token) return next();
+  if (bodyToken !== undefined && bodyToken !== null && typeof bodyToken !== 'string') return c.json({ error: NO_LONGER_VALID }, 400);
+  const queryToken = c.req.query('token');
+  if (bodyToken && queryToken && bodyToken !== queryToken) return c.json({ error: NO_LONGER_VALID }, 400);
+  const token = (bodyToken as string | undefined) || queryToken;
+  if (!token) return next();
   const identifier = markerFor(token);
   const marker = await deps.prisma.verification.findFirst({ where: { identifier } });
   if (!marker) return next();

@@ -84,9 +84,10 @@ export function inviteRoutes(deps: Deps): Hono<AppEnv> {
         if (await db.membership.findUnique({ where: { userId_companyId: { userId: existing.id, companyId: scope.companyId } } })) {
           throw conflict('You are already in this company');
         }
-        await db.membership.create({ data: { companyId: scope.companyId, userId: existing.id, role: invite.role } });
-        // The account is now in another company too: a reset link some company made for it stops working.
+        // The account is about to be in another company too: a reset link some company made for it stops working. Done first,
+        // so a failure here leaves no membership behind (and the catch below hands the invite back).
         await dropResetLinks(deps.prisma, existing.id);
+        await db.membership.create({ data: { companyId: scope.companyId, userId: existing.id, role: invite.role } });
         // This session now works in the company just joined.
         await deps.prisma.session.update({ where: { id: c.get('session').id }, data: { activeCompanyId: scope.companyId } });
         await audit(scope, deps, existing, 'invite.accept', 'invite', invite.id, { role: invite.role, account: 'existing' });
