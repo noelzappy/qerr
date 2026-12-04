@@ -23,6 +23,7 @@ import { PostPage } from './pages/batches/PostPage';
 import { PostDesignPage } from './pages/batches/PostDesignPage';
 import { ChannelsPage } from './pages/Channels';
 import { Login } from './pages/Login';
+import { PickCompany } from './pages/PickCompany';
 import { SetupPage } from './pages/setup/SetupPage';
 import { ResetPassword } from './pages/ResetPassword';
 import { Users } from './pages/Users';
@@ -45,6 +46,7 @@ export function App() {
             <Route path="/login" element={<Login />} />
             <Route path="/accept-invite" element={<AcceptInvite />} />
             <Route path="/accept-invite/:token" element={<AcceptInvite />} />
+            <Route path="/pick-company" element={<PickCompany />} />
             <Route path="/reset-password" element={<ResetPassword />} />
             <Route path="/reset-password/:token" element={<ResetPassword />} />
             {/* The guided first setup: its own calm frame, one step per screen. */}

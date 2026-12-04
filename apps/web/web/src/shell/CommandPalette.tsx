@@ -11,6 +11,7 @@ import { useDebounced } from '../hooks';
 import { useSession } from '../session';
 import { kindLabel } from '../lib/labels';
 import { MAIN, visibleSettings } from './nav';
+import { isCompanyAdmin } from '../lib/company';
 
 type Group = 'Go to' | 'Actions' | 'Batches' | 'Facts' | 'Pictures';
 const GROUPS: Group[] = ['Actions', 'Go to', 'Batches', 'Facts', 'Pictures'];
@@ -57,7 +58,7 @@ export function PaletteProvider({ children }: { children: ReactNode }) {
 
 function useStaticEntries(): Entry[] {
   const { me } = useSession();
-  const isAdmin = me?.role === 'admin';
+  const isAdmin = isCompanyAdmin(me?.role);
   return useMemo(() => {
     const out: Entry[] = [
       { id: 'a-ai', group: 'Actions', label: 'Draft posts with AI', icon: Sparkles, to: '/batches/ai-draft' },

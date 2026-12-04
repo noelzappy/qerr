@@ -1,7 +1,7 @@
 // The signed-in frame, laid out like the reference dashboards: a quiet sidebar (the New button, the main pages, the channels,
 // setup progress and the account menu) and the page on a rounded panel beside it. On a phone the sidebar slides in from a
 // top bar. Settings pages use their own sidebar (SettingsShell).
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import { BookOpen, ChevronsUpDown, ImagePlus, LogOut, Menu, PenLine, Plus, Search, Settings, Sparkles, Upload } from 'lucide-react';
 import { Link, Navigate, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
@@ -21,6 +21,8 @@ import { PaletteProvider, shortcutLabel, usePalette } from './CommandPalette';
 import { ErrorBoundary } from './ErrorBoundary';
 import { MAIN } from './nav';
 import { QerrLogo } from './QerrLogo';
+import { isCompanyAdmin, landingFor, ROLE_LABEL } from '../lib/company';
+import { CompanySwitcher } from './CompanySwitcher';
 
 const initials = (name: string, email: string) => (name || email).split(/[\s@.]+/).filter(Boolean).slice(0, 2).map((p) => p[0]!.toUpperCase()).join('') || '?';
 
@@ -123,7 +125,7 @@ export function AccountMenu({ side = 'top' }: { side?: 'top' | 'bottom' }) {
   const { brand } = useAppInfo();
   const navigate = useNavigate();
   if (!me) return null;
-  const isAdmin = me.role === 'admin';
+  const isAdmin = isCompanyAdmin(me.role);
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -142,7 +144,7 @@ export function AccountMenu({ side = 'top' }: { side?: 'top' | 'bottom' }) {
         <DropdownMenuLabel className="flex flex-col gap-0.5 font-normal">
           <span className="break-all text-[12.5px] text-muted-foreground">{me.email}</span>
           <span className="font-semibold">{brand.name}</span>
-          <span className="text-[12px] text-muted-foreground">{isAdmin ? 'Admin' : 'Editor'}</span>
+          <span className="text-[12px] text-muted-foreground">{me.role ? ROLE_LABEL[me.role] : ''}</span>
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
         <DropdownMenuItem onSelect={() => navigate(isAdmin ? '/settings/brand' : '/settings/preferences')}><Settings aria-hidden="true" /> Settings</DropdownMenuItem>
@@ -253,13 +255,18 @@ export function Shell({ admin = false }: { admin?: boolean }) {
   const location = useLocation();
   if (loading) return <div className="flex min-h-dvh items-center justify-center"><LoadingBlock /></div>;
   if (!me) return <Navigate to="/login" replace state={{ from: location.pathname + location.search }} />;
-  const isAdmin = me.role === 'admin';
+  // No company chosen, or the chosen one is not active: the picker, the waiting page or the create page, never the app.
+  const landing = landingFor(me);
+  if (landing.kind === 'go') return <Navigate to={landing.to} replace />;
+  if (landing.kind === 'select') return <div className="flex min-h-dvh items-center justify-center"><LoadingBlock /></div>;
+  const isAdmin = isCompanyAdmin(me.role);
   const sidebar = (
     <>
       <div className="flex items-center justify-between gap-1 px-1.5 max-md:pr-9">
         <Link to="/home" className="rounded-md outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50" aria-label="Qerr, home"><QerrLogo /></Link>
         <ActivityMenu />
       </div>
+      <CompanySwitcher />
       <SidebarBody isAdmin={isAdmin} />
       <AccountMenu />
     </>
@@ -267,7 +274,8 @@ export function Shell({ admin = false }: { admin?: boolean }) {
   return (
     <ActivityProvider>
       <Frame sidebar={sidebar} mobileTitle={<Link to="/home" aria-label="Qerr, home"><QerrLogo className="h-6" /></Link>}>
-        {admin && !isAdmin ? <AdminsOnly /> : <Outlet />}
+        {/* Keyed by company: switching remounts every page, so nothing of the last company's data stays on screen. */}
+        <Fragment key={me.active?.id}>{admin && !isAdmin ? <AdminsOnly /> : <Outlet />}</Fragment>
       </Frame>
     </ActivityProvider>
   );

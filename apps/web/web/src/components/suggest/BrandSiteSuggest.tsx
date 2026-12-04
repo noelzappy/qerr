@@ -15,6 +15,7 @@ import { errorMessage } from '@/lib/errors';
 import { useSession } from '@/session';
 import type { BrandCtx } from '@/pages/settings/brand/model';
 import { AiMark, useSuggestReady } from './shared';
+import { isCompanyAdmin } from '@/lib/company';
 
 export type BrandSiteField = 'descriptor' | 'tagline' | 'voice' | 'visualDirection' | 'primary' | 'accent';
 export interface BrandSiteSuggestion {
@@ -131,7 +132,7 @@ export function BrandSiteSuggest({ website, values, onUse, fields }: {
 // The Brand and look form's binding: values from the settings, a used suggestion written into them (saved with the page's Save).
 export function BrandSettingsSiteSuggest({ ctx }: { ctx: BrandCtx }) {
   const { me } = useSession();
-  if (me?.role !== 'admin') return null;
+  if (!isCompanyAdmin(me?.role)) return null;
   const { s } = ctx;
   return (
     <BrandSiteSuggest

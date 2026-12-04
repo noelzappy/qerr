@@ -3,6 +3,8 @@
 // reload, and how an AI suggestion fills the form without overwriting what a person typed.
 import type { BrandSettings } from '../settings/brand-types';
 import { COUNTRY_CODES, countryForZone } from '../../lib/countries';
+import { isCompanyAdmin } from '../../lib/company';
+import type { CompanyRole } from '../../api';
 
 export const STEPS = [
   { key: 'brand', title: 'Your brand', skippable: false },
@@ -47,8 +49,8 @@ export function resumeStep(s: SetupStatus): StepKey {
 
 // After signing in, an admin whose brand was never saved lands on the setup, unless they left it for later or finished it.
 // Editors never do: they cannot change settings.
-export function shouldLandOnSetup(role: string | undefined, s: SetupStatus | null): boolean {
-  if (role !== 'admin' || !s) return false;
+export function shouldLandOnSetup(role: CompanyRole | null | undefined, s: SetupStatus | null): boolean {
+  if (!isCompanyAdmin(role) || !s) return false;
   return !s.brandSaved && !s.progress.left && !s.progress.finished;
 }
 

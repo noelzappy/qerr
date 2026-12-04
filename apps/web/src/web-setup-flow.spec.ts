@@ -36,6 +36,7 @@ describe('where a person lands', () => {
     expect(shouldLandOnSetup('admin', status())).toBe(true);
   });
   it('leaves editors, saved brands, a setup left for later and a finished one alone', () => {
+    expect(shouldLandOnSetup('owner', status())).toBe(true);
     expect(shouldLandOnSetup('editor', status())).toBe(false);
     expect(shouldLandOnSetup('admin', status({ brandSaved: true }))).toBe(false);
     expect(shouldLandOnSetup('admin', status({ left: true }))).toBe(false);
