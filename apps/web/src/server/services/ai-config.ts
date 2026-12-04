@@ -3,6 +3,7 @@ import { decrypt } from '../crypto.js';
 import type { Deps } from '../deps.js';
 import type { CreateAiOptions } from '../ai.js';
 import { logger } from '../log.js';
+import { dbFor, type CompanyScope } from '../scope.js';
 
 export const SETTING_BUDGET = 'monthlyBudgetUsd';
 export const SETTING_TOPICS = 'researchTopics';
@@ -13,34 +14,44 @@ export function monthRange(now: Date): { start: Date; end: Date } {
   return { start: new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)), end: new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)) };
 }
 
-export async function getSetting<T>(deps: Pick<Deps, 'prisma'>, key: string, fallback: T): Promise<T> {
-  const row = await deps.prisma.appSetting.findUnique({ where: { key } });
+// A company setting (CompanySetting): monthlyBudgetUsd, researchTopics, staleFigureDays, allowDirectLive and the like.
+export async function getSetting<T>(scope: CompanyScope, deps: Pick<Deps, 'prisma'>, key: string, fallback: T): Promise<T> {
+  const row = await dbFor(deps, scope).companySetting.findUnique({ where: { companyId_key: { companyId: scope.companyId, key } } });
   return row ? (row.value as T) : fallback;
 }
 
-export async function setSetting(deps: Pick<Deps, 'prisma'>, key: string, value: unknown): Promise<void> {
-  await deps.prisma.appSetting.upsert({ where: { key }, create: { key, value: value as object }, update: { value: value as object } });
+export async function setSetting(scope: CompanyScope, deps: Pick<Deps, 'prisma'>, key: string, value: unknown): Promise<void> {
+  await dbFor(deps, scope).companySetting.upsert({
+    where: { companyId_key: { companyId: scope.companyId, key } },
+    create: { companyId: scope.companyId, key, value: value as object },
+    update: { value: value as object },
+  });
+}
+
+/** Whether the company has saved this setting at all. */
+export async function hasSetting(scope: CompanyScope, deps: Pick<Deps, 'prisma'>, key: string): Promise<boolean> {
+  return !!(await dbFor(deps, scope).companySetting.findUnique({ where: { companyId_key: { companyId: scope.companyId, key } }, select: { key: true } }));
 }
 
 // Month-to-date spend: the sum of the cost of every call logged this month. Calls whose cost is unknown add nothing.
-export async function spentThisMonth(deps: Pick<Deps, 'prisma' | 'now'>): Promise<number> {
+export async function spentThisMonth(scope: CompanyScope, deps: Pick<Deps, 'prisma' | 'now'>): Promise<number> {
   const { start, end } = monthRange(deps.now());
-  const sum = await deps.prisma.aiCall.aggregate({ _sum: { costUsd: true }, where: { at: { gte: start, lt: end } } });
+  const sum = await dbFor(deps, scope).aiCall.aggregate({ _sum: { costUsd: true }, where: { at: { gte: start, lt: end } } });
   return sum._sum.costUsd ?? 0;
 }
 
 // How many calls this month have no cost estimate (no prices set for the model), so the budget cannot count them.
-export async function unpricedCallsThisMonth(deps: Pick<Deps, 'prisma' | 'now'>): Promise<number> {
+export async function unpricedCallsThisMonth(scope: CompanyScope, deps: Pick<Deps, 'prisma' | 'now'>): Promise<number> {
   const { start, end } = monthRange(deps.now());
-  return deps.prisma.aiCall.count({ where: { at: { gte: start, lt: end }, kind: 'llm', ok: true, costUsd: null } });
+  return dbFor(deps, scope).aiCall.count({ where: { at: { gte: start, lt: end }, kind: 'llm', ok: true, costUsd: null } });
 }
 
 // Whether a task can run at all: an enabled provider ticked for it, and a monthly budget above zero. Says which is missing
 // first, so a page can tell people what to add before they ask for work that would only fail in the background.
-export async function aiReadiness(deps: Pick<Deps, 'prisma'>, task: 'draft' | 'rewrite' | 'research'): Promise<{ ready: boolean; missing: 'provider' | 'budget' | null }> {
+export async function aiReadiness(scope: CompanyScope, deps: Pick<Deps, 'prisma'>, task: 'draft' | 'rewrite' | 'research'): Promise<{ ready: boolean; missing: 'provider' | 'budget' | null }> {
   const [providers, budget] = await Promise.all([
-    deps.prisma.aiProvider.count({ where: { enabled: true, tasks: { has: task } } }),
-    getSetting<unknown>(deps, SETTING_BUDGET, null),
+    dbFor(deps, scope).aiProvider.count({ where: { enabled: true, tasks: { has: task } } }),
+    getSetting<unknown>(scope, deps, SETTING_BUDGET, null),
   ]);
   const missing = providers === 0 ? 'provider' : !(typeof budget === 'number' && budget > 0) ? 'budget' : null;
   return { ready: missing === null, missing };
@@ -56,12 +67,12 @@ const finite = (v: unknown): number | null => (typeof v === 'number' && Number.i
 // The budget is always passed: with no budget saved the limit is 0, so nothing is spent until an admin sets one.
 // `log` saves one ai_calls row per call the library reports (its cost is what month-to-date spend adds up); await
 // `flush()` after the calls so the last row is saved.
-export async function getAiConfig(deps: Pick<Deps, 'prisma' | 'config' | 'now'>, run: AiRunContext = {}): Promise<AiConfig> {
+export async function getAiConfig(scope: CompanyScope, deps: Pick<Deps, 'prisma' | 'config' | 'now'>, run: AiRunContext = {}): Promise<AiConfig> {
   const [providers, search, limit, spent] = await Promise.all([
-    deps.prisma.aiProvider.findMany({ where: { enabled: true }, orderBy: { createdAt: 'asc' } }),
-    deps.prisma.searchSetting.findUnique({ where: { id: 'search' } }),
-    getSetting<unknown>(deps, SETTING_BUDGET, 0),
-    spentThisMonth(deps),
+    dbFor(deps, scope).aiProvider.findMany({ where: { enabled: true }, orderBy: { createdAt: 'asc' } }),
+    dbFor(deps, scope).searchSetting.findUnique({ where: { companyId: scope.companyId } }),
+    getSetting<unknown>(scope, deps, SETTING_BUDGET, 0),
+    spentThisMonth(scope, deps),
   ]);
   const pending: Promise<void>[] = [];
   return {
@@ -75,7 +86,7 @@ export async function getAiConfig(deps: Pick<Deps, 'prisma' | 'config' | 'now'>,
     log: (record) => {
       const at = typeof record.at === 'string' && !Number.isNaN(Date.parse(record.at)) ? new Date(record.at) : deps.now();
       const row = {
-        at, kind: typeof record.kind === 'string' ? record.kind.slice(0, 20) : 'llm',
+        companyId: scope.companyId, at, kind: typeof record.kind === 'string' ? record.kind.slice(0, 20) : 'llm',
         task: typeof record.task === 'string' ? record.task.slice(0, 20) : null,
         provider: typeof record.provider === 'string' ? record.provider.slice(0, 80) : null,
         model: typeof record.model === 'string' ? record.model.slice(0, 120) : null,
@@ -85,7 +96,7 @@ export async function getAiConfig(deps: Pick<Deps, 'prisma' | 'config' | 'now'>,
         error: typeof record.error === 'string' ? record.error.slice(0, 500) : null,
         runId: run.runId ?? null, actorId: run.actorId ?? null,
       };
-      pending.push(deps.prisma.aiCall.create({ data: row }).then(() => undefined, (e) => logger.error('ai.call_not_saved', { message: String((e as Error).message).slice(0, 200) })));
+      pending.push(dbFor(deps, scope).aiCall.create({ data: row }).then(() => undefined, (e) => logger.error('ai.call_not_saved', { message: String((e as Error).message).slice(0, 200) })));
     },
     flush: async () => { await Promise.all(pending); },
   };

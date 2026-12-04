@@ -1,6 +1,7 @@
-// Better Auth, configured for an invite-only team tool:
+// Better Auth, configured for the company app:
 //  - email and password only; public sign-up is switched off (users appear only by accepting an invite, see routes/invites.ts);
-//  - two roles (admin, editor) and a `disabled` flag kept on the user row;
+//  - no role on the user: roles are per company (Membership); a `disabled` flag is kept on the user row;
+//  - the session carries the company it works in (activeCompanyId, set only by POST /api/session/company);
 //  - a disabled user can neither sign in nor keep using a session (the session hook here, and requireUser per request);
 //  - sessions live in the database; the cookie is httpOnly, sameSite lax, and secure in production.
 import { betterAuth } from 'better-auth';
@@ -9,14 +10,13 @@ import { APIError } from 'better-auth/api';
 import type { PrismaClient } from '@prisma/client';
 import type { AppConfig } from './config.js';
 import type { Mailer } from './mail.js';
-import { audit } from './audit.js';
 import { linkEmail } from './mail.js';
 import { CLIENT_IP_HEADER } from './middleware.js';
+import { writeAccountAudit } from './scope.js';
 
 export const MIN_PASSWORD_LENGTH = 10;
 export const MAX_PASSWORD_LENGTH = 128;
 const SELF_RESET_TTL_SECONDS = 60 * 60;
-export const ADMIN_RESET_TTL_SECONDS = 24 * 60 * 60;
 
 export interface AuthInput {
   prisma: PrismaClient;
@@ -41,7 +41,7 @@ export function createAuth({ prisma, config, mailer }: AuthInput) {
       maxPasswordLength: MAX_PASSWORD_LENGTH,
       resetPasswordTokenExpiresIn: SELF_RESET_TTL_SECONDS,
       revokeSessionsOnPasswordReset: true,
-      // Without SMTP nothing is sent and the caller still gets the same answer; an admin makes a link from the users page.
+      // Without mail nothing is sent and the caller still gets the same answer.
       sendResetPassword: async ({ user, token }) => {
         if (!mailer.enabled) return;
         await mailer.send({
@@ -58,17 +58,21 @@ export function createAuth({ prisma, config, mailer }: AuthInput) {
         });
       },
       onPasswordReset: async ({ user }) => {
-        await audit({ prisma }, { id: user.id, email: user.email }, 'user.password_reset', 'user', user.id, {});
+        await writeAccountAudit(prisma, { actorId: user.id, actorEmail: user.email, action: 'user.password_reset', entity: 'user', entityId: user.id });
       },
     },
     user: {
       additionalFields: {
         // input: false means no request can set these; only server code can.
-        role: { type: 'string', required: false, defaultValue: 'editor', input: false },
         disabled: { type: 'boolean', required: false, defaultValue: false, input: false },
       },
     },
-    session: { expiresIn: 60 * 60 * 24 * 7, updateAge: 60 * 60 * 24 },
+    session: {
+      expiresIn: 60 * 60 * 24 * 7,
+      updateAge: 60 * 60 * 24,
+      // input: false: only POST /api/session/company sets it, after checking the membership.
+      additionalFields: { activeCompanyId: { type: 'string', required: false, input: false } },
+    },
     advanced: {
       useSecureCookies: config.isProduction,
       defaultCookieAttributes: { httpOnly: true, sameSite: 'lax', secure: config.isProduction },

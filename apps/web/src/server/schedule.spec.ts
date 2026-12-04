@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { handlers } from './jobs/index.js';
 import { CHANNELS, createFakeBuffer, KEYS, seedBatch, seedBufferAccounts } from './testing-batches.js';
+import { dbFor } from './scope.js';
 import { createTestApp, type TestApp } from './testing.js';
 
 let t: TestApp;
@@ -88,7 +89,7 @@ describe('the plan', () => {
 
   it('explains a row that has no route, and keeps sending the others', async () => {
     const { owner, batch } = await world();
-    await t.prisma.channelRoute.delete({ where: { network: 'x' } });
+    await t.prisma.channelRoute.delete({ where: { companyId_network: { companyId: t.company.id, network: 'x' } } });
     const plan = await planOf(owner.api, batch.id, 'draft');
     const x = plan.rows.find((r: any) => r.network === 'x');
     expect(x).toMatchObject({ account: null, willSend: false });
@@ -155,7 +156,7 @@ describe('sending drafts', () => {
     expect(publicKeys.every((k) => k.startsWith('public/june/'))).toBe(true);
     expect(publicKeys.some((k) => k.includes(posts[2]!.postKey))).toBe(false);
     for (const key of publicKeys) expect(t.storage.objects.get(key)!.contentType).toBe('image/jpeg');
-    expect([...t.storage.objects.keys()].filter((k) => !k.startsWith('public/')).every((k) => k.startsWith('renders/'))).toBe(true);
+    expect([...t.storage.objects.keys()].filter((k) => !k.startsWith('public/')).every((k) => k.startsWith(`${t.company.id}/renders/`))).toBe(true);
 
     const log = await t.prisma.auditLog.findMany({ where: { action: { startsWith: 'schedule.' } }, orderBy: { at: 'asc' } });
     expect(log.map((l) => l.action)).toEqual(['schedule.send_draft', 'schedule.send_draft.done']);
@@ -166,7 +167,7 @@ describe('sending drafts', () => {
     const { owner, batch } = await world();
     await sendAndRun(owner.api, batch.id, 'draft');
     const deliveries = await owner.api.get(`/api/schedule/batches/${batch.id}/deliveries`);
-    const everything = JSON.stringify([deliveries.body, await t.prisma.auditLog.findMany(), await t.prisma.delivery.findMany(), await t.prisma.appSetting.findMany()]);
+    const everything = JSON.stringify([deliveries.body, await t.prisma.auditLog.findMany(), await t.prisma.delivery.findMany(), await t.db.companySetting.findMany()]);
     expect(everything).not.toContain('bufkey');
     expect(everything).not.toContain(KEYS.A);
     expect(deliveries.body.lastRun.state).toBe('done');
@@ -242,7 +243,7 @@ describe('going live', () => {
     expect(res.status).toBe(409);
     expect(res.body.error).toContain('as a draft before it goes live');
 
-    await t.prisma.appSetting.create({ data: { key: 'allowDirectLive', value: true } });
+    await t.db.companySetting.create({ data: { companyId: t.company.id, key: 'allowDirectLive', value: true } });
     await sendAndRun(owner.api, batch.id, 'live');
     expect(buffer.get().creates()).toHaveLength(8);
     expect((await t.prisma.delivery.findMany()).every((d) => d.mode === 'live')).toBe(true);
@@ -262,6 +263,18 @@ describe('going live', () => {
     expect((await t.prisma.delivery.findMany()).every((d) => d.mode === 'live')).toBe(true);
     const owned = await t.prisma.auditLog.findFirstOrThrow({ where: { action: 'schedule.send_live' } });
     expect(owned.actorId).toBe(admin.user.id);
+  });
+
+  it('counts the company\'s owner as an admin for sending live, and an admin of another company as no one here', async () => {
+    const { owner, batch } = await world();
+    await sendAndRun(owner.api, batch.id, 'draft');
+    const elsewhere = await t.makeCompany();
+    const outsider = await t.createUser('editor', { company: null });
+    await t.addMember(elsewhere, outsider, 'admin');
+    const theirs = await t.api(await t.asMember(outsider, elsewhere)).get(`/api/schedule/batches/${batch.id}/plan?mode=live`);
+    expect(theirs.status).toBe(404);
+    const companyOwner = await t.signedIn('owner');
+    expect((await send(companyOwner.api, batch.id, 'live')).res.status).toBe(202);
   });
 
   it('refuses a live row whose due time has passed', async () => {
@@ -286,12 +299,12 @@ describe('duplicate protection', () => {
     const refused = await send(owner.api, batch.id, 'draft');
     expect(refused.res.status).toBe(409);
     // Even a job queued by hand, or twice, creates nothing new.
-    await handlers.sendBatch(t.deps, { batchId: batch.id, mode: 'draft', actorId: owner.user.id });
+    await handlers.sendBatch(t.deps, { companyId: t.company.id, batchId: batch.id, mode: 'draft', actorId: owner.user.id });
     expect(buffer.get().creates()).toHaveLength(8);
 
     await sendAndRun(owner.api, batch.id, 'live');
-    await handlers.sendBatch(t.deps, { batchId: batch.id, mode: 'live', actorId: owner.user.id });
-    await handlers.sendBatch(t.deps, { batchId: batch.id, mode: 'draft', actorId: owner.user.id });
+    await handlers.sendBatch(t.deps, { companyId: t.company.id, batchId: batch.id, mode: 'live', actorId: owner.user.id });
+    await handlers.sendBatch(t.deps, { companyId: t.company.id, batchId: batch.id, mode: 'draft', actorId: owner.user.id });
     expect(buffer.get().creates()).toHaveLength(16);
     const live = await planOf(owner.api, batch.id, 'live');
     expect(live.rows.every((r: any) => r.action === 'skip' && r.explanation.includes('already scheduled'))).toBe(true);
@@ -371,7 +384,7 @@ describe('an unclear answer from Buffer', () => {
     // Now one that Buffer never created.
     await t.prisma.delivery.update({ where: { id: found.id }, data: { status: 'unknown', bufferId: null, bufferStatus: 'unknown', error: 'unknown, check Buffer' } });
     buffer.get().posts.clear();
-    await t.jobs.enqueue('refresh-delivery', { batchId: batch.id }, { singletonKey: batch.id });
+    await t.jobs.enqueue('refresh-delivery', { companyId: t.company.id, batchId: batch.id }, { singletonKey: batch.id });
     await t.jobs.drain(t.deps);
     const still = await t.prisma.delivery.findUniqueOrThrow({ where: { id: found.id } });
     expect(still).toMatchObject({ status: 'unknown', bufferStatus: 'unknown' });
@@ -434,7 +447,7 @@ describe('status refresh', () => {
     // Promote a draft in the fake to scheduled, as if it had been made live in Buffer itself.
     const first = deliveries[0]!;
     buffer.get().posts.get(first.bufferId!)!.status = 'scheduled';
-    await t.jobs.enqueue('refresh-delivery', { batchId: batch.id }, { singletonKey: batch.id });
+    await t.jobs.enqueue('refresh-delivery', { companyId: t.company.id, batchId: batch.id }, { singletonKey: batch.id });
     await t.jobs.drain(t.deps);
     expect((await t.prisma.delivery.findUniqueOrThrow({ where: { id: first.id } })).bufferStatus).toBe('scheduled');
   });
@@ -444,7 +457,7 @@ describe('status refresh', () => {
     await sendAndRun(owner.api, batch.id, 'draft');
     const gone = (await t.prisma.delivery.findFirstOrThrow({ where: { network: 'x' } })).bufferId!;
     buffer.get().state.hidden.add(gone);
-    await t.jobs.enqueue('refresh-delivery', { batchId: batch.id }, { singletonKey: batch.id });
+    await t.jobs.enqueue('refresh-delivery', { companyId: t.company.id, batchId: batch.id }, { singletonKey: batch.id });
     await t.jobs.drain(t.deps);
     const d = await t.prisma.delivery.findFirstOrThrow({ where: { network: 'x' } });
     expect(d.bufferStatus).toBe('unknown');
@@ -457,7 +470,7 @@ describe('status refresh', () => {
     const admin = await t.signedIn('admin');
     const sent = await admin.api.post(`/api/schedule/deliveries/${d.id}/resolve`, { action: 'mark-sent' });
     expect(sent.body.delivery.bufferStatus).toBe('sent');
-    await t.jobs.enqueue('refresh-delivery', { batchId: batch.id }, { singletonKey: batch.id });
+    await t.jobs.enqueue('refresh-delivery', { companyId: t.company.id, batchId: batch.id }, { singletonKey: batch.id });
     await t.jobs.drain(t.deps);
     expect((await t.prisma.delivery.findUniqueOrThrow({ where: { id: d.id } })).bufferStatus).toBe('sent');
   });
@@ -574,7 +587,8 @@ describe('the run log never holds a key', () => {
     t.setFetch(buffer.get().fetch);
     const w = await world({ posts: [{ key: 'only', status: 'approved' }] });
     buffer.get().state.headError = `connection reset near ${KEYS.B}`;
-    const spy = vi.spyOn(t.prisma.batch, 'update').mockRejectedValue(new Error(`database said ${KEYS.A}`));
+    // the services reach the batch through the company's scoped client, the one dbFor hands out
+    const spy = vi.spyOn(dbFor(t.deps, t.scope).batch, 'update').mockRejectedValue(new Error(`database said ${KEYS.A}`));
     try {
       await send(w.owner.api, w.batch.id, 'draft');
       await t.jobs.drain(t.deps);
@@ -598,7 +612,7 @@ describe('the run log never holds a key', () => {
 describe('approval going stale', () => {
   const sourced = async (patch: (id: string) => Promise<unknown>) => {
     const w = await world({ posts: [{ key: 'a', status: 'approved' }, { key: 'b', status: 'approved' }] });
-    const item = await t.prisma.vaultItem.create({ data: { kind: 'fact', title: 'A fact', body: 'b', status: 'confirmed', createdById: w.owner.user.id } });
+    const item = await t.db.vaultItem.create({ data: { companyId: t.company.id, kind: 'fact', title: 'A fact', body: 'b', status: 'confirmed', createdById: w.owner.user.id } });
     await t.prisma.post.update({ where: { id: w.posts[0]!.id }, data: { sources: [item.id] } });
     await patch(item.id);
     return { ...w, item };
@@ -606,7 +620,7 @@ describe('approval going stale', () => {
 
   it('blocks a post whose source went stale after approval, in the plan and in the job, and the token changes', async () => {
     const w = await world({ posts: [{ key: 'a', status: 'approved' }, { key: 'b', status: 'approved' }] });
-    const item = await t.prisma.vaultItem.create({ data: { kind: 'fact', title: 'A fact', body: 'b', status: 'confirmed', createdById: w.owner.user.id } });
+    const item = await t.db.vaultItem.create({ data: { companyId: t.company.id, kind: 'fact', title: 'A fact', body: 'b', status: 'confirmed', createdById: w.owner.user.id } });
     await t.prisma.post.update({ where: { id: w.posts[0]!.id }, data: { sources: [item.id] } });
     const before = await planOf(w.owner.api, w.batch.id, 'draft');
     expect(before.willSend).toBe(8);
@@ -630,7 +644,7 @@ describe('approval going stale', () => {
     expect((await t.prisma.delivery.findMany({ include: { post: true } })).every((d) => d.post.postKey === 'b')).toBe(true);
 
     // The job checks again by itself, even without a token.
-    await handlers.sendBatch(t.deps, { batchId: w.batch.id, mode: 'draft', actorId: w.owner.user.id });
+    await handlers.sendBatch(t.deps, { companyId: t.company.id, batchId: w.batch.id, mode: 'draft', actorId: w.owner.user.id });
     expect(buffer.get().creates()).toHaveLength(4);
   });
 
@@ -653,7 +667,7 @@ describe('approval going stale', () => {
 
   it('also revokes posts that use the item as a design photo', async () => {
     const w = await world({ posts: [{ key: 'a', status: 'approved', design: { template: 'post', kind: 'photo', headline: 'Hello *x*', image: 'design/assets/photos/p.jpg', vaultItemId: 'x' } }, { key: 'b', status: 'approved' }] });
-    const photo = await t.prisma.vaultItem.create({ data: { kind: 'photo', title: 'P', body: '', status: 'confirmed', fileKey: 'vault/p.jpg', fileName: 'p.jpg', licence: 'own', createdById: w.owner.user.id } });
+    const photo = await t.db.vaultItem.create({ data: { companyId: t.company.id, kind: 'photo', title: 'P', body: '', status: 'confirmed', fileKey: 'vault/p.jpg', fileName: 'p.jpg', licence: 'own', createdById: w.owner.user.id } });
     await t.prisma.post.update({ where: { id: w.posts[0]!.id }, data: { design: { template: 'post', kind: 'photo', headline: 'Hello *x*', image: 'design/assets/photos/p.jpg', vaultItemId: photo.id } } });
     expect((await w.owner.api.patch(`/api/vault/${photo.id}`, { licence: 'rights_to_confirm' })).status).toBe(200);
     expect((await t.prisma.post.findUniqueOrThrow({ where: { id: w.posts[0]!.id } })).status).toBe('draft');
@@ -687,7 +701,7 @@ describe('activity of a send', () => {
 
   it('ends the run as failed with a readable reason when the plan has changed, and never keeps an account key', async () => {
     const { owner, batch } = await world();
-    await handlers.sendBatch(t.deps, { batchId: batch.id, mode: 'draft', actorId: owner.user.id, planToken: 'stale' });
+    await handlers.sendBatch(t.deps, { companyId: t.company.id, batchId: batch.id, mode: 'draft', actorId: owner.user.id, planToken: 'stale' });
     const run = await t.prisma.activityRun.findFirstOrThrow({ where: { kind: 'send-batch' } });
     expect(run).toMatchObject({ status: 'failed', batchId: batch.id });
     expect(run.error).toContain('The plan changed');

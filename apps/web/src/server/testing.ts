@@ -7,8 +7,13 @@
 // /api/app and the renderer would then use in place of the configured pack).
 //   afterAll(() => t.close());
 //
-//   const admin = await t.createUser('admin');  // { id, email, password, role }
-//   const cookies = await t.signIn(admin);      // a Cookie header value from a real sign-in
+// Companies. Each file has one active company, t.company (fixed id, made again by reset); t.db is forCompany(prisma, t.company.id).
+//   const admin = await t.createUser('admin');  // { id, email, password, role }: a member of t.company with that role
+//   const cookies = await t.signIn(admin);      // a Cookie header value from a real sign-in, with t.company selected when a member
+//   const other = await t.makeCompany({ status: 'waiting', ownerEmail: 'o@x.test' }); // { id, name, slug, status, owner? }
+//   await t.addMember(other, user, 'editor');   // a membership
+//   const cookies2 = await t.asMember(user, other); // signs in and selects that company
+//   const loner = await t.createUser('editor', { company: null }); // an account in no company
 //   const res = await t.api(cookies).post('/api/users/invites', { email: 'a@b.co', role: 'editor' });
 //   res.status; res.body;                       // parsed JSON (or text); res.headers; res.res is the raw Response
 //
@@ -24,9 +29,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import pg from 'pg';
 import { createAppAndDeps } from './app.js';
+import { forCompany } from './scope.js';
 import { loadConfig, type AppConfig } from './config.js';
 import { createPrisma } from './db.js';
-import type { Role } from './deps.js';
+import type { CompanyStatus, Role } from './deps.js';
 import { appRoot } from './engine/root.js';
 import { createFakeJobs, type FakeJobs } from './jobs/fake.js';
 import { createFakeMailer } from './mail.js';
@@ -135,6 +141,17 @@ export interface TestUser {
   name: string;
 }
 
+export interface TestCompany {
+  id: string;
+  name: string;
+  slug: string;
+  status: CompanyStatus;
+  owner?: TestUser;
+}
+
+// The file's own company: a fixed id, so it is the same after every reset.
+export const TEST_COMPANY = { id: '00000000-0000-4000-8000-00000000c0de', name: 'Test company', slug: 'test-company', status: 'active' as CompanyStatus };
+
 export interface FetchCall {
   url: string;
   init?: RequestInit;
@@ -145,6 +162,10 @@ export async function createTestApp(options: { config?: Record<string, string | 
   await truncateAll();
   const config = testConfig(options.config);
   const prisma = createPrisma(config.databaseUrl);
+  const company: TestCompany = { ...TEST_COMPANY };
+  const ensureCompany = () => prisma.company.upsert({ where: { id: company.id }, create: { id: company.id, name: company.name, slug: company.slug, status: company.status }, update: {} });
+  await ensureCompany();
+  const db = forCompany(prisma, company.id);
   const mailer = createFakeMailer(true);
   const jobs: FakeJobs = createFakeJobs();
   const storage = createMemoryStorage();
@@ -185,26 +206,71 @@ export async function createTestApp(options: { config?: Record<string, string | 
     };
   }
 
-  async function createUser(role: Role = 'editor', overrides: Partial<Pick<TestUser, 'email' | 'password' | 'name'>> & { disabled?: boolean } = {}): Promise<TestUser> {
+  // A person with an account; by default a member of t.company with `role` (company: null for none, or another company).
+  async function createUser(
+    role: Role = 'editor',
+    overrides: Partial<Pick<TestUser, 'email' | 'password' | 'name'>> & { disabled?: boolean; company?: Pick<TestCompany, 'id'> | null } = {},
+  ): Promise<TestUser> {
     counter += 1;
     const email = (overrides.email ?? `${role}${counter}-${Math.random().toString(36).slice(2, 8)}@example.test`).toLowerCase();
     const password = overrides.password ?? TEST_PASSWORD;
     const name = overrides.name ?? `Test ${role} ${counter}`;
     const ctx = await deps.auth.$context;
-    const user = await ctx.internalAdapter.createUser({ email, name, emailVerified: true, role, disabled: overrides.disabled ?? false }, { method: 'email-password' });
+    const user = await ctx.internalAdapter.createUser({ email, name, emailVerified: true, disabled: overrides.disabled ?? false }, { method: 'email-password' });
     await ctx.internalAdapter.linkAccount({ userId: user.id, providerId: 'credential', accountId: user.id, password: await ctx.password.hash(password) });
-    return { id: user.id, email, password, role, name };
+    const made: TestUser = { id: user.id, email, password, role, name };
+    const into = overrides.company === undefined ? company : overrides.company;
+    if (into) await addMember(into, made, role);
+    return made;
   }
 
-  // A real sign-in; returns the Cookie header to send on later requests.
-  async function signIn(user: Pick<TestUser, 'email' | 'password'>, ip = '203.0.113.1'): Promise<string> {
+  // A company of its own (another customer). Active unless a status is given; with ownerEmail, an owner is made and added.
+  async function makeCompany(opts: { status?: CompanyStatus; ownerEmail?: string; name?: string } = {}): Promise<TestCompany> {
+    counter += 1;
+    const tag = `${counter}-${Math.random().toString(36).slice(2, 8)}`;
+    const row = await prisma.company.create({ data: { name: opts.name ?? `Company ${tag}`, slug: `company-${tag}`, status: opts.status ?? 'active' } });
+    const made: TestCompany = { id: row.id, name: row.name, slug: row.slug, status: row.status as CompanyStatus };
+    if (opts.ownerEmail) made.owner = await createUser('owner', { email: opts.ownerEmail, company: made });
+    return made;
+  }
+
+  async function addMember(c: Pick<TestCompany, 'id'>, user: Pick<TestUser, 'id'>, role: Role): Promise<void> {
+    await prisma.membership.create({ data: { companyId: c.id, userId: user.id, role } });
+  }
+
+  async function chooseCompany(cookies: string, companyId: string): Promise<void> {
+    const res = await app.request('/api/session/company', {
+      method: 'POST',
+      headers: { origin: TEST_ORIGIN, 'content-type': 'application/json', cookie: cookies },
+      body: JSON.stringify({ companyId }),
+    });
+    if (res.status !== 200) throw new Error(`Choosing the test company failed with status ${res.status}`);
+  }
+
+  // A real sign-in; returns the Cookie header to send on later requests. When the user is a member of t.company, the session
+  // works in it (as a person would choose it); company: null leaves the session with none chosen.
+  async function signIn(user: Pick<TestUser, 'email' | 'password'>, ip = '203.0.113.1', opts: { company?: Pick<TestCompany, 'id'> | null } = {}): Promise<string> {
     const res = await app.request('/api/auth/sign-in/email', {
       method: 'POST',
       headers: { origin: TEST_ORIGIN, 'content-type': 'application/json', 'x-forwarded-for': ip },
       body: JSON.stringify({ email: user.email, password: user.password }),
     });
     if (res.status !== 200) throw new Error(`Test sign-in failed with status ${res.status}`);
-    return cookieHeader(res);
+    const cookies = cookieHeader(res);
+    const chosen = opts.company === undefined ? company : opts.company;
+    if (chosen) {
+      const account = await prisma.user.findUnique({ where: { email: user.email.toLowerCase() }, select: { id: true } });
+      const member = account && (await prisma.membership.findUnique({ where: { userId_companyId: { userId: account.id, companyId: chosen.id } } }));
+      if (member) await chooseCompany(cookies, chosen.id);
+    }
+    return cookies;
+  }
+
+  // Signs in and selects `c`, which the user must belong to.
+  async function asMember(user: Pick<TestUser, 'email' | 'password'>, c: Pick<TestCompany, 'id'>): Promise<string> {
+    const cookies = await signIn(user, '203.0.113.1', { company: null });
+    await chooseCompany(cookies, c.id);
+    return cookies;
   }
 
   // Shortcut: a user and their cookies in one go.
@@ -215,7 +281,9 @@ export async function createTestApp(options: { config?: Record<string, string | 
 
   return {
     app, deps, prisma, config, mailer, jobs, storage, fetchCalls,
-    api, createUser, signIn, signedIn,
+    // The file's company and a client scoped to it.
+    company, db, scope: { companyId: company.id },
+    api, createUser, signIn, signedIn, makeCompany, addMember, asMember,
     now: clock,
     // Freezes the app's clock at d; setNow(null) goes back to real time.
     setNow: (d: Date | null) => { fixed = d; },
@@ -223,6 +291,7 @@ export async function createTestApp(options: { config?: Record<string, string | 
     setFetch: (f: typeof fetch) => { fetchImpl = async (url, init) => { fetchCalls.push({ url: String(url), init }); return f(url, init); }; },
     reset: async () => {
       await truncateAll();
+      await ensureCompany();
       mailer.sent.length = 0;
       jobs.enqueued.length = 0;
       storage.objects.clear();

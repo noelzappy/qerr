@@ -2,7 +2,7 @@
 const NETWORK_LABEL: Record<string, string> = { instagram: 'Instagram', linkedin: 'LinkedIn', facebook: 'Facebook', x: 'X' };
 export const networkLabel = (n: string) => NETWORK_LABEL[n] ?? n;
 
-export const ROLE_LABEL: Record<string, string> = { admin: 'Admin', editor: 'Editor' };
+export const ROLE_LABEL: Record<string, string> = { owner: 'Owner', admin: 'Admin', editor: 'Editor' };
 
 export const VAULT_KINDS = ['fact', 'figure', 'news', 'event', 'product_note', 'story', 'photo', 'screen'] as const;
 export type VaultKind = (typeof VAULT_KINDS)[number];

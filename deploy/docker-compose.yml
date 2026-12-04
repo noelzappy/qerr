@@ -40,7 +40,6 @@ services:
       ZEPTOMAIL_API_KEY: ${ZEPTOMAIL_API_KEY:-}
       MAIL_FROM: ${MAIL_FROM:-}
       MAIL_FROM_NAME: ${MAIL_FROM_NAME:-}
-      BOOTSTRAP_ADMIN_EMAIL: ${BOOTSTRAP_ADMIN_EMAIL:-}
       # One-time seed (see README): the vault imports by itself; keys come from SEED_SECRETS_B64 or a search key below.
       SEED_VAULT: ${SEED_VAULT:-}
       SEED_SECRETS_B64: ${SEED_SECRETS_B64:-}

@@ -35,8 +35,7 @@ openssl rand -base64 32   # run once for BETTER_AUTH_SECRET, once for APP_ENCRYP
 | `APP_URL` | yes | The public address, for example `https://qerr.example.com`. Used for invite and reset links and the origin check. The compose file refuses to start without it. |
 | `BRAND_DIR` | no | Rarely needed: the brand is set in Settings (see "Your own brand"). The starting brand pack: a folder under `brands/`, relative to the repository root, for example `brands/acme`. Empty means the demo pack, `brands/demo`. It must stay inside the repository, and the pack must be in the image (the `Dockerfile` copies `brands/`). |
 | `APP_NAME` | no | The name in page titles, emails and the sign-in page. Default: `Qerr`. |
-| `BOOTSTRAP_ADMIN_EMAIL` | first deploy | Email of the first admin (see section 4). Set it in the platform only; it is not in the repository. |
-| `SEED_SECRETS_B64` | first deploy only | One-time secrets seed (section 4a). Remove it after the first start. `SEED_VAULT=0` turns off the automatic vault seed. |
+| `SEED_SECRETS_B64` | seeding only | One-time secrets seed for the seed command (section 4a). Remove it after the run. `SEED_VAULT=0` leaves the vault out of the seed. |
 | `ZEPTOMAIL_API_KEY`, `MAIL_FROM`, `MAIL_FROM_NAME` | for email | Invites and password resets go through ZeptoMail's HTTP API. `MAIL_FROM` is the sender address, for example `noreply@example.com`; `MAIL_FROM_NAME` defaults to the brand's name. If unset, the admin page shows the invite link to copy instead. |
 | `STORAGE_DRIVER` | for scheduling | `local` (the default: files stay inside the container and are lost on redeploy, for trying things out only) or `s3`. A real deployment sets `s3` and the `S3_*` values. |
 | `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_PUBLIC_BASE_URL`, `S3_PREFIX` | for scheduling | S3-compatible storage (Hetzner Object Storage was the target), for example endpoint `https://fsn1.your-objectstorage.com`, region `fsn1` (the location), bucket `example-bucket`, public base URL `https://example-bucket.fsn1.your-objectstorage.com`. `S3_PREFIX` defaults to `public/`; allow public read on that prefix only, in the bucket policy (the app never changes it). Nothing has been sent to a real bucket yet. |
@@ -68,18 +67,16 @@ service name and port and adjust the network accordingly. Then **Deploy**.
 
 ## 4. First login
 
-With `BOOTSTRAP_ADMIN_EMAIL` set and no users yet, the first start creates an invite for that address and logs the
-link once. Open the compose service's **Logs** (service `app`), find the invite link, open it and set a password.
-Afterwards invite the others from the admin page. You can then remove `BOOTSTRAP_ADMIN_EMAIL`.
+Accounts belong to companies: a person is an owner, admin or editor of each company they are in, and works in one company at a time. Sign-up, which makes the first account and its company, and the staff app that approves companies are being built in this stage; until they land, a new deployment has no way to make its first account. Once a company has an owner, its owners and admins invite the others from the team page.
 
 ## 4a. Seeding a new deployment
 
-A new deployment can start with the vault already filled, and also with the Buffer accounts, channel routing and the AI
+A company can start with the vault already filled, and also with the Buffer accounts, channel routing and the AI
 provider in place, without any key passing through chat or the repository. Both are one-time and idempotent (each part
-only fills what is empty, so a second start changes nothing).
+only fills what is empty in that company, so a second run changes nothing).
 
-The **vault** is the brand pack's `vault.json` (with its research topics, if it has any), imported automatically on the
-first start whenever the vault has never held an item. It needs no variable; `SEED_VAULT=0` turns it off. It never returns
+The **vault** is the brand pack's `vault.json` (with its research topics, if it has any), imported into one company by the seed
+command whenever that company's vault has never held an item. It needs no variable; `SEED_VAULT=0` turns it off. It never returns
 once it has run, even if items are deleted later. The demo pack's `vault.json` holds invented facts only; write your own
 for a real brand. The **secrets** are opt-in with `SEED_SECRETS_B64`:
 
@@ -96,7 +93,8 @@ for a real brand. The **secrets** are opt-in with `SEED_SECRETS_B64`:
    routing is the networks in `accounts.json` the app supports; the AI provider is Anthropic `claude-sonnet-5-5` for
    draft, research and rewrite; a search provider is included only when `BRAVE_SEARCH_API_KEY`, `TAVILY_API_KEY` or
    `EXA_API_KEY` is in `.env`.
-2. Paste the line into the compose service's **Environment** and deploy. The first start imports the secrets (keys are
+2. Paste the line into the compose service's **Environment**, deploy, and run the seed for the company in the `app`
+   container: `npm run seed --workspace @qerr/web -- --company <slug or id>`. It imports the secrets (keys are
    encrypted with `APP_ENCRYPTION_KEY` like any saved key), then logs `seed.done` with counts and `seed.remove_env`. A part
    that is invalid is skipped with a `seed.invalid` line that names the field, never the value.
 3. **Remove `SEED_SECRETS_B64` from the environment** and redeploy, so the encoded keys do not stay in the platform's
@@ -148,6 +146,6 @@ through a rendered page would not be contained by the browser sandbox, only by t
 `deploy/check.sh` (needs Docker) lints the compose file with throwaway values, builds the real image, starts the stack
 under the project name `qerr-local` (containers `qerr-local-app-1` and `qerr-local-postgres-1`,
 no host ports) and checks that the app runs as non-root, Chromium starts, the engine renders a `text` page, `/healthz`
-answers 200, the login page loads and the bootstrap admin invite (for `admin@example.com`) is logged once. It passes in
+answers 200 and the login page loads. It passes in
 nothing from any `.env` file, and it removes the containers, the volume and the network it made when it ends. With
 `BRAND_DIR` unset in your shell it uses the default brand pack.

@@ -7,10 +7,11 @@ import { Hono } from 'hono';
 import { z } from 'zod';
 import type { AppEnv, Deps } from '../deps.js';
 import { HttpError, readJson } from '../http.js';
-import { requireRole, requireUser } from '../middleware.js';
+import { requireCompany } from '../middleware.js';
 import { syncBrand } from '../services/brand-settings.js';
 import { PREVIEW_SIZES, previewDesign } from '../services/design-preview.js';
 import { withPreviewSlot } from '../services/render-limit.js';
+import { companyScope } from '../scope.js';
 
 const body = z.strictObject({
   design: z.record(z.string(), z.unknown()),
@@ -19,13 +20,13 @@ const body = z.strictObject({
 
 export function designPreviewRoutes(deps: Deps): Hono<AppEnv> {
   const app = new Hono<AppEnv>();
-  app.use('*', requireUser(deps), requireRole('admin', 'editor'));
+  app.use('*', ...requireCompany(deps));
 
   app.post('/', async (c) => {
     const { design, size } = await readJson(c, body);
-    const brand = await syncBrand(deps);
+    const brand = await syncBrand(companyScope(c), deps);
     if (brand.logosMissing) throw new HttpError(409, 'Add your logo and its mark in Settings, Brand before a preview can be made');
-    return c.json(await previewDesign(deps, design, { size, lock: withPreviewSlot }));
+    return c.json(await previewDesign(companyScope(c), deps, design, { size, lock: withPreviewSlot }));
   });
 
   return app;

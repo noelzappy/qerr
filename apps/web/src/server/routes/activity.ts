@@ -5,8 +5,9 @@ import { z } from 'zod';
 import type { AppEnv, Deps } from '../deps.js';
 import { notFound, pageQuery, readQuery } from '../http.js';
 import { JOB_NAMES } from '../jobs/types.js';
-import { requireUser } from '../middleware.js';
+import { requireCompany } from '../middleware.js';
 import { ACTIVE_STATUSES, activityView, SYSTEM_KINDS } from '../services/activity.js';
+import { dbFor, companyScope } from '../scope.js';
 
 const STATUSES = ['queued', 'running', 'done', 'failed', 'cancelled'] as const;
 
@@ -23,7 +24,7 @@ const query = pageQuery.extend({
 
 export function activityRoutes(deps: Deps): Hono<AppEnv> {
   const app = new Hono<AppEnv>();
-  app.use('*', requireUser(deps));
+  app.use('*', ...requireCompany(deps));
 
   app.get('/', async (c) => {
     const q = readQuery(c, query);
@@ -36,14 +37,14 @@ export function activityRoutes(deps: Deps): Hono<AppEnv> {
       ...(q.system === 'hide' ? { NOT: system } : q.system === 'only' ? system : {}),
     };
     const [total, rows] = await Promise.all([
-      deps.prisma.activityRun.count({ where }),
-      deps.prisma.activityRun.findMany({ where, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], skip: (q.page - 1) * q.pageSize, take: q.pageSize }),
+      dbFor(deps, companyScope(c)).activityRun.count({ where }),
+      dbFor(deps, companyScope(c)).activityRun.findMany({ where, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], skip: (q.page - 1) * q.pageSize, take: q.pageSize }),
     ]);
     return c.json({ items: rows.map((r) => activityView(r, { result: q.withResult === 'true' })), page: q.page, pageSize: q.pageSize, total });
   });
 
   app.get('/:id', async (c) => {
-    const row = await deps.prisma.activityRun.findUnique({ where: { id: c.req.param('id') } });
+    const row = await dbFor(deps, companyScope(c)).activityRun.findUnique({ where: { id: c.req.param('id') } });
     if (!row) throw notFound('That activity was not found');
     return c.json({ run: activityView(row, { result: true }) });
   });

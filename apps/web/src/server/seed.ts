@@ -1,18 +1,19 @@
-// One-time seed for a new deployment, run on start-up right after bootstrapAdmin. Two independent switches:
+// One-time seed of ONE company, run by hand with the seed CLI (seed-cli.ts: npm run seed --workspace @qerr/web -- --company <slug>),
+// never on start-up. Two independent switches:
 //
-//   (vault)              the brand pack's vault.json (BRAND_DIR; the owner's confirmed facts) is imported automatically on a start where the
-//                        vault has never held an item, together with its research topics when none are saved.
+//   (vault)              the brand pack's vault.json (BRAND_DIR; the owner's confirmed facts) is imported into the company's vault when it
+//                        has never held an item, together with its research topics when none are saved.
 //                        SEED_VAULT=0 turns this off. Once an item exists, or the import has run, it never runs again
 //                        (a marker setting records it, so deleting items later does not bring the seed back).
 //   SEED_SECRETS_B64     base64 of a JSON object { bufferAccounts, routing, aiProviders, search?, aiMonthlyBudgetUsd? },
 //                        made on the owner's machine by scripts/make-seed-secrets.ts, so keys never pass through chat or git.
 //
-// Every part only fills what is empty, so a second start with the same environment changes nothing. Keys go through the
+// Every part only fills what is empty, so a second run for the same company changes nothing. Keys go through the
 // same service functions the admin pages use (encrypted with APP_ENCRYPTION_KEY). Nothing here logs, audits or returns
 // a key: logs carry counts, names and field paths, never values.
 import fs from 'node:fs';
 import { z } from 'zod';
-import { audit, type AuditActor } from './audit.js';
+import { audit, auditRow, type AuditActor } from './audit.js';
 import type { Deps } from './deps.js';
 import { engineImport } from './engine/root.js';
 import { HttpError } from './http.js';
@@ -22,6 +23,8 @@ import { budgetSchema, createAiProvider, providerCreateSchema, saveSearchSetting
 import { createBufferAccount, createBufferAccountSchema } from './services/buffer-accounts.js';
 import { networkOrThrow, saveChannelRoute } from './services/routing.js';
 import { VAULT_KINDS } from './services/vault.js';
+import { dbFor, type CompanyScope } from './scope.js';
+import { hasSetting } from './services/ai-config.js';
 
 const SETTING_VAULT_SEEDED = 'seedVaultImportedAt';
 const SYSTEM: AuditActor = { id: null, email: 'system' };
@@ -77,7 +80,7 @@ const seedFile = z.object({
 const fieldsOf = (prefix: string, error: z.ZodError): Array<{ field: string; problem: string }> =>
   error.issues.slice(0, 10).map((i) => ({ field: [prefix, ...i.path].filter((x) => x !== '').join('.'), problem: i.code }));
 
-async function seedVault(deps: Pick<Deps, 'prisma' | 'now'>, file: string, log: LogFn, counts: SeedCounts): Promise<void> {
+async function seedVault(scope: CompanyScope, deps: Pick<Deps, 'prisma' | 'now'>, file: string, log: LogFn, counts: SeedCounts): Promise<void> {
   let raw: unknown;
   try {
     raw = JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -92,11 +95,11 @@ async function seedVault(deps: Pick<Deps, 'prisma' | 'now'>, file: string, log: 
   }
   const { vault, research } = parsed.data;
 
-  if (await deps.prisma.appSetting.findUnique({ where: { key: SETTING_VAULT_SEEDED } })) return;
-  if ((await deps.prisma.vaultItem.count()) === 0) {
+  if (await hasSetting(scope, deps, SETTING_VAULT_SEEDED)) return;
+  if ((await dbFor(deps, scope).vaultItem.count()) === 0) {
     const now = deps.now();
     // One transaction: a failure leaves the vault empty, so the next start tries again from the top.
-    const created = await deps.prisma.$transaction(async (tx) => {
+    const created = await dbFor(deps, scope).$transaction(async (tx) => {
       const rows = [];
       for (const i of vault) {
         const confirmed = i.status === 'confirmed';
@@ -104,16 +107,16 @@ async function seedVault(deps: Pick<Deps, 'prisma' | 'now'>, file: string, log: 
         // so confirmedById stays null and the audit entry says who vouched (see CONFIRMED_BY).
         rows.push(await tx.vaultItem.create({
           data: {
-            kind: i.kind, title: i.title, body: i.body, sourceUrl: i.sourceUrl ?? null, sourceNotes: i.sourceNote ?? null,
+            companyId: scope.companyId, kind: i.kind, title: i.title, body: i.body, sourceUrl: i.sourceUrl ?? null, sourceNotes: i.sourceNote ?? null,
             status: i.status, confirmedById: null, confirmedAt: confirmed ? now : null,
             validFrom: i.validFrom ?? null, validUntil: i.validUntil ?? null, tags: i.tags, createdById: null,
           },
         }));
       }
       for (const r of rows) {
-        await audit({ prisma: tx as Deps['prisma'] }, SYSTEM, 'seed.vault_import', 'vault_item', r.id, {
+        await tx.auditLog.create({ data: auditRow(scope, SYSTEM, 'seed.vault_import', 'vault_item', r.id, {
           kind: r.kind, title: r.title, status: r.status, ...(r.status === 'confirmed' ? { confirmedBy: CONFIRMED_BY } : {}),
-        });
+        }) });
       }
       return rows;
     });
@@ -121,13 +124,13 @@ async function seedVault(deps: Pick<Deps, 'prisma' | 'now'>, file: string, log: 
   }
 
   // Topics only when none were ever saved; an admin who cleared them on purpose keeps the empty list.
-  if (research && research.topics.length && !(await deps.prisma.appSetting.findUnique({ where: { key: SETTING_TOPICS } }))) {
+  if (research && research.topics.length && !(await hasSetting(scope, deps, SETTING_TOPICS))) {
     const topics = [...new Set(research.topics)];
-    await setSetting(deps, SETTING_TOPICS, topics);
-    await audit(deps, SYSTEM, 'seed.research_topics', 'app_setting', SETTING_TOPICS, { count: topics.length });
+    await setSetting(scope, deps, SETTING_TOPICS, topics);
+    await audit(scope, deps, SYSTEM, 'seed.research_topics', 'app_setting', SETTING_TOPICS, { count: topics.length });
     counts.researchTopics = topics.length;
   }
-  await setSetting(deps, SETTING_VAULT_SEEDED, deps.now().toISOString());
+  await setSetting(scope, deps, SETTING_VAULT_SEEDED, deps.now().toISOString());
 }
 
 // ---- Secrets --------------------------------------------------------------------------------------------------
@@ -168,7 +171,7 @@ function refusalFields(prefix: string, e: unknown): Array<{ field: string; probl
   return [];
 }
 
-async function seedSecretsPart(deps: Pick<Deps, 'prisma' | 'config' | 'now'>, b64: string, log: LogFn, counts: SeedCounts, plan: Plan): Promise<void> {
+async function seedSecretsPart(scope: CompanyScope, deps: Pick<Deps, 'prisma' | 'config' | 'now'>, b64: string, log: LogFn, counts: SeedCounts, plan: Plan): Promise<void> {
   let raw: unknown;
   try {
     raw = JSON.parse(Buffer.from(b64.trim(), 'base64').toString('utf8'));
@@ -195,10 +198,10 @@ async function seedSecretsPart(deps: Pick<Deps, 'prisma' | 'config' | 'now'>, b6
     for (const [i, item] of (data.bufferAccounts ?? []).entries()) {
       const p = createBufferAccountSchema.safeParse(item);
       if (!p.success) { for (const f of fieldsOf(`bufferAccounts.${i}`, p.error)) log('seed.invalid', { part: 'bufferAccounts', ...f }); continue; }
-      if (await deps.prisma.bufferAccount.findUnique({ where: { name: p.data.name } })) continue;
+      if (await dbFor(deps, scope).bufferAccount.findUnique({ where: { companyId_name: { companyId: scope.companyId, name: p.data.name } } })) continue;
       try {
-        const row = await createBufferAccount(deps, p.data);
-        await audit(deps, SYSTEM, 'buffer_account.create', 'buffer_account', row.id, { name: row.name, keyChanged: true, keyExpiresAt: row.keyExpiresAt, organizationId: row.organizationId, captionLimits: row.captionLimits, seed: true });
+        const row = await createBufferAccount(scope, deps, p.data);
+        await audit(scope, deps, SYSTEM, 'buffer_account.create', 'buffer_account', row.id, { name: row.name, keyChanged: true, keyExpiresAt: row.keyExpiresAt, organizationId: row.organizationId, captionLimits: row.captionLimits, seed: true });
         counts.bufferAccounts += 1;
       } catch (e) {
         const fields = refusalFields(`bufferAccounts.${i}`, e);
@@ -219,12 +222,12 @@ async function seedSecretsPart(deps: Pick<Deps, 'prisma' | 'config' | 'now'>, b6
         for (const f of refusalFields(`routing.${i}`, e)) log('seed.invalid', { part: 'routing', ...f });
         continue;
       }
-      const account = await deps.prisma.bufferAccount.findUnique({ where: { name: p.data.account } });
+      const account = await dbFor(deps, scope).bufferAccount.findUnique({ where: { companyId_name: { companyId: scope.companyId, name: p.data.account } } });
       if (!account) { log('seed.invalid', { part: 'routing', field: `routing.${i}.account`, problem: 'no Buffer account has this name' }); continue; }
-      if (await deps.prisma.channelRoute.findUnique({ where: { network: p.data.network } })) continue;
+      if (await dbFor(deps, scope).channelRoute.findUnique({ where: { companyId_network: { companyId: scope.companyId, network: p.data.network } } })) continue;
       const channelName = p.data.channelName ?? null;
-      await saveChannelRoute(deps, { network: p.data.network, accountId: account.id, channelId: p.data.channelId, channelName });
-      await audit(deps, SYSTEM, 'routing.set', 'channel_route', p.data.network, { network: p.data.network, account: account.name, channelId: p.data.channelId, channelName, verified: null, seed: true });
+      await saveChannelRoute(scope, deps, { network: p.data.network, accountId: account.id, channelId: p.data.channelId, channelName });
+      await audit(scope, deps, SYSTEM, 'routing.set', 'channel_route', p.data.network, { network: p.data.network, account: account.name, channelId: p.data.channelId, channelName, verified: null, seed: true });
       counts.routes += 1;
     }
   });
@@ -232,7 +235,7 @@ async function seedSecretsPart(deps: Pick<Deps, 'prisma' | 'config' | 'now'>, b6
   // AI providers: only when none exist at all.
   await guard('aiProviders', async () => {
     const list = data.aiProviders ?? [];
-    if (!list.length || (await deps.prisma.aiProvider.count()) > 0) return;
+    if (!list.length || (await dbFor(deps, scope).aiProvider.count()) > 0) return;
     const ready: Array<z.infer<typeof providerCreateSchema>> = [];
     for (const [i, item] of list.entries()) {
       const s = seedProvider.safeParse(item);
@@ -248,8 +251,8 @@ async function seedSecretsPart(deps: Pick<Deps, 'prisma' | 'config' | 'now'>, b6
     }
     for (const [i, body] of ready.entries()) {
       try {
-        const row = await createAiProvider(deps, body);
-        await audit(deps, SYSTEM, 'ai_provider.create', 'ai_provider', row.id, { name: row.name, kind: row.kind, baseUrl: row.baseUrl, model: row.model, tasks: row.tasks, enabled: row.enabled, keyChanged: true, seed: true });
+        const row = await createAiProvider(scope, deps, body);
+        await audit(scope, deps, SYSTEM, 'ai_provider.create', 'ai_provider', row.id, { name: row.name, kind: row.kind, baseUrl: row.baseUrl, model: row.model, tasks: row.tasks, enabled: row.enabled, keyChanged: true, seed: true });
         counts.aiProviders += 1;
       } catch (e) {
         const fields = refusalFields(`aiProviders.${i}`, e);
@@ -261,12 +264,12 @@ async function seedSecretsPart(deps: Pick<Deps, 'prisma' | 'config' | 'now'>, b6
 
   // Search: only when none is set.
   await guard('search', async () => {
-    if (data.search === undefined || (await deps.prisma.searchSetting.findUnique({ where: { id: 'search' } }))) return;
+    if (data.search === undefined || (await dbFor(deps, scope).searchSetting.findUnique({ where: { companyId: scope.companyId } }))) return;
     const p = searchSchema.safeParse(data.search);
     if (!p.success) { for (const f of fieldsOf('search', p.error)) log('seed.invalid', { part: 'search', ...f }); return; }
     try {
-      const { row } = await saveSearchSetting(deps, p.data);
-      await audit(deps, SYSTEM, 'search_setting.update', 'search_setting', 'search', { kind: row.kind, keyChanged: true, seed: true });
+      const { row } = await saveSearchSetting(scope, deps, p.data);
+      await audit(scope, deps, SYSTEM, 'search_setting.update', 'search_setting', 'search', { kind: row.kind, keyChanged: true, seed: true });
       counts.search += 1;
     } catch (e) {
       const fields = refusalFields('search', e);
@@ -277,11 +280,11 @@ async function seedSecretsPart(deps: Pick<Deps, 'prisma' | 'config' | 'now'>, b6
 
   // Budget: only when none is saved.
   await guard('aiMonthlyBudgetUsd', async () => {
-    if (data.aiMonthlyBudgetUsd === undefined || (await deps.prisma.appSetting.findUnique({ where: { key: SETTING_BUDGET } }))) return;
+    if (data.aiMonthlyBudgetUsd === undefined || (await hasSetting(scope, deps, SETTING_BUDGET))) return;
     const p = budgetSchema.safeParse({ monthlyBudgetUsd: data.aiMonthlyBudgetUsd });
     if (!p.success) { log('seed.invalid', { part: 'aiMonthlyBudgetUsd', field: 'aiMonthlyBudgetUsd', problem: p.error.issues[0]?.code ?? 'invalid' }); return; }
-    await setSetting(deps, SETTING_BUDGET, p.data.monthlyBudgetUsd);
-    await audit(deps, SYSTEM, 'ai_budget.update', 'app_setting', SETTING_BUDGET, { from: null, to: p.data.monthlyBudgetUsd, seed: true });
+    await setSetting(scope, deps, SETTING_BUDGET, p.data.monthlyBudgetUsd);
+    await audit(scope, deps, SYSTEM, 'ai_budget.update', 'app_setting', SETTING_BUDGET, { from: null, to: p.data.monthlyBudgetUsd, seed: true });
     counts.budget += 1;
   });
 }
@@ -289,6 +292,7 @@ async function seedSecretsPart(deps: Pick<Deps, 'prisma' | 'config' | 'now'>, b6
 // ---- Entry point ----------------------------------------------------------------------------------------------
 
 export async function runSeed(
+  scope: CompanyScope,
   deps: Pick<Deps, 'prisma' | 'config' | 'now'>,
   env: SeedEnv,
   log: LogFn,
@@ -302,19 +306,19 @@ export async function runSeed(
   const counts: SeedCounts = { vault: 0, researchTopics: 0, bufferAccounts: 0, routes: 0, aiProviders: 0, search: 0, budget: 0 };
   const plan: Plan = { secrets: [] };
   if (wantVault) {
-    try { await seedVault(deps, options.vaultFile ?? (await defaultVaultFile()), log, counts); } catch (e) { log('seed.failed', { part: 'vault', error: describeError(e) }); }
+    try { await seedVault(scope, deps, options.vaultFile ?? (await defaultVaultFile()), log, counts); } catch (e) { log('seed.failed', { part: 'vault', error: describeError(e) }); }
   }
   if (secretsB64) {
-    try { await seedSecretsPart(deps, secretsB64, log, counts, plan); } catch (e) { log('seed.failed', { part: 'secrets', error: describeError(e, plan.secrets) }); }
+    try { await seedSecretsPart(scope, deps, secretsB64, log, counts, plan); } catch (e) { log('seed.failed', { part: 'secrets', error: describeError(e, plan.secrets) }); }
   }
-  if (envSearch && !(await deps.prisma.searchSetting.findUnique({ where: { id: 'search' } }))) {
+  if (envSearch && !(await dbFor(deps, scope).searchSetting.findUnique({ where: { companyId: scope.companyId } }))) {
     const key = envSearch[1]!.trim();
     try {
       const p = searchSchema.safeParse({ kind: envSearch[0], apiKey: key });
       if (!p.success) log('seed.invalid', { part: 'search', field: 'apiKey', problem: p.error.issues[0]?.code ?? 'invalid' });
       else {
-        const { row } = await saveSearchSetting(deps, p.data);
-        await audit(deps, SYSTEM, 'search_setting.update', 'search_setting', 'search', { kind: row.kind, keyChanged: true, seed: true, from: 'environment' });
+        const { row } = await saveSearchSetting(scope, deps, p.data);
+        await audit(scope, deps, SYSTEM, 'search_setting.update', 'search_setting', 'search', { kind: row.kind, keyChanged: true, seed: true, from: 'environment' });
         counts.search += 1;
       }
     } catch (e) { log('seed.failed', { part: 'search', error: describeError(e, [key]) }); }

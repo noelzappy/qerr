@@ -16,7 +16,8 @@
     "migrate": "prisma migrate deploy",
     "pretest": "prisma generate",
     "test": "vitest run",
-    "typecheck": "prisma generate && tsc -p tsconfig.test.json && tsc -p tsconfig.web.json"
+    "typecheck": "prisma generate && tsc -p tsconfig.test.json && tsc -p tsconfig.web.json",
+    "seed": "node dist/server/seed-cli.js"
   },
   "dependencies": {
     "@hono/node-server": "2.1.11",

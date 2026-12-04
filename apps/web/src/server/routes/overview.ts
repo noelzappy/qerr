@@ -6,11 +6,12 @@ import type { Post } from '@prisma/client';
 import { brandInfo } from '../brand.js';
 import type { AppEnv, Deps } from '../deps.js';
 import { readQuery } from '../http.js';
-import { requireRole, requireUser } from '../middleware.js';
+import { requireCompany } from '../middleware.js';
 import { getSetting, SETTING_BUDGET, spentThisMonth } from '../services/ai-config.js';
 import { NETWORK_NAMES } from '../services/batches.js';
 import { postSummary } from '../services/post-view.js';
 import { splitNetworks } from '../services/post-model.js';
+import { dbFor, companyScope } from '../scope.js';
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const calendarQuery = z.object({
@@ -49,13 +50,13 @@ const include = {
 
 export function overviewRoutes(deps: Deps): Hono<AppEnv> {
   const app = new Hono<AppEnv>();
-  app.use('*', requireUser(deps), requireRole('admin', 'editor'));
+  app.use('*', ...requireCompany(deps));
 
   app.get('/calendar', async (c) => {
     const q = readQuery(c, calendarQuery);
     const span = (Date.parse(`${q.to}T00:00:00Z`) - Date.parse(`${q.from}T00:00:00Z`)) / 86_400_000;
     if (!(span >= 0 && span <= 62)) return c.json({ error: 'Ask for at most 62 days at a time, from before to' }, 400);
-    const posts = await deps.prisma.post.findMany({
+    const posts = await dbFor(deps, companyScope(c)).post.findMany({
       where: { status: { not: 'removed' }, date: { gte: q.from, lte: q.to }, ...(q.network ? { batch: { defaultNetworks: { has: q.network } } } : {}) },
       include, orderBy: [{ date: 'asc' }, { time: 'asc' }, { position: 'asc' }], take: 500,
     }) as PostWithBatch[];
@@ -66,8 +67,8 @@ export function overviewRoutes(deps: Deps): Hono<AppEnv> {
   app.get('/channels', async (c) => {
     const today = todayIn(brandInfo().timezone, deps.now());
     const [routes, upcoming] = await Promise.all([
-      deps.prisma.channelRoute.findMany({ select: { network: true, channelName: true } }),
-      deps.prisma.post.findMany({ where: { status: { not: 'removed' }, date: { gte: today } }, select: { date: true, networks: true, batch: { select: { defaultNetworks: true } } } }),
+      dbFor(deps, companyScope(c)).channelRoute.findMany({ select: { network: true, channelName: true } }),
+      dbFor(deps, companyScope(c)).post.findMany({ where: { status: { not: 'removed' }, date: { gte: today } }, select: { date: true, networks: true, batch: { select: { defaultNetworks: true } } } }),
     ]);
     const counts = new Map<string, number>();
     for (const p of upcoming) for (const n of networksOf(p as unknown as PostWithBatch)) counts.set(n, (counts.get(n) ?? 0) + 1);
@@ -88,27 +89,28 @@ export function overviewRoutes(deps: Deps): Hono<AppEnv> {
     const today = todayIn(brandInfo().timezone, now);
     const weekEnd = addDays(today, 6);
     const [upNext, weekCount, awaiting, upcomingCount, failed] = await Promise.all([
-      deps.prisma.post.findMany({ where: { status: { not: 'removed' }, date: { gte: today } }, include, orderBy: [{ date: 'asc' }, { time: 'asc' }, { position: 'asc' }], take: 6 }) as Promise<PostWithBatch[]>,
-      deps.prisma.post.count({ where: { status: { not: 'removed' }, date: { gte: today, lte: weekEnd } } }),
-      deps.prisma.post.count({ where: { status: 'draft', batch: { status: { in: ['draft', 'in_review'] } } } }),
-      deps.prisma.post.count({ where: { status: { not: 'removed' }, date: { gte: today } } }),
-      deps.prisma.delivery.count({ where: { OR: [{ status: { in: ['failed', 'unknown'] } }, { bufferStatus: 'failed' }] } }),
+      dbFor(deps, companyScope(c)).post.findMany({ where: { status: { not: 'removed' }, date: { gte: today } }, include, orderBy: [{ date: 'asc' }, { time: 'asc' }, { position: 'asc' }], take: 6 }) as Promise<PostWithBatch[]>,
+      dbFor(deps, companyScope(c)).post.count({ where: { status: { not: 'removed' }, date: { gte: today, lte: weekEnd } } }),
+      dbFor(deps, companyScope(c)).post.count({ where: { status: 'draft', batch: { status: { in: ['draft', 'in_review'] } } } }),
+      dbFor(deps, companyScope(c)).post.count({ where: { status: { not: 'removed' }, date: { gte: today } } }),
+      dbFor(deps, companyScope(c)).delivery.count({ where: { OR: [{ status: { in: ['failed', 'unknown'] } }, { bufferStatus: 'failed' }] } }),
     ]);
-    const isAdmin = user.role === 'admin';
+    const role = c.get('member').role;
+    const isAdmin = role === 'owner' || role === 'admin';
     let setup: Array<{ key: string; title: string; detail: string; to: string; done: boolean; missing?: 'provider' | 'budget' | 'account' | 'routes' | null }> = [];
     let spend: { spentUsd: number; monthlyBudgetUsd: number | null } | null = null;
     if (isAdmin) {
       const [brand, accounts, routes, providers, vault, users, invites, batches, budget, spent] = await Promise.all([
-        deps.prisma.brandProfile.findUnique({ where: { id: 'brand' }, select: { logoFullKey: true, logoMarkKey: true } }),
-        deps.prisma.bufferAccount.count(),
-        deps.prisma.channelRoute.count(),
-        deps.prisma.aiProvider.count({ where: { enabled: true } }),
-        deps.prisma.vaultItem.count({ where: { deletedAt: null, status: 'confirmed' } }),
+        dbFor(deps, companyScope(c)).brandProfile.findUnique({ where: { companyId: companyScope(c).companyId }, select: { logoFullKey: true, logoMarkKey: true } }),
+        dbFor(deps, companyScope(c)).bufferAccount.count(),
+        dbFor(deps, companyScope(c)).channelRoute.count(),
+        dbFor(deps, companyScope(c)).aiProvider.count({ where: { enabled: true } }),
+        dbFor(deps, companyScope(c)).vaultItem.count({ where: { deletedAt: null, status: 'confirmed' } }),
         deps.prisma.user.count({ where: { disabled: false } }),
-        deps.prisma.invite.count(),
-        deps.prisma.batch.count(),
-        getSetting<unknown>(deps, SETTING_BUDGET, null),
-        spentThisMonth(deps),
+        dbFor(deps, companyScope(c)).invite.count(),
+        dbFor(deps, companyScope(c)).batch.count(),
+        getSetting<unknown>(companyScope(c), deps, SETTING_BUDGET, null),
+        spentThisMonth(companyScope(c), deps),
       ]);
       const hasBudget = typeof budget === 'number' && budget > 0;
       // Which half of the AI step is still open: the step is done only with an enabled provider and a monthly budget above zero.

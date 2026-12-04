@@ -42,13 +42,13 @@ describe('render-post runs', () => {
   it('makes its own run when the job has none, and a retried job puts a failed run back to running', async () => {
     const { post } = await postWithDesign();
     await t.prisma.post.update({ where: { id: post.id }, data: { design: { template: 'post', kind: 'photo', headline: 'x' } } });
-    await handlers.renderPost(t.deps, { postId: post.id });
+    await handlers.renderPost(t.deps, { companyId: t.company.id, postId: post.id });
     const own = await t.prisma.activityRun.findFirstOrThrow();
     expect(own).toMatchObject({ kind: 'render-post', actorId: null, postId: post.id });
     expect(own.status).toBe('failed');
 
     await t.prisma.post.update({ where: { id: post.id }, data: { design: Prisma.DbNull } });
-    await handlers.renderPost(t.deps, { postId: post.id, activityId: own.id });
+    await handlers.renderPost(t.deps, { companyId: t.company.id, postId: post.id, activityId: own.id });
     const again = await t.prisma.activityRun.findUniqueOrThrow({ where: { id: own.id } });
     expect(again).toMatchObject({ status: 'done', error: null });
     expect(await t.prisma.activityRun.count()).toBe(1);
@@ -63,23 +63,23 @@ describe('render-post runs', () => {
 });
 
 describe('the status checks', () => {
-  it('the sweep and each check make a run of their own, marked as system work, and the sweep tidies old ones', async () => {
+  it('each check the sweep queues makes a run of its own in its company, marked as system work, and the sweep tidies old ones', async () => {
     const owner = await t.signedIn('editor');
     const { batch } = await seedBatch(t, owner.user, { name: 'live', status: 'scheduled', posts: [] });
     await handlers.refreshSweep(t.deps, {});
     await t.jobs.drain(t.deps);
     const runs = await t.prisma.activityRun.findMany({ orderBy: { createdAt: 'asc' } });
-    expect(runs.map((r) => [r.kind, r.status])).toEqual([['refresh-sweep', 'done'], ['refresh-delivery', 'done']]);
-    expect(runs[0]!.result).toEqual({ batches: 1 });
-    expect(runs[1]).toMatchObject({ batchId: batch.id, actorId: null });
+    // the timer belongs to no company, so it keeps no run of its own
+    expect(runs.map((r) => [r.kind, r.status])).toEqual([['refresh-delivery', 'done']]);
+    expect(runs[0]).toMatchObject({ companyId: t.company.id, batchId: batch.id, actorId: null });
 
     const list = await owner.api.get('/api/activity');
     expect(list.body.items.every((i: any) => i.system === true)).toBe(true);
     expect((await owner.api.get('/api/activity?system=hide')).body.total).toBe(0);
-    expect((await owner.api.get('/api/activity?system=only')).body.total).toBe(2);
+    expect((await owner.api.get('/api/activity?system=only')).body.total).toBe(1);
 
     await t.prisma.activityRun.updateMany({ data: { createdAt: new Date(t.deps.now().getTime() - 30 * 86_400_000) } });
-    expect(await pruneSystemRuns(t.deps)).toBe(2);
+    expect(await pruneSystemRuns(t.scope, t.deps)).toBe(1);
   });
 
   it('a check a person asks for belongs to them and is not system work', async () => {
@@ -94,7 +94,7 @@ describe('the status checks', () => {
 
 describe('after a restart', () => {
   async function runs() {
-    const mk = (data: Record<string, unknown>) => t.prisma.activityRun.create({ data: { kind: 'draft-batch', title: 'x', ...data } as never });
+    const mk = (data: Record<string, unknown>) => t.db.activityRun.create({ data: { companyId: t.company.id, kind: 'draft-batch', title: 'x', ...data } as never });
     return {
       running: await mk({ status: 'running', jobId: 'j-running' }),
       waiting: await mk({ status: 'queued', jobId: 'j-waiting' }),
@@ -123,7 +123,7 @@ describe('after a restart', () => {
 });
 
 describe('the activity API', () => {
-  const make = (over: Record<string, unknown>) => t.prisma.activityRun.create({ data: { kind: 'draft-batch', title: 'AI draft', status: 'done', ...over } as never });
+  const make = (over: Record<string, unknown>) => t.db.activityRun.create({ data: { companyId: t.company.id, kind: 'draft-batch', title: 'AI draft', status: 'done', ...over } as never });
 
   it('needs a signed-in user for the list and for one run', async () => {
     const run = await make({});
@@ -169,18 +169,18 @@ describe('the activity API', () => {
 
 describe('enqueueTracked', () => {
   it('stores the job id, and a queue that refuses the job leaves no stray run', async () => {
-    const first = await enqueueTracked(t.deps, 'research-run', {}, { singletonKey: 'k' }, { title: 'Research run' });
+    const first = await enqueueTracked(t.scope, t.deps, 'research-run', {}, { singletonKey: 'k' }, { title: 'Research run' });
     expect(first.jobId).toBe('fake-1');
-    expect(t.jobs.enqueued[0]!.payload).toEqual({ activityId: first.activityId });
+    expect(t.jobs.enqueued[0]!.payload).toEqual({ companyId: t.company.id, activityId: first.activityId });
     expect((await t.prisma.activityRun.findUniqueOrThrow({ where: { id: first.activityId! } })).jobId).toBe('fake-1');
-    const second = await enqueueTracked(t.deps, 'research-run', {}, { singletonKey: 'k' }, { title: 'Research run' });
+    const second = await enqueueTracked(t.scope, t.deps, 'research-run', {}, { singletonKey: 'k' }, { title: 'Research run' });
     expect(second).toEqual({ jobId: null, activityId: first.activityId });
     expect(await t.prisma.activityRun.count()).toBe(1);
   });
 
   it('ends the run as failed when the queue itself throws', async () => {
     const jobs = { ...t.deps.jobs, enqueue: async () => { throw new Error('queue down'); } };
-    await expect(enqueueTracked({ ...t.deps, jobs }, 'research-run', {}, undefined, { title: 'Research run' })).rejects.toThrow('queue down');
+    await expect(enqueueTracked(t.scope, { ...t.deps, jobs }, 'research-run', {}, undefined, { title: 'Research run' })).rejects.toThrow('queue down');
     expect(await t.prisma.activityRun.findFirstOrThrow()).toMatchObject({ status: 'failed', error: 'queue down' });
   });
 });

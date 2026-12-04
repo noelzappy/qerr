@@ -175,14 +175,14 @@ describe('Settings, Brand', () => {
   it('always draws with a look: a new profile starts on shipped:clean, and no look at all is refused', async () => {
     const api = await admin();
     expect((await api.put('/api/settings/brand', SETTINGS)).status).toBe(200);
-    const stored = () => t.prisma.brandProfile.findUniqueOrThrow({ where: { id: 'brand' } });
+    const stored = () => t.prisma.brandProfile.findUniqueOrThrow({ where: { companyId: t.company.id } });
     expect((await stored()).activeLookRef).toBe('shipped:clean');
     expect(activeBrand().style.direction).toBe('clean');
     const none = await api.put('/api/settings/looks/active', { ref: null });
     expect(none.status).toBe(400);
     expect((await stored()).activeLookRef).toBe('shipped:clean');
     // the database holds it too: the column is NOT NULL
-    await expect(t.prisma.$executeRawUnsafe(`UPDATE "brand_profiles" SET "activeLookRef" = NULL WHERE "id" = 'brand'`)).rejects.toThrow(/null/i);
+    await expect(t.prisma.$executeRawUnsafe(`UPDATE "brand_profiles" SET "activeLookRef" = NULL WHERE "companyId" = '${t.company.id}'`)).rejects.toThrow(/null/i);
   });
 
   it('previews unsaved colours: the checks, the colours posts will use and which ones were moved, without saving', async () => {
@@ -255,7 +255,7 @@ describe('Settings, Brand', () => {
     await api.put('/api/settings/brand', SETTINGS);
     const editor = await t.createUser('editor');
     const { posts } = await seedBatch(t, editor, { posts: [{ key: 'p1', design: { template: 'post', kind: 'photo', headline: 'Hello', image: 'design/assets/photos/cocoa-pods.jpg' }, renderStatus: 'queued', images: [] }] });
-    await renderPost(t.deps, { postId: posts[0]!.id });
+    await renderPost(t.deps, { companyId: t.company.id, postId: posts[0]!.id });
     expect(await t.prisma.post.findUniqueOrThrow({ where: { id: posts[0]!.id } })).toMatchObject({ renderStatus: 'failed', renderError: expect.stringContaining('Add your logo') });
 
     expect((await upload(api, '/api/settings/brand/logo/full', 'logo.jpg', Buffer.from('not a png'))).status).toBe(415);
@@ -271,7 +271,7 @@ describe('Settings, Brand', () => {
     const written = activeBrand();
     expect(written.logos.full).toBe(`${process.env.BRAND_DIR}/logos/logo-full.png`);
     expect(fs.readFileSync(path.join(root, written.logos.mark)).equals(DEMO('logo-mark.png'))).toBe(true);
-    expect((await t.api().get('/api/app')).body.brand.logo).toMatch(/^\/brand\/logo-mark\.png\?v=[0-9a-f]{16}$/);
+    expect((await api.get('/api/app')).body.brand.logo).toMatch(/^\/brand\/logo-mark\.png\?v=[0-9a-f]{16}$/);
     const served = await api.get('/api/settings/brand/logo/mark');
     expect(served.status).toBe(200);
 
@@ -465,7 +465,7 @@ describe('design references', () => {
 
   it('never shows or applies a proposal that does not pass the settings\' own checks', async () => {
     const api = await admin();
-    const make = (analysis: unknown) => t.prisma.designReference.create({ data: { fileKey: 'brand/x/ref.png', fileName: 'ref.png', contentType: 'image/png', size: 1, status: 'ready', brief: 'b', analysis: analysis as never } });
+    const make = (analysis: unknown) => t.db.designReference.create({ data: { companyId: t.company.id, fileKey: 'brand/x/ref.png', fileName: 'ref.png', contentType: 'image/png', size: 1, status: 'ready', brief: 'b', analysis: analysis as never } });
     const hostile = [
       { ...PROPOSAL, label: { font: '"></style><script>alert(1)</script>' } }, { ...PROPOSAL, colours: { light: 'url(x)' } }, { ...PROPOSAL, display: { weight: 9 } },
       { ...PROPOSAL, extra: 1 }, { ...PROPOSAL, colours: { __proto__: '#000000', neon: '#00FF00' } },
@@ -488,7 +488,7 @@ describe('sync', () => {
     await api.put('/api/settings/brand', SETTINGS);
     expect(brandState().source).toBe('database');
     await t.prisma.brandProfile.deleteMany();
-    await syncBrand(t.deps);
+    await syncBrand(t.scope, t.deps);
     expect(process.env.BRAND_DIR).toBe('brands/demo');
     expect((await t.api().get('/api/app')).body.brand.name).toBe('Acme Savings');
   });
@@ -505,7 +505,7 @@ describe.skipIf(!chrome)('a brand saved in Settings, rendered by real Chrome', (
     await upload(api, '/api/settings/brand/logo/mark', 'mark.png', DEMO('logo-mark.png'));
     const editor = await t.createUser('editor');
     const { posts } = await seedBatch(t, editor, { posts: [{ key: 'p1', design: { template: 'post', kind: 'figure', big: '1,200+', unit: 'gardens planted', sub: 'Globex Garden members shared 9,400+ seedlings this year.' }, renderStatus: 'queued', images: [] }] });
-    await renderPost(t.deps, { postId: posts[0]!.id });
+    await renderPost(t.deps, { companyId: t.company.id, postId: posts[0]!.id });
     const row = await t.prisma.post.findUniqueOrThrow({ where: { id: posts[0]!.id } });
     expect(row.renderError).toBeNull();
     expect(row.renderStatus).toBe('ok');

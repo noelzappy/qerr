@@ -48,8 +48,8 @@ const MARK = png(400, 600);
 
 async function graphicItem(over: Record<string, unknown> = {}) {
   await t.storage.putObject(`vault/${GRAPHIC_ID}.png`, MARK, 'image/png');
-  return t.prisma.vaultItem.create({
-    data: { id: GRAPHIC_ID, kind: 'photo', role: 'graphic', tintable: true, title: 'Leaf mark', body: '', status: 'unconfirmed', fileKey: `vault/${GRAPHIC_ID}.png`, fileName: 'leaf mark.png', contentType: 'image/png', size: MARK.length, width: 400, height: 600, licence: 'own', ...over },
+  return t.db.vaultItem.create({
+    data: { companyId: t.company.id, id: GRAPHIC_ID, kind: 'photo', role: 'graphic', tintable: true, title: 'Leaf mark', body: '', status: 'unconfirmed', fileKey: `vault/${GRAPHIC_ID}.png`, fileName: 'leaf mark.png', contentType: 'image/png', size: MARK.length, width: 400, height: 600, licence: 'own', ...over },
   });
 }
 
@@ -67,7 +67,7 @@ const PIECE = { type: 'graphic', ref: GRAPHIC_ID, at: 'top-right', size: 's', z:
 // Returns the copy's definition as the look renderer is handed it.
 async function activeLookWithGraphic(api: Api, { ref = GRAPHIC_ID }: { ref?: string } = {}) {
   passingRenderer();
-  await t.prisma.brandProfile.create({ data: { settings: currentSettings(null) as object } });
+  await t.db.brandProfile.create({ data: { companyId: t.company.id, settings: currentSettings(null) as object } });
   const demo = (f: string) => fs.readFileSync(path.join(root, 'brands', 'demo', 'logos', f));
   for (const [which, file] of [['full', 'logo-full.png'], ['mark', 'logo-mark.png']] as const) {
     const form = new FormData();
@@ -83,7 +83,7 @@ async function activeLookWithGraphic(api: Api, { ref = GRAPHIC_ID }: { ref?: str
   expect((await api.post(`${BASE}/mine/compositions/${stack.id}/publish`)).status).toBe(200);
   expect((await api.post(`${BASE}/mine/publish`)).status).toBe(200);
   expect((await api.put(`${BASE}/active`, { ref: 'own:mine' })).status).toBe(200);
-  await syncBrand(t.deps);
+  await syncBrand(t.scope, t.deps);
   setLookRenderer(null);
   return (await api.get(`${BASE}/own:mine`)).body.look;
 }
@@ -128,7 +128,7 @@ describe('the post preview', () => {
     await activeLookWithGraphic(api);
     await graphicItem();
     const calls: Parameters<typeof recordingRender>[0] = [];
-    const r = await previewDesign(t.deps, STATEMENT, { lock: withRenderSlot, render: recordingRender(calls) });
+    const r = await previewDesign(t.scope, t.deps, STATEMENT, { lock: withRenderSlot, render: recordingRender(calls) });
     expect(r.ok, r.error).toBe(true);
     const graphics = calls[0]!.design.graphics as Array<{ ref: string; image: string; tintable: boolean }>;
     expect(graphics).toHaveLength(1);
@@ -137,10 +137,10 @@ describe('the post preview', () => {
     expect(calls[0]!.files[graphics[0]!.image]).toBe(MARK.toString('hex'));
     expect(leftovers('design-preview')).toEqual([]);
     // another design of the look places none: nothing is handed over
-    await previewDesign(t.deps, OTHER_DESIGN, { lock: withRenderSlot, render: recordingRender(calls) });
+    await previewDesign(t.scope, t.deps, OTHER_DESIGN, { lock: withRenderSlot, render: recordingRender(calls) });
     expect(calls[1]!.design.graphics).toBeUndefined();
     // a carousel: only the page drawn with that design gets it
-    await previewDesign(t.deps, { template: 'carousel', pages: [OTHER_DESIGN, STATEMENT] }, { lock: withRenderSlot, render: recordingRender(calls) });
+    await previewDesign(t.scope, t.deps, { template: 'carousel', pages: [OTHER_DESIGN, STATEMENT] }, { lock: withRenderSlot, render: recordingRender(calls) });
     const pages = calls[2]!.design.pages as Array<Record<string, unknown>>;
     expect(pages[0]!.graphics).toBeUndefined();
     expect((pages[1]!.graphics as Array<{ ref: string }>).map((g) => g.ref)).toEqual([GRAPHIC_ID]);
@@ -151,7 +151,7 @@ describe('the post preview', () => {
     await activeLookWithGraphic(api);
     await graphicItem({ role: 'cutout', tintable: true });
     const calls: Parameters<typeof recordingRender>[0] = [];
-    expect((await previewDesign(t.deps, STATEMENT, { lock: withRenderSlot, render: recordingRender(calls) })).ok).toBe(true);
+    expect((await previewDesign(t.scope, t.deps, STATEMENT, { lock: withRenderSlot, render: recordingRender(calls) })).ok).toBe(true);
     expect(calls[0]!.design.graphics).toEqual([expect.objectContaining({ ref: GRAPHIC_ID, tintable: false })]);
   });
 
@@ -171,7 +171,7 @@ describe('the post preview', () => {
     const api = await admin();
     await activeLookWithGraphic(api);
     const calls: Parameters<typeof recordingRender>[0] = [];
-    const preview = () => previewDesign(t.deps, STATEMENT, { lock: withRenderSlot, render: recordingRender(calls) });
+    const preview = () => previewDesign(t.scope, t.deps, STATEMENT, { lock: withRenderSlot, render: recordingRender(calls) });
 
     const missing = await preview();
     expect(missing.ok).toBe(false);
@@ -190,11 +190,11 @@ describe('the post preview', () => {
     await t.prisma.vaultItem.update({ where: { id: item.id }, data: { fileKey: `vault/${GRAPHIC_ID}.png`, contentType: 'image/jpeg' } });
     expect((await preview()).error).toContain('whose file is not a PNG or WebP picture');
 
-    await t.prisma.vaultItem.update({ where: { id: item.id }, data: { contentType: 'image/png', brandId: 'another-brand' } });
+    await t.prisma.vaultItem.update({ where: { id: item.id }, data: { contentType: 'image/png', companyId: (await t.makeCompany()).id } });
     expect((await preview()).error).toContain('places a brand graphic that is not in Pictures');
 
     // a carousel names the page
-    const page = await previewDesign(t.deps, { template: 'carousel', pages: [OTHER_DESIGN, STATEMENT] }, { lock: withRenderSlot, render: recordingRender(calls) });
+    const page = await previewDesign(t.scope, t.deps, { template: 'carousel', pages: [OTHER_DESIGN, STATEMENT] }, { lock: withRenderSlot, render: recordingRender(calls) });
     expect(page.error).toMatch(/^Page 2: The design "Stack" places a brand graphic/);
 
     expect(calls).toEqual([]);
@@ -219,7 +219,7 @@ describe('the render-post job', () => {
     const calls: Parameters<typeof recordingRender>[0] = [];
     engine.renderDesignBlock = recordingRender(calls);
     const post = await postWith(STATEMENT);
-    await renderPost(t.deps, { postId: post.id });
+    await renderPost(t.deps, { companyId: t.company.id, postId: post.id });
     const row = await t.prisma.post.findUniqueOrThrow({ where: { id: post.id } });
     expect(row.renderError).toBeNull();
     expect(row.renderStatus).toBe('ok');
@@ -238,13 +238,13 @@ describe('the render-post job', () => {
     const calls: Parameters<typeof recordingRender>[0] = [];
     engine.renderDesignBlock = recordingRender(calls);
     const post = await postWith(STATEMENT);
-    await renderPost(t.deps, { postId: post.id });
+    await renderPost(t.deps, { companyId: t.company.id, postId: post.id });
     let row = await t.prisma.post.findUniqueOrThrow({ where: { id: post.id } });
     expect(row.renderStatus).toBe('failed');
     expect(row.renderError).toContain(`The design "Stack" places a brand graphic that is not in Pictures (id ${GRAPHIC_ID})`);
 
     await graphicItem({ role: 'photo', tintable: false });
-    await renderPost(t.deps, { postId: post.id });
+    await renderPost(t.deps, { companyId: t.company.id, postId: post.id });
     row = await t.prisma.post.findUniqueOrThrow({ where: { id: post.id } });
     expect(row.renderError).toContain('"Leaf mark", which is no longer a cut-out or graphic');
     expect(calls).toEqual([]);

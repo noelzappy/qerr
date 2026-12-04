@@ -21,7 +21,7 @@ afterEach(() => setLookRenderer(null));
 
 const BASE = '/api/settings/looks';
 const admin = async () => t.api(await t.signIn(await t.createUser('admin')));
-const saveBrand = () => t.prisma.brandProfile.create({ data: { settings: currentSettings(null) as object } });
+const saveBrand = () => t.db.brandProfile.create({ data: { companyId: t.company.id, settings: currentSettings(null) as object } });
 const jpegSize = (b: Buffer) => {
   let i = 2;
   while (i < b.length) {

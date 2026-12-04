@@ -12,8 +12,9 @@ import path from 'node:path';
 import { Hono } from 'hono';
 import type { AppEnv, Deps } from '../deps.js';
 import { engineImport } from '../engine/root.js';
-import { requireRole, requireUser } from '../middleware.js';
+import { requireCompany } from '../middleware.js';
 import { brandState, syncBrand } from '../services/brand-settings.js';
+import { companyScope } from '../scope.js';
 
 interface EngineCore { ROOT: string }
 interface EngineTokens { POST_KINDS: string[] }
@@ -60,10 +61,10 @@ const shippedKinds: Kinds[] = Object.entries(directions.shippedLooks()).map(([id
 
 export function postKindsRoutes(deps: Deps): Hono<AppEnv> {
   const app = new Hono<AppEnv>();
-  app.use('*', requireUser(deps), requireRole('admin', 'editor'));
+  app.use('*', ...requireCompany(deps));
 
   app.get('/', async (c) => {
-    await syncBrand(deps);
+    await syncBrand(companyScope(c), deps);
     const brand = brandInForce();
     const direction = directionOf(brand);
     // the look answers from its own brief (postKinds)

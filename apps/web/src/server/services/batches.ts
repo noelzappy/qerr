@@ -3,14 +3,14 @@
 import type { Batch, Post, Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { audit, type AuditActor } from '../audit.js';
-import type { Deps } from '../deps.js';
+import type { Deps, Role } from '../deps.js';
 import { HttpError } from '../http.js';
-import { brandScope } from './looks.js';
 import { seriesFor } from './series.js';
 import { pipelineEngine } from '../engine/pipeline.js';
 import { enqueueTracked } from './activity.js';
 import { designProblems, withoutVaultIds } from './design-images.js';
 import { joinNetworks, POST_KEY_RE, rawBatchForEngine, slugify, type NetworkOverride } from './post-model.js';
+import { dbFor, isCompanyAdmin, type CompanyScope } from '../scope.js';
 
 export const NETWORK_NAMES = ['instagram', 'linkedin', 'facebook', 'x'] as const;
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -68,11 +68,11 @@ export const importInput = z.strictObject({ json: z.unknown() });
 
 const unprocessable = (message: string, details: string[]) => new HttpError(422, message, details);
 
-async function uniqueName(deps: Pick<Deps, 'prisma'>, wanted: string): Promise<string> {
+async function uniqueName(scope: CompanyScope, deps: Pick<Deps, 'prisma'>, wanted: string): Promise<string> {
   const base = (wanted.replace(/[^A-Za-z0-9._-]/g, '-').replace(/^-+|-+$/g, '') || 'batch').slice(0, 60);
   for (let n = 1; ; n++) {
     const name = n === 1 ? base : `${base}-${n}`;
-    if (!(await deps.prisma.batch.findUnique({ where: { name }, select: { id: true } }))) return name;
+    if (!(await dbFor(deps, scope).batch.findUnique({ where: { companyId_name: { companyId: scope.companyId, name } }, select: { id: true } }))) return name;
   }
 }
 
@@ -83,17 +83,17 @@ function datesOf(posts: Array<{ date: string }>): { periodStart: string | null; 
 
 // Stretches a batch's period to take in these post dates, so a batch started empty and filled by hand (or a post moved
 // outside the period) shows the dates its posts are on. It only widens: a period someone set stays as it is around them.
-export async function widenBatchPeriod(deps: Pick<Deps, 'prisma'>, batchId: string, dates: string[]): Promise<void> {
+export async function widenBatchPeriod(scope: CompanyScope, deps: Pick<Deps, 'prisma'>, batchId: string, dates: string[]): Promise<void> {
   const sorted = dates.filter((d) => DATE.test(d)).sort();
   if (!sorted.length) return;
-  const batch = await deps.prisma.batch.findUnique({ where: { id: batchId }, select: { periodStart: true, periodEnd: true } });
+  const batch = await dbFor(deps, scope).batch.findUnique({ where: { id: batchId }, select: { periodStart: true, periodEnd: true } });
   if (!batch) return;
   const first = sorted[0]!;
   const last = sorted[sorted.length - 1]!;
   const data: { periodStart?: string; periodEnd?: string } = {};
   if (!batch.periodStart || first < batch.periodStart) data.periodStart = first;
   if (!batch.periodEnd || last > batch.periodEnd) data.periodEnd = last;
-  if (Object.keys(data).length) await deps.prisma.batch.update({ where: { id: batchId }, data });
+  if (Object.keys(data).length) await dbFor(deps, scope).batch.update({ where: { id: batchId }, data });
 }
 
 export interface StagedPost {
@@ -113,7 +113,7 @@ export interface StagedPost {
 
 // Every error the engine and our design rules find in these posts, with the batch header, all listed together.
 // With deps it also checks the kind of each screen picture against its layout (a desktop screenshot is not a phone capture).
-export async function problemsOf(header: Pick<Batch, 'timezone' | 'defaultTime' | 'defaultNetworks'> & { name: string }, staged: StagedPost[], deps?: Pick<Deps, 'prisma' | 'storage'>): Promise<string[]> {
+export async function problemsOf(header: Pick<Batch, 'timezone' | 'defaultTime' | 'defaultNetworks'> & { name: string }, staged: StagedPost[], deps?: Pick<Deps, 'prisma' | 'storage'>, scope?: CompanyScope): Promise<string[]> {
   const engine = await pipelineEngine();
   const errors: string[] = [];
   if (!engine.validTimeZone(header.timezone)) errors.push(`timezone "${header.timezone}" is not a valid IANA time zone (for example Europe/London)`);
@@ -131,33 +131,34 @@ export async function problemsOf(header: Pick<Batch, 'timezone' | 'defaultTime' 
   const { errors: engineErrors } = engine.validateBatch(raw, { fallbackName: header.name, root: engine.root });
   errors.push(...engineErrors);
   for (const s of staged) {
-    if (s.design) for (const p of await designProblems(s.design, deps)) errors.push(`post ${s.postKey}: ${p}`);
+    if (s.design) for (const p of await designProblems(s.design, deps, scope)) errors.push(`post ${s.postKey}: ${p}`);
   }
   return [...new Set(errors)];
 }
 
 export const renderTitle = (title: string) => `Render: ${title}`;
 
-async function enqueueRenders(deps: Deps, posts: Array<Pick<Post, 'id' | 'design' | 'title' | 'batchId'>>, actorId: string | null): Promise<void> {
+async function enqueueRenders(scope: CompanyScope, deps: Deps, posts: Array<Pick<Post, 'id' | 'design' | 'title' | 'batchId'>>, actorId: string | null): Promise<void> {
   for (const p of posts) {
-    if (p.design) await enqueueTracked(deps, 'render-post', { postId: p.id }, { singletonKey: p.id }, { title: renderTitle(p.title), actorId, batchId: p.batchId, postId: p.id });
+    if (p.design) await enqueueTracked(scope, deps, 'render-post', { postId: p.id }, { singletonKey: p.id }, { title: renderTitle(p.title), actorId, batchId: p.batchId, postId: p.id });
   }
 }
 
 async function insertBatch(
+  scope: CompanyScope,
   deps: Deps,
   actor: AuditActor & { id: string },
   header: { name: string; title: string; timezone: string; defaultTime: string; defaultNetworks: string[]; periodStart: string | null; periodEnd: string | null; aiDraft?: Prisma.InputJsonValue },
   staged: StagedPost[],
 ): Promise<{ batch: Batch; posts: Post[] }> {
-  const created = await deps.prisma.$transaction(async (tx) => {
-    const batch = await tx.batch.create({ data: { ...header, status: 'draft', ownerId: actor.id } });
+  const created = await dbFor(deps, scope).$transaction(async (tx) => {
+    const batch = await tx.batch.create({ data: { ...header, companyId: scope.companyId, status: 'draft', ownerId: actor.id } });
     const posts: Post[] = [];
     for (const [i, s] of staged.entries()) {
       posts.push(
         await tx.post.create({
           data: {
-            batchId: batch.id, postKey: s.postKey, position: i, title: s.title, date: s.date, time: s.time, caption: s.caption,
+            companyId: scope.companyId, batchId: batch.id, postKey: s.postKey, position: i, title: s.title, date: s.date, time: s.time, caption: s.caption,
             networks: s.networks as Prisma.InputJsonValue,
             design: s.design ? (s.design as Prisma.InputJsonValue) : undefined,
             media: [], renderStatus: s.design ? 'queued' : 'none', sources: s.sources, warnings: s.warnings,
@@ -168,7 +169,7 @@ async function insertBatch(
     }
     return { batch, posts };
   });
-  await enqueueRenders(deps, created.posts, actor.id);
+  await enqueueRenders(scope, deps, created.posts, actor.id);
   return created;
 }
 
@@ -189,57 +190,57 @@ function stageManual(inputs: PostInput[], defaultTime: string, startAt = 0): Sta
 }
 
 // A series a post names must be one of the brand's.
-async function unknownSeries(deps: Pick<Deps, 'prisma'>, staged: StagedPost[]): Promise<string[]> {
+async function unknownSeries(scope: CompanyScope, deps: Pick<Deps, 'prisma'>, staged: StagedPost[]): Promise<string[]> {
   const ids = [...new Set(staged.map((s) => s.seriesId).filter((x): x is string => !!x))];
   if (!ids.length) return [];
-  const found = new Set((await deps.prisma.brandSeries.findMany({ where: { id: { in: ids }, brandId: brandScope().brandId }, select: { id: true } })).map((r) => r.id));
+  const found = new Set((await dbFor(deps, scope).brandSeries.findMany({ where: { id: { in: ids } }, select: { id: true } })).map((r) => r.id));
   return staged.filter((s) => s.seriesId && !found.has(s.seriesId)).map((s) => `post ${s.postKey}: the series is not one of the brand's series`);
 }
 
 // Sources must exist in the vault. Manual posts refuse unknown ids (a typo); imported drafts turn them into warnings.
-export async function missingSources(deps: Pick<Deps, 'prisma'>, ids: string[]): Promise<Set<string>> {
+export async function missingSources(scope: CompanyScope, deps: Pick<Deps, 'prisma'>, ids: string[]): Promise<Set<string>> {
   const unique = [...new Set(ids)];
   const valid = unique.filter((i) => /^[0-9a-f-]{36}$/i.test(i));
-  const found = valid.length ? await deps.prisma.vaultItem.findMany({ where: { id: { in: valid } }, select: { id: true } }) : [];
+  const found = valid.length ? await dbFor(deps, scope).vaultItem.findMany({ where: { id: { in: valid } }, select: { id: true } }) : [];
   const have = new Set(found.map((f) => f.id));
   return new Set(unique.filter((i) => !have.has(i)));
 }
 
-export async function createBatch(deps: Deps, actor: AuditActor & { id: string }, input: z.infer<typeof createBatchInput>) {
+export async function createBatch(scope: CompanyScope, deps: Deps, actor: AuditActor & { id: string }, input: z.infer<typeof createBatchInput>) {
   const defaultNetworks = input.defaultNetworks ?? [...(await pipelineEngine()).classicNetworks];
-  const name = await uniqueName(deps, input.name ?? slugify(input.title));
+  const name = await uniqueName(scope, deps, input.name ?? slugify(input.title));
   const staged = stageManual(input.posts ?? [], input.defaultTime);
-  const errors = await problemsOf({ name, timezone: input.timezone, defaultTime: input.defaultTime, defaultNetworks }, staged, deps);
-  const missing = await missingSources(deps, staged.flatMap((s) => s.sources));
+  const errors = await problemsOf({ name, timezone: input.timezone, defaultTime: input.defaultTime, defaultNetworks }, staged, deps, scope);
+  const missing = await missingSources(scope, deps, staged.flatMap((s) => s.sources));
   for (const id of missing) errors.push(`source ${id} is not in the vault`);
-  errors.push(...(await unknownSeries(deps, staged)));
+  errors.push(...(await unknownSeries(scope, deps, staged)));
   if (errors.length) throw unprocessable('The batch is not valid', errors);
   const period = datesOf(staged);
   const { batch, posts } = await insertBatch(
-    deps, actor,
+    scope, deps, actor,
     { name, title: input.title, timezone: input.timezone, defaultTime: input.defaultTime, defaultNetworks, periodStart: input.periodStart ?? period.periodStart, periodEnd: input.periodEnd ?? period.periodEnd },
     staged,
   );
-  await audit(deps, actor, 'batch.create', 'batch', batch.id, { name: batch.name, title: batch.title, posts: posts.length });
+  await audit(scope, deps, actor, 'batch.create', 'batch', batch.id, { name: batch.name, title: batch.title, posts: posts.length });
   return { batch, posts };
 }
 
-export async function addPosts(deps: Deps, actor: AuditActor & { id: string }, batchId: string, inputs: PostInput[]) {
-  const batch = await deps.prisma.batch.findUnique({ where: { id: batchId }, include: { posts: { select: { postKey: true, position: true } } } });
+export async function addPosts(scope: CompanyScope, deps: Deps, actor: AuditActor & { id: string }, batchId: string, inputs: PostInput[]) {
+  const batch = await dbFor(deps, scope).batch.findUnique({ where: { id: batchId }, include: { posts: { select: { postKey: true, position: true } } } });
   if (!batch) throw new HttpError(404, 'Batch not found');
   const start = batch.posts.reduce((n, p) => Math.max(n, p.position + 1), 0);
   const staged = stageManual(inputs, batch.defaultTime, start);
   const taken = new Set(batch.posts.map((p) => p.postKey));
-  const errors = (await problemsOf(batch, staged, deps)).concat(staged.filter((s) => taken.has(s.postKey)).map((s) => `post ${s.postKey}: duplicate id`));
-  for (const id of await missingSources(deps, staged.flatMap((s) => s.sources))) errors.push(`source ${id} is not in the vault`);
-  errors.push(...(await unknownSeries(deps, staged)));
+  const errors = (await problemsOf(batch, staged, deps, scope)).concat(staged.filter((s) => taken.has(s.postKey)).map((s) => `post ${s.postKey}: duplicate id`));
+  for (const id of await missingSources(scope, deps, staged.flatMap((s) => s.sources))) errors.push(`source ${id} is not in the vault`);
+  errors.push(...(await unknownSeries(scope, deps, staged)));
   if (errors.length) throw unprocessable('The post is not valid', errors);
   const posts: Post[] = [];
   for (const [i, s] of staged.entries()) {
     posts.push(
-      await deps.prisma.post.create({
+      await dbFor(deps, scope).post.create({
         data: {
-          batchId, postKey: s.postKey, position: start + i, title: s.title, date: s.date, time: s.time, caption: s.caption,
+          companyId: scope.companyId, batchId, postKey: s.postKey, position: start + i, title: s.title, date: s.date, time: s.time, caption: s.caption,
           networks: s.networks as Prisma.InputJsonValue, design: s.design ? (s.design as Prisma.InputJsonValue) : undefined,
           media: [], renderStatus: s.design ? 'queued' : 'none', sources: s.sources, warnings: [],
           ...(s.seriesId ? { seriesId: s.seriesId, seriesNumber: s.seriesNumber ?? null } : {}),
@@ -247,9 +248,9 @@ export async function addPosts(deps: Deps, actor: AuditActor & { id: string }, b
       }),
     );
   }
-  await widenBatchPeriod(deps, batchId, posts.map((p) => p.date));
-  await enqueueRenders(deps, posts, actor.id);
-  await audit(deps, actor, 'batch.update', 'batch', batchId, { addedPosts: posts.map((p) => p.postKey) });
+  await widenBatchPeriod(scope, deps, batchId, posts.map((p) => p.date));
+  await enqueueRenders(scope, deps, posts, actor.id);
+  await audit(scope, deps, actor, 'batch.update', 'batch', batchId, { addedPosts: posts.map((p) => p.postKey) });
   return posts;
 }
 
@@ -266,7 +267,7 @@ export interface ImportResult {
 // Used by the import endpoint and by the AI drafting job. `raw` is the engine's batch JSON; posts may carry
 // `sources: [vaultItemId]` and `warnings: [string]`. Every problem is reported at once as a 422. `aiDraft` marks the
 // batch as drafted by the AI and keeps the drafter's notes with it.
-export async function importEngineBatch(deps: Deps, actor: AuditActor & { id: string }, raw: unknown, options: { aiDraft?: Prisma.InputJsonValue } = {}): Promise<ImportResult> {
+export async function importEngineBatch(scope: CompanyScope, deps: Deps, actor: AuditActor & { id: string }, raw: unknown, options: { aiDraft?: Prisma.InputJsonValue } = {}): Promise<ImportResult> {
   const engine = await pipelineEngine();
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw unprocessable('The batch is not valid', ['the batch must be a JSON object']);
   const input = raw as Record<string, unknown>;
@@ -282,7 +283,7 @@ export async function importEngineBatch(deps: Deps, actor: AuditActor & { id: st
   for (const p of posts) if (typeof p.id === 'string' && !POST_KEY_RE.test(p.id)) allErrors.push(`post ${p.id}: id may only use letters, digits, . _ - (up to 60 characters) and cannot be only dots`);
   if (!errors.length) {
     for (const p of posts) {
-      if (p.design !== undefined) for (const problem of await designProblems(p.design, deps)) allErrors.push(`post ${String(p.id)}: ${problem}`);
+      if (p.design !== undefined) for (const problem of await designProblems(p.design, deps, scope)) allErrors.push(`post ${String(p.id)}: ${problem}`);
     }
   }
   if (allErrors.length || !valid) throw unprocessable('The batch is not valid', [...new Set(allErrors)]);
@@ -290,10 +291,10 @@ export async function importEngineBatch(deps: Deps, actor: AuditActor & { id: st
   const defaultNetworks = Array.isArray(input.defaultNetworks) ? (input.defaultNetworks as string[]) : [...engine.classicNetworks];
   const importWarnings: string[] = [];
   const allSourceIds = posts.flatMap((p) => strings(p.sources));
-  const unknown = await missingSources(deps, allSourceIds);
+  const unknown = await missingSources(scope, deps, allSourceIds);
   // A post's named series, by slug (the engine checked its shape): one the brand has none of is dropped with a warning.
   const slugOf = (p: Record<string, unknown>) => { const r = asRecord(p.series); return typeof r.slug === 'string' ? r.slug : null; };
-  const seriesIds = await seriesFor(deps).bySlug(brandScope(), posts.map(slugOf).filter((x): x is string => !!x));
+  const seriesIds = await seriesFor(deps).bySlug(scope, posts.map(slugOf).filter((x): x is string => !!x));
 
   const staged: StagedPost[] = posts.map((p) => {
     const warnings = strings(p.warnings);
@@ -331,23 +332,23 @@ export async function importEngineBatch(deps: Deps, actor: AuditActor & { id: st
   const period = datesOf(staged);
   const suppliedStart = typeof input.periodStart === 'string' && DATE.test(input.periodStart) ? input.periodStart : null;
   const suppliedEnd = typeof input.periodEnd === 'string' && DATE.test(input.periodEnd) ? input.periodEnd : null;
-  const name = await uniqueName(deps, valid.name);
+  const name = await uniqueName(scope, deps, valid.name);
   const title = typeof input.title === 'string' && input.title.trim() ? input.title.trim().slice(0, 200) : valid.name;
   const created = await insertBatch(
-    deps, actor,
+    scope, deps, actor,
     { name, title, timezone: valid.timezone, defaultTime: valid.defaultTime, defaultNetworks, periodStart: suppliedStart ?? period.periodStart, periodEnd: suppliedEnd ?? period.periodEnd, ...(options.aiDraft ? { aiDraft: options.aiDraft } : {}) },
     staged,
   );
-  await audit(deps, actor, 'batch.import', 'batch', created.batch.id, { name, posts: created.posts.length, warnings: importWarnings.length });
+  await audit(scope, deps, actor, 'batch.import', 'batch', created.batch.id, { name, posts: created.posts.length, warnings: importWarnings.length });
   return { ...created, warnings: importWarnings };
 }
 
-export async function patchBatch(deps: Deps, actor: AuditActor & { id: string }, id: string, input: z.infer<typeof patchBatchInput>) {
-  const batch = await deps.prisma.batch.findUnique({ where: { id }, include: { posts: true } });
+export async function patchBatch(scope: CompanyScope, deps: Deps, actor: AuditActor & { id: string }, id: string, input: z.infer<typeof patchBatchInput>) {
+  const batch = await dbFor(deps, scope).batch.findUnique({ where: { id }, include: { posts: true } });
   if (!batch) throw new HttpError(404, 'Batch not found');
   const timing = input.timezone !== undefined || input.defaultTime !== undefined || input.defaultNetworks !== undefined;
   if (timing) {
-    const sent = await deps.prisma.delivery.count({ where: { post: { batchId: id }, status: { in: ['created', 'unknown'] } } });
+    const sent = await dbFor(deps, scope).delivery.count({ where: { post: { batchId: id }, status: { in: ['created', 'unknown'] } } });
     if (sent) throw new HttpError(409, 'Posts from this batch are already in Buffer, so its time zone, default time and networks can no longer change');
   }
   const next = {
@@ -360,7 +361,7 @@ export async function patchBatch(deps: Deps, actor: AuditActor & { id: string },
   if (!engine.validTimeZone(next.timezone)) problems.push(`timezone "${next.timezone}" is not a valid IANA time zone (for example Europe/London)`);
   if (problems.length) throw unprocessable('The batch is not valid', problems);
   const changed = Object.keys(input).filter((k) => (input as Record<string, unknown>)[k] !== undefined);
-  const updated = await deps.prisma.$transaction(async (tx) => {
+  const updated = await dbFor(deps, scope).$transaction(async (tx) => {
     const row = await tx.batch.update({
       where: { id },
       data: { ...(input.title !== undefined ? { title: input.title } : {}), ...next, ...(input.periodStart !== undefined ? { periodStart: input.periodStart } : {}), ...(input.periodEnd !== undefined ? { periodEnd: input.periodEnd } : {}) },
@@ -372,19 +373,19 @@ export async function patchBatch(deps: Deps, actor: AuditActor & { id: string },
     return row;
   });
   const reset = timing ? batch.posts.filter((p) => p.status === 'approved').length : 0;
-  await audit(deps, actor, 'batch.update', 'batch', id, { fields: changed, approvalsReset: reset });
+  await audit(scope, deps, actor, 'batch.update', 'batch', id, { fields: changed, approvalsReset: reset });
   return updated;
 }
 
 // Only while nothing has gone to Buffer. A delivery that was marked absent never reached Buffer; every other one did, or may have.
-export async function deleteBatch(deps: Deps, actor: AuditActor & { id: string; role?: string }, id: string): Promise<void> {
-  const batch = await deps.prisma.batch.findUnique({ where: { id }, include: { posts: { select: { id: true, media: true } } } });
+export async function deleteBatch(scope: CompanyScope, deps: Deps, actor: AuditActor & { id: string; role?: Role }, id: string): Promise<void> {
+  const batch = await dbFor(deps, scope).batch.findUnique({ where: { id }, include: { posts: { select: { id: true, media: true } } } });
   if (!batch) throw new HttpError(404, 'Batch not found');
-  if (actor.role !== 'admin' && batch.ownerId !== actor.id) throw new HttpError(403, 'Only an admin or the person who made the batch can delete it');
-  const sent = await deps.prisma.delivery.count({ where: { post: { batchId: id }, status: { not: 'failed' } } });
+  if (!isCompanyAdmin(actor.role) && batch.ownerId !== actor.id) throw new HttpError(403, 'Only an admin or the person who made the batch can delete it');
+  const sent = await dbFor(deps, scope).delivery.count({ where: { post: { batchId: id }, status: { not: 'failed' } } });
   if (sent) throw new HttpError(409, 'Posts from this batch have been sent to Buffer, so the batch cannot be deleted. Delete them in Buffer first if they should go');
   const keys = batch.posts.flatMap((p) => (Array.isArray(p.media) ? (p.media as Array<{ key?: string }>).map((m) => m.key).filter((k): k is string => !!k) : []));
-  await deps.prisma.batch.delete({ where: { id } });
+  await dbFor(deps, scope).batch.delete({ where: { id } });
   await Promise.all(keys.map((k) => deps.storage.deleteObject(k).catch(() => undefined)));
-  await audit(deps, actor, 'batch.delete', 'batch', id, { name: batch.name, posts: batch.posts.length });
+  await audit(scope, deps, actor, 'batch.delete', 'batch', id, { name: batch.name, posts: batch.posts.length });
 }

@@ -6,10 +6,11 @@ import { audit } from '../audit.js';
 import { encrypt, last4 } from '../crypto.js';
 import type { AppEnv, Deps } from '../deps.js';
 import { badRequest, notFound, readJson } from '../http.js';
-import { requireRole, requireUser } from '../middleware.js';
+import { requireCompany } from '../middleware.js';
 import { enqueueTracked } from '../services/activity.js';
 import { getSetting, SETTING_BUDGET, SETTING_TOPICS, setSetting, spentThisMonth, unpricedCallsThisMonth } from '../services/ai-config.js';
 import { aiKeySchema, budgetSchema, createAiProvider, priceSchema, providerCreateSchema, providerKindSchema, resolveBaseUrl, saveMonthlyBudget, saveSearchSetting, searchSchema, tasksSchema } from '../services/ai-settings.js';
+import { dbFor, companyScope } from '../scope.js';
 
 const key = aiKeySchema;
 const tasks = tasksSchema;
@@ -40,18 +41,18 @@ const publicProvider = (p: { id: string; name: string; kind: string; baseUrl: st
 
 export function aiSettingsRoutes(deps: Deps): Hono<AppEnv> {
   const app = new Hono<AppEnv>();
-  app.use('*', requireUser(deps), requireRole('admin'));
+  app.use('*', ...requireCompany(deps, 'owner', 'admin'));
 
   const resolveUrl = resolveBaseUrl;
 
   app.get('/ai', async (c) => {
     const [providers, search, budget, spent, unpriced, topics] = await Promise.all([
-      deps.prisma.aiProvider.findMany({ orderBy: { createdAt: 'asc' } }),
-      deps.prisma.searchSetting.findUnique({ where: { id: 'search' } }),
-      getSetting<unknown>(deps, SETTING_BUDGET, null),
-      spentThisMonth(deps),
-      unpricedCallsThisMonth(deps),
-      getSetting<unknown>(deps, SETTING_TOPICS, []),
+      dbFor(deps, companyScope(c)).aiProvider.findMany({ orderBy: { createdAt: 'asc' } }),
+      dbFor(deps, companyScope(c)).searchSetting.findUnique({ where: { companyId: companyScope(c).companyId } }),
+      getSetting<unknown>(companyScope(c), deps, SETTING_BUDGET, null),
+      spentThisMonth(companyScope(c), deps),
+      unpricedCallsThisMonth(companyScope(c), deps),
+      getSetting<unknown>(companyScope(c), deps, SETTING_TOPICS, []),
     ]);
     return c.json({
       providers: providers.map(publicProvider),
@@ -64,15 +65,15 @@ export function aiSettingsRoutes(deps: Deps): Hono<AppEnv> {
   app.post('/ai/providers', async (c) => {
     const actor = c.get('user');
     const body = await readJson(c, providerCreateSchema);
-    const row = await createAiProvider(deps, body);
+    const row = await createAiProvider(companyScope(c), deps, body);
     const baseUrl = row.baseUrl;
-    await audit(deps, actor, 'ai_provider.create', 'ai_provider', row.id, { name: row.name, kind: row.kind, baseUrl, model: row.model, tasks: row.tasks, enabled: row.enabled, keyChanged: true });
+    await audit(companyScope(c), deps, actor, 'ai_provider.create', 'ai_provider', row.id, { name: row.name, kind: row.kind, baseUrl, model: row.model, tasks: row.tasks, enabled: row.enabled, keyChanged: true });
     return c.json({ provider: publicProvider(row) }, 201);
   });
 
   app.patch('/ai/providers/:id', async (c) => {
     const actor = c.get('user');
-    const existing = await deps.prisma.aiProvider.findUnique({ where: { id: c.req.param('id') } });
+    const existing = await dbFor(deps, companyScope(c)).aiProvider.findUnique({ where: { id: c.req.param('id') } });
     if (!existing) throw notFound('Provider not found');
     const body = await readJson(c, providerPatch);
     const data: Record<string, unknown> = {};
@@ -97,51 +98,51 @@ export function aiSettingsRoutes(deps: Deps): Hono<AppEnv> {
       if (!key.safeParse(body.apiKey).success) throw badRequest('The request is not valid', [{ path: 'apiKey', message: 'The key looks wrong' }]);
       Object.assign(data, { keyCipher: encrypt(body.apiKey, deps.config.keyring), keyVersion: deps.config.keyring.currentVersion, keyLast4: last4(body.apiKey) });
     }
-    const row = changed.length || keyChanged ? await deps.prisma.aiProvider.update({ where: { id: existing.id }, data }) : existing;
-    await audit(deps, actor, 'ai_provider.update', 'ai_provider', row.id, { name: row.name, changed, ...(keyChanged ? { keyChanged: true } : {}) });
+    const row = changed.length || keyChanged ? await dbFor(deps, companyScope(c)).aiProvider.update({ where: { id: existing.id }, data }) : existing;
+    await audit(companyScope(c), deps, actor, 'ai_provider.update', 'ai_provider', row.id, { name: row.name, changed, ...(keyChanged ? { keyChanged: true } : {}) });
     return c.json({ provider: publicProvider(row) });
   });
 
   app.delete('/ai/providers/:id', async (c) => {
     const actor = c.get('user');
-    const existing = await deps.prisma.aiProvider.findUnique({ where: { id: c.req.param('id') } });
+    const existing = await dbFor(deps, companyScope(c)).aiProvider.findUnique({ where: { id: c.req.param('id') } });
     if (!existing) throw notFound('Provider not found');
-    await deps.prisma.aiProvider.delete({ where: { id: existing.id } });
-    await audit(deps, actor, 'ai_provider.delete', 'ai_provider', existing.id, { name: existing.name });
+    await dbFor(deps, companyScope(c)).aiProvider.delete({ where: { id: existing.id } });
+    await audit(companyScope(c), deps, actor, 'ai_provider.delete', 'ai_provider', existing.id, { name: existing.name });
     return c.json({ ok: true });
   });
 
   app.put('/ai/search', async (c) => {
     const actor = c.get('user');
     const body = await readJson(c, searchBody);
-    const { row, keyChanged } = await saveSearchSetting(deps, body);
-    await audit(deps, actor, 'search_setting.update', 'search_setting', 'search', { kind: row.kind, ...(keyChanged ? { keyChanged: true } : {}) });
+    const { row, keyChanged } = await saveSearchSetting(companyScope(c), deps, body);
+    await audit(companyScope(c), deps, actor, 'search_setting.update', 'search_setting', 'search', { kind: row.kind, ...(keyChanged ? { keyChanged: true } : {}) });
     return c.json({ search: { kind: row.kind, keyLast4: row.keyLast4, updatedAt: row.updatedAt } });
   });
 
   app.put('/ai/budget', async (c) => {
     const actor = c.get('user');
     const { monthlyBudgetUsd } = await readJson(c, budgetBody);
-    const before = await getSetting<unknown>(deps, SETTING_BUDGET, null);
-    await saveMonthlyBudget(deps, monthlyBudgetUsd);
-    await audit(deps, actor, 'ai_budget.update', 'app_setting', SETTING_BUDGET, { from: typeof before === 'number' ? before : null, to: monthlyBudgetUsd });
-    return c.json({ budget: { monthlyBudgetUsd, spentUsd: await spentThisMonth(deps) } });
+    const before = await getSetting<unknown>(companyScope(c), deps, SETTING_BUDGET, null);
+    await saveMonthlyBudget(companyScope(c), deps, monthlyBudgetUsd);
+    await audit(companyScope(c), deps, actor, 'ai_budget.update', 'app_setting', SETTING_BUDGET, { from: typeof before === 'number' ? before : null, to: monthlyBudgetUsd });
+    return c.json({ budget: { monthlyBudgetUsd, spentUsd: await spentThisMonth(companyScope(c), deps) } });
   });
 
   app.put('/research/topics', async (c) => {
     const actor = c.get('user');
     const { topics } = await readJson(c, topicsBody);
     const clean = [...new Set(topics)];
-    await setSetting(deps, SETTING_TOPICS, clean);
-    await audit(deps, actor, 'research_topics.update', 'app_setting', SETTING_TOPICS, { count: clean.length });
+    await setSetting(companyScope(c), deps, SETTING_TOPICS, clean);
+    await audit(companyScope(c), deps, actor, 'research_topics.update', 'app_setting', SETTING_TOPICS, { count: clean.length });
     return c.json({ topics: clean });
   });
 
   // Queues a research run now. The job reads topics, providers and the budget itself; the payload holds no secrets.
   app.post('/research/run', async (c) => {
     const actor = c.get('user');
-    const { jobId, activityId } = await enqueueTracked(deps, 'research-run', { actorId: actor.id }, { singletonKey: 'research-run' }, { title: 'Research run', actorId: actor.id });
-    await audit(deps, actor, 'research.run_requested', 'research', null, { queued: jobId !== null });
+    const { jobId, activityId } = await enqueueTracked(companyScope(c), deps, 'research-run', { actorId: actor.id }, { singletonKey: 'research-run' }, { title: 'Research run', actorId: actor.id });
+    await audit(companyScope(c), deps, actor, 'research.run_requested', 'research', null, { queued: jobId !== null });
     return c.json({ queued: jobId !== null, alreadyQueued: jobId === null, activityId }, 202);
   });
 

@@ -111,10 +111,10 @@ describe('invites and resets when the send fails', () => {
       expect(inv.body).toMatchObject({ emailed: false, emailFailed: true });
       expect(inv.body.link).toContain('token=');
       expect(await t.prisma.invite.count()).toBe(1);
-      const reset = await a.post(`/api/users/${editor.id}/reset-link`, { send: true });
+      // a reset asked for while mail fails answers as always, and gives no link to anyone
+      const reset = await t.api().post('/api/auth/request-password-reset', { email: editor.email });
       expect(reset.status).toBe(200);
-      expect(reset.body).toMatchObject({ emailed: false, emailFailed: true });
-      expect(reset.body.link).toContain('token=');
+      expect(JSON.stringify(reset.body)).not.toMatch(/token=/);
     } finally {
       t.mailer.fail = false;
     }
@@ -125,7 +125,8 @@ describe('invites and resets when the send fails', () => {
     const editor = await t.createUser('editor', { name: '<script>alert(1)</script>' });
     const a = t.api(await t.signIn(admin));
     await a.post('/api/users/invites', { email: 'new@example.test', role: 'editor' });
-    await a.post(`/api/users/${editor.id}/reset-link`, { send: true });
+    await t.api().post('/api/auth/request-password-reset', { email: editor.email });
+    await new Promise((r) => setTimeout(r, 100));
     expect(t.mailer.sent).toHaveLength(2);
     for (const m of t.mailer.sent) expect(m.html).toBeTruthy();
     expect(t.mailer.sent[1]!.html).toContain('&lt;script&gt;');

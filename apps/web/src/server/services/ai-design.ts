@@ -22,11 +22,11 @@ import { enqueueTracked, readableError, trackRun, type RunHandle, noHandle } fro
 import { aiFor } from './ai-jobs.js';
 import { problemsOf, renderTitle } from './batches.js';
 import { attachGraphics, copyVaultFile, photosOfDesign, withoutVaultIds } from './design-images.js';
-import { DEFAULT_BRAND_ID } from './looks.js';
 import { brandState, syncBrand } from './brand-settings.js';
 import { asMedia, type MediaEntry } from './post-model.js';
 import { loadPost, patchPost } from './posts.js';
 import { DESIGN_WARNING_PREFIX } from './render.js';
+import { dbFor, scopeOf, type CompanyScope } from '../scope.js';
 
 type Json = Record<string, unknown>;
 const isObj = (v: unknown): v is Json => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -43,13 +43,13 @@ const canon = (v: unknown): string => (Array.isArray(v) ? `[${v.map(canon).join(
 
 // ---- keeping a design's images ----
 // Copies the images a render made under keys of their own (alt-<random>-...), so a later render of the post never overwrites them.
-async function keepRenders(deps: Pick<Deps, 'storage'>, post: Pick<Post, 'batchId' | 'postKey' | 'media'>): Promise<MediaEntry[]> {
+async function keepRenders(scope: CompanyScope, deps: Pick<Deps, 'storage'>, post: Pick<Post, 'batchId' | 'postKey' | 'media'>): Promise<MediaEntry[]> {
   const out: MediaEntry[] = [];
   const tag = randomUUID().slice(0, 8);
   for (const m of asMedia(post.media).filter((x) => x.source === 'render')) {
     try {
       const body = await deps.storage.getObject(m.key);
-      const key = privateKey('renders', post.batchId, post.postKey, `alt-${tag}-${path.posix.basename(m.key)}`);
+      const key = privateKey(scope, 'renders', post.batchId, post.postKey, `alt-${tag}-${path.posix.basename(m.key)}`);
       await deps.storage.putObject(key, body, m.contentType);
       out.push({ ...m, key });
     } catch (err) {
@@ -63,20 +63,20 @@ const dropObjects = (deps: Pick<Deps, 'storage'>, media: MediaEntry[]) => Promis
 
 // Gives a post its own design (a composition the engine validated and a trial render passed), keeping the design it had and its images.
 // Saved as an edit by `actor` (patchPost): the batch's checks run, an approval is taken back, the images are made again.
-export async function applyOwnDesign(deps: Deps, actor: Actor & { id: string }, postId: string, composition: Json): Promise<Post> {
-  const post = await loadPost(deps, postId);
+export async function applyOwnDesign(scope: CompanyScope, deps: Deps, actor: Actor & { id: string }, postId: string, composition: Json): Promise<Post> {
+  const post = await loadPost(scope, deps, postId);
   if (!isObj(post.design) || post.design.template !== 'post') throw new HttpError(409, 'Only a single post drawn by the look can have its own design');
   const current = post.design as Json;
   const before = asAlt(post.designAlt);
-  const kept = await keepRenders(deps, post);
+  const kept = await keepRenders(scope, deps, post);
   const alt: DesignAlt = { design: current, media: kept, warnings: post.warnings.filter((w) => w.startsWith(DESIGN_WARNING_PREFIX)), savedAt: deps.now().toISOString() };
-  await deps.prisma.post.update({ where: { id: post.id }, data: { designAlt: alt as unknown as Prisma.InputJsonValue } });
+  await dbFor(deps, scope).post.update({ where: { id: post.id }, data: { designAlt: alt as unknown as Prisma.InputJsonValue } });
   try {
-    const updated = await patchPost(deps, { id: actor.id, email: actor.email ?? null }, post.id, { design: { ...current, composition } });
+    const updated = await patchPost(scope, deps, { id: actor.id, email: actor.email ?? null }, post.id, { design: { ...current, composition } });
     if (before) await dropObjects(deps, before.media);
     return updated;
   } catch (e) {
-    await deps.prisma.post.update({ where: { id: post.id }, data: { designAlt: (post.designAlt ?? Prisma.DbNull) as Prisma.InputJsonValue } });
+    await dbFor(deps, scope).post.update({ where: { id: post.id }, data: { designAlt: (post.designAlt ?? Prisma.DbNull) as Prisma.InputJsonValue } });
     await dropObjects(deps, kept);
     throw e;
   }
@@ -85,23 +85,23 @@ export async function applyOwnDesign(deps: Deps, actor: Actor & { id: string }, 
 // Switches a post to its other design: the look's design back for an AI-designed post, or the AI's again. The words stay as they are now (an
 // edit since the switch is kept); the other design's images are used when the words are the same as when they were made, else the post is
 // drawn again. The design it leaves becomes the other one. A change of what the post shows takes an approval back, as every edit does.
-export async function switchDesign(deps: Deps, actor: Actor & { id: string }, postId: string): Promise<Post> {
-  const post = await loadPost(deps, postId);
+export async function switchDesign(scope: CompanyScope, deps: Deps, actor: Actor & { id: string }, postId: string): Promise<Post> {
+  const post = await loadPost(scope, deps, postId);
   if (post.status === 'removed') throw new HttpError(409, 'This post has been removed. Restore it first');
   const alt = asAlt(post.designAlt);
   if (!alt || !isObj(post.design)) throw new HttpError(409, 'This post has no other design to switch to');
   const current = post.design as Json;
   const next: Json = { ...wordsOf(current), ...(alt.design.variant !== undefined ? { variant: alt.design.variant } : {}), ...(isObj(alt.design.composition) ? { composition: alt.design.composition } : {}) };
-  const errors = await problemsOf(post.batch, [{ postKey: post.postKey, title: post.title, date: post.date, time: post.time, caption: post.caption, networks: post.networks as Json, design: next, sources: post.sources, warnings: [] }], deps);
+  const errors = await problemsOf(post.batch, [{ postKey: post.postKey, title: post.title, date: post.date, time: post.time, caption: post.caption, networks: post.networks as Json, design: next, sources: post.sources, warnings: [] }], deps, scope);
   if (errors.length) throw new HttpError(422, 'The other design cannot be used now', [...new Set(errors)]);
   const sameWords = canon(wordsOf(alt.design)) === canon(wordsOf(current)) && alt.media.length > 0;
-  const kept = await keepRenders(deps, post);
+  const kept = await keepRenders(scope, deps, post);
   const media = asMedia(post.media);
   const leaving = media.filter((m) => m.source === 'render');
   const designWarnings = post.warnings.filter((w) => w.startsWith(DESIGN_WARNING_PREFIX));
   const newAlt: DesignAlt = { design: current, media: kept, warnings: designWarnings, savedAt: deps.now().toISOString() };
   const wasApproved = post.status === 'approved';
-  await deps.prisma.post.update({
+  await dbFor(deps, scope).post.update({
     where: { id: post.id },
     data: {
       design: next as Prisma.InputJsonValue, designAlt: newAlt as unknown as Prisma.InputJsonValue,
@@ -114,34 +114,35 @@ export async function switchDesign(deps: Deps, actor: Actor & { id: string }, po
   // the images of the design it leaves were copied into the other design; the originals are no longer used (a queued render replaces them)
   if (sameWords) await dropObjects(deps, leaving);
   else await dropObjects(deps, alt.media);
-  await audit(deps, actor, 'post.update', 'post', post.id, { postKey: post.postKey, fields: ['design'], switched: isOwnDesign(next) ? 'to its own design' : "to the look's design" });
-  if (wasApproved) await audit(deps, actor, 'post.unapprove', 'post', post.id, { postKey: post.postKey, auto: true, reason: 'Switched to the other design' });
-  if (!sameWords) await enqueueTracked(deps, 'render-post', { postId: post.id }, { singletonKey: post.id }, { title: renderTitle(post.title), actorId: actor.id, batchId: post.batchId, postId: post.id });
-  return deps.prisma.post.findUniqueOrThrow({ where: { id: post.id } });
+  await audit(scope, deps, actor, 'post.update', 'post', post.id, { postKey: post.postKey, fields: ['design'], switched: isOwnDesign(next) ? 'to its own design' : "to the look's design" });
+  if (wasApproved) await audit(scope, deps, actor, 'post.unapprove', 'post', post.id, { postKey: post.postKey, auto: true, reason: 'Switched to the other design' });
+  if (!sameWords) await enqueueTracked(scope, deps, 'render-post', { postId: post.id }, { singletonKey: post.id }, { title: renderTitle(post.title), actorId: actor.id, batchId: post.batchId, postId: post.id });
+  return dbFor(deps, scope).post.findUniqueOrThrow({ where: { id: post.id } });
 }
 
 // ---- the redesign ----
 // Warnings of a trial render that refuse an AI design (see the check below).
 export const DESIGN_FAULT = /low contrast|is not used by the|is left out of the image/;
-export const redesignPayload = z.object({ batchId: z.string().uuid(), actorId: z.string().min(1), postIds: z.array(z.string().uuid()).min(1).max(40).optional(), activityId: z.string().optional() });
+export const redesignPayload = z.object({ companyId: z.string().min(1), batchId: z.string().uuid(), actorId: z.string().min(1), postIds: z.array(z.string().uuid()).min(1).max(40).optional(), activityId: z.string().optional() });
 
 export function runRedesign(deps: Deps, rawPayload: unknown): Promise<{ designed: number; of: number }> {
   const payload = redesignPayload.parse(rawPayload);
-  return trackRun(deps, 'redesign-batch', payload, async () => {
-    const batch = await deps.prisma.batch.findUnique({ where: { id: payload.batchId }, select: { title: true } });
+  const scope = scopeOf(payload.companyId);
+  return trackRun(scope, deps, 'redesign-batch', payload, async () => {
+    const batch = await dbFor(deps, scope).batch.findUnique({ where: { id: payload.batchId }, select: { title: true } });
     return { title: `Redesign with AI: ${batch?.title ?? 'a batch'}`, actorId: payload.actorId, batchId: batch ? payload.batchId : null };
-  }, (handle) => redesignNow(deps, payload, handle));
+  }, (handle) => redesignNow(scope, deps, payload, handle));
 }
 
 // The single posts of a batch the designer takes: drawn by the look (template post), not removed.
 const designable = (p: Post): boolean => p.status !== 'removed' && isObj(p.design) && p.design.template === 'post';
 
-export async function redesignNow(deps: Deps, payload: { batchId: string; actorId: string; postIds?: string[] }, handle: RunHandle = noHandle, runId: string = randomUUID()): Promise<{ designed: number; of: number }> {
+export async function redesignNow(scope: CompanyScope, deps: Deps, payload: { batchId: string; actorId: string; postIds?: string[] }, handle: RunHandle = noHandle, runId: string = randomUUID()): Promise<{ designed: number; of: number }> {
   const actor = await deps.prisma.user.findUnique({ where: { id: payload.actorId } });
   if (!actor || actor.disabled) throw new Error('The person who asked for the redesign no longer has access');
-  const posts = (await deps.prisma.post.findMany({ where: { batchId: payload.batchId, ...(payload.postIds ? { id: { in: payload.postIds } } : {}) }, orderBy: { position: 'asc' } })).filter(designable).slice(0, 40);
+  const posts = (await dbFor(deps, scope).post.findMany({ where: { batchId: payload.batchId, ...(payload.postIds ? { id: { in: payload.postIds } } : {}) }, orderBy: { position: 'asc' } })).filter(designable).slice(0, 40);
   if (!posts.length) throw new Error('This batch has no single posts the look draws, so there is nothing to design (carousels keep their designs)');
-  const { ai, config } = await aiFor(deps, 'draft', { runId, actorId: actor.id }, handle);
+  const { ai, config } = await aiFor(scope, deps, 'draft', { runId, actorId: actor.id }, handle);
   const engine = await pipelineEngine();
   const runDir = path.join(engine.root, 'out', 'app-design', randomUUID());
   const specs = new Map<string, Json>();
@@ -156,7 +157,7 @@ export async function redesignNow(deps: Deps, payload: { batchId: string; actorI
       const { composition: _own, ...spec } = structuredClone(post.design) as Json;
       // the post's vault photos are copied next to this run, so the picture can be looked at and the trial drawn (as the render job does)
       let missing = '';
-      for (const photo of await photosOfDesign(deps, spec)) {
+      for (const photo of await photosOfDesign(scope, deps, spec)) {
         if (!photo.vaultItemId) continue;
         if (!photo.item || photo.item.deletedAt || !photo.item.fileKey) { missing = 'a vault photo of the post is missing'; break; }
         photo.node.image = await copyVaultFile(deps, photo.item, runDir, ++n);
@@ -174,7 +175,7 @@ export async function redesignNow(deps: Deps, payload: { batchId: string; actorI
       const base = specs.get(id);
       if (!base) return ['the post is not part of this redesign'];
       const trial: Json = { ...structuredClone(base), composition };
-      const issues = await attachGraphics(deps, trial, { runDir, brandId: DEFAULT_BRAND_ID });
+      const issues = await attachGraphics(scope, deps, trial, { runDir });
       if (issues.length) return issues;
       handle.progress({ step: 'Checking a design on the page' });
       const r = await engine.renderDesignBlock({ root: engine.root, design: withoutVaultIds(trial), postId: `trial-${++trials}`, outDir: path.relative(engine.root, path.join(runDir, 'trial')), strictOwn: true });
@@ -196,15 +197,15 @@ export async function redesignNow(deps: Deps, payload: { batchId: string; actorI
       if (!post) continue;
       if (!r.composition) { skipped.push({ postKey: post.postKey, reasons: r.reasons.slice(0, 3) }); continue; }
       try {
-        await applyOwnDesign(deps, { id: actor.id, email: actor.email }, post.id, r.composition);
+        await applyOwnDesign(scope, deps, { id: actor.id, email: actor.email }, post.id, r.composition);
         designed++;
       } catch (e) {
         skipped.push({ postKey: post.postKey, reasons: [readableError(e).slice(0, 300)] });
       }
     }
-    await deps.prisma.aiCall.updateMany({ where: { runId }, data: { batchId: payload.batchId } });
+    await dbFor(deps, scope).aiCall.updateMany({ where: { runId }, data: { batchId: payload.batchId } });
     const notes = (result.notes ?? {}) as Json;
-    await audit(deps, { id: actor.id, email: actor.email }, 'ai.redesign_batch', 'batch', payload.batchId, { runId, designed, of: posts.length, promptVersion: notes.promptVersion ?? null });
+    await audit(scope, deps, { id: actor.id, email: actor.email }, 'ai.redesign_batch', 'batch', payload.batchId, { runId, designed, of: posts.length, promptVersion: notes.promptVersion ?? null });
     handle.result({ batchId: payload.batchId, designed, of: posts.length, skipped: skipped.slice(0, 20), promptVersion: notes.promptVersion ?? null, usage: notes.usage ?? null });
     return { designed, of: posts.length };
   } finally {
@@ -229,13 +230,13 @@ const engineMods = async () => {
 };
 export interface OwnDesignProblem { path: string; message: string }
 // What the engine says about a post's own design, as the design editor shows a look's: `look "<id>": compositions[0].<path> <message>`.
-export async function ownDesignProblems(deps: Deps, postId: string, composition: unknown): Promise<OwnDesignProblem[]> {
-  const post = await loadPost(deps, postId);
+export async function ownDesignProblems(scope: CompanyScope, deps: Deps, postId: string, composition: unknown): Promise<OwnDesignProblem[]> {
+  const post = await loadPost(scope, deps, postId);
   if (!isObj(post.design) || post.design.template !== 'post') throw new HttpError(409, 'Only a single post drawn by the look can have its own design');
   if (!isObj(composition)) throw new HttpError(400, 'A design must be an object');
   if (composition.kind !== post.design.kind) throw new HttpError(400, `A post's design keeps the post's kind (${String(post.design.kind)})`);
   if (JSON.stringify(composition).length > 64 * 1024) throw new HttpError(400, 'The design is too large');
-  await syncBrand(deps);
+  await syncBrand(scope, deps);
   const engine = await pipelineEngine();
   const { brand, look } = await engineMods();
   const active = brand.loadLook({ root: engine.root });
@@ -246,10 +247,10 @@ export async function ownDesignProblems(deps: Deps, postId: string, composition:
 
 // The real picture of a post's own design, drawn with the post's own words and picture (and every check), with the rectangle of each element
 // for the editor's handles. Nothing is stored. -> { image?, rects, warnings, problems }
-export async function previewOwnDesign(deps: Deps, postId: string, composition: unknown) {
-  const problems = await ownDesignProblems(deps, postId, composition);
+export async function previewOwnDesign(scope: CompanyScope, deps: Deps, postId: string, composition: unknown) {
+  const problems = await ownDesignProblems(scope, deps, postId, composition);
   if (problems.length) return { rects: [], warnings: [], problems };
-  const post = await loadPost(deps, postId);
+  const post = await loadPost(scope, deps, postId);
   const engine = await pipelineEngine();
   const mods = await engineMods();
   const runDir = path.join(engine.root, 'out', 'app-design', randomUUID());
@@ -257,12 +258,12 @@ export async function previewOwnDesign(deps: Deps, postId: string, composition: 
   try {
     const spec: Json = { ...structuredClone(post.design as Json), composition: composition as Json };
     let n = 0;
-    for (const photo of await photosOfDesign(deps, spec)) {
+    for (const photo of await photosOfDesign(scope, deps, spec)) {
       if (!photo.vaultItemId) continue;
       if (!photo.item || photo.item.deletedAt || !photo.item.fileKey) return { rects: [], warnings: [], problems: [{ path: 'definition', message: 'A vault photo of the post is missing' }] };
       photo.node.image = await copyVaultFile(deps, photo.item, runDir, ++n);
     }
-    const issues = await attachGraphics(deps, spec, { runDir, brandId: DEFAULT_BRAND_ID });
+    const issues = await attachGraphics(scope, deps, spec, { runDir });
     if (issues.length) return { rects: [], warnings: [], problems: issues.map((message) => ({ path: 'definition', message })) };
     const chromePath = mods.chrome.findChrome();
     if (!chromePath) throw new HttpError(503, 'Chrome is not installed on this server, so pictures cannot be drawn');
@@ -287,10 +288,10 @@ export async function previewOwnDesign(deps: Deps, postId: string, composition: 
 
 // What the design editor opens a post's design with: the engine's catalogue, the look's settings (the look in use, without its designs), the
 // post's own design, or for a post drawn by a design of the look, that design as the starting point. Any signed-in editor may read it.
-export async function ownDesignStart(deps: Deps, postId: string) {
-  const post = await loadPost(deps, postId);
+export async function ownDesignStart(scope: CompanyScope, deps: Deps, postId: string) {
+  const post = await loadPost(scope, deps, postId);
   if (!isObj(post.design) || post.design.template !== 'post') throw new HttpError(409, 'Only a single post drawn by the look can have its own design');
-  await syncBrand(deps);
+  await syncBrand(scope, deps);
   const engine = await pipelineEngine();
   const { brand } = await engineMods();
   const look = brand.loadLook({ root: engine.root });
@@ -311,19 +312,19 @@ export async function ownDesignStart(deps: Deps, postId: string) {
 
 // Saves a post's own design from the design editor: checked first, then saved through the same edit as any (the images are made again, an
 // approval is taken back). A post that had the look's design keeps it as its other design, so a person can switch back.
-export async function saveOwnDesign(deps: Deps, actor: Actor & { id: string }, postId: string, composition: unknown): Promise<Post> {
-  const problems = await ownDesignProblems(deps, postId, composition);
+export async function saveOwnDesign(scope: CompanyScope, deps: Deps, actor: Actor & { id: string }, postId: string, composition: unknown): Promise<Post> {
+  const problems = await ownDesignProblems(scope, deps, postId, composition);
   if (problems.length) throw new HttpError(422, 'The design is not valid', problems.map((p) => p.message));
-  const post = await loadPost(deps, postId);
-  if (!isOwnDesign(post.design)) return applyOwnDesign(deps, actor, postId, composition as Json);
-  return patchPost(deps, { id: actor.id, email: actor.email ?? null }, postId, { design: { ...(post.design as Json), composition: composition as Json } });
+  const post = await loadPost(scope, deps, postId);
+  if (!isOwnDesign(post.design)) return applyOwnDesign(scope, deps, actor, postId, composition as Json);
+  return patchPost(scope, deps, { id: actor.id, email: actor.email ?? null }, postId, { design: { ...(post.design as Json), composition: composition as Json } });
 }
 
 // A person asks for a redesign of a batch (or of some of its posts): the job is queued, one at a time per batch.
-export async function requestRedesign(deps: Deps, actor: Actor & { id: string }, batchId: string, postIds?: string[]) {
-  const batch = await deps.prisma.batch.findUnique({ where: { id: batchId }, include: { posts: true } });
+export async function requestRedesign(scope: CompanyScope, deps: Deps, actor: Actor & { id: string }, batchId: string, postIds?: string[]) {
+  const batch = await dbFor(deps, scope).batch.findUnique({ where: { id: batchId }, include: { posts: true } });
   if (!batch) throw new HttpError(404, 'Batch not found');
   const posts = batch.posts.filter(designable).filter((p) => !postIds || postIds.includes(p.id));
   if (!posts.length) throw new HttpError(409, 'This batch has no single posts the look draws, so there is nothing to design');
-  return enqueueTracked(deps, 'redesign-batch', { batchId, actorId: actor.id, ...(postIds ? { postIds } : {}) }, { singletonKey: `redesign-batch:${batchId}` }, { title: `Redesign with AI: ${batch.title}`, actorId: actor.id, batchId });
+  return enqueueTracked(scope, deps, 'redesign-batch', { batchId, actorId: actor.id, ...(postIds ? { postIds } : {}) }, { singletonKey: `redesign-batch:${batchId}` }, { title: `Redesign with AI: ${batch.title}`, actorId: actor.id, batchId });
 }

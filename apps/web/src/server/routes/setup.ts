@@ -11,9 +11,10 @@ import { Hono } from 'hono';
 import { z } from 'zod';
 import type { AppEnv, Deps } from '../deps.js';
 import { readJson } from '../http.js';
-import { requireRole, requireUser } from '../middleware.js';
+import { requireCompany } from '../middleware.js';
 import { aiReadiness, getSetting, setSetting } from '../services/ai-config.js';
 import { packLookRef } from '../services/looks.js';
+import { dbFor, companyScope, type CompanyScope } from '../scope.js';
 
 export const SETUP_STEPS = ['brand', 'logo', 'look', 'channels', 'ai', 'batch'] as const;
 export type SetupStepKey = (typeof SETUP_STEPS)[number];
@@ -47,17 +48,17 @@ export function markStep(p: SetupProgress, step: SetupStepKey, state: 'done' | '
 
 export function setupRoutes(deps: Deps): Hono<AppEnv> {
   const app = new Hono<AppEnv>();
-  app.use('*', requireUser(deps), requireRole('admin'));
+  app.use('*', ...requireCompany(deps, 'owner', 'admin'));
 
-  async function status() {
+  async function status(scope: CompanyScope) {
     const [brand, accounts, routes, providers, ai, batches, stored] = await Promise.all([
-      deps.prisma.brandProfile.findUnique({ where: { id: 'brand' }, select: { logoFullKey: true, logoMarkKey: true, activeLookRef: true } }),
-      deps.prisma.bufferAccount.count(),
-      deps.prisma.channelRoute.count(),
-      deps.prisma.aiProvider.count({ where: { enabled: true } }),
-      aiReadiness(deps, 'draft'),
-      deps.prisma.batch.count(),
-      getSetting<unknown>(deps, SETTING_SETUP, null),
+      dbFor(deps, scope).brandProfile.findUnique({ where: { companyId: scope.companyId }, select: { logoFullKey: true, logoMarkKey: true, activeLookRef: true } }),
+      dbFor(deps, scope).bufferAccount.count(),
+      dbFor(deps, scope).channelRoute.count(),
+      dbFor(deps, scope).aiProvider.count({ where: { enabled: true } }),
+      aiReadiness(scope, deps, 'draft'),
+      dbFor(deps, scope).batch.count(),
+      getSetting<unknown>(scope, deps, SETTING_SETUP, null),
     ]);
     const progress = readProgress(stored);
     return {
@@ -75,16 +76,16 @@ export function setupRoutes(deps: Deps): Hono<AppEnv> {
     };
   }
 
-  app.get('/', async (c) => c.json(await status()));
+  app.get('/', async (c) => c.json(await status(companyScope(c))));
 
   app.put('/progress', async (c) => {
     const body = await readJson(c, progressBody);
-    let p = readProgress(await getSetting<unknown>(deps, SETTING_SETUP, null));
+    let p = readProgress(await getSetting<unknown>(companyScope(c), deps, SETTING_SETUP, null));
     if ('step' in body) p = markStep(p, body.step, body.state);
     else if ('left' in body) p = { ...p, left: true };
     else p = { ...p, finished: true };
-    await setSetting(deps, SETTING_SETUP, p);
-    return c.json(await status());
+    await setSetting(companyScope(c), deps, SETTING_SETUP, p);
+    return c.json(await status(companyScope(c)));
   });
 
   return app;

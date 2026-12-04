@@ -32,7 +32,7 @@ const editor = async () => t.api(await t.signIn(await t.createUser('editor')));
 const screen = (title: string, bytes: Buffer | null, extra: Record<string, unknown> = {}) => (async () => {
   const key = `vault/framing-${title}.png`;
   if (bytes) await t.storage.putObject(key, bytes, 'image/png');
-  return t.prisma.vaultItem.create({ data: { kind: 'screen', title, body: '', status: 'confirmed', ...(bytes ? { fileKey: key, fileName: `${title}.png`, contentType: 'image/png', size: bytes.length } : {}), licence: 'own', ...extra } });
+  return t.db.vaultItem.create({ data: { companyId: t.company.id, kind: 'screen', title, body: '', status: 'confirmed', ...(bytes ? { fileKey: key, fileName: `${title}.png`, contentType: 'image/png', size: bytes.length } : {}), licence: 'own', ...extra } });
 })();
 // A photo post in the ledger look's first photo design, which draws a phone round its picture.
 const design = (id: string, extra: Record<string, unknown> = {}) => ({ template: 'post', kind: 'photo', variant: 0, headline: 'Every euro, *on record*', image: `design/assets/screens/vault-${id}.png`, vaultItemId: id, ...extra });
@@ -63,12 +63,12 @@ describe('upload', () => {
   it('reads a file stored before the column existed once, and keeps the answer', async () => {
     const old = await screen('Old', DESKTOP);
     expect(old.phoneFramed).toBeNull();
-    await ensureScreenFraming(t.deps, [old]);
+    await ensureScreenFraming(t.scope, t.deps, [old]);
     expect(old.phoneFramed).toBe(false);
     expect((await t.prisma.vaultItem.findUniqueOrThrow({ where: { id: old.id } })).phoneFramed).toBe(false);
     // a file that is gone leaves it unknown instead of failing
     const gone = await screen('Gone', null, { fileKey: 'vault/missing.png', fileName: 'm.png', contentType: 'image/png', size: 1 });
-    await ensureScreenFraming(t.deps, [gone]);
+    await ensureScreenFraming(t.scope, t.deps, [gone]);
     expect(gone.phoneFramed).toBeNull();
   });
 });
@@ -76,7 +76,7 @@ describe('upload', () => {
 describe('what the AI is told', () => {
   it('names the framing of a screen and leaves a photo and an unknown screen alone', async () => {
     const phone = await screen('P', PHONE, { phoneFramed: true }), desk = await screen('D', DESKTOP, { phoneFramed: false }), unknown = await screen('U', DESKTOP);
-    const photo = await t.prisma.vaultItem.create({ data: { kind: 'photo', title: 'Ph', body: '', status: 'confirmed', fileKey: 'vault/p.jpg', fileName: 'p.jpg', contentType: 'image/jpeg', size: 1 } });
+    const photo = await t.db.vaultItem.create({ data: { companyId: t.company.id, kind: 'photo', title: 'Ph', body: '', status: 'confirmed', fileKey: 'vault/p.jpg', fileName: 'p.jpg', contentType: 'image/jpeg', size: 1 } });
     const now = new Date();
     expect(vaultForAi(phone, now)).toMatchObject({ kind: 'screen', framing: 'phone' });
     expect(vaultForAi(desk, now)).toMatchObject({ framing: 'desktop' });
@@ -89,7 +89,7 @@ describe('a design a person saves', () => {
   // The brand saved, and the shipped ledger look made its look (its photo/0 design draws a phone round the picture).
   const useLedger = async ({ logos = false } = {}) => {
     const api = t.api(await t.signIn(await t.createUser('admin')));
-    await t.prisma.brandProfile.create({ data: { settings: currentSettings(null) as object } });
+    await t.db.brandProfile.create({ data: { companyId: t.company.id, settings: currentSettings(null) as object } });
     expect((await api.put('/api/settings/looks/active', { ref: 'shipped:ledger' })).status).toBe(200);
     // a preview is drawn only once the brand has its logos (the demo pack's here)
     for (const [kind, file] of logos ? [['full?wordmarkFrom=360&markGap=39', 'logo-full.png'], ['mark', 'logo-mark.png']] : []) {
@@ -97,13 +97,13 @@ describe('a design a person saves', () => {
       form.set('file', new File([new Uint8Array(fs.readFileSync(path.join(REPO_ROOT, 'brands', 'demo', 'logos', file!)))], file!));
       expect((await api.post(`/api/settings/brand/logo/${kind}`, form)).status).toBe(200);
     }
-    await syncBrand(t.deps);
+    await syncBrand(t.scope, t.deps);
   };
 
   it('refuses a desktop screenshot in a look\'s phone design before any render, and names the carousel page', async () => {
     await useLedger();
     const phone = await screen('Phone', PHONE), desk = await screen('Desk', DESKTOP);
-    const problems = (d: unknown) => designProblems(d, t.deps);
+    const problems = (d: unknown) => designProblems(d, t.deps, t.scope);
     expect(await problems(design(desk.id))).toEqual([expect.stringMatching(/design: "Desk" is a desktop screenshot, but this design draws a phone round a phone screenshot/)]);
     expect(await problems(design(phone.id))).toEqual([]);
     // a carousel page is named

@@ -2,27 +2,29 @@
 // Later work replaces the stubs below one line at a time; keep the keys and signatures.
 import type { Deps } from '../deps.js';
 import { runAnalyseReference, runDraftBatch, runResearch, runRewrite } from '../services/ai-jobs.js';
-import { pruneSystemRuns, trackRun } from '../services/activity.js';
+import { pruneSystemRuns } from '../services/activity.js';
 import { renderPost } from '../services/render.js';
 import { runRedesign } from '../services/ai-design.js';
 import { refreshDeliveries, sendBatch } from '../services/schedule.js';
 import type { JobName, JobPayloads } from './types.js';
+import { dbFor, scopeOf } from '../scope.js';
 
 export type JobHandler<N extends JobName> = (deps: Deps, payload: JobPayloads[N]) => Promise<void>;
 export type Handlers = { [N in JobName as CamelName<N>]: JobHandler<N> };
 
 type CamelName<S extends string> = S extends `${infer A}-${infer B}` ? `${A}${Capitalize<CamelName<B>>}` : S;
 
-// refresh-sweep: look for batches with live or draft deliveries and queue a status refresh for each.
-// Each check makes its own run when its job starts, so the list only shows checks that really ran.
-async function refreshSweep(deps: Deps, payload: { activityId?: string } = {}): Promise<void> {
-  await trackRun(deps, 'refresh-sweep', payload, () => ({ title: 'Buffer status check' }), async (handle) => {
-    handle.progress({ step: 'Looking for batches to check' });
-    const batches = await deps.prisma.batch.findMany({ where: { status: { in: ['scheduled'] } }, select: { id: true } });
-    for (const b of batches) await deps.jobs.enqueue('refresh-delivery', { batchId: b.id }, { singletonKey: b.id });
-    await pruneSystemRuns(deps).catch(() => undefined);
-    handle.result({ batches: batches.length });
-  });
+// refresh-sweep: for each active company, look for batches with live or draft deliveries and queue a status refresh for each.
+// The timer belongs to no company, so it keeps no run of its own; each check makes its own run, in its company, when its job
+// starts, so the list only shows checks that really ran.
+async function refreshSweep(deps: Deps, _payload: { activityId?: string } = {}): Promise<void> {
+  const companies = await deps.prisma.company.findMany({ where: { status: 'active' }, select: { id: true } });
+  for (const c of companies) {
+    const scope = scopeOf(c.id);
+    const batches = await dbFor(deps, scope).batch.findMany({ where: { status: { in: ['scheduled'] } }, select: { id: true } });
+    for (const b of batches) await deps.jobs.enqueue('refresh-delivery', { companyId: c.id, batchId: b.id }, { singletonKey: b.id });
+    await pruneSystemRuns(scope, deps).catch(() => undefined);
+  }
 }
 
 export const handlers: Handlers = {

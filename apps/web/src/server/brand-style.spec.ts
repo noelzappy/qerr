@@ -62,8 +62,8 @@ describe('the style settings', () => {
     expect(engine.validateBrand(b)).toEqual([]);
     expect(b.style).toEqual(STYLE_WRITTEN);
     // a row saved before: stored as it was, read with the defaults
-    await t.prisma.brandProfile.create({ data: { settings: BEFORE } });
-    const read = currentSettings(await t.prisma.brandProfile.findUniqueOrThrow({ where: { id: 'brand' } }));
+    await t.db.brandProfile.create({ data: { companyId: t.company.id, settings: BEFORE } });
+    const read = currentSettings(await t.prisma.brandProfile.findUniqueOrThrow({ where: { companyId: t.company.id } }));
     expect(read.name).toBe('Globex Garden');
     expect('surface' in read.style).toBe(false);
     const api = await admin();
@@ -93,8 +93,8 @@ describe('the style settings', () => {
     expect((await api.put('/api/settings/brand', { ...BEFORE, series: CLASSIC_SERIES })).status).toBe(400);
     expect(await t.prisma.brandProfile.count()).toBe(0);
     // a row that still carries them is not the settings in force: the configured pack is
-    await t.prisma.brandProfile.create({ data: { settings: { ...BEFORE, series: CLASSIC_SERIES } } });
-    expect(currentSettings(await t.prisma.brandProfile.findUniqueOrThrow({ where: { id: 'brand' } })).name).not.toBe('Globex Garden');
+    await t.db.brandProfile.create({ data: { companyId: t.company.id, settings: { ...BEFORE, series: CLASSIC_SERIES } } });
+    expect(currentSettings(await t.prisma.brandProfile.findUniqueOrThrow({ where: { companyId: t.company.id } })).name).not.toBe('Globex Garden');
     // the engine refuses a brand file that still names them
     expect(engine.validateBrand({ ...expandBrand(S()), series: { posts: { name: 'Posts', ground: 'light', accent: 'muted' } } }).join('; ')).toMatch(/"series" is no longer read/);
   });
@@ -110,8 +110,8 @@ describe('the style settings', () => {
     expect((await api.put('/api/settings/brand', { ...BEFORE, style: CLASSIC })).status).toBe(400);
     expect((await api.post('/api/settings/brand/preview', { ...BEFORE, style: { ...STYLE, surface: 'outline' } })).status).toBe(400);
     expect(await t.prisma.brandProfile.count()).toBe(0);
-    await t.prisma.brandProfile.create({ data: { settings: { ...BEFORE, style: CLASSIC } } });
-    expect(currentSettings(await t.prisma.brandProfile.findUniqueOrThrow({ where: { id: 'brand' } })).name).not.toBe('Globex Garden');
+    await t.db.brandProfile.create({ data: { companyId: t.company.id, settings: { ...BEFORE, style: CLASSIC } } });
+    expect(currentSettings(await t.prisma.brandProfile.findUniqueOrThrow({ where: { companyId: t.company.id } })).name).not.toBe('Globex Garden');
     // the settings a look reads are written as given, and nothing else
     expect((await api.put('/api/settings/brand', { ...BEFORE, style: STYLE })).status).toBe(200);
     const written = activeBrand().style;

@@ -14,7 +14,7 @@ beforeEach(async () => { await t.reset(); resetBrandState(); });
 const S = '/api/settings/series';
 const admin = async () => { const u = await t.createUser('admin'); return { user: u, api: t.api(await t.signIn(u)) }; };
 async function withLook(api: Awaited<ReturnType<typeof admin>>['api'], ref = 'shipped:swiss') {
-  await t.prisma.brandProfile.create({ data: { settings: currentSettings(null) as object } });
+  await t.db.brandProfile.create({ data: { companyId: t.company.id, settings: currentSettings(null) as object } });
   expect((await api.put('/api/settings/looks/active', { ref })).status).toBe(200);
 }
 const tip = { name: 'Tip of the week', kind: 'statement', mark: 'Tip #{n}', cadence: 'weekly', weekday: 1, firstNumber: 12 };
@@ -33,7 +33,7 @@ describe('series settings', () => {
     expect((await api.post(S, { ...tip, mark: 'Tip {n} of {n}' })).body.error).toMatch(/number once/);
     expect((await api.post(S, { ...tip, variants: [7] })).body.error).toMatch(/design 8 is not one of them/);
     expect((await api.post(S, { ...tip, cadence: 'daily' })).status).toBe(400);
-    expect((await api.post(S, { ...tip, brandId: 'other' })).status).toBe(400);
+    expect((await api.post(S, { ...tip, companyId: 'other' })).status).toBe(400);
     const ok = await api.post(S, tip);
     expect(ok.status).toBe(201);
     expect(ok.body.series).toMatchObject({ slug: 'tip-of-the-week', nextNumber: 12, nextMark: 'Tip #12', problems: [], designsInLook: true });
@@ -52,7 +52,7 @@ describe('series settings', () => {
     const after = (await api.get(S)).body.series[0];
     expect(after.designsInLook).toBe(false);
     // the drafter does not get designs of another look
-    expect((await seriesFor(t.deps).forDrafting({ brandId: 'brand' }))[0]!.variants).toEqual([]);
+    expect((await seriesFor(t.deps).forDrafting(t.scope))[0]!.variants).toEqual([]);
     // an unrelated change is not refused because of them
     expect((await api.patch(`${S}/${made.id}`, { name: 'Weekly tip' })).status).toBe(200);
   });
@@ -65,9 +65,9 @@ describe('series settings', () => {
     await t.prisma.post.update({ where: { id: batch.posts[0]!.id }, data: { seriesId: s.id, seriesNumber: 14 } });
     await t.prisma.post.update({ where: { id: batch.posts[2]!.id }, data: { seriesId: s.id, seriesNumber: 30 } });
     expect((await api.get(S)).body.series[0]).toMatchObject({ nextNumber: 15, posts: 1, nextMark: 'Tip #15' });
-    expect((await seriesFor(t.deps).forDrafting({ brandId: 'brand' }))).toEqual([{ slug: 'tip-of-the-week', name: 'Tip of the week', kind: 'statement', variants: [], mark: 'Tip #{n}', markField: 'label', cadence: 'weekly', weekday: 1, nextNumber: 15 }]);
+    expect((await seriesFor(t.deps).forDrafting(t.scope))).toEqual([{ slug: 'tip-of-the-week', name: 'Tip of the week', kind: 'statement', variants: [], mark: 'Tip #{n}', markField: 'label', cadence: 'weekly', weekday: 1, nextNumber: 15 }]);
     expect((await api.patch(`${S}/${s.id}`, { enabled: false })).body.series.enabled).toBe(false);
-    expect(await seriesFor(t.deps).forDrafting({ brandId: 'brand' })).toEqual([]);
+    expect(await seriesFor(t.deps).forDrafting(t.scope)).toEqual([]);
     expect((await api.delete(`${S}/${s.id}`)).status).toBe(200);
     const kept = await t.prisma.post.findUnique({ where: { id: batch.posts[0]!.id } });
     expect(kept).toMatchObject({ seriesId: null, postKey: 'a' });

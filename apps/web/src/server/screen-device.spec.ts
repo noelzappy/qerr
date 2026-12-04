@@ -16,8 +16,8 @@ beforeEach(async () => { await t.reset(); resetBrandState(); });
 
 type Api = ReturnType<TestApp['api']>;
 const admin = async (): Promise<Api> => t.api(await t.signIn(await t.createUser('admin')));
-const item = (kind: 'screen' | 'photo', title: string, extra: Record<string, unknown> = {}) => t.prisma.vaultItem.create({
-  data: { kind, title, body: '', status: 'confirmed', fileKey: `vault/${title}.png`, fileName: `${title}.png`, contentType: 'image/png', size: 10, licence: 'own', ...extra },
+const item = (kind: 'screen' | 'photo', title: string, extra: Record<string, unknown> = {}) => t.db.vaultItem.create({
+  data: { companyId: t.company.id, kind, title, body: '', status: 'confirmed', fileKey: `vault/${title}.png`, fileName: `${title}.png`, contentType: 'image/png', size: 10, licence: 'own', ...extra },
 });
 const bare = (title = 'Bare') => item('screen', title, { phoneFramed: false, width: 645, height: 1398 });
 const desk = (title = 'Desk') => item('screen', title, { phoneFramed: false, width: 1640, height: 1025 });
@@ -25,9 +25,9 @@ const framed = (title = 'Framed') => item('screen', title, { phoneFramed: true, 
 const phonePost = (id: string, extra: Record<string, unknown> = {}) => ({ template: 'post', kind: 'photo', variant: 0, headline: 'See the pot, *week by week*', image: `design/assets/screens/vault-${id}.png`, vaultItemId: id, ...extra });
 // The brand saved, and the shipped ledger look made its look (its photo/0 design draws a phone round the picture).
 async function useLedger(api: Api) {
-  await t.prisma.brandProfile.create({ data: { settings: currentSettings(null) as object } });
+  await t.db.brandProfile.create({ data: { companyId: t.company.id, settings: currentSettings(null) as object } });
   expect((await api.put('/api/settings/looks/active', { ref: 'shipped:ledger' })).status).toBe(200);
-  await syncBrand(t.deps);
+  await syncBrand(t.scope, t.deps);
 }
 const quote = (avatar: Record<string, unknown>) => ({ template: 'post', kind: 'quote', quote: 'We stopped arguing about who paid.', by: 'Ama', avatar });
 
@@ -60,7 +60,7 @@ describe('a bare phone screenshot', () => {
     await useLedger(api);
     const [b, d, f] = [await bare(), await desk(), await framed()];
     const photo = await item('photo', 'Jar');
-    const problems = (x: unknown) => designProblems(x, t.deps);
+    const problems = (x: unknown) => designProblems(x, t.deps, t.scope);
     expect(await problems(phonePost(b.id))).toEqual([]);
     expect(await problems(phonePost(f.id))).toEqual([]);
     expect(await problems(phonePost(d.id))).toEqual([expect.stringMatching(/design: "Desk" is a desktop screenshot, but this design draws a phone round a phone screenshot/)]);
@@ -88,7 +88,7 @@ describe('a post\'s portrait picture (avatar)', () => {
     const api = await admin();
     await useLedger(api);
     const b = await bare();
-    const problems = await designProblems(quote({ image: `design/assets/screens/vault-${b.id}.png`, vaultItemId: b.id }), t.deps);
+    const problems = await designProblems(quote({ image: `design/assets/screens/vault-${b.id}.png`, vaultItemId: b.id }), t.deps, t.scope);
     expect(problems).toEqual([expect.stringMatching(/design avatar: "Bare" is a screen; a portrait picture is a photo/)]);
   });
 

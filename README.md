@@ -131,9 +131,8 @@ The short version, on a host with Docker and a proxy:
 
 1. Generate `POSTGRES_PASSWORD`, `BETTER_AUTH_SECRET` and `APP_ENCRYPTION_KEY` (`openssl rand -base64 32` each) and keep
    a copy of `APP_ENCRYPTION_KEY` outside the server: without it the stored keys cannot be read.
-2. Set them with `APP_URL`, `BOOTSTRAP_ADMIN_EMAIL`, `STORAGE_DRIVER=s3` and the `S3_*` values in the platform's
-   environment, then deploy.
-3. Open the invite link the app logs once (`bootstrap.admin_invite`), set a password, and follow the guided setup.
+2. Set them with `APP_URL`, `STORAGE_DRIVER=s3` and the `S3_*` values in the platform's environment, then deploy.
+3. Sign in as an owner or admin of a company and follow the guided setup. Accounts belong to companies: a person is an owner, admin or editor of each company they are in, and works in one company at a time. Sign-up, which makes the first account and its company, and the staff app that approves companies are being built in this stage; until they land, a new deployment has no way to make its first account.
 
 ### On your machine: local development
 
@@ -151,12 +150,11 @@ export APP_URL=http://localhost:3000
 export BETTER_AUTH_SECRET=$(openssl rand -hex 24)
 export APP_ENCRYPTION_KEY=$(openssl rand -base64 32)   # keep it: stored keys cannot be read without it
 export STORAGE_DRIVER=local
-export BOOTSTRAP_ADMIN_EMAIL=you@example.com
 npm run build && npm run migrate && npm start      # or `npm run dev` with `npm run dev:web` for Vite
 ```
 
-Open the invite link the server logs on its first start, choose a name and a password, and sign in. As the first admin
-you land on the guided setup (`/setup`), one screen per step; the logo, channels and AI steps can be left for later:
+Accounts belong to companies: a person is an owner, admin or editor of each company they are in, and works in one company at a time. Sign-up, which makes the first account and its company, and the staff app that approves companies are being built in this stage; until they land, a new deployment has no way to make its first account.
+Signed in as an owner or admin of a company whose brand was never saved, you land on the guided setup (`/setup`), one screen per step; the logo, channels and AI steps can be left for later:
 
 1. Your brand: the name and the website (the AI offers the rest from the website once it is set up). Saving it starts the
    brand on the Clean look.
@@ -182,7 +180,6 @@ with a message that names the variable, never its value. The main ones:
 | `APP_URL` | The public address, for invite and reset links and the origin check. |
 | `BETTER_AUTH_SECRET` | The session secret. |
 | `APP_ENCRYPTION_KEY` | 32 random bytes, base64. Encrypts the stored Buffer and AI keys. Rotation: `APP_ENCRYPTION_KEY_VERSION` and `APP_ENCRYPTION_KEY_OLD`. |
-| `BOOTSTRAP_ADMIN_EMAIL` | On the first start with no users, the app logs one admin invite for this address. |
 | `STORAGE_DRIVER` and `S3_*` | `local` (a folder, for development and tests) or `s3` with `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_PUBLIC_BASE_URL` and `S3_PREFIX` (default `public/`). |
 | `CHROME_PATH` | The Chrome or Chromium binary the engine renders with. |
 | `RENDER_CONCURRENCY` | How many images are drawn at the same time, 1 to 16, default 1. Each render runs its own Chrome (about 300 to 500 MB of memory), so raise it only on a server with the memory. Renders beyond it wait their turn: post renders in the database's job queue, previews in memory. |

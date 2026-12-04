@@ -34,7 +34,7 @@ async function setup({ search = false } = {}) {
   expect((await admin.put('/api/settings/ai/budget', { monthlyBudgetUsd: 5 })).status).toBe(200);
   if (search) expect((await admin.put('/api/settings/ai/search', { kind: 'brave', apiKey: SEARCH_KEY })).status).toBe(200);
   const editor = await t.createUser('editor');
-  const fact = await t.prisma.vaultItem.create({ data: { kind: 'fact', title: 'Field agents', body: 'Agents record each deposit on their phone.', status: 'confirmed' } });
+  const fact = await t.db.vaultItem.create({ data: { companyId: t.company.id, kind: 'fact', title: 'Field agents', body: 'Agents record each deposit on their phone.', status: 'confirmed' } });
   return { admin, editor, fact };
 }
 
@@ -84,7 +84,7 @@ describe('draft with the period\'s occasions', () => {
       { name: 'Christmas Day', date: '2026-12-25', kind: 'holiday' as const, note: 'A public holiday.', origin: 'calendar' as const },
       { name: 'Our winter fair', kind: 'observance' as const, origin: 'own' as const },
     ];
-    const result = await runDraftBatch(t.deps, { actorId: editor.id, brief: { ...BRIEF, occasions } });
+    const result = await runDraftBatch(t.deps, { companyId: t.company.id, actorId: editor.id, brief: { ...BRIEF, occasions } });
     const asked = JSON.parse(seen[0].messages[0].content.slice(seen[0].messages[0].content.indexOf('{')));
     expect(asked.occasions).toEqual([{ name: 'Christmas Day', date: '2026-12-25', kind: 'holiday', note: 'A public holiday.' }, { name: 'Our winter fair', kind: 'observance' }]);
     const batch = await t.prisma.batch.findUniqueOrThrow({ where: { id: result.batchId } });
@@ -114,14 +114,14 @@ describe('draft with the period\'s occasions', () => {
         posts: [post([fact.id, 'found-market'], 'The Christmas market runs for 5 weeks this year. Agents record each deposit on their phone.\n\n#AcmeSavings')],
       });
     };
-    const result = await runDraftBatch(t.deps, { actorId: editor.id, brief: { ...BRIEF, occasions: [{ name: 'Christmas Day', date: '2026-12-25', kind: 'holiday' }] } });
+    const result = await runDraftBatch(t.deps, { companyId: t.company.id, actorId: editor.id, brief: { ...BRIEF, occasions: [{ name: 'Christmas Day', date: '2026-12-25', kind: 'holiday' }] } });
     const found = await t.prisma.vaultItem.findFirstOrThrow({ where: { tags: { has: 'found-while-drafting' } } });
     expect(found).toMatchObject({ kind: 'event', title: 'Christmas market', status: 'unconfirmed', sourceUrl: url, confirmedById: null });
     expect(found.sourceNotes).toMatch(/Found on the web while drafting/);
     const p = await t.prisma.post.findFirstOrThrow({ where: { batchId: result.batchId }, include: { batch: true } });
     expect(p.sources).toEqual([fact.id, found.id]);
     expect(p.warnings).toContain('Uses a fact found on the web: confirm it in Facts first');
-    expect((await approvalProblems(t.deps, p)).join(' ')).toMatch(/"Christmas market" has not been confirmed by a person/);
+    expect((await approvalProblems(t.scope, t.deps, p)).join(' ')).toMatch(/"Christmas market" has not been confirmed by a person/);
     // the search and the tool call are logged with the AI calls; no key is stored anywhere
     const calls = await t.prisma.aiCall.findMany({ orderBy: { at: 'asc' } });
     expect(calls.map((c) => c.kind).sort()).toEqual(['llm', 'llm', 'search', 'tool']);

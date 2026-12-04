@@ -5,6 +5,7 @@ import type { BufferAccount } from '@prisma/client';
 import { decrypt } from '../crypto.js';
 import type { Deps } from '../deps.js';
 import { checkAccount, type CheckResult } from './buffer-accounts.js';
+import { dbFor, type CompanyScope } from '../scope.js';
 
 const TTL_MS = 60_000;
 type Entry = { at: number; stamp: string; result: CheckResult };
@@ -39,8 +40,8 @@ export function cachedCheck(deps: Deps, account: BufferAccount): CheckResult | n
 }
 
 // Every account's channels. One account failing is reported on its own row; the others still answer.
-export async function allChannels(deps: Deps, refresh = false) {
-  const accounts = await deps.prisma.bufferAccount.findMany({ orderBy: { name: 'asc' } });
+export async function allChannels(scope: CompanyScope, deps: Deps, refresh = false) {
+  const accounts = await dbFor(deps, scope).bufferAccount.findMany({ orderBy: { name: 'asc' } });
   const rows = [];
   for (const account of accounts) {
     const result = (!refresh && cachedCheck(deps, account)) || (await checkAndCache(deps, account));

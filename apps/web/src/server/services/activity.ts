@@ -10,8 +10,9 @@
 import type { Prisma, ActivityRun } from '@prisma/client';
 import type { Deps } from '../deps.js';
 import { HttpError } from '../http.js';
-import type { EnqueueOptions, JobName, JobPayloads } from '../jobs/types.js';
+import type { CompanyJobName, EnqueueOptions, JobName, JobPayloads } from '../jobs/types.js';
 import { describeError, logger } from '../log.js';
+import { dbFor, type CompanyScope } from '../scope.js';
 
 export type ActivityStatus = 'queued' | 'running' | 'done' | 'failed' | 'cancelled';
 export const ACTIVE_STATUSES: ActivityStatus[] = ['queued', 'running'];
@@ -49,10 +50,10 @@ async function quietly<T>(deps: Deps, what: string, fn: () => Promise<T>): Promi
   }
 }
 
-async function createRun(deps: Deps, kind: JobName, meta: RunMeta, status: 'queued' | 'running' = 'queued'): Promise<ActivityRun | null> {
-  const row = await quietly(deps, 'create', () => deps.prisma.activityRun.create({
+async function createRun(scope: CompanyScope, deps: Deps, kind: JobName, meta: RunMeta, status: 'queued' | 'running' = 'queued'): Promise<ActivityRun | null> {
+  const row = await quietly(deps, 'create', () => dbFor(deps, scope).activityRun.create({
     data: {
-      kind, status, title: meta.title.slice(0, 300), actorId: meta.actorId ?? null, batchId: meta.batchId ?? null, postId: meta.postId ?? null,
+      companyId: scope.companyId, kind, status, title: meta.title.slice(0, 300), actorId: meta.actorId ?? null, batchId: meta.batchId ?? null, postId: meta.postId ?? null,
       ...(status === 'running' ? { startedAt: deps.now() } : {}),
     },
   }));
@@ -62,34 +63,36 @@ async function createRun(deps: Deps, kind: JobName, meta: RunMeta, status: 'queu
 // Creates the run, enqueues the job with the run's id in its payload and stores the pg-boss job id. When the queue refuses
 // a second job for the same key (a draft or a render is already waiting), the new run is removed and the one already
 // waiting is returned, so a person is pointed at the work that is really going to happen.
-export async function enqueueTracked<N extends JobName>(
-  deps: Deps, name: N, payload: JobPayloads[N], options: EnqueueOptions | undefined, meta: RunMeta,
+// The payload's companyId is the scope's, always.
+export async function enqueueTracked<N extends CompanyJobName>(
+  scope: CompanyScope, deps: Deps, name: N, payload: Omit<JobPayloads[N], 'companyId'>, options: EnqueueOptions | undefined, meta: RunMeta,
 ): Promise<{ jobId: string | null; activityId: string | null }> {
-  const run = await createRun(deps, name, meta);
+  const run = await createRun(scope, deps, name, meta);
+  const scoped = { ...payload, companyId: scope.companyId } as JobPayloads[N];
   let jobId: string | null;
   try {
-    jobId = await deps.jobs.enqueue(name, run ? ({ ...payload, activityId: run.id } as JobPayloads[N]) : payload, options);
+    jobId = await deps.jobs.enqueue(name, run ? ({ ...scoped, activityId: run.id } as JobPayloads[N]) : scoped, options);
   } catch (err) {
-    if (run) await quietly(deps, 'enqueue-failed', () => finishRun(deps, run.id, { status: 'failed', error: readableError(err, [deps.config.authSecret]) }));
+    if (run) await quietly(deps, 'enqueue-failed', () => finishRun(scope, deps, run.id, { status: 'failed', error: readableError(err, [deps.config.authSecret]) }));
     throw err;
   }
   if (!run) return { jobId, activityId: null };
   if (jobId === null) {
-    await quietly(deps, 'drop-duplicate', () => deps.prisma.activityRun.delete({ where: { id: run.id } }));
-    const existing = await quietly(deps, 'find-existing', () => deps.prisma.activityRun.findFirst({
+    await quietly(deps, 'drop-duplicate', () => dbFor(deps, scope).activityRun.delete({ where: { id: run.id } }));
+    const existing = await quietly(deps, 'find-existing', () => dbFor(deps, scope).activityRun.findFirst({
       where: { kind: name, status: { in: ACTIVE_STATUSES }, ...(meta.postId ? { postId: meta.postId } : {}), ...(meta.batchId && !meta.postId ? { batchId: meta.batchId } : {}), ...(name === 'draft-batch' && meta.actorId ? { actorId: meta.actorId } : {}) },
       orderBy: { createdAt: 'desc' }, select: { id: true },
     }));
     return { jobId: null, activityId: existing?.id ?? null };
   }
-  await quietly(deps, 'job-id', () => deps.prisma.activityRun.update({ where: { id: run.id }, data: { jobId } }));
+  await quietly(deps, 'job-id', () => dbFor(deps, scope).activityRun.update({ where: { id: run.id }, data: { jobId } }));
   return { jobId, activityId: run.id };
 }
 
 interface Finish { status: 'done' | 'failed' | 'cancelled'; result?: unknown; error?: string | null; progress?: Progress | null }
 
-async function finishRun(deps: Deps, id: string, f: Finish): Promise<void> {
-  await deps.prisma.activityRun.update({
+async function finishRun(scope: CompanyScope, deps: Deps, id: string, f: Finish): Promise<void> {
+  await dbFor(deps, scope).activityRun.update({
     where: { id },
     data: {
       status: f.status, finishedAt: deps.now(), error: f.error ?? null,
@@ -144,27 +147,27 @@ export { noHandle };
 
 // Runs `work` as the handler of a job. `meta` is only read when the payload carries no run to continue.
 export async function trackRun<T>(
-  deps: Deps, kind: JobName, payload: { activityId?: string }, meta: () => Promise<RunMeta> | RunMeta, work: (handle: RunHandle) => Promise<T>,
+  scope: CompanyScope, deps: Deps, kind: JobName, payload: { activityId?: string }, meta: () => Promise<RunMeta> | RunMeta, work: (handle: RunHandle) => Promise<T>,
 ): Promise<T> {
   let id: string | null = null;
   const started = await quietly(deps, 'start', async () => {
     if (payload.activityId) {
       // A retry of a job that already failed goes back to running; its old error and end time are cleared.
-      const found = await deps.prisma.activityRun.updateMany({
+      const found = await dbFor(deps, scope).activityRun.updateMany({
         where: { id: payload.activityId, status: { in: ['queued', 'running', 'failed'] } },
         data: { status: 'running', startedAt: deps.now(), finishedAt: null, error: null },
       });
       if (found.count) return payload.activityId;
-      const existing = await deps.prisma.activityRun.findUnique({ where: { id: payload.activityId }, select: { id: true } });
+      const existing = await dbFor(deps, scope).activityRun.findUnique({ where: { id: payload.activityId }, select: { id: true } });
       if (existing) return existing.id;
     }
-    return (await createRun(deps, kind, await meta(), 'running'))?.id ?? null;
+    return (await createRun(scope, deps, kind, await meta(), 'running'))?.id ?? null;
   });
   id = started ?? null;
 
   const secrets: string[] = [deps.config.authSecret];
   let failure: string | null = null;
-  const writer = id ? createProgressWriter((p) => deps.prisma.activityRun.update({ where: { id: id! }, data: { progress: p as unknown as Prisma.InputJsonValue } })) : null;
+  const writer = id ? createProgressWriter((p) => dbFor(deps, scope).activityRun.update({ where: { id: id! }, data: { progress: p as unknown as Prisma.InputJsonValue } })) : null;
   let latest = null as Progress | null;
   let reported: unknown;
   const handle: RunHandle = {
@@ -180,7 +183,7 @@ export async function trackRun<T>(
     value = await work(handle);
   } catch (err) {
     await writer?.stop();
-    if (id) await quietly(deps, 'fail', () => finishRun(deps, id!, { status: 'failed', error: readableError(err, secrets), ...(latest ? { progress: latest } : {}) }));
+    if (id) await quietly(deps, 'fail', () => finishRun(scope, deps, id!, { status: 'failed', error: readableError(err, secrets), ...(latest ? { progress: latest } : {}) }));
     throw err;
   }
   await writer?.stop();
@@ -190,7 +193,7 @@ export async function trackRun<T>(
     let text = out === undefined ? undefined : JSON.stringify(out);
     if (text) for (const sec of secrets) if (sec && sec.length >= 6) text = text.split(sec).join('[hidden]');
     const result = text === undefined ? undefined : (JSON.parse(text) as unknown);
-    await quietly(deps, 'finish', () => finishRun(deps, id!, failure !== null
+    await quietly(deps, 'finish', () => finishRun(scope, deps, id!, failure !== null
       ? { status: 'failed', error: readableError(failure, secrets), result, ...(latest ? { progress: latest } : {}) }
       : { status: 'done', result, ...(latest ? { progress: { ...latest, ...(latest.total !== undefined ? { done: latest.total } : {}) } } : {}) }));
   }
@@ -207,7 +210,13 @@ const LIVE_JOB_STATES = new Set(['created', 'retry', 'active']);
 // that was only queued ends when its job no longer exists or has already ended in pg-boss. Without a way to ask pg-boss
 // (no `states`), queued runs are left alone.
 export async function reconcileActivity(deps: Deps): Promise<{ failed: number }> {
-  const open = await deps.prisma.activityRun.findMany({ where: { status: { in: ACTIVE_STATUSES } }, select: { id: true, kind: true, status: true, jobId: true } });
+  let failed = 0;
+  for (const c of await deps.prisma.company.findMany({ select: { id: true } })) failed += (await reconcileCompany({ companyId: c.id }, deps)).failed;
+  return { failed };
+}
+
+async function reconcileCompany(scope: CompanyScope, deps: Deps): Promise<{ failed: number }> {
+  const open = await dbFor(deps, scope).activityRun.findMany({ where: { status: { in: ACTIVE_STATUSES } }, select: { id: true, kind: true, status: true, jobId: true } });
   if (!open.length) return { failed: 0 };
   const states = deps.jobs.jobStates && open.some((r) => r.status === 'queued' && r.jobId)
     ? await deps.jobs.jobStates(open.filter((r) => r.status === 'queued' && r.jobId).map((r) => ({ kind: r.kind, jobId: r.jobId! }))).catch(() => null)
@@ -219,7 +228,7 @@ export async function reconcileActivity(deps: Deps): Promise<{ failed: number }>
     return !LIVE_JOB_STATES.has(states.get(r.jobId) ?? 'missing');
   });
   if (!orphans.length) return { failed: 0 };
-  const done = await deps.prisma.activityRun.updateMany({
+  const done = await dbFor(deps, scope).activityRun.updateMany({
     where: { id: { in: orphans.map((r) => r.id) }, status: { in: ACTIVE_STATUSES } },
     data: { status: 'failed', error: RESTART_MESSAGE, finishedAt: deps.now() },
   });
@@ -227,9 +236,9 @@ export async function reconcileActivity(deps: Deps): Promise<{ failed: number }>
 }
 
 // The 15-minute status checks fill the list, so finished ones from people-less runs go after two weeks.
-export async function pruneSystemRuns(deps: Deps): Promise<number> {
+export async function pruneSystemRuns(scope: CompanyScope, deps: Deps): Promise<number> {
   const before = new Date(deps.now().getTime() - SYSTEM_KEEP_DAYS * 86_400_000);
-  const r = await deps.prisma.activityRun.deleteMany({ where: { kind: { in: SYSTEM_KINDS }, actorId: null, status: { in: ['done', 'failed', 'cancelled'] }, createdAt: { lt: before } } });
+  const r = await dbFor(deps, scope).activityRun.deleteMany({ where: { kind: { in: SYSTEM_KINDS }, actorId: null, status: { in: ['done', 'failed', 'cancelled'] }, createdAt: { lt: before } } });
   return r.count;
 }
 

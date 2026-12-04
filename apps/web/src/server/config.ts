@@ -23,7 +23,6 @@ const schema = z.object({
   // The name in page titles, emails and the sign-in page. Default: "Qerr".
   APP_NAME: optional,
   ZEPTOMAIL_API_KEY: optional,
-  BOOTSTRAP_ADMIN_EMAIL: optional,
   // Extra origins allowed to make state-changing requests (a dev server, for example). Comma separated.
   TRUSTED_ORIGINS: optional,
   // How many proxies in front of the app append to X-Forwarded-For (Traefik on Dokploy: 1).
@@ -57,7 +56,6 @@ export interface AppConfig {
   mailFrom: string;
   mailFromName: string;
   appName: string;
-  bootstrapAdminEmail?: string;
   storageDriver: 'local' | 's3';
   localStorageDir: string;
   chromePath?: string;
@@ -108,7 +106,6 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     mailFrom,
     mailFromName,
     appName,
-    bootstrapAdminEmail: e.BOOTSTRAP_ADMIN_EMAIL?.toLowerCase(),
     storageDriver: e.STORAGE_DRIVER,
     localStorageDir: e.LOCAL_STORAGE_DIR,
     chromePath: e.CHROME_PATH,

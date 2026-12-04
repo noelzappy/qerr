@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { api, ApiError, UNAUTHORISED_EVENT, type Me } from './api';
+import { api, ApiError, meFrom, UNAUTHORISED_EVENT, type Me, type MeResponse } from './api';
 
 interface SessionValue {
   me: Me | null;
@@ -21,7 +21,14 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   const refresh = useCallback(async () => {
     try {
-      setMe((await api.get<{ user: Me }>('/api/me')).user);
+      let r = await api.get<MeResponse>('/api/me');
+      // No company chosen yet in this session: work in the first active one the person belongs to (a switcher comes later).
+      const first = r.active ? null : r.companies.find((x) => x.status === 'active') ?? null;
+      if (first) {
+        await api.post('/api/session/company', { companyId: first.id });
+        r = await api.get<MeResponse>('/api/me');
+      }
+      setMe(meFrom(r));
     } catch (e) {
       if (!(e instanceof ApiError && (e.status === 401 || e.status === 403))) {
         // The server is down or broken: stay signed out rather than crash.

@@ -17,10 +17,11 @@ import { loadAI, type AI } from '../ai.js';
 import type { AppEnv, Deps } from '../deps.js';
 import { HttpError, readJson } from '../http.js';
 import { describeError, logger } from '../log.js';
-import { requireRole, requireUser } from '../middleware.js';
+import { requireCompany, requireRole } from '../middleware.js';
 import { getAiConfig, getSetting, SETTING_BUDGET, spentThisMonth } from '../services/ai-config.js';
 import { syncBrand } from '../services/brand-settings.js';
 import { sniffImage } from './vault.js';
+import { dbFor, companyScope, type CompanyScope } from '../scope.js';
 
 // The AI reads one picture of at most 5 MB (the provider's limit). The upload page scales pictures down before it asks.
 export const MAX_SUGGEST_PICTURE_BYTES = 5 * 1024 * 1024;
@@ -47,9 +48,9 @@ const pictureOut = z.strictObject({
 });
 
 // Why suggestions cannot run now, in words for the page, or null. Provider first, then the budget.
-export async function suggestBlocker(deps: Pick<Deps, 'prisma' | 'now'>): Promise<string | null> {
-  if (!(await deps.prisma.aiProvider.count({ where: { enabled: true, tasks: { has: 'draft' } } }))) return 'No AI provider is set up for drafting, which suggestions use. Ask an admin to add one in Settings, AI and search';
-  const [limit, spent] = await Promise.all([getSetting<unknown>(deps, SETTING_BUDGET, 0), spentThisMonth(deps)]);
+export async function suggestBlocker(scope: CompanyScope, deps: Pick<Deps, 'prisma' | 'now'>): Promise<string | null> {
+  if (!(await dbFor(deps, scope).aiProvider.count({ where: { enabled: true, tasks: { has: 'draft' } } }))) return 'No AI provider is set up for drafting, which suggestions use. Ask an admin to add one in Settings, AI and search';
+  const [limit, spent] = await Promise.all([getSetting<unknown>(scope, deps, SETTING_BUDGET, 0), spentThisMonth(scope, deps)]);
   if (typeof limit !== 'number' || limit <= 0) return 'There is no monthly AI budget, so the AI cannot run. Ask an admin to set one in Settings, AI and search';
   if (spent >= limit) return 'The monthly AI budget is used up. Ask an admin to raise it in Settings, AI and search';
   return null;
@@ -74,7 +75,7 @@ function aiProblem(err: unknown, secrets: string[], what: string): HttpError {
 
 export function suggestRoutes(deps: Deps): Hono<AppEnv> {
   const app = new Hono<AppEnv>();
-  app.use('*', requireUser(deps), requireRole('admin', 'editor'));
+  app.use('*', ...requireCompany(deps));
 
   // Every suggestion request counts (each may cost money), per person, when RATE_LIMIT is on; at most three at once.
   const limited = async (c: Context<AppEnv>, run: () => Promise<Response>): Promise<Response> => {
@@ -87,11 +88,11 @@ export function suggestRoutes(deps: Deps): Hono<AppEnv> {
   };
 
   // Ready checks first, so nothing is fetched or read when the AI could not run anyway; then the library with the stored settings.
-  const withAi = async <T>(actorId: string, what: string, call: (ai: AI) => Promise<T>): Promise<T> => {
-    const blocked = await suggestBlocker(deps);
+  const withAi = async <T>(scope: CompanyScope, actorId: string, what: string, call: (ai: AI) => Promise<T>): Promise<T> => {
+    const blocked = await suggestBlocker(scope, deps);
     if (blocked) throw new HttpError(409, blocked);
-    await syncBrand(deps);
-    const config = await getAiConfig(deps, { actorId });
+    await syncBrand(scope, deps);
+    const config = await getAiConfig(scope, deps, { actorId });
     const secrets = [...config.providers.map((p) => p.apiKey), ...(config.search ? [config.search.apiKey] : [])].filter(Boolean);
     const { createAI } = await loadAI();
     try {
@@ -104,29 +105,29 @@ export function suggestRoutes(deps: Deps): Hono<AppEnv> {
   };
 
   app.get('/', async (c) => {
-    const reason = await suggestBlocker(deps);
+    const reason = await suggestBlocker(companyScope(c), deps);
     return c.json({ available: reason === null, reason });
   });
 
-  app.post('/brand-from-site', requireRole('admin'), (c) => limited(c, async () => {
+  app.post('/brand-from-site', requireRole('owner', 'admin'), (c) => limited(c, async () => {
     const actor = c.get('user');
     const { website } = await readJson(c, siteBody);
-    const out = await withAi(actor.id, 'brand-from-site', (ai) => ai.suggestBrandFromSite({ website }));
+    const out = await withAi(companyScope(c), actor.id, 'brand-from-site', (ai) => ai.suggestBrandFromSite({ website }));
     const checked = brandOut.safeParse(out.suggestion ?? {});
     if (!checked.success) throw new HttpError(502, 'The AI\'s answer could not be used. Try again.');
     let host: string | null = null;
     try { host = out.source?.url ? new URL(out.source.url).hostname : null; } catch { host = null; }
-    await audit(deps, actor, 'ai.suggest_brand_from_site', 'brand', null, { host, fields: Object.keys(checked.data), promptVersion: out.notes?.promptVersion ?? null });
+    await audit(companyScope(c), deps, actor, 'ai.suggest_brand_from_site', 'brand', null, { host, fields: Object.keys(checked.data), promptVersion: out.notes?.promptVersion ?? null });
     return c.json({ ...checked.data, source: { url: out.source?.url ?? null } });
   }));
 
   app.post('/picture-description', (c) => limited(c, async () => {
     const actor = c.get('user');
     const picture = await readPicture(c);
-    const out = await withAi(actor.id, 'picture-description', (ai) => ai.describePicture({ image: { mediaType: picture.type, data: picture.bytes }, hints: picture.hints }));
+    const out = await withAi(companyScope(c), actor.id, 'picture-description', (ai) => ai.describePicture({ image: { mediaType: picture.type, data: picture.bytes }, hints: picture.hints }));
     const checked = pictureOut.safeParse(out.suggestion ?? {});
     if (!checked.success) throw new HttpError(502, 'The AI\'s answer could not be used. Try again.');
-    await audit(deps, actor, 'ai.describe_picture', picture.itemId ? 'vault_item' : 'upload', picture.itemId, { size: picture.bytes.length, peopleVisible: checked.data.peopleVisible, promptVersion: out.notes?.promptVersion ?? null });
+    await audit(companyScope(c), deps, actor, 'ai.describe_picture', picture.itemId ? 'vault_item' : 'upload', picture.itemId, { size: picture.bytes.length, peopleVisible: checked.data.peopleVisible, promptVersion: out.notes?.promptVersion ?? null });
     return c.json(checked.data);
   }));
 
@@ -148,7 +149,7 @@ export function suggestRoutes(deps: Deps): Hono<AppEnv> {
       return { bytes, type: kind.type, itemId: null, hints: { ...(title ? { title } : {}), fileName: file.name.slice(0, 120), ...(role ? { role } : {}) } };
     }
     const { vaultItemId } = await readJson(c, pictureBody);
-    const item = await deps.prisma.vaultItem.findUnique({ where: { id: vaultItemId } });
+    const item = await dbFor(deps, companyScope(c)).vaultItem.findUnique({ where: { id: vaultItemId } });
     if (!item || item.deletedAt) throw new HttpError(404, 'Vault item not found');
     if ((item.kind !== 'photo' && item.kind !== 'screen') || !item.fileKey) throw new HttpError(422, 'This item has no picture to describe');
     if ((item.size ?? 0) > MAX_SUGGEST_PICTURE_BYTES) throw new HttpError(413, 'The picture is larger than 5 MB, which is more than the AI reads');

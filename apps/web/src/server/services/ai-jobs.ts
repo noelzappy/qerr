@@ -18,9 +18,9 @@ import { brandInfo } from '../brand.js';
 import { proposalOf, syncBrand } from './brand-settings.js';
 import { loadPost, patchPost, patchPostInput } from './posts.js';
 import { splitNetworks, joinNetworks, type NetworkOverride } from './post-model.js';
-import { brandScope } from './looks.js';
 import { seriesFor } from './series.js';
 import { redesignNow } from './ai-design.js';
+import { dbFor, scopeOf, type CompanyScope } from '../scope.js';
 
 const isKind = (k: string): k is (typeof VAULT_KINDS)[number] => (VAULT_KINDS as readonly string[]).includes(k);
 const SOURCE_NOTES_MAX = 20_000;
@@ -30,10 +30,10 @@ const RESEARCH_KINDS = VAULT_KINDS.filter((k) => k !== 'photo' && k !== 'screen'
 // Every decrypted key in the config, so a run can keep them out of what it stores if a provider error quotes one.
 const keysOf = (config: Awaited<ReturnType<typeof getAiConfig>>): string[] => [...config.providers.map((p) => p.apiKey), ...(config.search ? [config.search.apiKey] : [])].filter(Boolean);
 
-export async function aiFor(deps: Deps, task: 'draft' | 'research' | 'rewrite', run: AiRunContext = {}, handle: RunHandle = noHandle) {
+export async function aiFor(scope: CompanyScope, deps: Deps, task: 'draft' | 'research' | 'rewrite', run: AiRunContext = {}, handle: RunHandle = noHandle) {
   // The AI library reads the brand from the pack folder: make it match the brand saved in Settings first.
-  await syncBrand(deps);
-  const config = await getAiConfig(deps, run);
+  await syncBrand(scope, deps);
+  const config = await getAiConfig(scope, deps, run);
   handle.hide(...keysOf(config));
   if (!config.providers.some((p) => p.tasks.includes(task))) {
     throw new Error(`No AI provider is set up for ${task}. Add one in Settings, AI and search.`);
@@ -49,8 +49,9 @@ const vaultView = (i: { id: string; kind: string; title: string; body: string; s
 
 // ---- research ----
 
-export function runResearch(deps: Deps, payload: { actorId?: string; topics?: string[]; activityId?: string }): Promise<{ created: number; checked: number }> {
-  return trackRun(deps, 'research-run', payload, () => ({ title: 'Research run', actorId: payload.actorId ?? null }), (handle) => researchNow(deps, payload, handle));
+export function runResearch(deps: Deps, payload: { companyId: string; actorId?: string; topics?: string[]; activityId?: string }): Promise<{ created: number; checked: number }> {
+  const scope = scopeOf(payload.companyId);
+  return trackRun(scope, deps, 'research-run', payload, () => ({ title: 'Research run', actorId: payload.actorId ?? null }), (handle) => researchNow(scope, deps, payload, handle));
 }
 
 const cap = (text: unknown, n: number) => String(text ?? '').slice(0, n);
@@ -79,15 +80,15 @@ function researchNotes(notes: unknown): Record<string, unknown> {
   };
 }
 
-async function researchNow(deps: Deps, payload: { actorId?: string; topics?: string[] }, handle: RunHandle): Promise<{ created: number; checked: number }> {
+async function researchNow(scope: CompanyScope, deps: Deps, payload: { actorId?: string; topics?: string[] }, handle: RunHandle): Promise<{ created: number; checked: number }> {
   handle.progress({ step: 'Reading the vault' });
-  const stored = await getSetting<unknown>(deps, SETTING_TOPICS, []);
+  const stored = await getSetting<unknown>(scope, deps, SETTING_TOPICS, []);
   const topics = (payload.topics?.length ? payload.topics : Array.isArray(stored) ? (stored as string[]) : []).filter((t) => typeof t === 'string' && t.trim());
   if (!topics.length) throw new Error('There are no research topics. Add some in Settings, AI and search.');
-  const { ai, config } = await aiFor(deps, 'research', {}, handle);
-  const since = await getSetting<string | null>(deps, SETTING_RESEARCH_LAST_RUN, null);
+  const { ai, config } = await aiFor(scope, deps, 'research', {}, handle);
+  const since = await getSetting<string | null>(scope, deps, SETTING_RESEARCH_LAST_RUN, null);
   const startedAt = deps.now();
-  const vault = (await deps.prisma.vaultItem.findMany({ where: { deletedAt: null }, orderBy: { updatedAt: 'desc' }, take: 300 })).map(vaultView);
+  const vault = (await dbFor(deps, scope).vaultItem.findMany({ where: { deletedAt: null }, orderBy: { updatedAt: 'desc' }, take: 300 })).map(vaultView);
 
   let result: ResearchResult;
   try {
@@ -102,7 +103,7 @@ async function researchNow(deps: Deps, payload: { actorId?: string; topics?: str
     if (!item || typeof item.title !== 'string' || !item.title.trim()) continue;
     const urls = (Array.isArray(item.sourceUrls) ? item.sourceUrls : []).filter((u) => typeof u === 'string' && /^https?:\/\//i.test(u));
     const found = item.foundAt ? new Date(item.foundAt) : null;
-    await createVaultItemFromSystem(deps, {
+    await createVaultItemFromSystem(scope, deps, {
       kind: isKind(kindFromAi(String(item.kind))) && (RESEARCH_KINDS as readonly string[]).includes(kindFromAi(String(item.kind))) ? (kindFromAi(String(item.kind)) as (typeof VAULT_KINDS)[number]) : 'news',
       title: String(item.title),
       body: typeof item.body === 'string' ? item.body : '',
@@ -117,48 +118,49 @@ async function researchNow(deps: Deps, payload: { actorId?: string; topics?: str
 
   let checked = 0;
   for (const check of result.checks ?? []) {
-    const target = check?.vaultItemId ? await deps.prisma.vaultItem.findUnique({ where: { id: String(check.vaultItemId) } }) : null;
+    const target = check?.vaultItemId ? await dbFor(deps, scope).vaultItem.findUnique({ where: { id: String(check.vaultItemId) } }) : null;
     if (!target) continue;
     const urls = (Array.isArray(check.sourceUrls) ? check.sourceUrls : []).filter((u) => typeof u === 'string');
     // Notes only: a check never changes the item's status or words, so it cannot confirm or unconfirm anything.
     const line = `[AI check ${startedAt.toISOString().slice(0, 10)}] ${String(check.verdict).slice(0, 40)}: ${String(check.note ?? '').slice(0, 1000)}${urls.length ? ` (${urls.join(', ')})` : ''}`;
-    await deps.prisma.vaultItem.update({ where: { id: target.id }, data: { sourceNotes: `${target.sourceNotes ? `${target.sourceNotes}\n` : ''}${line}`.slice(-SOURCE_NOTES_MAX) } });
+    await dbFor(deps, scope).vaultItem.update({ where: { id: target.id }, data: { sourceNotes: `${target.sourceNotes ? `${target.sourceNotes}\n` : ''}${line}`.slice(-SOURCE_NOTES_MAX) } });
     checked += 1;
   }
 
-  await setSetting(deps, SETTING_RESEARCH_LAST_RUN, startedAt.toISOString());
-  await audit(deps, payload.actorId ? { id: payload.actorId } : null, 'ai.research', 'research', null, { topics: topics.length, created, checked });
+  await setSetting(scope, deps, SETTING_RESEARCH_LAST_RUN, startedAt.toISOString());
+  await audit(scope, deps, payload.actorId ? { id: payload.actorId } : null, 'ai.research', 'research', null, { topics: topics.length, created, checked });
   handle.result({ created, checked, ...researchNotes((result as { notes?: unknown }).notes) });
   return { created, checked };
 }
 
 // ---- rewrite ----
 
-const rewritePayload = z.object({ postId: z.string().min(1), instruction: z.string().trim().min(1).max(2000), apply: z.boolean().optional(), actorId: z.string().optional(), activityId: z.string().optional() });
+const rewritePayload = z.object({ companyId: z.string().min(1), postId: z.string().min(1), instruction: z.string().trim().min(1).max(2000), apply: z.boolean().optional(), actorId: z.string().optional(), activityId: z.string().optional() });
 
 // Returns the AI's new version of the post. Without `apply` it is not saved (the caller decides). With `apply` (what the
 // post page's "Rewrite with AI" does) it is saved through the same edit as a person's, so the usual checks run, an
 // approved post goes back to Writing, and a changed design is made again.
 export async function runRewrite(deps: Deps, rawPayload: unknown): Promise<Record<string, unknown>> {
   const payload = rewritePayload.parse(rawPayload);
+  const scope = scopeOf(payload.companyId);
   const activityId = (rawPayload as { activityId?: string }).activityId;
-  return trackRun(deps, 'rewrite-post', { activityId }, async () => {
-    const post = await deps.prisma.post.findUnique({ where: { id: payload.postId }, select: { title: true, batchId: true } });
+  return trackRun(scope, deps, 'rewrite-post', { activityId }, async () => {
+    const post = await dbFor(deps, scope).post.findUnique({ where: { id: payload.postId }, select: { title: true, batchId: true } });
     return { title: `Rewrite: ${post?.title ?? 'a post'}`, actorId: payload.actorId ?? null, batchId: post?.batchId ?? null, postId: post ? payload.postId : null };
-  }, (handle) => rewriteNow(deps, payload, handle));
+  }, (handle) => rewriteNow(scope, deps, payload, handle));
 }
 
-async function rewriteNow(deps: Deps, payload: z.infer<typeof rewritePayload>, handle: RunHandle): Promise<Record<string, unknown>> {
+async function rewriteNow(scope: CompanyScope, deps: Deps, payload: z.infer<typeof rewritePayload>, handle: RunHandle): Promise<Record<string, unknown>> {
   handle.progress({ step: 'Asking the AI' });
-  const post = await deps.prisma.post.findUnique({ where: { id: payload.postId } });
+  const post = await dbFor(deps, scope).post.findUnique({ where: { id: payload.postId } });
   if (!post) throw new Error('The post was not found');
-  const { ai, config } = await aiFor(deps, 'rewrite', {}, handle);
+  const { ai, config } = await aiFor(scope, deps, 'rewrite', {}, handle);
   const sources = post.sources.length
-    ? await deps.prisma.vaultItem.findMany({ where: { id: { in: post.sources }, deletedAt: null } })
+    ? await dbFor(deps, scope).vaultItem.findMany({ where: { id: { in: post.sources }, deletedAt: null } })
     : [];
   // a post of a named series keeps it: the library writes its mark back from the series (the model never numbers it)
-  const own = post.seriesId ? await deps.prisma.brandSeries.findFirst({ where: { id: post.seriesId, brandId: brandScope().brandId }, select: { slug: true } }) : null;
-  const series = own ? (await seriesFor(deps).forDrafting(brandScope())).filter((x) => x.slug === own.slug) : [];
+  const own = post.seriesId ? await dbFor(deps, scope).brandSeries.findFirst({ where: { id: post.seriesId }, select: { slug: true } }) : null;
+  const series = own ? (await seriesFor(deps).forDrafting(scope)).filter((x) => x.slug === own.slug) : [];
   let result: Record<string, unknown>;
   try {
     result = await ai.rewrite({
@@ -171,13 +173,13 @@ async function rewriteNow(deps: Deps, payload: z.infer<typeof rewritePayload>, h
   } finally {
     await config.flush();
   }
-  await audit(deps, payload.actorId ? { id: payload.actorId } : null, 'ai.rewrite_post', 'post', post.id, { instruction: payload.instruction, result });
+  await audit(scope, deps, payload.actorId ? { id: payload.actorId } : null, 'ai.rewrite_post', 'post', post.id, { instruction: payload.instruction, result });
   if (!payload.apply) {
     handle.result({ postId: post.id, instruction: cap(payload.instruction, 300) });
     return result;
   }
   handle.progress({ step: 'Saving the new words' });
-  const changes = await applyRewrite(deps, payload, post, result);
+  const changes = await applyRewrite(scope, deps, payload, post, result);
   handle.result({ postId: post.id, instruction: cap(payload.instruction, 300), applied: true, changed: changes.fields, before: { caption: cap(post.caption, 1500) }, after: { caption: cap(changes.caption, 1500) }, approvalWithdrawn: post.status === 'approved' && changes.contentChanged });
   return result;
 }
@@ -209,7 +211,7 @@ function rewrittenNetworks(current: unknown, fromAi: unknown, defaults: string[]
 
 // Saves the AI's version as an edit by the person who asked. A rewrite that does not pass the edit checks fails the run
 // with the reason and leaves the post as it was.
-async function applyRewrite(deps: Deps, payload: z.infer<typeof rewritePayload>, post: { id: string; networks: unknown; caption: string; status: string }, result: Record<string, unknown>) {
+async function applyRewrite(scope: CompanyScope, deps: Deps, payload: z.infer<typeof rewritePayload>, post: { id: string; networks: unknown; caption: string; status: string }, result: Record<string, unknown>) {
   const actor = payload.actorId ? await deps.prisma.user.findUnique({ where: { id: payload.actorId }, select: { id: true, email: true } }) : null;
   if (!actor) throw new Error('The person who asked for the rewrite could not be found');
   const input: Record<string, unknown> = {};
@@ -220,11 +222,11 @@ async function applyRewrite(deps: Deps, payload: z.infer<typeof rewritePayload>,
   if (result.design && typeof result.design === 'object' && !Array.isArray(result.design)) input.design = result.design;
   if (Array.isArray(result.sources)) input.sources = result.sources.filter(isText);
   // Per-network captions from the AI, merged into what the post already has. Nothing changes when the AI sends nothing real.
-  const before = await loadPost(deps, post.id);
+  const before = await loadPost(scope, deps, post.id);
   const networks = rewrittenNetworks(post.networks, result.networks, before.batch.defaultNetworks);
   if (networks) input.networks = networks;
   const parsed = patchPostInput.parse(input);
-  const after = await patchPost(deps, actor, post.id, parsed);
+  const after = await patchPost(scope, deps, actor, post.id, parsed);
   const view = (p: object, k: string) => { const v = (p as Record<string, unknown>)[k]; return canonical(k === 'networks' ? normalisedNetworks(v) : v ?? null); };
   const fields = (['title', 'caption', 'date', 'time', 'networks', 'design', 'sources'] as const).filter((k) => view(before, k) !== view(after, k));
   return { fields, caption: after.caption, contentChanged: fields.some((f) => f !== 'title') };
@@ -234,25 +236,26 @@ async function applyRewrite(deps: Deps, payload: z.infer<typeof rewritePayload>,
 
 const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];
 
-export function runAnalyseReference(deps: Deps, payload: { referenceId: string; actorId?: string; activityId?: string }): Promise<void> {
+export function runAnalyseReference(deps: Deps, payload: { companyId: string; referenceId: string; actorId?: string; activityId?: string }): Promise<void> {
+  const scope = scopeOf(payload.companyId);
   const meta = async () => {
-    const r = await deps.prisma.designReference.findUnique({ where: { id: payload.referenceId }, select: { fileName: true } });
+    const r = await dbFor(deps, scope).designReference.findUnique({ where: { id: payload.referenceId }, select: { fileName: true } });
     return { title: `Describe design reference ${r?.fileName ?? ''}`.trim(), actorId: payload.actorId ?? null };
   };
-  return trackRun(deps, 'analyse-reference', payload, meta, (handle) => analyseNow(deps, payload, handle));
+  return trackRun(scope, deps, 'analyse-reference', payload, meta, (handle) => analyseNow(scope, deps, payload, handle));
 }
 
 // The AI looks at the picture and writes the style brief drafts are given. A failure is kept on the reference so the page can
 // say what went wrong; the brief people may have edited is replaced only by a new successful analysis.
-async function analyseNow(deps: Deps, payload: { referenceId: string; actorId?: string }, handle: RunHandle): Promise<void> {
-  const ref = await deps.prisma.designReference.findUnique({ where: { id: payload.referenceId } });
+async function analyseNow(scope: CompanyScope, deps: Deps, payload: { referenceId: string; actorId?: string }, handle: RunHandle): Promise<void> {
+  const ref = await dbFor(deps, scope).designReference.findUnique({ where: { id: payload.referenceId } });
   if (!ref) return;
   if (!IMAGE_TYPES.includes(ref.contentType)) throw new Error('The reference is not a picture the AI can read');
-  await deps.prisma.designReference.update({ where: { id: ref.id }, data: { status: 'analysing', error: null } });
+  await dbFor(deps, scope).designReference.update({ where: { id: ref.id }, data: { status: 'analysing', error: null } });
   try {
     handle.progress({ step: 'Reading the picture' });
     const data = await deps.storage.getObject(ref.fileKey);
-    const { ai, config } = await aiFor(deps, 'draft', { actorId: payload.actorId ?? null }, handle);
+    const { ai, config } = await aiFor(scope, deps, 'draft', { actorId: payload.actorId ?? null }, handle);
     let out;
     handle.progress({ step: 'Asking the AI to describe the style' });
     try {
@@ -265,13 +268,13 @@ async function analyseNow(deps: Deps, payload: { referenceId: string; actorId?: 
     const { proposal: _raw, ...rest } = out.analysis as Record<string, unknown>;
     const proposal = proposalOf(out.analysis);
     const analysis = { ...rest, ...(proposal ? { proposal } : {}) };
-    await deps.prisma.designReference.update({ where: { id: ref.id }, data: { status: 'ready', analysis: analysis as Prisma.InputJsonValue, brief: out.brief.slice(0, 2000), error: null } });
-    await audit(deps, payload.actorId ? { id: payload.actorId } : null, 'design_reference.analysed', 'design_reference', ref.id, { promptVersion: out.notes?.promptVersion ?? null, model: out.notes?.model ?? null, proposal: !!proposal });
-    await syncBrand(deps);
+    await dbFor(deps, scope).designReference.update({ where: { id: ref.id }, data: { status: 'ready', analysis: analysis as Prisma.InputJsonValue, brief: out.brief.slice(0, 2000), error: null } });
+    await audit(scope, deps, payload.actorId ? { id: payload.actorId } : null, 'design_reference.analysed', 'design_reference', ref.id, { promptVersion: out.notes?.promptVersion ?? null, model: out.notes?.model ?? null, proposal: !!proposal });
+    await syncBrand(scope, deps);
     handle.result({ referenceId: ref.id });
   } catch (err) {
     const message = readableError(err, [deps.config.authSecret]);
-    await deps.prisma.designReference.update({ where: { id: ref.id }, data: { status: 'failed', error: message.slice(0, 500) } });
+    await dbFor(deps, scope).designReference.update({ where: { id: ref.id }, data: { status: 'failed', error: message.slice(0, 500) } });
     throw err;
   }
 }
@@ -312,7 +315,7 @@ export const draftBriefSchema = z.strictObject({
 });
 export type DraftBrief = z.infer<typeof draftBriefSchema>;
 
-const draftPayload = z.object({ actorId: z.string().min(1), brief: draftBriefSchema.optional(), activityId: z.string().optional() });
+const draftPayload = z.object({ companyId: z.string().min(1), actorId: z.string().min(1), brief: draftBriefSchema.optional(), activityId: z.string().optional() });
 
 export const draftTitle = (deps: Pick<Deps, 'now'>, brief: DraftBrief = {}): string =>
   brief.title ?? `AI draft for ${monthLabel(brief.periodStart && brief.periodEnd ? brief.periodStart : nextMonth(deps.now()).from)}`;
@@ -329,14 +332,14 @@ function nextMonth(now: Date): { from: string; to: string } {
 export const FOUND_WHILE_DRAFTING_TAG = 'found-while-drafting';
 
 // Saves the facts a draft found on the web as unconfirmed vault items; returns the AI's id of each -> the new item's id.
-async function saveFoundFacts(deps: Deps, found: FoundFact[], actor: { id: string; email: string }, periodFrom: string): Promise<Map<string, string>> {
+async function saveFoundFacts(scope: CompanyScope, deps: Deps, found: FoundFact[], actor: { id: string; email: string }, periodFrom: string): Promise<Map<string, string>> {
   const ids = new Map<string, string>();
   for (const f of found.slice(0, 12)) {
     if (!f || typeof f.id !== 'string' || typeof f.title !== 'string' || !f.title.trim()) continue;
     const urls = (Array.isArray(f.sourceUrls) ? f.sourceUrls : []).filter((u) => typeof u === 'string' && /^https?:\/\//i.test(u));
     if (!urls.length) continue;
     const kind = kindFromAi(String(f.kind));
-    const item = await createVaultItemFromSystem(deps, {
+    const item = await createVaultItemFromSystem(scope, deps, {
       kind: isKind(kind) && (RESEARCH_KINDS as readonly string[]).includes(kind) ? kind : 'news',
       title: f.title, body: typeof f.body === 'string' ? f.body : '', sourceUrl: urls[0]!,
       sourceNotes: `Found on the web while drafting the batch for ${monthLabel(periodFrom)} (${deps.now().toISOString().slice(0, 10)}). Not checked by a person.\nSource:\n${urls.join('\n')}`.slice(0, SOURCE_NOTES_MAX),
@@ -359,33 +362,34 @@ const problemsText = (e: unknown): string => {
 // the audit log as `ai.draft_batch.failed`, and the job fails so it shows as failed.
 export async function runDraftBatch(deps: Deps, rawPayload: unknown): Promise<{ batchId: string; posts: number }> {
   const payload = draftPayload.parse(rawPayload);
-  return trackRun(deps, 'draft-batch', payload, () => ({ title: draftTitle(deps, payload.brief), actorId: payload.actorId }), (handle) => draftNow(deps, payload, handle));
+  const scope = scopeOf(payload.companyId);
+  return trackRun(scope, deps, 'draft-batch', payload, () => ({ title: draftTitle(deps, payload.brief), actorId: payload.actorId }), (handle) => draftNow(scope, deps, payload, handle));
 }
 
-async function draftNow(deps: Deps, payload: z.infer<typeof draftPayload>, handle: RunHandle): Promise<{ batchId: string; posts: number }> {
+async function draftNow(scope: CompanyScope, deps: Deps, payload: z.infer<typeof draftPayload>, handle: RunHandle): Promise<{ batchId: string; posts: number }> {
   handle.progress({ step: 'Reading the vault' });
   const actor = await deps.prisma.user.findUnique({ where: { id: payload.actorId } });
   if (!actor || actor.disabled) throw new Error('The person who asked for this draft no longer has access');
   const brief = payload.brief ?? {};
   const runId = randomUUID();
   const period = brief.periodStart && brief.periodEnd ? { from: brief.periodStart, to: brief.periodEnd } : nextMonth(deps.now());
-  await syncBrand(deps);
+  await syncBrand(scope, deps);
   const timezone = brief.timezone ?? brandInfo().timezone;
   let spent: Awaited<ReturnType<typeof getAiConfig>> | null = null;
 
   try {
-    const { ai, config } = await aiFor(deps, 'draft', { runId, actorId: actor.id }, handle);
+    const { ai, config } = await aiFor(scope, deps, 'draft', { runId, actorId: actor.id }, handle);
     spent = config;
     // Only what a person has confirmed, that is current and (photos, screens) has its rights settled is offered: the AI is
     // sent nothing else, and its library rejects a post that cites or pictures anything else (vaultListForAi).
-    const items = await deps.prisma.vaultItem.findMany({
+    const items = await dbFor(deps, scope).vaultItem.findMany({
       where: { deletedAt: null, status: 'confirmed' },
       orderBy: { updatedAt: 'desc' }, take: 500,
     });
-    const recurring = await seriesFor(deps).forDrafting(brandScope());
+    const recurring = await seriesFor(deps).forDrafting(scope);
     let result: DraftBatchResult;
     try {
-      await ensureScreenFraming(deps, items);
+      await ensureScreenFraming(scope, deps, items);
       result = await ai.draftBatch({
         vault: vaultListForAi(items, deps.now()),
         period,
@@ -407,7 +411,7 @@ async function draftNow(deps: Deps, payload: z.infer<typeof draftPayload>, handl
     if (!drafted || !posts?.length) throw new Error('The AI returned no posts, so no batch was made');
     // Facts the AI took from the web while drafting become unconfirmed vault items ("found while drafting"), and the posts that
     // cite them point at the new items. Approval refuses a post whose source is unconfirmed, so a person confirms each one first.
-    const foundIds = await saveFoundFacts(deps, result.found ?? [], actor, period.from);
+    const foundIds = await saveFoundFacts(scope, deps, result.found ?? [], actor, period.from);
     const raw = {
       ...drafted,
       title: brief.title ?? `AI draft for ${monthLabel(period.from)}`,
@@ -425,14 +429,14 @@ async function draftNow(deps: Deps, payload: z.infer<typeof draftPayload>, handl
     handle.progress({ step: 'Saving the batch', done: 0, total: posts.length });
     let imported;
     try {
-      imported = await importEngineBatch(deps, { id: actor.id, email: actor.email }, raw, { aiDraft: aiDraft as Prisma.InputJsonValue });
+      imported = await importEngineBatch(scope, deps, { id: actor.id, email: actor.email }, raw, { aiDraft: aiDraft as Prisma.InputJsonValue });
     } catch (e) {
       // the finds belonged to the batch that was not made: they are taken out of the vault again
-      if (foundIds.size) await deps.prisma.vaultItem.updateMany({ where: { id: { in: [...foundIds.values()] } }, data: { deletedAt: deps.now() } });
+      if (foundIds.size) await dbFor(deps, scope).vaultItem.updateMany({ where: { id: { in: [...foundIds.values()] } }, data: { deletedAt: deps.now() } });
       throw new Error(`The AI's draft did not pass the app's checks, so no batch was made. ${problemsText(e)}`.slice(0, 1500));
     }
-    await deps.prisma.aiCall.updateMany({ where: { runId }, data: { batchId: imported.batch.id } });
-    await audit(deps, { id: actor.id, email: actor.email }, 'ai.draft_batch', 'batch', imported.batch.id, {
+    await dbFor(deps, scope).aiCall.updateMany({ where: { runId }, data: { batchId: imported.batch.id } });
+    await audit(scope, deps, { id: actor.id, email: actor.email }, 'ai.draft_batch', 'batch', imported.batch.id, {
       runId, posts: imported.posts.length, rejected: Array.isArray((result.notes as { rejected?: unknown[] } | undefined)?.rejected) ? ((result.notes as { rejected: unknown[] }).rejected.length) : 0,
     });
     const withImages = imported.posts.filter((p) => p.design).length;
@@ -441,7 +445,7 @@ async function draftNow(deps: Deps, payload: z.infer<typeof draftPayload>, handl
     let designed: { designed: number; of: number } | { error: string } | null = null;
     if (brief.design === 'ai') {
       handle.progress({ step: 'Designing the posts' });
-      try { designed = await redesignNow(deps, { batchId: imported.batch.id, actorId: actor.id }, handle, runId); } catch (e) { designed = { error: readableError(e, keysOf(spent!)).slice(0, 300) }; }
+      try { designed = await redesignNow(scope, deps, { batchId: imported.batch.id, actorId: actor.id }, handle, runId); } catch (e) { designed = { error: readableError(e, keysOf(spent!)).slice(0, 300) }; }
     }
     handle.progress({ step: withImages ? 'Images queued for rendering' : 'Batch saved' });
     handle.result({ batchId: imported.batch.id, title: imported.batch.title, delivered: imported.posts.length, requested: brief.count ?? 10, imagesQueued: withImages, ...(designed ? { aiDesign: designed } : {}) });
@@ -449,7 +453,7 @@ async function draftNow(deps: Deps, payload: z.infer<typeof draftPayload>, handl
   } catch (e) {
     await spent?.flush().catch(() => undefined);
     const err = e as { code?: unknown; message?: unknown };
-    await audit(deps, { id: actor.id, email: actor.email }, 'ai.draft_batch.failed', 'batch', null, {
+    await audit(scope, deps, { id: actor.id, email: actor.email }, 'ai.draft_batch.failed', 'batch', null, {
       runId, code: typeof err.code === 'string' ? err.code : null, error: String(err.message ?? e).slice(0, 1500),
     });
     throw e;
@@ -459,8 +463,8 @@ async function draftNow(deps: Deps, payload: z.infer<typeof draftPayload>, handl
 // ---- occasions of a period ----
 
 // The calendar's occasions for the brand's country in the period (no AI, nothing spent).
-export async function periodOccasions(deps: Deps, period: { from: string; to: string }) {
-  await syncBrand(deps);
+export async function periodOccasions(scope: CompanyScope, deps: Deps, period: { from: string; to: string }) {
+  await syncBrand(scope, deps);
   const country = brandInfo().country;
   const { occasionsFor, OCCASION_COUNTRIES } = await loadOccasions();
   return { country, covered: !!country && OCCASION_COUNTRIES.includes(country), occasions: occasionsFor({ country, from: period.from, to: period.to }) };
@@ -468,9 +472,9 @@ export async function periodOccasions(deps: Deps, period: { from: string; to: st
 
 // "Look for events this month": one web search and one AI call through the drafting provider, with the budget, the call log and
 // the cost of any AI run. The proposals come back for the person to tick; nothing is saved.
-export async function findWebOccasions(deps: Deps, actor: { id: string; email: string }, input: { period: { from: string; to: string }; known: string[] }) {
+export async function findWebOccasions(scope: CompanyScope, deps: Deps, actor: { id: string; email: string }, input: { period: { from: string; to: string }; known: string[] }) {
   const runId = randomUUID();
-  const { ai, config } = await aiFor(deps, 'draft', { runId, actorId: actor.id });
+  const { ai, config } = await aiFor(scope, deps, 'draft', { runId, actorId: actor.id });
   const country = brandInfo().country;
   if (!country) throw new HttpError(409, 'Set the brand\'s country first, in Settings, Brand and look');
   if (!config.search) throw new HttpError(409, 'No search provider is set up. An admin can add one in Settings, AI and search');
@@ -480,6 +484,6 @@ export async function findWebOccasions(deps: Deps, actor: { id: string; email: s
   } finally {
     await config.flush();
   }
-  await audit(deps, actor, 'ai.find_occasions', 'batch', null, { runId, country, period: input.period, found: out.occasions.length });
+  await audit(scope, deps, actor, 'ai.find_occasions', 'batch', null, { runId, country, period: input.period, found: out.occasions.length });
   return { country, occasions: out.occasions.slice(0, 6) };
 }

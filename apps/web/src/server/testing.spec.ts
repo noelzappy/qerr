@@ -9,14 +9,16 @@ describe('the test helpers', () => {
     const earlier = await createTestApp();
     apps.push(earlier);
     await earlier.createUser('admin');
-    await earlier.prisma.brandProfile.create({ data: { settings: {} } });
+    await earlier.prisma.brandProfile.create({ data: { companyId: earlier.company.id, settings: {} } });
     // What the next file sees, before its first test and without calling t.reset().
     const t = await createTestApp();
     apps.push(t);
     expect(await t.prisma.brandProfile.count()).toBe(0);
     expect(await t.prisma.user.count()).toBe(0);
+    expect((await t.prisma.company.findMany()).map((c) => c.id)).toEqual([t.company.id]);
     const res = await t.app.request('/api/app');
     expect(res.status).toBe(200);
-    expect((await res.json() as { brand: { logo: string | null } }).brand.logo).toMatch(/^\/brand\/logo-mark\.png\?v=/);
+    // signed out, /api/app shows the configured pack, never a saved brand
+    expect((await res.json() as { brand: { name: string } }).brand.name).toBeTruthy();
   });
 });

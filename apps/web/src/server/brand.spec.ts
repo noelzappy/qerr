@@ -10,18 +10,22 @@ beforeAll(async () => { t = await createTestApp(); });
 afterAll(async () => { await t.close(); });
 
 describe('the brand pack in the web app', () => {
-  it('GET /api/app answers without a session with the app name and the brand\'s name, website, and time zone', async () => {
+  it('GET /api/app answers without a session with the app name and the configured pack\'s name, website, and time zone, and no logo', async () => {
     const res = await t.app.request('/api/app');
     expect(res.status).toBe(200);
     const body = await res.json() as { appName: string; brand: { name: string; website: string; timezone: string; logo: string | null } };
     const b = brandInfo();
     expect(body.appName).toBe('Qerr');
-    expect(body.brand).toEqual({ name: b.name, website: b.website, timezone: b.timezone, logo: expect.stringMatching(/^\/brand\/logo-mark\.png\?v=/) });
+    // the logo is a company's, served to its members only; signed out there is none
+    expect(body.brand).toEqual({ name: b.name, website: b.website, timezone: b.timezone, logo: null });
     expect(JSON.stringify(body)).not.toMatch(/logos\/|brands\/|#[0-9A-Fa-f]{6}/);
   });
 
-  it('serves the brand\'s logo mark as a PNG', async () => {
-    const res = await t.app.request('/brand/logo-mark.png');
+  it('serves the brand\'s logo mark as a PNG to a member of the active company, and to no one signed out', async () => {
+    expect((await t.app.request('/brand/logo-mark.png')).status).toBe(401);
+    const cookie = await t.signIn(await t.createUser('editor'));
+    expect((await t.api(cookie).get('/api/app')).body.brand.logo).toMatch(/^\/brand\/logo-mark\.png\?v=/);
+    const res = await t.app.request('/brand/logo-mark.png', { headers: { cookie } });
     expect(res.status).toBe(200);
     expect(res.headers.get('content-type')).toBe('image/png');
     const bytes = Buffer.from(await res.arrayBuffer());

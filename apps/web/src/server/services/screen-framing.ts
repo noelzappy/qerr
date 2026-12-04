@@ -11,6 +11,7 @@ import type { VaultItem } from '@prisma/client';
 import type { Deps } from '../deps.js';
 import { pipelineEngine } from '../engine/pipeline.js';
 import { logger } from '../log.js';
+import { dbFor, type CompanyScope } from '../scope.js';
 
 export type Framing = 'phone' | 'desktop';
 // What an item is, for the AI and the checks: a framed phone capture, a bare phone screenshot, or a desktop screenshot.
@@ -38,14 +39,14 @@ export const framingOfItem = (item: Pick<VaultItem, 'kind' | 'phoneFramed'> & Pa
 
 // The framing of a screen item. When it was never worked out the file is read and the answer kept; a file that cannot be read
 // leaves it unknown (the renderer still refuses a wrong picture).
-export async function screenFraming(deps: Pick<Deps, 'prisma' | 'storage'>, item: VaultItem): Promise<ScreenKind | null> {
+export async function screenFraming(scope: CompanyScope, deps: Pick<Deps, 'prisma' | 'storage'>, item: VaultItem): Promise<ScreenKind | null> {
   if (item.kind !== 'screen') return null;
   const known = framingOfItem(item);
   if (known || !item.fileKey || item.deletedAt) return known;
   try {
     const framing = await framingOfBytes(await deps.storage.getObject(item.fileKey));
     if (framing) {
-      await deps.prisma.vaultItem.update({ where: { id: item.id }, data: { phoneFramed: framing === 'phone' } });
+      await dbFor(deps, scope).vaultItem.update({ where: { id: item.id }, data: { phoneFramed: framing === 'phone' } });
       item.phoneFramed = framing === 'phone';
     }
     return framing ? kindOf(framing, item.width, item.height) : null;
@@ -56,6 +57,6 @@ export async function screenFraming(deps: Pick<Deps, 'prisma' | 'storage'>, item
 }
 
 // Fills in phoneFramed on every screen item in the list that does not have it yet (the AI catalogue reads it from the items).
-export async function ensureScreenFraming(deps: Pick<Deps, 'prisma' | 'storage'>, items: VaultItem[]): Promise<void> {
-  for (const item of items) if (item.kind === 'screen' && item.phoneFramed === null) await screenFraming(deps, item);
+export async function ensureScreenFraming(scope: CompanyScope, deps: Pick<Deps, 'prisma' | 'storage'>, items: VaultItem[]): Promise<void> {
+  for (const item of items) if (item.kind === 'screen' && item.phoneFramed === null) await screenFraming(scope, deps, item);
 }

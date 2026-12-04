@@ -46,7 +46,7 @@ beforeEach(async () => { await t.reset(); resetBrandState(); fake.calls.length =
 const KEY = 'sk-ant-SECRETAIKEY-DESIGN-4242';
 async function setup() {
   const admin = t.api(await t.signIn(await t.createUser('admin')));
-  await t.prisma.brandProfile.create({ data: { settings: currentSettings(null) as object } });
+  await t.db.brandProfile.create({ data: { companyId: t.company.id, settings: currentSettings(null) as object } });
   expect((await admin.put('/api/settings/looks/active', { ref: 'shipped:clean' })).status).toBe(200);
   expect((await admin.post('/api/settings/ai/providers', { name: 'Claude', kind: 'anthropic', model: 'm', apiKey: KEY, tasks: ['draft'], inputPricePerMTok: 3, outputPricePerMTok: 15 })).status).toBe(201);
   expect((await admin.put('/api/settings/ai/budget', { monthlyBudgetUsd: 5 })).status).toBe(200);
@@ -76,7 +76,7 @@ describe('Redesign with AI', () => {
     const { editor } = await setup();
     const { batch, posts } = await batchOfTwo(editor);
     fake.design = async (input) => ({ results: input.posts.map((p: any, i: number) => (i === 0 ? { id: p.id, composition: aiStatement(), reasons: [], tries: 1 } : { id: p.id, composition: null, reasons: ['validation: a reason'], tries: 2 })), notes: { promptVersion: 'design-1', usage: { costUsd: 0.04 } } });
-    await runRedesign(t.deps, { batchId: batch.id, actorId: editor.id });
+    await runRedesign(t.deps, { companyId: t.company.id, batchId: batch.id, actorId: editor.id });
 
     expect(fake.calls).toHaveLength(1);
     const asked = fake.calls[0]!.input;
@@ -110,7 +110,7 @@ describe('Redesign with AI', () => {
     const { editor, editorApi } = await setup();
     const { batch, posts } = await batchOfTwo(editor, 'draft');
     fake.design = async (input) => ({ results: [{ id: input.posts[0].id, composition: aiStatement(), reasons: [], tries: 1 }] });
-    await runRedesign(t.deps, { batchId: batch.id, actorId: editor.id, postIds: [posts[0]!.id] });
+    await runRedesign(t.deps, { companyId: t.company.id, batchId: batch.id, actorId: editor.id, postIds: [posts[0]!.id] });
     // the AI's images, as a render would have made them
     const aiImage = await addImage(t, batch.id, 'one', 'one-feed.jpg', 'ai-render');
     const now = await t.prisma.post.findUniqueOrThrow({ where: { id: posts[0]!.id } });
@@ -195,10 +195,10 @@ describe('a post\'s own design in the design editor', () => {
 describe('Draft with AI: Design', () => {
   it('with "AI-designed", the new batch\'s posts are designed by the AI after drafting; with the look\'s designs, no design call is made', async () => {
     const { editor } = await setup();
-    const vault = await t.prisma.vaultItem.create({ data: { kind: 'fact', title: 'Members', body: 'Members save together.', status: 'confirmed' } });
+    const vault = await t.db.vaultItem.create({ data: { companyId: t.company.id, kind: 'fact', title: 'Members', body: 'Members save together.', status: 'confirmed' } });
     fake.draft = { batch: { name: 'x', timezone: 'UTC', defaultTime: '09:00', posts: [{ id: 'p1', date: '2026-12-02', title: 'T', caption: 'Words #AcmeSavings', design: STATEMENT('Members save *together*'), sources: [vault.id] }] }, notes: {} };
     fake.design = async (input) => ({ results: input.posts.map((p: any) => ({ id: p.id, composition: aiStatement(), reasons: [], tries: 1 })) });
-    const out = await runDraftBatch(t.deps, { actorId: editor.id, brief: { count: 1, periodStart: '2026-12-01', periodEnd: '2026-12-31', design: 'ai' } });
+    const out = await runDraftBatch(t.deps, { companyId: t.company.id, actorId: editor.id, brief: { count: 1, periodStart: '2026-12-01', periodEnd: '2026-12-31', design: 'ai' } });
     expect(fake.calls.map((c) => c.task)).toEqual(['draft', 'design']);
     const post = await t.prisma.post.findFirstOrThrow({ where: { batchId: out.batchId } });
     expect((post.design as any).composition.name).toBe('AI statement');
@@ -207,7 +207,7 @@ describe('Draft with AI: Design', () => {
     expect(run.result).toMatchObject({ aiDesign: { designed: 1, of: 1 } });
 
     fake.calls.length = 0;
-    await runDraftBatch(t.deps, { actorId: editor.id, brief: { count: 1, periodStart: '2026-12-01', periodEnd: '2026-12-31' } });
+    await runDraftBatch(t.deps, { companyId: t.company.id, actorId: editor.id, brief: { count: 1, periodStart: '2026-12-01', periodEnd: '2026-12-31' } });
     expect(fake.calls.map((c) => c.task)).toEqual(['draft']);
   });
 });
@@ -229,7 +229,7 @@ describe.skipIf(!chrome)('with Chrome', () => {
       verdicts = [await input.check(input.posts[0].id, over), await input.check(input.posts[0].id, aiStatement()), await input.check(input.posts[0].id, unreadable)];
       return { results: [{ id: input.posts[0].id, composition: aiStatement(), reasons: [], tries: 2 }] };
     };
-    await runRedesign(t.deps, { batchId: batch.id, actorId: editor.id, postIds: [posts[0]!.id] });
+    await runRedesign(t.deps, { companyId: t.company.id, batchId: batch.id, actorId: editor.id, postIds: [posts[0]!.id] });
     expect(verdicts[0]!.join(' ')).toMatch(/art lies over the words/);
     expect(verdicts[1]).toEqual([]);
     expect(verdicts[2]!.join(' ')).toMatch(/low contrast/);
@@ -241,7 +241,7 @@ describe.skipIf(!chrome)('with Chrome', () => {
     expect((await admin.post('/api/settings/brand/logo/full?wordmarkFrom=360&markGap=39', logo('logo-full.png'))).status).toBe(200);
     expect((await admin.post('/api/settings/brand/logo/mark', logo('logo-mark.png'))).status).toBe(200);
     await t.prisma.post.update({ where: { id: posts[1]!.id }, data: { design: { ...STATEMENT('Your group, *your rules*'), composition: over } as never, renderStatus: 'queued' } });
-    await renderPost(t.deps, { postId: posts[1]!.id });
+    await renderPost(t.deps, { companyId: t.company.id, postId: posts[1]!.id });
     const row = await t.prisma.post.findUniqueOrThrow({ where: { id: posts[1]!.id } });
     expect(row.renderError).toBeNull();
     expect(row.renderStatus).toBe('ok');

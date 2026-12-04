@@ -6,8 +6,8 @@ import { pipelineEngine } from './engine/pipeline.js';
 import { engineImport } from './engine/root.js';
 import { logger } from './log.js';
 import { currentSettings, resetBrandState, syncBrand } from './services/brand-settings.js';
-import { brandScope, createLooks, setLookRenderer, formatRef, looksFor, packWithLook, parseRef, resetLookLogs, shippedLooks, type GateRecord } from './services/looks.js';
-import { createTestApp, type TestApp } from './testing.js';
+import { createLooks, setLookRenderer, formatRef, looksFor, packWithLook, parseRef, resetLookLogs, shippedLooks, type GateRecord } from './services/looks.js';
+import { createTestApp, type TestApp, TEST_COMPANY } from './testing.js';
 
 let t: TestApp;
 let root: string;
@@ -24,10 +24,10 @@ beforeEach(async () => {
 afterEach(() => { vi.restoreAllMocks(); });
 
 const BASE = '/api/settings/looks';
-const scope = { brandId: 'brand' };
+const scope = { companyId: TEST_COMPANY.id };
 const admin = async () => t.api(await t.signIn(await t.createUser('admin')));
 const activeBrand = () => JSON.parse(fs.readFileSync(path.join(root, process.env.BRAND_DIR!, 'brand.json'), 'utf8'));
-const saveBrand = () => t.prisma.brandProfile.create({ data: { settings: currentSettings(null) as object } });
+const saveBrand = () => t.db.brandProfile.create({ data: { companyId: t.company.id, settings: currentSettings(null) as object } });
 
 type Look = { slug: string; status: string; compositions: Array<{ id: string; kind: string; position: number; name: string; definition: Record<string, any>; draft: unknown; enabled: boolean; gate: any }>; definition: Record<string, any>; gate: any };
 async function copy(api: Awaited<ReturnType<typeof admin>>, slug = 'mine', source = 'shipped:retail'): Promise<Look> {
@@ -124,7 +124,7 @@ describe('duplicating', () => {
     expect(l.compositions.map((c) => c.name).sort()).toEqual((src.compositions as Array<{ name: string }>).map((c) => c.name).sort());
     // the source is untouched, and so is it after the copy changes
     const row = await t.prisma.brandLook.findFirstOrThrow({ where: { slug: 'mine' } });
-    expect(row).toMatchObject({ brandId: 'brand', origin: 'shipped:retail', engineSchema: 1 });
+    expect(row).toMatchObject({ companyId: t.company.id, origin: 'shipped:retail', engineSchema: 1 });
     const c = comp(l, 'photo');
     await api.put(`${BASE}/mine/compositions/${c.id}/draft`, { definition: { ...c.definition, name: 'Changed' } });
     await api.post(`${BASE}/mine/compositions/${c.id}/publish`);
@@ -153,7 +153,7 @@ describe('duplicating', () => {
     expect((await api.post(`${BASE}/duplicate`, { source: 'shipped:nope' })).status).toBe(404);
     expect((await api.post(`${BASE}/duplicate`, { source: 'own:nope' })).status).toBe(404);
     const row = await t.prisma.brandLook.findFirstOrThrow({ where: { slug: 'spring-sale' } });
-    for (let i = 0; i < 18; i++) await t.prisma.brandLook.create({ data: { slug: `filler-${i}`, name: 'F', definition: row.definition as object, origin: 'shipped:retail', engineSchema: 1 } });
+    for (let i = 0; i < 18; i++) await t.db.brandLook.create({ data: { companyId: t.company.id, slug: `filler-${i}`, name: 'F', definition: row.definition as object, origin: 'shipped:retail', engineSchema: 1 } });
     const res = await api.post(`${BASE}/duplicate`, { source: 'shipped:retail' });
     expect(res.status).toBe(409);
     expect(res.body.error).toMatch(/at most 20 looks/);
@@ -659,20 +659,17 @@ describe('checking a draft of one design as it is edited', () => {
   });
 });
 
-describe('the brand scope', () => {
-  const OTHER = { brandId: 'someone-else' };
-  // A look of another brand, put in directly; the service must not see it, even by slug or uuid.
+describe('the company scope', () => {
+  let OTHER = { companyId: '' };
+  beforeEach(async () => { OTHER = { companyId: (await t.makeCompany()).id }; });
+  // A look of another company, moved there directly (its compositions follow by ON UPDATE CASCADE); the service must not see
+  // it, even by slug or uuid.
   async function foreign() {
     const api = await admin();
     const l = await copy(api, 'theirs');
-    await t.prisma.brandLook.update({ where: { id: (await t.prisma.brandLook.findFirstOrThrow({ where: { slug: 'theirs' } })).id }, data: { brandId: 'someone-else' } });
-    await t.prisma.brandLookComposition.updateMany({ where: { look: { slug: 'theirs' } }, data: { brandId: 'someone-else' } });
+    await t.prisma.brandLook.update({ where: { id: (await t.prisma.brandLook.findFirstOrThrow({ where: { slug: 'theirs' } })).id }, data: { companyId: OTHER.companyId } });
     return { api, l };
   }
-
-  it('comes from one function and is a constant today', () => {
-    expect(brandScope()).toEqual({ brandId: 'brand' });
-  });
 
   it('hides another brand\'s looks: not listed, not read, not resolved, not copied, not changed', async () => {
     const { api, l } = await foreign();
@@ -690,23 +687,23 @@ describe('the brand scope', () => {
     expect((await api.post(`${BASE}/theirs/publish`)).status).toBe(404);
     expect((await api.delete(`${BASE}/theirs`)).status).toBe(404);
     expect((await api.post(`${BASE}/theirs/compositions`, { source: 'shipped:swiss', kind: 'photo', index: 0 })).status).toBe(404);
-    expect((await t.prisma.brandLook.findFirstOrThrow({ where: { slug: 'theirs' } })).brandId).toBe('someone-else');
+    expect((await t.prisma.brandLook.findFirstOrThrow({ where: { slug: 'theirs' } })).companyId).toBe(OTHER.companyId);
   });
 
   it('does not take a composition by uuid from another look, and does not count another brand\'s looks against the limit', async () => {
     const { api } = await foreign();
     const mine = await copy(api, 'mine');
-    const theirs = await t.prisma.brandLookComposition.findFirstOrThrow({ where: { brandId: 'someone-else', kind: 'photo' } });
+    const theirs = await t.prisma.brandLookComposition.findFirstOrThrow({ where: { companyId: OTHER.companyId, kind: 'photo' } });
     expect((await api.delete(`${BASE}/mine/compositions/${theirs.id}`)).status).toBe(404);
     expect((await api.put(`${BASE}/mine/compositions/${theirs.id}/draft`, { definition: comp(mine, 'photo').definition })).status).toBe(404);
     expect((await api.get(BASE)).body.own.map((l: { slug: string }) => l.slug)).toEqual(['mine']);
     // the same slug may live in two brands
-    await t.prisma.brandLook.create({ data: { brandId: 'someone-else', slug: 'mine', name: 'Theirs', definition: mine.definition as object, origin: 'shipped:retail', engineSchema: 1 } });
+    await t.prisma.brandLook.create({ data: { companyId: OTHER.companyId, slug: 'mine', name: 'Theirs', definition: mine.definition as object, origin: 'shipped:retail', engineSchema: 1 } });
     expect((await api.get(`${BASE}/own:mine`)).body.look.name).toBe('Mine');
   });
 
   it('keeps the active pointer per brand', async () => {
-    await t.prisma.brandProfile.create({ data: { id: 'someone-else', settings: currentSettings(null) as object, activeLookRef: 'shipped:swiss' } });
+    await t.prisma.brandProfile.create({ data: { companyId: OTHER.companyId, settings: currentSettings(null) as object, activeLookRef: 'shipped:swiss' } });
     expect((await looksFor(t.deps).activeLook(scope))?.ref).toBe('shipped:clean');
     expect((await looksFor(t.deps).activeLook(OTHER))?.ref).toBe('shipped:swiss');
   });
@@ -757,7 +754,7 @@ describe('the brand pack', () => {
   it('is written by syncBrand for the active look, and the engine reads the brand file with it', async () => {
     const api = await admin();
     await saveBrand();
-    await syncBrand(t.deps);
+    await syncBrand(t.scope, t.deps);
     expect(activeBrand().looks.map((l: { id: string; origin: string }) => [l.id, l.origin])).toEqual([['clean', 'copy:shipped:clean']]);
     expect((await api.put(`${BASE}/active`, { ref: 'shipped:swiss' })).status).toBe(200);
     expect(activeBrand().looks.map((l: { id: string; origin: string }) => [l.id, l.origin])).toEqual([['swiss', 'copy:shipped:swiss']]);

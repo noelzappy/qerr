@@ -10,7 +10,7 @@ import { z } from 'zod';
 import { audit } from '../audit.js';
 import type { AppEnv, Deps } from '../deps.js';
 import { HttpError, notFound, pageQuery, readQuery, validate } from '../http.js';
-import { requireRole, requireUser } from '../middleware.js';
+import { requireCompany } from '../middleware.js';
 import { LICENCES, publicVaultItem, staleFigureDays, VAULT_KINDS } from '../services/vault.js';
 import { staleInfo } from '../services/vault-rules.js';
 import { describeError, logger } from '../log.js';
@@ -19,10 +19,11 @@ import { framingOfBytes, phoneFramedOf } from '../services/screen-framing.js';
 import { cutoutProblem, imageFacts, pictureSizeProblem } from '../services/image-header.js';
 import { graphicUsage } from '../services/graphics.js';
 import type { Prisma } from '@prisma/client';
+import { dbFor, companyScope, type CompanyScope } from '../scope.js';
 
 const MAX_FILE_BYTES = 15 * 1024 * 1024;
 // Set by the system or by the confirm routes, never by a request body.
-const SYSTEM_FIELDS = ['status', 'confirmed', 'confirmedById', 'confirmedAt', 'fileKey', 'fileName', 'contentType', 'size', 'createdById', 'deletedAt', 'id', 'width', 'height', 'brandId'];
+const SYSTEM_FIELDS = ['status', 'confirmed', 'confirmedById', 'confirmedAt', 'fileKey', 'fileName', 'contentType', 'size', 'createdById', 'deletedAt', 'id', 'width', 'height', 'companyId'];
 
 const date = z.union([z.iso.datetime({ offset: true }), z.iso.date()]).nullable();
 const httpUrl = z.string().trim().max(2000).refine((v) => /^https?:\/\//i.test(v) && URL.canParse(v), 'Enter a full address starting with http:// or https://');
@@ -96,18 +97,17 @@ function safeName(original: string, ext: string): string {
   return `${stem}.${ext}`;
 }
 
-const BRAND_ID = 'brand';
 
 export function vaultRoutes(deps: Deps): Hono<AppEnv> {
   const app = new Hono<AppEnv>();
-  app.use('*', requireUser(deps), requireRole('admin', 'editor'));
+  app.use('*', ...requireCompany(deps));
 
-  const live = async (id: string) => {
-    const item = await deps.prisma.vaultItem.findUnique({ where: { id } });
+  const live = async (scope: CompanyScope, id: string) => {
+    const item = await dbFor(deps, scope).vaultItem.findUnique({ where: { id } });
     if (!item || item.deletedAt) throw notFound('Vault item not found');
     return item;
   };
-  const view = async (item: Parameters<typeof publicVaultItem>[0]) => publicVaultItem(item, deps.now(), await staleFigureDays(deps));
+  const view = async (scope: CompanyScope, item: Parameters<typeof publicVaultItem>[0]) => publicVaultItem(item, deps.now(), await staleFigureDays(scope, deps));
 
   const FILE_URL_TTL_SECONDS = 300;
   const listView = async (items: Array<Parameters<typeof publicVaultItem>[0]>, withFileUrls: boolean, now: Date, days: number) =>
@@ -134,26 +134,26 @@ export function vaultRoutes(deps: Deps): Hono<AppEnv> {
     if (q.status) where.status = q.status;
     if (q.tag) where.tags = { has: q.tag };
     if (q.q) where.OR = [{ title: { contains: q.q, mode: 'insensitive' } }, { body: { contains: q.q, mode: 'insensitive' } }];
-    const days = await staleFigureDays(deps);
+    const days = await staleFigureDays(companyScope(c), deps);
     const now = deps.now();
     const orderBy = { updatedAt: 'desc' as const };
     if (q.stale) {
       // Staleness depends on the clock and a setting, so it is decided here; the vault is small.
-      const all = await deps.prisma.vaultItem.findMany({ where, orderBy, take: 5000 });
+      const all = await dbFor(deps, companyScope(c)).vaultItem.findMany({ where, orderBy, take: 5000 });
       const wanted = all.filter((i) => staleInfo(i, now, days).stale === (q.stale === 'true'));
       const items = wanted.slice((q.page - 1) * q.pageSize, q.page * q.pageSize);
       return c.json({ items: await listView(items, withUrls, now, days), total: wanted.length, page: q.page, pageSize: q.pageSize });
     }
     const [items, total] = await Promise.all([
-      deps.prisma.vaultItem.findMany({ where, orderBy, skip: (q.page - 1) * q.pageSize, take: q.pageSize }),
-      deps.prisma.vaultItem.count({ where }),
+      dbFor(deps, companyScope(c)).vaultItem.findMany({ where, orderBy, skip: (q.page - 1) * q.pageSize, take: q.pageSize }),
+      dbFor(deps, companyScope(c)).vaultItem.count({ where }),
     ]);
     return c.json({ items: await listView(items, withUrls, now, days), total, page: q.page, pageSize: q.pageSize });
   });
 
   // How many pictures of each role there are, for the labels of the switch on the Pictures page.
   app.get('/counts', async (c) => {
-    const rows = await deps.prisma.vaultItem.groupBy({ by: ['role'], where: { deletedAt: null, kind: { in: ['photo', 'screen'] } }, _count: { _all: true } });
+    const rows = await dbFor(deps, companyScope(c)).vaultItem.groupBy({ by: ['role'], where: { deletedAt: null, kind: { in: ['photo', 'screen'] } }, _count: { _all: true } });
     const out: Record<string, number> = { photo: 0, cutout: 0, graphic: 0 };
     for (const r of rows) out[r.role] = r._count._all;
     return c.json(out);
@@ -163,8 +163,8 @@ export function vaultRoutes(deps: Deps): Hono<AppEnv> {
   // address for the thumbnail (the file itself: there is no separate thumbnail yet).
   app.get('/graphics', async (c) => {
     const q = readQuery(c, z.object({ role: z.enum(['cutout', 'graphic']).optional() }));
-    const rows = await deps.prisma.vaultItem.findMany({
-      where: { deletedAt: null, kind: 'photo', brandId: BRAND_ID, fileKey: { not: null }, role: q.role ?? { in: ['cutout', 'graphic'] } },
+    const rows = await dbFor(deps, companyScope(c)).vaultItem.findMany({
+      where: { deletedAt: null, kind: 'photo', fileKey: { not: null }, role: q.role ?? { in: ['cutout', 'graphic'] } },
       orderBy: { title: 'asc' }, take: 500,
     });
     const items = await Promise.all(rows.map(async (i) => {
@@ -175,28 +175,28 @@ export function vaultRoutes(deps: Deps): Hono<AppEnv> {
     return c.json({ items });
   });
 
-  app.get('/:id', async (c) => c.json({ item: await view(await live(c.req.param('id'))) }));
+  app.get('/:id', async (c) => c.json({ item: await view(companyScope(c), await live(companyScope(c), c.req.param('id'))) }));
 
   app.post('/', async (c) => {
     const actor = c.get('user');
     const b = await readVaultBody(c, createBody);
     if (b.role && b.role !== 'photo' && b.kind !== 'photo') throw new HttpError(422, 'Only a picture item can be a cut-out or a graphic', { fields: ['role'] });
-    const item = await deps.prisma.vaultItem.create({
+    const item = await dbFor(deps, companyScope(c)).vaultItem.create({
       data: {
-        kind: b.kind!, title: b.title!, body: b.body ?? '', sourceUrl: b.sourceUrl ?? null, sourceNotes: b.sourceNotes ?? null,
+        companyId: companyScope(c).companyId, kind: b.kind!, title: b.title!, body: b.body ?? '', sourceUrl: b.sourceUrl ?? null, sourceNotes: b.sourceNotes ?? null,
         recordedAt: toDate(b.recordedAt) ?? null, validFrom: toDate(b.validFrom) ?? null, validUntil: toDate(b.validUntil) ?? null,
         tags: b.tags ?? [], role: b.role ?? 'photo', tintable: b.role === 'graphic' ? (b.tintable ?? false) : false, licence: b.licence ?? null, licenceNotes: b.licenceNotes ?? null,
         peoplePresent: b.peoplePresent ?? false, consentRecorded: b.consentRecorded ?? false,
         status: 'unconfirmed', createdById: actor.id,
       },
     });
-    await audit(deps, actor, 'vault.create', 'vault_item', item.id, { kind: item.kind, role: item.role, title: item.title, source: 'person', status: 'unconfirmed' });
-    return c.json({ item: await view(item) }, 201);
+    await audit(companyScope(c), deps, actor, 'vault.create', 'vault_item', item.id, { kind: item.kind, role: item.role, title: item.title, source: 'person', status: 'unconfirmed' });
+    return c.json({ item: await view(companyScope(c), item) }, 201);
   });
 
   app.patch('/:id', async (c) => {
     const actor = c.get('user');
-    const existing = await live(c.req.param('id'));
+    const existing = await live(companyScope(c), c.req.param('id'));
     const b = await readVaultBody(c, updateBody);
     const role = b.role ?? existing.role;
     if (role !== 'photo' && (b.kind ?? existing.kind) !== 'photo') throw new HttpError(422, 'Only a picture item can be a cut-out or a graphic', { fields: [b.role ? 'role' : 'kind'] });
@@ -223,52 +223,52 @@ export function vaultRoutes(deps: Deps): Hono<AppEnv> {
     // facts change, that vouching no longer applies, and the item must be confirmed again before posts can rely on it.
     const reset = existing.status === 'confirmed' && changed.some((k) => (CONFIRMED_FIELDS as readonly string[]).includes(k));
     if (reset) Object.assign(data, { status: 'unconfirmed', confirmedById: null, confirmedAt: null });
-    const item = changed.length ? await deps.prisma.vaultItem.update({ where: { id: existing.id }, data }) : existing;
-    if (changed.length) await revokeApprovalsFor(deps, actor, item.id, 'The vault item was edited');
-    if (changed.length) await audit(deps, actor, 'vault.update', 'vault_item', item.id, { title: item.title, changed, ...(reset ? { unconfirmed: true } : {}) });
-    return c.json({ item: await view(item) });
+    const item = changed.length ? await dbFor(deps, companyScope(c)).vaultItem.update({ where: { id: existing.id }, data }) : existing;
+    if (changed.length) await revokeApprovalsFor(companyScope(c), deps, actor, item.id, 'The vault item was edited');
+    if (changed.length) await audit(companyScope(c), deps, actor, 'vault.update', 'vault_item', item.id, { title: item.title, changed, ...(reset ? { unconfirmed: true } : {}) });
+    return c.json({ item: await view(companyScope(c), item) });
   });
 
   app.delete('/:id', async (c) => {
     const actor = c.get('user');
-    const item = await live(c.req.param('id'));
+    const item = await live(companyScope(c), c.req.param('id'));
     // A cut-out or graphic that a post or a look still draws cannot be removed: the image would silently disappear from it.
     if (item.role !== 'photo') {
-      const used = await graphicUsage(deps, item.id);
+      const used = await graphicUsage(companyScope(c), deps, item.id);
       if (used.length) throw new HttpError(409, `"${item.title}" is still used by ${used.join(' and ')}. Take it out of ${used.length > 1 ? 'those' : 'that'} first, then delete it.`, { usedBy: used });
     }
-    await deps.prisma.vaultItem.update({ where: { id: item.id }, data: { deletedAt: deps.now() } });
-    await revokeApprovalsFor(deps, actor, item.id, 'The vault item was deleted');
-    await audit(deps, actor, 'vault.delete', 'vault_item', item.id, { kind: item.kind, title: item.title });
+    await dbFor(deps, companyScope(c)).vaultItem.update({ where: { id: item.id }, data: { deletedAt: deps.now() } });
+    await revokeApprovalsFor(companyScope(c), deps, actor, item.id, 'The vault item was deleted');
+    await audit(companyScope(c), deps, actor, 'vault.delete', 'vault_item', item.id, { kind: item.kind, title: item.title });
     return c.json({ ok: true });
   });
 
   app.post('/:id/restore', async (c) => {
     const actor = c.get('user');
-    const item = await deps.prisma.vaultItem.findUnique({ where: { id: c.req.param('id') } });
+    const item = await dbFor(deps, companyScope(c)).vaultItem.findUnique({ where: { id: c.req.param('id') } });
     if (!item) throw notFound('Vault item not found');
-    if (!item.deletedAt) return c.json({ item: await view(item) });
-    const restored = await deps.prisma.vaultItem.update({ where: { id: item.id }, data: { deletedAt: null } });
-    await audit(deps, actor, 'vault.restore', 'vault_item', item.id, { kind: item.kind, title: item.title });
-    return c.json({ item: await view(restored) });
+    if (!item.deletedAt) return c.json({ item: await view(companyScope(c), item) });
+    const restored = await dbFor(deps, companyScope(c)).vaultItem.update({ where: { id: item.id }, data: { deletedAt: null } });
+    await audit(companyScope(c), deps, actor, 'vault.restore', 'vault_item', item.id, { kind: item.kind, title: item.title });
+    return c.json({ item: await view(companyScope(c), restored) });
   });
 
   // The one place an item becomes confirmed, and only for the person making this request.
   app.post('/:id/confirm', async (c) => {
     const actor = c.get('user');
-    const item = await live(c.req.param('id'));
-    const done = await deps.prisma.vaultItem.update({ where: { id: item.id }, data: { status: 'confirmed', confirmedById: actor.id, confirmedAt: deps.now() } });
-    await audit(deps, actor, 'vault.confirm', 'vault_item', item.id, { kind: item.kind, title: item.title });
-    return c.json({ item: await view(done) });
+    const item = await live(companyScope(c), c.req.param('id'));
+    const done = await dbFor(deps, companyScope(c)).vaultItem.update({ where: { id: item.id }, data: { status: 'confirmed', confirmedById: actor.id, confirmedAt: deps.now() } });
+    await audit(companyScope(c), deps, actor, 'vault.confirm', 'vault_item', item.id, { kind: item.kind, title: item.title });
+    return c.json({ item: await view(companyScope(c), done) });
   });
 
   app.post('/:id/unconfirm', async (c) => {
     const actor = c.get('user');
-    const item = await live(c.req.param('id'));
-    const done = await deps.prisma.vaultItem.update({ where: { id: item.id }, data: { status: 'unconfirmed', confirmedById: null, confirmedAt: null } });
-    await revokeApprovalsFor(deps, actor, item.id, 'The vault item was unconfirmed');
-    await audit(deps, actor, 'vault.unconfirm', 'vault_item', item.id, { kind: item.kind, title: item.title });
-    return c.json({ item: await view(done) });
+    const item = await live(companyScope(c), c.req.param('id'));
+    const done = await dbFor(deps, companyScope(c)).vaultItem.update({ where: { id: item.id }, data: { status: 'unconfirmed', confirmedById: null, confirmedAt: null } });
+    await revokeApprovalsFor(companyScope(c), deps, actor, item.id, 'The vault item was unconfirmed');
+    await audit(companyScope(c), deps, actor, 'vault.unconfirm', 'vault_item', item.id, { kind: item.kind, title: item.title });
+    return c.json({ item: await view(companyScope(c), done) });
   });
 
   // Reads the uploaded picture and checks it for its role, with the same words whether it is only checked or stored.
@@ -301,31 +301,31 @@ export function vaultRoutes(deps: Deps): Hono<AppEnv> {
 
   app.post('/:id/file', async (c) => {
     const actor = c.get('user');
-    const item = await live(c.req.param('id'));
+    const item = await live(companyScope(c), c.req.param('id'));
     if (item.kind !== 'photo' && item.kind !== 'screen') throw new HttpError(422, 'Only photos and screens can have a file');
     const { file, bytes, kind, facts } = await readPicture(c, item.role);
     const sha = createHash('sha256').update(bytes).digest('hex');
     const name = safeName(file.name, kind.ext);
     // The same bytes under the same name keep the stored key (old-format keys included); anything else gets a fresh unguessable key.
     const leaf = `${sha.slice(0, 16)}-${name}`;
-    const key = item.fileKey?.startsWith(`vault/`) && item.fileKey.endsWith(`/${leaf}`) ? item.fileKey : privateKey('vault', item.id, leaf);
+    const key = item.fileKey?.startsWith(`${companyScope(c).companyId}/vault/`) && item.fileKey.endsWith(`/${leaf}`) ? item.fileKey : privateKey(companyScope(c), 'vault', item.id, leaf);
     if (key !== item.fileKey) await deps.storage.putObject(key, bytes, kind.type);
     // A new file is new material: a person confirmed the old one, not this.
     const reset = item.status === 'confirmed' && key !== item.fileKey;
-    const done = await deps.prisma.vaultItem.update({
+    const done = await dbFor(deps, companyScope(c)).vaultItem.update({
       where: { id: item.id },
       data: { fileKey: key, fileName: name, contentType: kind.type, size: bytes.length, width: facts?.width ?? null, height: facts?.height ?? null, phoneFramed: item.kind === 'screen' ? phoneFramedOf(await framingOfBytes(bytes)) : null, ...(reset ? { status: 'unconfirmed', confirmedById: null, confirmedAt: null } : {}) },
     });
     if (item.fileKey && item.fileKey !== key) {
       await deps.storage.deleteObject(item.fileKey).catch((e) => logger.warn('vault.old_file_not_deleted', { itemId: item.id, message: String((e as Error).message).slice(0, 200) }));
     }
-    if (key !== item.fileKey) await revokeApprovalsFor(deps, actor, item.id, 'The vault file was replaced');
-    await audit(deps, actor, 'vault.file', 'vault_item', item.id, { title: item.title, fileName: name, contentType: kind.type, size: bytes.length, replaced: !!item.fileKey, ...(reset ? { unconfirmed: true } : {}) });
-    return c.json({ item: await view(done) });
+    if (key !== item.fileKey) await revokeApprovalsFor(companyScope(c), deps, actor, item.id, 'The vault file was replaced');
+    await audit(companyScope(c), deps, actor, 'vault.file', 'vault_item', item.id, { title: item.title, fileName: name, contentType: kind.type, size: bytes.length, replaced: !!item.fileKey, ...(reset ? { unconfirmed: true } : {}) });
+    return c.json({ item: await view(companyScope(c), done) });
   });
 
   app.get('/:id/file-url', async (c) => {
-    const item = await live(c.req.param('id'));
+    const item = await live(companyScope(c), c.req.param('id'));
     if (!item.fileKey) throw notFound('This item has no file');
     const ttl = 300;
     const url = await deps.storage.presignGet(item.fileKey, ttl);

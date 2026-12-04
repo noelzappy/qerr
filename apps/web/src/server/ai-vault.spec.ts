@@ -15,7 +15,7 @@ const file = { fileKey: 'vault/x.jpg', fileName: 'x.jpg', contentType: 'image/jp
 
 describe('what the AI is offered from the vault', () => {
   it('offers confirmed, current items and cleared pictures, and nothing else', async () => {
-    const make = (data: Record<string, unknown>) => t.prisma.vaultItem.create({ data: { kind: 'fact', title: 'T', body: 'B', status: 'confirmed', ...data } as never });
+    const make = (data: Record<string, unknown>) => t.db.vaultItem.create({ data: { companyId: t.company.id, kind: 'fact', title: 'T', body: 'B', status: 'confirmed', ...data } as never });
     const ok = await make({ title: 'Confirmed fact' });
     const figure = await make({ kind: 'figure', title: 'Fresh figure', recordedAt: new Date('2026-10-01') });
     const photo = await make({ kind: 'photo', title: 'Cleared photo', licence: 'own', ...file });
@@ -41,10 +41,10 @@ describe('what the AI is offered from the vault', () => {
   });
 
   it('says in a boolean whether an item is stale, by the app\'s own rule, so the library need not guess', async () => {
-    const fresh = await t.prisma.vaultItem.create({ data: { kind: 'figure', title: 'F', body: 'B', status: 'confirmed', recordedAt: new Date('2026-06-01') } });
+    const fresh = await t.db.vaultItem.create({ data: { companyId: t.company.id, kind: 'figure', title: 'F', body: 'B', status: 'confirmed', recordedAt: new Date('2026-06-01') } });
     // Older than the library's own 180-day default, inside the app's 365 days: the app says it is not stale.
     expect(vaultForAi(fresh, NOW)).toMatchObject({ stale: false });
-    const expired = await t.prisma.vaultItem.create({ data: { kind: 'fact', title: 'E', body: 'B', status: 'confirmed', validUntil: new Date('2026-01-01') } });
+    const expired = await t.db.vaultItem.create({ data: { companyId: t.company.id, kind: 'fact', title: 'E', body: 'B', status: 'confirmed', validUntil: new Date('2026-01-01') } });
     expect(vaultForAi(expired, NOW)).toMatchObject({ stale: true });
     expect(usableForAi(fresh, NOW)).toBe(true);
   });

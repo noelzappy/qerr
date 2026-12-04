@@ -12,7 +12,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { Batch, Delivery, Post } from '@prisma/client';
 import { audit, type AuditActor } from '../audit.js';
-import type { Deps } from '../deps.js';
+import type { Deps, Role } from '../deps.js';
 import { pipelineEngine, type EngineItem, type EngineRow, type EngineState, type PipelineEngine, type PushSummary } from '../engine/pipeline.js';
 import { HttpError } from '../http.js';
 import { describeError, logger } from '../log.js';
@@ -21,12 +21,14 @@ import { approvalProblems, itemsForPosts } from './approval.js';
 import { clientsFor, loadAccountsConfig, type AccountsConfig } from './buffer-accounts.js';
 import { createPersister, stateFromDeliveries, type DeliveryWithPostKey } from './delivery-state.js';
 import { assertInside, engineRel, mediaFor, rawBatchForEngine, targetNetworks } from './post-model.js';
+import { dbFor, isCompanyAdmin, type CompanyScope, scopeOf } from '../scope.js';
+import { getSetting, setSetting } from './ai-config.js';
 
 // Network names as people read them, for the plan's notes.
 const NETWORK_LABEL: Record<string, string> = { instagram: 'Instagram', linkedin: 'LinkedIn', facebook: 'Facebook', x: 'X' };
 
 export type Mode = 'draft' | 'live';
-type Actor = AuditActor & { id: string; role?: string };
+type Actor = AuditActor & { id: string; role?: Role };
 
 const settingKey = (batchId: string) => `send:${batchId}`;
 const ALLOW_DIRECT_LIVE = 'allowDirectLive';
@@ -80,9 +82,9 @@ interface Context {
   plan: Plan;
 }
 
-async function loadConfig(deps: Deps): Promise<AccountsConfig> {
+async function loadConfig(scope: CompanyScope, deps: Deps): Promise<AccountsConfig> {
   try {
-    return await loadAccountsConfig(deps);
+    return await loadAccountsConfig(scope, deps);
   } catch {
     throw new HttpError(409, 'A stored Buffer key cannot be read. Ask an admin to enter the key again under Channels');
   }
@@ -90,19 +92,19 @@ async function loadConfig(deps: Deps): Promise<AccountsConfig> {
 
 const unknownReason = 'unknown, check Buffer: an earlier attempt got no clear answer. Refresh the status, or resolve it by hand once you have looked in Buffer';
 
-export async function buildPlan(deps: Deps, batchId: string, mode: Mode): Promise<Context> {
+export async function buildPlan(scope: CompanyScope, deps: Deps, batchId: string, mode: Mode): Promise<Context> {
   const batch = /^[0-9a-f-]{36}$/i.test(batchId)
-    ? await deps.prisma.batch.findUnique({ where: { id: batchId }, include: { posts: { orderBy: { position: 'asc' }, include: { deliveries: true } } } })
+    ? await dbFor(deps, scope).batch.findUnique({ where: { id: batchId }, include: { posts: { orderBy: { position: 'asc' }, include: { deliveries: true } } } })
     : null;
   if (!batch) throw new HttpError(404, 'Batch not found');
   const engine = await pipelineEngine();
   const approved = batch.posts.filter((p) => p.status === 'approved');
-  const cfg = await loadConfig(deps);
-  const allowDirectLive = (await deps.prisma.appSetting.findUnique({ where: { key: ALLOW_DIRECT_LIVE } }))?.value === true;
+  const cfg = await loadConfig(scope, deps);
+  const allowDirectLive = (await getSetting<unknown>(scope, deps, ALLOW_DIRECT_LIVE, false)) === true;
   const emptyPlan: Plan = { batchId, mode, rows: [], count: 0, willSend: 0, approvedPosts: approved.length, notApproved: batch.posts.filter((p) => p.status === 'draft').length, token: '', allowDirectLive };
   if (!approved.length) return { batch, approved, cfg, engine, state: { batch: batch.name, posts: {} }, engineRows: [], items: [], plan: emptyPlan };
 
-  const { errors, items } = await itemsForPosts({ prisma: deps.prisma }, batch, approved);
+  const { errors, items } = await itemsForPosts(scope, { prisma: deps.prisma }, batch, approved);
   if (errors.length) throw new HttpError(409, 'An approved post is no longer valid. Open it in review to fix it', errors);
   const flat: DeliveryWithPostKey[] = batch.posts.flatMap((p) => p.deliveries.map((d) => ({ ...d, post: { postKey: p.postKey } })));
   const state = stateFromDeliveries(batch.name, flat);
@@ -110,7 +112,7 @@ export async function buildPlan(deps: Deps, batchId: string, mode: Mode): Promis
   const now = deps.now().getTime();
 
   const blockersByPost = new Map<string, string[]>();
-  for (const p of approved) blockersByPost.set(p.id, await approvalProblems(deps, { ...p, batch }));
+  for (const p of approved) blockersByPost.set(p.id, await approvalProblems(scope, deps, { ...p, batch }));
 
   const rows: PlanRow[] = engineRows.map((r) => {
     const item = r.item;
@@ -150,10 +152,10 @@ export interface SendRequest {
   confirm: { postsXChannels: number; token: string };
 }
 
-const canGoLive = (actor: Actor, batch: Batch) => actor.role === 'admin' || actor.id === batch.ownerId;
+const canGoLive = (actor: Actor, batch: Batch) => isCompanyAdmin(actor.role) || actor.id === batch.ownerId;
 
-export async function requestSend(deps: Deps, actor: Actor, batchId: string, req: SendRequest): Promise<{ jobId: string | null; plan: Plan }> {
-  const ctx = await buildPlan(deps, batchId, req.mode);
+export async function requestSend(scope: CompanyScope, deps: Deps, actor: Actor, batchId: string, req: SendRequest): Promise<{ jobId: string | null; plan: Plan }> {
+  const ctx = await buildPlan(scope, deps, batchId, req.mode);
   if (req.mode === 'live' && !canGoLive(actor, ctx.batch)) throw new HttpError(403, 'Only an admin or the person who made this batch can send it live');
   if (!ctx.plan.approvedPosts) throw new HttpError(409, 'There are no approved posts in this batch. Approve posts first');
   if (req.confirm.postsXChannels !== ctx.plan.count || req.confirm.token !== ctx.plan.token) {
@@ -164,9 +166,9 @@ export async function requestSend(deps: Deps, actor: Actor, batchId: string, req
   }
   if (!ctx.plan.willSend) throw new HttpError(409, 'Nothing in this plan can be sent. The plan lists why for each post and channel', ctx.plan.rows.filter((r) => !r.willSend).map((r) => `${r.postKey} / ${r.network}: ${[...r.problems, r.explanation].filter(Boolean).join('; ')}`));
 
-  const { jobId } = await enqueueTracked(deps, 'send-batch', { batchId, mode: req.mode, actorId: actor.id, planToken: ctx.plan.token }, { singletonKey: batchId }, { title: sendTitle(ctx.batch.title, req.mode), actorId: actor.id, batchId });
-  await writeRun(deps, batchId, { state: 'queued', mode: req.mode, at: deps.now().toISOString(), actorId: actor.id, count: ctx.plan.count, willSend: ctx.plan.willSend });
-  await audit(deps, actor, req.mode === 'live' ? 'schedule.send_live' : 'schedule.send_draft', 'batch', batchId, { count: ctx.plan.count, willSend: ctx.plan.willSend, token: ctx.plan.token, queued: !!jobId });
+  const { jobId } = await enqueueTracked(scope, deps, 'send-batch', { batchId, mode: req.mode, actorId: actor.id, planToken: ctx.plan.token }, { singletonKey: batchId }, { title: sendTitle(ctx.batch.title, req.mode), actorId: actor.id, batchId });
+  await writeRun(scope, deps, batchId, { state: 'queued', mode: req.mode, at: deps.now().toISOString(), actorId: actor.id, count: ctx.plan.count, willSend: ctx.plan.willSend });
+  await audit(scope, deps, actor, req.mode === 'live' ? 'schedule.send_live' : 'schedule.send_draft', 'batch', batchId, { count: ctx.plan.count, willSend: ctx.plan.willSend, token: ctx.plan.token, queued: !!jobId });
   return { jobId, plan: ctx.plan };
 }
 
@@ -185,14 +187,12 @@ export interface RunRecord {
   log?: string[];
 }
 
-async function writeRun(deps: Pick<Deps, 'prisma'>, batchId: string, run: RunRecord): Promise<void> {
-  const value = JSON.parse(JSON.stringify(run));
-  await deps.prisma.appSetting.upsert({ where: { key: settingKey(batchId) }, create: { key: settingKey(batchId), value }, update: { value } });
+async function writeRun(scope: CompanyScope, deps: Pick<Deps, 'prisma'>, batchId: string, run: RunRecord): Promise<void> {
+  await setSetting(scope, deps, settingKey(batchId), JSON.parse(JSON.stringify(run)));
 }
 
-async function lastRun(deps: Pick<Deps, 'prisma'>, batchId: string): Promise<RunRecord | null> {
-  const row = await deps.prisma.appSetting.findUnique({ where: { key: settingKey(batchId) } });
-  return (row?.value as unknown as RunRecord | undefined) ?? null;
+async function lastRun(scope: CompanyScope, deps: Pick<Deps, 'prisma'>, batchId: string): Promise<RunRecord | null> {
+  return getSetting<RunRecord | null>(scope, deps, settingKey(batchId), null);
 }
 
 // ---- the send job ----
@@ -203,17 +203,18 @@ export const maskLines = (mask: (text: string, secrets?: string[]) => string, li
 const sendTitle = (batchTitle: string, mode: Mode) => `Send batch ${batchTitle} to Buffer${mode === 'live' ? ' (live)' : ' as drafts'}`;
 export const refreshTitle = (batchTitle?: string) => (batchTitle ? `Buffer status check: ${batchTitle}` : 'Buffer status check');
 
-export function sendBatch(deps: Deps, payload: { batchId: string; mode: Mode; actorId: string; planToken?: string; activityId?: string }): Promise<void> {
+export function sendBatch(deps: Deps, payload: { companyId: string; batchId: string; mode: Mode; actorId: string; planToken?: string; activityId?: string }): Promise<void> {
+  const scope = scopeOf(payload.companyId);
   const meta = async () => {
-    const batch = await deps.prisma.batch.findUnique({ where: { id: payload.batchId }, select: { title: true } });
+    const batch = await dbFor(deps, scope).batch.findUnique({ where: { id: payload.batchId }, select: { title: true } });
     return { title: sendTitle(batch?.title ?? 'a batch', payload.mode), actorId: payload.actorId, batchId: batch ? payload.batchId : null };
   };
-  return trackRun(deps, 'send-batch', payload, meta, (handle) => sendNow(deps, payload, handle));
+  return trackRun(scope, deps, 'send-batch', payload, meta, (handle) => sendNow(scope, deps, payload, handle));
 }
 
 const LIST_CAP = 100;
 
-async function sendNow(deps: Deps, payload: { batchId: string; mode: Mode; actorId: string; planToken?: string }, handle: RunHandle): Promise<void> {
+async function sendNow(scope: CompanyScope, deps: Deps, payload: { batchId: string; mode: Mode; actorId: string; planToken?: string }, handle: RunHandle): Promise<void> {
   const { batchId, mode } = payload;
   const actor = await deps.prisma.user.findUnique({ where: { id: payload.actorId }, select: { id: true, email: true } });
   const startedAt = deps.now().toISOString();
@@ -225,20 +226,20 @@ async function sendNow(deps: Deps, payload: { batchId: string; mode: Mode; actor
   };
   try {
     handle.progress({ step: 'Checking the plan' });
-    const ctx = await buildPlan(deps, batchId, mode);
+    const ctx = await buildPlan(scope, deps, batchId, mode);
     secrets.push(...ctx.cfg.accounts.map((a) => a.apiKey).filter(Boolean));
     handle.hide(...secrets);
     if (payload.planToken && payload.planToken !== ctx.plan.token) {
       handle.fail('The plan changed after it was confirmed, so nothing was sent. Review the plan again and confirm');
-      await writeRun(deps, batchId, { state: 'refused', mode, at: startedAt, actorId: payload.actorId, message: 'The plan changed after it was confirmed, so nothing was sent. Review the plan again and confirm' });
+      await writeRun(scope, deps, batchId, { state: 'refused', mode, at: startedAt, actorId: payload.actorId, message: 'The plan changed after it was confirmed, so nothing was sent. Review the plan again and confirm' });
       return;
     }
     if (!ctx.plan.willSend) {
       handle.fail('Nothing in the plan can be sent');
-      await writeRun(deps, batchId, { state: 'refused', mode, at: startedAt, actorId: payload.actorId, message: 'Nothing in the plan can be sent' });
+      await writeRun(scope, deps, batchId, { state: 'refused', mode, at: startedAt, actorId: payload.actorId, message: 'Nothing in the plan can be sent' });
       return;
     }
-    await writeRun(deps, batchId, { state: 'running', mode, at: startedAt, actorId: payload.actorId, count: ctx.plan.count, willSend: ctx.plan.willSend });
+    await writeRun(scope, deps, batchId, { state: 'running', mode, at: startedAt, actorId: payload.actorId, count: ctx.plan.count, willSend: ctx.plan.willSend });
     const { engine } = ctx;
     const sendable = new Set(ctx.plan.rows.filter((r) => r.willSend).map((r) => `${r.postKey}|${r.network}`));
     handle.progress({ step: 'Preparing the images', done: 0, total: sendable.size });
@@ -278,7 +279,7 @@ async function sendNow(deps: Deps, payload: { batchId: string; mode: Mode; actor
     }
     if (uploadStopped) {
       handle.fail(engine.maskSecrets(uploadStopped, secrets));
-      await writeRun(deps, batchId, { state: 'done', mode, at: startedAt, actorId: payload.actorId, message: uploadStopped, log: maskLines(engine.maskSecrets, lines, secrets) });
+      await writeRun(scope, deps, batchId, { state: 'done', mode, at: startedAt, actorId: payload.actorId, message: uploadStopped, log: maskLines(engine.maskSecrets, lines, secrets) });
       return;
     }
 
@@ -292,7 +293,7 @@ async function sendNow(deps: Deps, payload: { batchId: string; mode: Mode; actor
     const clients: Record<string, { gql: (q: string, v?: Record<string, unknown>) => Promise<unknown> }> = {};
     for (const [name, client] of await clientsFor(deps, { ...ctx.cfg, accounts: ctx.cfg.accounts.filter((a) => a.apiKey) })) clients[name] = client;
 
-    const persister = createPersister(deps, {
+    const persister = createPersister(scope, deps, {
       state: ctx.state,
       postIds: new Map(ctx.batch.posts.map((p) => [p.postKey, p.id])),
       items: byKey,
@@ -309,11 +310,11 @@ async function sendNow(deps: Deps, payload: { batchId: string; mode: Mode; actor
     await persister.flush();
 
     // A batch is "scheduled" once every post that goes out has a live post in Buffer for each of its channels.
-    const done = await deps.prisma.delivery.findMany({ where: { post: { batchId } } });
+    const done = await dbFor(deps, scope).delivery.findMany({ where: { post: { batchId } } });
     const live = (postId: string, network: string) => done.some((d) => d.postId === postId && d.network === network && d.status === 'created' && d.mode === 'live');
     const everyLive = ctx.plan.rows.length > 0 && ctx.plan.rows.every((r) => live(r.postId, r.network));
-    if (mode === 'live' && everyLive) await deps.prisma.batch.update({ where: { id: batchId }, data: { status: 'scheduled' } });
-    else if (ctx.batch.status === 'draft') await deps.prisma.batch.update({ where: { id: batchId }, data: { status: 'in_review' } });
+    if (mode === 'live' && everyLive) await dbFor(deps, scope).batch.update({ where: { id: batchId }, data: { status: 'scheduled' } });
+    else if (ctx.batch.status === 'draft') await dbFor(deps, scope).batch.update({ where: { id: batchId }, data: { status: 'in_review' } });
 
     const { byAccount, notAttempted, stopped, created, skipped, refused, failed, unknown } = summary;
     const outcome = (d: (typeof done)[number]) => ({ title: ctx.batch.posts.find((p) => p.id === d.postId)?.title ?? d.postId, network: d.network });
@@ -326,12 +327,12 @@ async function sendNow(deps: Deps, payload: { batchId: string; mode: Mode; actor
       sent: sent.slice(0, LIST_CAP), failedPosts: [...notSent, ...skippedRows].slice(0, LIST_CAP),
     });
     if (!created && (failed || unknown || stopped)) handle.fail(stopped ? engine.maskSecrets(stopped, secrets) : `Nothing was sent: ${failed} failed and ${unknown} unclear`);
-    await writeRun(deps, batchId, {
+    await writeRun(scope, deps, batchId, {
       state: 'done', mode, at: startedAt, actorId: payload.actorId, count: ctx.plan.count, willSend: ctx.plan.willSend,
       summary: { created, skipped, refused, failed, unknown, stopped: stopped ? engine.maskSecrets(stopped, secrets) : null, notAttempted, byAccount },
       log: maskLines(engine.maskSecrets, lines, secrets),
     });
-    await audit(deps, actor ?? { id: payload.actorId }, mode === 'live' ? 'schedule.send_live.done' : 'schedule.send_draft.done', 'batch', batchId, { created, skipped, refused, failed, unknown, stopped: !!stopped, notAttempted: notAttempted.length });
+    await audit(scope, deps, actor ?? { id: payload.actorId }, mode === 'live' ? 'schedule.send_live.done' : 'schedule.send_draft.done', 'batch', batchId, { created, skipped, refused, failed, unknown, stopped: !!stopped, notAttempted: notAttempted.length });
   } catch (err) {
     logger.error('send.failed', { batchId, ...describeError(err, [deps.config.authSecret, ...secrets]) });
     const message = err instanceof HttpError ? err.message : `The send stopped before finishing: ${describeError(err, secrets).message}`;
@@ -344,7 +345,7 @@ async function sendNow(deps: Deps, payload: { batchId: string; mode: Mode; actor
     } catch {
       log = undefined;
     }
-    await writeRun(deps, batchId, { state: 'refused', mode, at: startedAt, actorId: payload.actorId, message: log ? message : 'The send stopped before finishing', ...(log ? { log } : {}) });
+    await writeRun(scope, deps, batchId, { state: 'refused', mode, at: startedAt, actorId: payload.actorId, message: log ? message : 'The send stopped before finishing', ...(log ? { log } : {}) });
     handle.fail(message);
   } finally {
     if (tmp) await fs.rm(tmp, { recursive: true, force: true });
@@ -353,10 +354,10 @@ async function sendNow(deps: Deps, payload: { batchId: string; mode: Mode; actor
 
 // ---- reading deliveries ----
 
-export async function deliveriesOf(deps: Deps, batchId: string) {
-  const batch = await deps.prisma.batch.findUnique({ where: { id: batchId } });
+export async function deliveriesOf(scope: CompanyScope, deps: Deps, batchId: string) {
+  const batch = await dbFor(deps, scope).batch.findUnique({ where: { id: batchId } });
   if (!batch) throw new HttpError(404, 'Batch not found');
-  const rows = await deps.prisma.delivery.findMany({ where: { post: { batchId } }, include: { post: { select: { postKey: true, title: true, date: true, time: true } } }, orderBy: [{ createdAt: 'asc' }] });
+  const rows = await dbFor(deps, scope).delivery.findMany({ where: { post: { batchId } }, include: { post: { select: { postKey: true, title: true, date: true, time: true } } }, orderBy: [{ createdAt: 'asc' }] });
   const counts: Record<string, number> = {};
   for (const d of rows) counts[d.bufferStatus ?? d.status] = (counts[d.bufferStatus ?? d.status] ?? 0) + 1;
   return {
@@ -367,7 +368,7 @@ export async function deliveriesOf(deps: Deps, batchId: string) {
       bufferId: d.bufferId, mode: d.mode, status: d.status, bufferStatus: d.bufferStatus, dueAt: d.dueAt, error: d.error, statusNote: d.statusNote,
       previous: d.previous, lastCheckedAt: d.lastCheckedAt, updatedAt: d.updatedAt,
     })),
-    lastRun: await lastRun(deps, batchId),
+    lastRun: await lastRun(scope, deps, batchId),
   };
 }
 
@@ -375,30 +376,31 @@ export async function deliveriesOf(deps: Deps, batchId: string) {
 
 const NOT_LISTED = "Not in Buffer's scheduled or draft lists. It may have been published, deleted, or be on a later page. Check Buffer";
 
-export function refreshDeliveries(deps: Deps, payload: { batchId: string; activityId?: string }): Promise<{ checked: number; unknown: number }> {
+export function refreshDeliveries(deps: Deps, payload: { companyId: string; batchId: string; activityId?: string }): Promise<{ checked: number; unknown: number }> {
+  const scope = scopeOf(payload.companyId);
   const meta = async () => {
-    const batch = await deps.prisma.batch.findUnique({ where: { id: payload.batchId }, select: { title: true } });
+    const batch = await dbFor(deps, scope).batch.findUnique({ where: { id: payload.batchId }, select: { title: true } });
     return { title: refreshTitle(batch?.title), batchId: batch ? payload.batchId : null };
   };
-  return trackRun(deps, 'refresh-delivery', payload, meta, (handle) => refreshNow(deps, payload, handle));
+  return trackRun(scope, deps, 'refresh-delivery', payload, meta, (handle) => refreshNow(scope, deps, payload, handle));
 }
 
-async function refreshNow(deps: Deps, payload: { batchId: string }, handle: RunHandle): Promise<{ checked: number; unknown: number }> {
-  const out = await refreshCore(deps, payload, handle);
+async function refreshNow(scope: CompanyScope, deps: Deps, payload: { batchId: string }, handle: RunHandle): Promise<{ checked: number; unknown: number }> {
+  const out = await refreshCore(scope, deps, payload, handle);
   handle.result(out);
   return out;
 }
 
-async function refreshCore(deps: Deps, payload: { batchId: string }, handle: RunHandle): Promise<{ checked: number; unknown: number }> {
+async function refreshCore(scope: CompanyScope, deps: Deps, payload: { batchId: string }, handle: RunHandle): Promise<{ checked: number; unknown: number }> {
   handle.progress({ step: 'Asking Buffer for the status' });
-  const batch = await deps.prisma.batch.findUnique({ where: { id: payload.batchId }, include: { posts: { include: { deliveries: true } } } });
+  const batch = await dbFor(deps, scope).batch.findUnique({ where: { id: payload.batchId }, include: { posts: { include: { deliveries: true } } } });
   if (!batch) return { checked: 0, unknown: 0 };
   const flat: DeliveryWithPostKey[] = batch.posts.flatMap((p) => p.deliveries.map((d) => ({ ...d, post: { postKey: p.postKey } })));
   const watching = flat.filter((d) => ['created', 'unknown'].includes(d.status) && d.bufferStatus !== 'sent' && d.bufferStatus !== 'failed');
   if (!watching.length) return { checked: 0, unknown: 0 };
 
   const engine = await pipelineEngine();
-  const cfg = await loadConfig(deps);
+  const cfg = await loadConfig(scope, deps);
   const secrets = cfg.accounts.map((a) => a.apiKey).filter(Boolean);
   const clients = await clientsFor(deps, { ...cfg, accounts: cfg.accounts.filter((a) => a.apiKey) });
   const now = deps.now();
@@ -407,7 +409,7 @@ async function refreshCore(deps: Deps, payload: { batchId: string }, handle: Run
   // The text an unclear create was sent with, so the engine can recognise it in Buffer's list.
   const needsText = watching.some((d) => d.status === 'unknown');
   if (needsText) {
-    const { items } = await itemsForPosts(deps, batch, batch.posts.filter((p) => p.status !== 'removed'));
+    const { items } = await itemsForPosts(scope, deps, batch, batch.posts.filter((p) => p.status !== 'removed'));
     for (const i of items) {
       const rec = fullState.posts[i.postId]?.[i.network];
       if (rec?.status === 'unknown') rec.text = i.text;
@@ -423,7 +425,7 @@ async function refreshCore(deps: Deps, payload: { batchId: string }, handle: Run
     handle.progress({ step: `Checking ${account.name}`, done: accountsDone++, total: accountsToCheck.length });
     const client = clients.get(account.name);
     const note = async (d: DeliveryWithPostKey, statusNote: string, extra: Record<string, unknown> = {}) => {
-      await deps.prisma.delivery.update({ where: { id: d.id }, data: { statusNote, ...extra } });
+      await dbFor(deps, scope).delivery.update({ where: { id: d.id }, data: { statusNote, ...extra } });
     };
     if (!client) {
       for (const d of mine) await note(d, `The Buffer account "${account.name}" has no key, so its status cannot be checked`);
@@ -454,20 +456,20 @@ async function refreshCore(deps: Deps, payload: { batchId: string }, handle: Run
       const hit = bufferId ? remote.find((p) => p.id === bufferId) : undefined;
       if (hit) {
         // Found by id (or recognised by the engine from its text and time when the create was unclear).
-        await deps.prisma.delivery.update({
+        await dbFor(deps, scope).delivery.update({
           where: { id: d.id },
           data: { status: 'created', bufferId: hit.id, bufferStatus: hit.listedAs === 'draft' ? 'draft' : 'scheduled', error: null, statusNote: null, lastCheckedAt: now },
         });
       } else {
         unknown++;
-        await deps.prisma.delivery.update({
+        await dbFor(deps, scope).delivery.update({
           where: { id: d.id },
           data: { bufferStatus: 'unknown', statusNote: d.status === 'unknown' ? 'Not found in Buffer by the status check. Look in Buffer by hand' : NOT_LISTED, lastCheckedAt: now },
         });
       }
     }
   }
-  await audit(deps, null, 'schedule.refresh.done', 'batch', batch.id, { checked: watching.length, unknown });
+  await audit(scope, deps, null, 'schedule.refresh.done', 'batch', batch.id, { checked: watching.length, unknown });
   return { checked: watching.length, unknown };
 }
 
@@ -476,16 +478,16 @@ async function refreshCore(deps: Deps, payload: { batchId: string }, handle: Run
 export type ResolveAction = 'mark-sent' | 'mark-absent';
 
 // A person has looked in Buffer. mark-sent: it is there (optionally say its id). mark-absent: it is not there.
-export async function resolveDelivery(deps: Deps, actor: Actor, deliveryId: string, action: ResolveAction, bufferId?: string): Promise<Delivery> {
-  if (actor.role !== 'admin') throw new HttpError(403, 'Only an admin can resolve an unclear delivery by hand');
-  const d = await findDeliveryFor(deps, actor, deliveryId);
+export async function resolveDelivery(scope: CompanyScope, deps: Deps, actor: Actor, deliveryId: string, action: ResolveAction, bufferId?: string): Promise<Delivery> {
+  if (!isCompanyAdmin(actor.role)) throw new HttpError(403, 'Only an admin can resolve an unclear delivery by hand');
+  const d = await findDeliveryFor(scope, deps, actor, deliveryId);
   if (d.status !== 'unknown' && d.bufferStatus !== 'unknown') throw new HttpError(409, 'Only a delivery with an unclear status can be resolved by hand');
   const now = deps.now();
   const who = actor.email ?? actor.id;
   // An id typed by a person is attached only when no other delivery holds it and Buffer says it is on this channel.
   const attaching = action === 'mark-sent' && d.status === 'unknown' ? bufferId ?? d.bufferId : null;
   if (action === 'mark-sent' && d.status === 'unknown' && !attaching) throw new HttpError(422, 'Say which Buffer post this is: enter its id');
-  if (attaching && attaching !== d.bufferId) await verifyBufferPost(deps, d, attaching);
+  if (attaching && attaching !== d.bufferId) await verifyBufferPost(scope, deps, d, attaching);
   let data;
   if (d.status === 'unknown') {
     data = action === 'mark-sent'
@@ -497,18 +499,18 @@ export async function resolveDelivery(deps: Deps, actor: Actor, deliveryId: stri
       ? { bufferStatus: 'sent', statusNote: `Confirmed as published by ${who}`, lastCheckedAt: now }
       : { status: 'deleted', bufferStatus: null, statusNote: `Marked as gone from Buffer by ${who}`, lastCheckedAt: now };
   }
-  const updated = await deps.prisma.delivery.update({ where: { id: d.id }, data });
-  await audit(deps, actor, 'schedule.resolve', 'delivery', d.id, { action, network: d.network, postKey: d.post.postKey, bufferId: attaching ?? d.bufferId ?? null });
+  const updated = await dbFor(deps, scope).delivery.update({ where: { id: d.id }, data });
+  await audit(scope, deps, actor, 'schedule.resolve', 'delivery', d.id, { action, network: d.network, postKey: d.post.postKey, bufferId: attaching ?? d.bufferId ?? null });
   return updated;
 }
 
 // A Buffer post id may be attached to, or deleted for, a delivery only if no other delivery claims it and Buffer itself
 // reports the post on this delivery's channel. Never trusts the id alone. (The by-id query is unverified against real Buffer.)
-async function verifyBufferPost(deps: Deps, d: Delivery & { post: { postKey: string } }, bufferId: string): Promise<void> {
-  const other = await deps.prisma.delivery.findFirst({ where: { bufferId, id: { not: d.id } }, select: { id: true } });
+async function verifyBufferPost(scope: CompanyScope, deps: Deps, d: Delivery & { post: { postKey: string } }, bufferId: string): Promise<void> {
+  const other = await dbFor(deps, scope).delivery.findFirst({ where: { bufferId, id: { not: d.id } }, select: { id: true } });
   if (other) throw new HttpError(409, 'Another delivery already holds this Buffer post');
   const engine = await pipelineEngine();
-  const cfg = await loadConfig(deps);
+  const cfg = await loadConfig(scope, deps);
   const account = cfg.accounts.find((a) => a.name === d.account);
   if (!account?.apiKey) throw new HttpError(409, `The Buffer account "${d.account}" has no key, so the post cannot be checked`);
   const client = (await clientsFor(deps, { ...cfg, accounts: [account] })).get(account.name)!;
@@ -524,23 +526,23 @@ async function verifyBufferPost(deps: Deps, d: Delivery & { post: { postKey: str
   if (found.channelId !== d.channelId) throw new HttpError(409, 'That Buffer post is on a different channel from this delivery');
 }
 
-async function findDeliveryFor(deps: Deps, actor: Actor, id: string) {
-  const d = /^[0-9a-f-]{36}$/i.test(id) ? await deps.prisma.delivery.findUnique({ where: { id }, include: { post: { include: { batch: true } } } }) : null;
+async function findDeliveryFor(scope: CompanyScope, deps: Deps, actor: Actor, id: string) {
+  const d = /^[0-9a-f-]{36}$/i.test(id) ? await dbFor(deps, scope).delivery.findUnique({ where: { id }, include: { post: { include: { batch: true } } } }) : null;
   if (!d) throw new HttpError(404, 'Delivery not found');
-  if (actor.role !== 'admin' && actor.id !== d.post.batch.ownerId) throw new HttpError(403, 'Only an admin or the person who made the batch can do this');
+  if (!isCompanyAdmin(actor.role) && actor.id !== d.post.batch.ownerId) throw new HttpError(403, 'Only an admin or the person who made the batch can do this');
   return d;
 }
 
 // ---- deleting from Buffer ----
 
-export async function deleteFromBuffer(deps: Deps, actor: Actor, deliveryId: string): Promise<Delivery> {
-  const d = await findDeliveryFor(deps, actor, deliveryId);
+export async function deleteFromBuffer(scope: CompanyScope, deps: Deps, actor: Actor, deliveryId: string): Promise<Delivery> {
+  const d = await findDeliveryFor(scope, deps, actor, deliveryId);
   if (d.status !== 'created' || !d.bufferId || !['draft', 'scheduled'].includes(d.bufferStatus ?? '')) {
     throw new HttpError(409, 'Only a post that is a draft or scheduled in Buffer can be deleted from here. Refresh its status first');
   }
-  await verifyBufferPost(deps, d, d.bufferId);
+  await verifyBufferPost(scope, deps, d, d.bufferId);
   const engine = await pipelineEngine();
-  const cfg = await loadConfig(deps);
+  const cfg = await loadConfig(scope, deps);
   const account = cfg.accounts.find((a) => a.name === d.account);
   if (!account?.apiKey) throw new HttpError(409, `The Buffer account "${d.account}" has no key, so the post cannot be deleted from here`);
   const client = (await clientsFor(deps, { ...cfg, accounts: [account] })).get(account.name)!;
@@ -548,7 +550,7 @@ export async function deleteFromBuffer(deps: Deps, actor: Actor, deliveryId: str
   try {
     const res = await engine.deletePost(client, d.bufferId);
     if (!res.ok) {
-      await audit(deps, actor, 'schedule.delete_from_buffer', 'delivery', d.id, { network: d.network, postKey: d.post.postKey, bufferId: d.bufferId, outcome: 'refused', message: engine.maskSecrets(res.message, secrets).slice(0, 300) });
+      await audit(scope, deps, actor, 'schedule.delete_from_buffer', 'delivery', d.id, { network: d.network, postKey: d.post.postKey, bufferId: d.bufferId, outcome: 'refused', message: engine.maskSecrets(res.message, secrets).slice(0, 300) });
       throw new HttpError(422, `Buffer would not delete it: ${engine.maskSecrets(res.message, secrets).slice(0, 300)}`);
     }
   } catch (e) {
@@ -557,14 +559,14 @@ export async function deleteFromBuffer(deps: Deps, actor: Actor, deliveryId: str
     const message = engine.maskSecrets(e.message, secrets).slice(0, 300);
     if (e.ambiguous) {
       // The delete may or may not have happened. It is not recorded as deleted, and the status says so.
-      await deps.prisma.delivery.update({ where: { id: d.id }, data: { bufferStatus: 'unknown', statusNote: 'The answer to the delete was not clear. Check Buffer, then resolve it here', lastCheckedAt: deps.now() } });
-      await audit(deps, actor, 'schedule.delete_from_buffer', 'delivery', d.id, { network: d.network, postKey: d.post.postKey, bufferId: d.bufferId, outcome: 'unknown', message });
+      await dbFor(deps, scope).delivery.update({ where: { id: d.id }, data: { bufferStatus: 'unknown', statusNote: 'The answer to the delete was not clear. Check Buffer, then resolve it here', lastCheckedAt: deps.now() } });
+      await audit(scope, deps, actor, 'schedule.delete_from_buffer', 'delivery', d.id, { network: d.network, postKey: d.post.postKey, bufferId: d.bufferId, outcome: 'unknown', message });
       throw new HttpError(502, `Buffer's answer was not clear, so the post is marked unknown rather than deleted. Check Buffer. (${message})`);
     }
-    await audit(deps, actor, 'schedule.delete_from_buffer', 'delivery', d.id, { network: d.network, postKey: d.post.postKey, bufferId: d.bufferId, outcome: 'failed', message });
+    await audit(scope, deps, actor, 'schedule.delete_from_buffer', 'delivery', d.id, { network: d.network, postKey: d.post.postKey, bufferId: d.bufferId, outcome: 'failed', message });
     throw new HttpError(502, `Buffer did not delete it: ${message}`);
   }
-  const updated = await deps.prisma.delivery.update({ where: { id: d.id }, data: { status: 'deleted', bufferStatus: null, statusNote: `Deleted from Buffer by ${actor.email ?? actor.id}`, lastCheckedAt: deps.now() } });
-  await audit(deps, actor, 'schedule.delete_from_buffer', 'delivery', d.id, { network: d.network, postKey: d.post.postKey, bufferId: d.bufferId, outcome: 'deleted' });
+  const updated = await dbFor(deps, scope).delivery.update({ where: { id: d.id }, data: { status: 'deleted', bufferStatus: null, statusNote: `Deleted from Buffer by ${actor.email ?? actor.id}`, lastCheckedAt: deps.now() } });
+  await audit(scope, deps, actor, 'schedule.delete_from_buffer', 'delivery', d.id, { network: d.network, postKey: d.post.postKey, bufferId: d.bufferId, outcome: 'deleted' });
   return updated;
 }
