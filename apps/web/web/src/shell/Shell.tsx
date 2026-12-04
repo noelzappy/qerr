@@ -1,7 +1,7 @@
 // The signed-in frame, laid out like the reference dashboards: a quiet sidebar (the New button, the main pages, the channels,
 // setup progress and the account menu) and the page on a rounded panel beside it. On a phone the sidebar slides in from a
 // top bar. Settings pages use their own sidebar (SettingsShell).
-import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { BookOpen, ChevronsUpDown, ImagePlus, LogOut, Menu, PenLine, Plus, Search, Settings, Sparkles, Upload } from 'lucide-react';
 import { Link, Navigate, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
@@ -21,7 +21,7 @@ import { PaletteProvider, shortcutLabel, usePalette } from './CommandPalette';
 import { ErrorBoundary } from './ErrorBoundary';
 import { MAIN } from './nav';
 import { QerrLogo } from './QerrLogo';
-import { isCompanyAdmin, landingFor, ROLE_LABEL } from '../lib/company';
+import { isCompanyAdmin, landingFor, PICK_COMPANY_PATH, ROLE_LABEL } from '../lib/company';
 import { CompanySwitcher } from './CompanySwitcher';
 
 const initials = (name: string, email: string) => (name || email).split(/[\s@.]+/).filter(Boolean).slice(0, 2).map((p) => p[0]!.toUpperCase()).join('') || '?';
@@ -258,7 +258,7 @@ export function Shell({ admin = false }: { admin?: boolean }) {
   // No company chosen, or the chosen one is not active: the picker, the waiting page or the create page, never the app.
   const landing = landingFor(me);
   if (landing.kind === 'go') return <Navigate to={landing.to} replace />;
-  if (landing.kind === 'select') return <div className="flex min-h-dvh items-center justify-center"><LoadingBlock /></div>;
+  if (landing.kind === 'select') return <Navigate to={PICK_COMPANY_PATH} replace />;
   const isAdmin = isCompanyAdmin(me.role);
   const sidebar = (
     <>
@@ -272,10 +272,10 @@ export function Shell({ admin = false }: { admin?: boolean }) {
     </>
   );
   return (
-    <ActivityProvider>
+    // Keyed by company: switching remounts the sidebar, the activity feed and every page, so nothing of the last company stays on screen.
+    <ActivityProvider key={me.active?.id}>
       <Frame sidebar={sidebar} mobileTitle={<Link to="/home" aria-label="Qerr, home"><QerrLogo className="h-6" /></Link>}>
-        {/* Keyed by company: switching remounts every page, so nothing of the last company's data stays on screen. */}
-        <Fragment key={me.active?.id}>{admin && !isAdmin ? <AdminsOnly /> : <Outlet />}</Fragment>
+        {admin && !isAdmin ? <AdminsOnly /> : <Outlet />}
       </Frame>
     </ActivityProvider>
   );

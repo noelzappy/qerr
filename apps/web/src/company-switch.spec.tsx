@@ -31,20 +31,43 @@ describe('switching company', () => {
   it('posts the choice, clears the company caches, reloads who the person is and lands on Home', async () => {
     const order: string[] = [];
     const post = vi.fn(async () => { order.push('post'); });
-    const to = await switchCompany(co('b'), { post, clearCaches: () => { order.push('clear'); }, refresh: async () => { order.push('refresh'); } });
+    const to = await switchCompany(co('b'), { post, clearCaches: () => { order.push('clear'); }, navigate: (p) => { order.push(`go ${p}`); }, refresh: async () => { order.push('refresh'); } });
     expect(post).toHaveBeenCalledWith('/api/session/company', { companyId: 'b' });
-    expect(order).toEqual(['post', 'clear', 'refresh']);
+    expect(order).toEqual(['post', 'clear', `go ${HOME_PATH}`, 'refresh']);
     expect(to).toBe(HOME_PATH);
   });
   it('opens the waiting page for a company that is not active', async () => {
-    const deps = { post: async () => {}, clearCaches: () => {}, refresh: async () => {} };
+    const go = vi.fn();
+    const deps = { post: async () => {}, clearCaches: () => {}, navigate: go, refresh: async () => {} };
     expect(await switchCompany(co('w', { status: 'waiting' }), deps)).toBe(WAITING_PATH);
+    expect(go).toHaveBeenCalledWith(WAITING_PATH);
     expect(companyPath(co('d', { status: 'declined' }))).toBe(WAITING_PATH);
   });
   it('keeps the old company and its caches when the server refuses', async () => {
     const clearCaches = vi.fn();
-    await expect(switchCompany(co('b'), { post: async () => { throw new Error('Not found'); }, clearCaches, refresh: async () => {} })).rejects.toThrow('Not found');
+    await expect(switchCompany(co('b'), { post: async () => { throw new Error('Not found'); }, clearCaches, navigate: () => {}, refresh: async () => {} })).rejects.toThrow('Not found');
     expect(clearCaches).not.toHaveBeenCalled();
+  });
+});
+
+describe('company caches', () => {
+  it('clearCompanyCaches forgets the swatches, the sample answers and the other module caches', async () => {
+    const { clearCompanyCaches, COMPANY_CACHE_RESETS } = await import('../web/src/lib/company-caches');
+    const { resetSwatchesCache } = await import('../web/src/pages/settings/looks/design-colours');
+    expect(COMPANY_CACHE_RESETS).toContain(resetSwatchesCache);
+    expect(COMPANY_CACHE_RESETS.length).toBeGreaterThanOrEqual(5);
+    // swatches: after a reset the next useSwatches call must load again, which shows as a request for the brand.
+    const calls: string[] = [];
+    const { api } = await import('../web/src/api');
+    const spy = vi.spyOn(api, 'get').mockImplementation(async (u: string) => { calls.push(u); return { palette: {} } as never; });
+    const { loadSwatches } = await import('../web/src/pages/settings/looks/design-colours');
+    await loadSwatches();
+    await loadSwatches();
+    expect(calls).toHaveLength(1);
+    clearCompanyCaches();
+    await loadSwatches();
+    expect(calls).toHaveLength(2);
+    spy.mockRestore();
   });
 });
 

@@ -32,13 +32,17 @@ export interface SwitchDeps {
   post: (url: string, body: unknown) => Promise<unknown>;
   /** Forget everything cached for the company just left. */
   clearCaches: () => void;
+  /** Open the new company's first page. Runs before the reload so the old company's page never asks the new company for its own ids. */
+  navigate: (to: string) => void;
   refresh: () => Promise<void>;
 }
 
-/** Choose a company for this session. Resolves with the path to open: Home, or the waiting page for a company that is not active. */
+/** Choose a company for this session. Navigates to the path to open: Home, or the waiting page for a company that is not active. */
 export async function switchCompany(company: Pick<CompanyInfo, 'id' | 'status'>, deps: SwitchDeps): Promise<string> {
   await deps.post('/api/session/company', { companyId: company.id });
   deps.clearCaches();
+  const to = companyPath(company);
+  deps.navigate(to);
   await deps.refresh();
-  return companyPath(company);
+  return to;
 }

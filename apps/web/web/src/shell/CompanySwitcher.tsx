@@ -9,7 +9,7 @@ import { useCompanySwitch } from './useCompanySwitch';
 
 export function CompanySwitcher() {
   const { me } = useSession();
-  const { choose, error } = useCompanySwitch();
+  const { choose } = useCompanySwitch();
   const navigate = useNavigate();
   if (!me?.active) return null;
   return (
@@ -33,7 +33,6 @@ export function CompanySwitcher() {
         ))}
         <DropdownMenuSeparator />
         <DropdownMenuItem onSelect={() => navigate(CREATE_COMPANY_PATH)}><Plus aria-hidden="true" /> Create a company</DropdownMenuItem>
-        {error && <p role="alert" className="px-2 py-1.5 text-[12px] text-destructive">{error}</p>}
       </DropdownMenuContent>
     </DropdownMenu>
   );
