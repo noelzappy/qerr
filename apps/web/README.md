@@ -619,7 +619,7 @@ Settings, Team (`/settings/team`, owners and admins) lists the members and the o
 | `DELETE /api/team/invites/:id` | owner, admin | withdraws an invite |
 | `PATCH /api/team/members/:userId { role }` | owner; admin only editor to editor | changes a role |
 | `DELETE /api/team/members/:userId` | owner; admin for editors; anyone for themself (leaving) | removes the membership and takes the company off every session of theirs that works in it |
-| `POST /api/team/members/:userId/reset-link { send? }` | owner for admins and editors; admin for editors | a 24-hour, one-use password reset link (emailed with `send: true`), only for someone who belongs to no other company, never for oneself or an owner |
+| `POST /api/team/members/:userId/reset-link { send? }` | owner for admins and editors; admin for editors | a 24-hour, one-use password reset link (emailed with `send: true`), only for someone who belongs to no other company, never for oneself or an owner. Every reset link of an account is deleted when it joins or leaves a company (an invite accepted, a removal, leaving, a company created), and a company-made link is checked again when used (`src/server/member-reset.ts`) |
 
 The rules: nobody changes their own role; only an owner grants or removes `admin` or `owner`; a company always keeps at least
 one owner (demoting or removing the last owner, or the last owner leaving, is refused with 409). Every change to the members
@@ -636,7 +636,7 @@ An invite is bound to the company that made it and works only while that company
   email (401 otherwise), and accepting adds the membership, keeps their other companies and makes the new one the session's
   active company. Signed in as any other email: 403.
 
-An unknown, used, withdrawn or expired token, or one for a company that is not active, all answer the same 404.
+An unknown, used, withdrawn or expired token, or one for a company that is not active, all answer the same 404. The error log never shows a token: request paths are logged through `redactPath` (`src/server/log.ts`).
 
 An account's own state (its password, `disabled`) belongs to its person: a reset link from the team page is refused for someone
 who is also in another company, and a self-service password reset is audited as an account event (`companyId` null), which no
