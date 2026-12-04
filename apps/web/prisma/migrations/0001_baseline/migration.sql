@@ -314,7 +314,6 @@ CREATE TABLE "brand_profiles" (
     "id" TEXT NOT NULL DEFAULT 'brand',
     "settings" JSONB NOT NULL,
     "advanced" JSONB NOT NULL DEFAULT '{}',
-    "map" JSONB,
     "logoFullKey" TEXT,
     "logoFullWidth" INTEGER,
     "logoFullHeight" INTEGER,

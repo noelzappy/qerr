@@ -1,6 +1,6 @@
 // The brand people set in Settings, and how the design engine and the AI library get it.
 //
-// The engine and the AI library read a brand pack folder (BRAND_DIR: brand.json, logos, optional map.json and prompts). The web
+// The engine and the AI library read a brand pack folder (BRAND_DIR: brand.json, logos and prompts). The web
 // app keeps the brand in the database instead (BrandProfile, DesignReference) and writes it out as a pack folder
 // under state/brand/<hash>/ whenever it changes, then points BRAND_DIR at that folder. syncBrand() does this; it runs at start,
 // after every change and before every job that renders or calls the AI, so several app processes converge on the same folder.
@@ -25,7 +25,7 @@ import { brandScope, looksFor, packWithLook } from './looks.js';
 
 interface EngineCore { ROOT: string; DEFAULT_BRAND_DIR: string; brandDir(opts?: { root?: string; env?: Record<string, string | undefined> }): string }
 interface EngineBrand {
-  validateBrand(b: unknown): string[]; mapProblems(m: unknown): string[]; canonicalGrounds(g: unknown): Record<string, string>;
+  validateBrand(b: unknown): string[]; canonicalGrounds(g: unknown): Record<string, string>;
   familyWeights(b: unknown): Record<string, number[]>; nearestWeight(available: readonly number[], want: number): number | null; weightRanges(weights: readonly number[]): Map<number, string>;
 }
 interface EngineTokens {
@@ -322,7 +322,6 @@ export function canonicalAdvanced(extra: Json): Json {
 
 export const advancedSchema = z.object({
   advanced: z.record(z.string(), z.unknown()).refine((o) => JSON.stringify(o).length <= 200_000, 'Keep the Advanced settings under 200 KB'),
-  map: z.unknown().nullable(),
 }).strict();
 
 // A whole brand.json (a brand pack's) split for the database: the settings the form can show, and the rest kept as the
@@ -607,7 +606,6 @@ export function withoutUnreadContrast(b: Json, validate: (b: Json) => string[] =
 
 // What is wrong with a brand.json, in the engine's words.
 export const brandProblems = (b: Json): string[] => engineBrand.validateBrand(b);
-export const mapProblems = (m: unknown): string[] => engineBrand.mapProblems(m);
 
 // ---- writing the pack folder ---------------------------------------------------------------------------------------------
 
@@ -686,11 +684,10 @@ async function materialise(deps: Deps, snap: BrandSnapshot, draft?: { settings: 
   let logosMissing = false;
   let fill: (dir: string) => void = () => {};
   if (!snap.profile) {
-    // The configured pack with the briefs added: its logos stay where they are, its map and prompts are copied.
+    // The configured pack with the briefs added: its logos stay where they are, its prompts are copied.
     const from = path.join(core.ROOT, CONFIGURED_BRAND_DIR);
     brand = JSON.parse(fs.readFileSync(path.join(from, 'brand.json'), 'utf8')) as Json;
     fill = (dir) => {
-      if (fs.existsSync(path.join(from, 'map.json'))) fs.copyFileSync(path.join(from, 'map.json'), path.join(dir, 'map.json'));
       if (fs.existsSync(path.join(from, 'prompts'))) fs.cpSync(path.join(from, 'prompts'), path.join(dir, 'prompts'), { recursive: true });
     };
   } else {
@@ -709,7 +706,6 @@ async function materialise(deps: Deps, snap: BrandSnapshot, draft?: { settings: 
     }
     // The uploaded fonts (body, display, label), already named in the brand by applyAssets.
     for (const f of made.files) files.push({ name: f.name, body: await deps.storage.getObject(f.key) });
-    if (p.map) files.push({ name: 'map.json', body: Buffer.from(JSON.stringify(p.map)) });
   }
   if (refs.length) brand.references = refs;
   // The active look (Settings, Looks), written as `looks` with style.direction naming it, (packWithLook, looks.ts).

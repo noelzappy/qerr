@@ -61,11 +61,10 @@ export function validateDesign(d, where = 'design', opts = {}) {
   const carousel = d.template === 'carousel';
   if (!TEMPLATES.includes(d.template) && !carousel) return [`${where}: template must be post (got "${String(d.template).slice(0, 40)}"); a carousel's pages are posts too`];
   const sizes = parseSizes(d.sizes, { errors, where });
-  if (sizes.some((z) => z !== 'feed')) errors.push(`${where}: ${d.template} is made for the feed format (1080x1350) only; sizes must be feed (got ${sizes.join(', ')})`);
   if (d.name !== undefined && !/^[a-z0-9][a-z0-9._-]*$/.test(d.name)) errors.push(`${where}: name must use lowercase letters, digits, . _ - only`);
   if (d.networkSizes !== undefined) {
     const ns = d.networkSizes;
-    if (!ns || typeof ns !== 'object' || Array.isArray(ns)) errors.push(`${where}: networkSizes must look like { "linkedin": "wide" }`);
+    if (!ns || typeof ns !== 'object' || Array.isArray(ns)) errors.push(`${where}: networkSizes must look like { "linkedin": "feed" }`);
     else for (const [n, s] of Object.entries(ns)) {
       if (!NETWORKS.includes(n)) errors.push(`${where}: networkSizes has an unknown network "${n}"`);
       else if (!parseSizes(d.sizes).includes(s)) errors.push(`${where}: networkSizes.${n} is "${s}", which is not in sizes`);

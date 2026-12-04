@@ -103,7 +103,6 @@ export interface BrandView extends BrandLook {
   // Where each role's font came from (an upload or Google Fonts), and the address of its file for the preview.
   fontSources: Record<FontRole, FontSource | null>;
   advanced: Record<string, unknown>;
-  map: unknown;
   logosMissing: boolean;
   updatedAt: string | null;
 }

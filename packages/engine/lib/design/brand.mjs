@@ -274,7 +274,7 @@ export function loadBrand({ root = ROOT, file = brandFile('brand.json', { root }
   const errors = validateBrand(raw);
   if (errors.length) throw new Error(`The brand file is not valid:\n  - ${errors.join('\n  - ')}`);
   const css = fs.readFileSync(repoPath('design/brand.css', root), 'utf8');
-  return { ...normaliseBrand(raw), root, css, ...brandAssets(raw, { root }), map: loadMap(path.join(path.dirname(file), 'map.json')) };
+  return { ...normaliseBrand(raw), root, css, ...brandAssets(raw, { root }) };
 }
 
 // A checked brand file in the engine's own terms: grounds under their neutral names, the optional colours
@@ -303,34 +303,6 @@ function brandAssets(raw, { root }) {
     logoFullSrc: readBrandAsset(raw.logos.full, { root, type: 'image/png' }),
     logoMarkSrc: readBrandAsset(raw.logos.mark, { root, type: 'image/png' }),
   };
-}
-
-// The pack's dot map (map.json), or null when the brand has none. Only whole numbers, fractions and short names: nothing in it
-// becomes markup, the map is drawn from the numbers.
-export function mapProblems(m) {
-  if (!m || typeof m !== 'object' || Array.isArray(m)) return ['map.json must be a JSON object'];
-  const errors = [];
-  const cols = m.grid?.cols, rows = m.grid?.rows;
-  if (!Number.isInteger(cols) || cols < 2 || cols > 400 || !Number.isInteger(rows) || rows < 2 || rows > 400) errors.push('map.json: grid.cols and grid.rows must be whole numbers from 2 to 400');
-  if (!Array.isArray(m.regions) || !m.regions.length || m.regions.length > 100) return [...errors, 'map.json: regions must be a list of 1 to 100 regions'];
-  m.regions.forEach((r, i) => {
-    const where = `map.json: regions[${i}]`;
-    if (typeof r?.name !== 'string' || !r.name || r.name.length > 80) errors.push(`${where}.name must be a text of up to 80 characters`);
-    if (!Array.isArray(r?.capital) || r.capital.length !== 2 || !r.capital.every((n) => isNum(n, 0, 400))) errors.push(`${where}.capital must be [col, row]`);
-    if (!Array.isArray(r?.cells) || r.cells.length % 2 || !r.cells.every((n, j) => Number.isInteger(n) && n >= 0 && n < (j % 2 ? rows : cols))) errors.push(`${where}.cells must be flat [col, row, ...] pairs inside the grid`);
-  });
-  const names = new Set(m.regions.map((r) => r?.name));
-  if (!Array.isArray(m.lit) || m.lit.some((n) => !names.has(n))) errors.push('map.json: lit must list region names to light');
-  return errors;
-}
-
-function loadMap(file) {
-  if (!fs.existsSync(file)) return null;
-  let m;
-  try { m = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) { throw new Error(`map.json is not valid JSON: ${e.message}`); }
-  const errors = mapProblems(m);
-  if (errors.length) throw new Error(`The brand's map is not valid:\n  - ${errors.join('\n  - ')}`);
-  return { grid: m.grid, regions: m.regions, lit: m.lit };
 }
 
 const num = (n) => String(+Number(n).toFixed(3));

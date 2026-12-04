@@ -81,8 +81,9 @@ describe('the part of the picture each size keeps', () => {
   });
   it('knows the sizes a design is made in, and the shape of each', () => {
     expect(sizesOf({})).toEqual(['feed']);
-    expect(sizesOf({ sizes: ['story', 'feed', 'story', 'poster'] })).toEqual(['story', 'feed']);
+    // feed is the one size a post is drawn in (the engine's lib/design/sizes.mjs); names of sizes that are gone are not frames
+    expect(sizesOf({ sizes: ['story', 'feed', 'feed', 'wide'] })).toEqual(['feed']);
+    expect(Object.keys(POST_SIZES)).toEqual(['feed']);
     expect(POST_SIZES.feed!.w / POST_SIZES.feed!.h).toBeCloseTo(0.8, 6);
-    expect(POST_SIZES.story!.w / POST_SIZES.story!.h).toBeCloseTo(9 / 16, 6);
   });
 });

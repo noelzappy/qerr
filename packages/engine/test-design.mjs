@@ -57,7 +57,7 @@ test('spec validation: a post and a carousel of posts, with the problems named',
   assert.ok(validateDesign({ template: 'carousel', pages: [statement()] })[0].includes('2 to 10'));
   assert.ok(validateDesign({ template: 'carousel', pages: [statement(), post({ image: undefined })] }).some((e) => e.includes('page 2') && e.includes('needs image')));
   assert.ok(validateDesign(statement({ headline: 'x'.repeat(300) }))[0].includes('300 characters'));
-  assert.ok(validateDesign(post({ sizes: ['square'] })).some((e) => e.includes('feed format')));
+  assert.ok(validateDesign(post({ sizes: ['square'] })).some((e) => e.includes('sizes must be from feed')));
 });
 
 test('focal points and normalising', () => {
@@ -114,8 +114,9 @@ test('brand lint: the brand\'s spelling rules, emoji and length guidance', () =>
   assert.deepEqual(l('Save together, see every step. *Group savings, goals and records in one place.*'), []);
   assert.match(l(`Short statement. *${'x'.repeat(100)}*`)[0], /characters is long for feed \(guidance: up to 110 with the continuation\)/);
   assert.match(lintText([{ field: 'pill 1', text: 'Ask Acmesavings' }], 'feed', brand)[0], /Acme Savings/);
-  assert.equal(l('x'.repeat(55), 'headline', 'wide').length, 1); // wide guidance is shorter
-  assert.deepEqual(l('x'.repeat(55), 'headline', 'story'), []);
+  // the guidance is by size, and feed is the one size: 60 characters pass, 61 do not
+  assert.deepEqual(l('x'.repeat(60)), []);
+  assert.equal(l('x'.repeat(61)).length, 1);
   assert.deepEqual(l('Line one\\nLine *two*'), []);
 });
 

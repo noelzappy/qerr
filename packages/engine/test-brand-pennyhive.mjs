@@ -18,13 +18,12 @@ const file = path.join(PACK, 'brand.json');
 const batch = JSON.parse(fs.readFileSync(path.join(PACK, 'batches', 'example-posts.json'), 'utf8'));
 const seen = (v) => [...String(v).replace(/\*/g, '')].length;
 
-test('the Pennyhive pack loads as a complete brand, with its logos, fonts and map', () => {
+test('the Pennyhive pack loads as a complete brand, with its logos and fonts', () => {
   const brand = loadBrand({ file });
   assert.equal(brand.name, 'Pennyhive');
   assert.ok(brand.logoFullSrc.startsWith('data:image/png;base64,') && brand.logoMarkSrc.startsWith('data:image/png;base64,'));
   assert.equal(brand.font.family, 'Hanken Grotesk');
   assert.ok(brand.fontFaces.length > 0);
-  assert.ok(brand.map && brand.map.regions.length === 3);
   assert.deepEqual(brand.darkGrounds.sort(), ['dark', 'deep']);
 });
 

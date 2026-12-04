@@ -82,8 +82,8 @@ markup**. This matters because the texts may be written by a program from web re
 ## Sizes
 
 A post and a carousel of post pages are drawn at one size, `feed` (1080 x 1350, 4:5), for the Instagram, Facebook and LinkedIn feeds.
-`sizes` may be left out (it is `["feed"]`); any other size is refused with: "... is made for the feed format (1080x1350) only".
-`lib/design/sizes.mjs` still names `wide`, `story` and `square`; no design draws them.
+`sizes` may be left out (it is `["feed"]`); any other size is refused with: "sizes must be from feed". `lib/design/sizes.mjs` names
+`feed` only.
 
 ## Your own photos and screenshots
 
@@ -185,8 +185,8 @@ Warnings, never blockers (they come from the brand pack's `brand.json`, so you c
   `Acme savings`, `Acmesavings`, `Acme-savings` and `ACME SAVINGS`, which should be `Acme Savings`. Write the pattern so it
   does not catch the website address, which is often lower case on purpose (the demo's `acmesavings.example` is not flagged).
 - No emoji in image text, unless the brand turns them on (see "Emoji" below); with emoji on, the lint leaves them to the design checks.
-- Headline length guidance per size: the statement (the words outside the `*continuation*`) up to 60 characters on `feed` and
-  `story`, 50 on `square`, 48 on `wide`, and the whole headline up to the sub line's guidance (110 / 90); sub line 110 / 90. Pills and
+- Headline length guidance (brand.json `lint`, by size, `feed` only): the statement (the words outside the `*continuation*`) up to 60
+  characters, and the whole headline up to the sub line's guidance (110); sub line 110. Pills and
   check list items are linted for spelling and emoji too.
 
 ## The brand file
@@ -269,9 +269,6 @@ wrong one is refused with a list of every problem. A brand saved in Settings, Br
   "percentSpace": bool }`, every key optional, the decimal mark and the thousands separator different (`numbersProblems` in `lib/design/chart.mjs`).
   Without it a chart writes `1,234.5` and no currency sign. The fictional packs write euros: `{ "decimal": ".", "group": ",", "currency": "€",
   "currencyAt": "before" }`. Set in Settings, Brand and look, Identity, Numbers in charts.
-- **`map.json`** (optional, next to `brand.json`): a dot map, `{ "grid": { "cols", "rows" }, "regions": [{ "name", "capital":
-  [col, row], "cells": [...] }], "lit": [...] }`, still read and checked on load (`mapProblems`: numbers and short names only) but
-  drawn by no design since the classic closing page went.
 
 ## The post template
 

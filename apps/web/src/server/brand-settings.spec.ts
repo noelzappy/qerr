@@ -281,16 +281,16 @@ describe('Settings, Brand', () => {
     expect((await api.delete('/api/settings/brand/font')).body.font).toBeNull();
   });
 
-  it('merges Advanced settings and a dot map after the engine checks them', async () => {
+  it('merges Advanced settings after the engine checks them; a dot map is no longer taken', async () => {
     const api = await admin();
     await api.put('/api/settings/brand', SETTINGS);
-    expect((await api.put('/api/settings/brand/advanced', { advanced: { scale: 99 }, map: null })).status).toBe(400);
-    expect((await api.put('/api/settings/brand/advanced', { advanced: {}, map: { grid: { cols: 1 } } })).status).toBe(400);
-    const map = JSON.parse(fs.readFileSync(path.join(root, 'brands', 'demo', 'map.json'), 'utf8'));
-    const res = await api.put('/api/settings/brand/advanced', { advanced: { lint: { headlineMaxChars: { feed: 70, wide: 48, story: 60, square: 50 } } }, map });
+    expect((await api.put('/api/settings/brand/advanced', { advanced: { scale: 99 } })).status).toBe(400);
+    expect((await api.put('/api/settings/brand/advanced', { advanced: {}, map: null })).status).toBe(400);
+    const res = await api.put('/api/settings/brand/advanced', { advanced: { lint: { headlineMaxChars: { feed: 70 } } } });
     expect(res.status).toBe(200);
+    expect(res.body).not.toHaveProperty('map');
     expect(activeBrand().lint.headlineMaxChars.feed).toBe(70);
-    expect(fs.existsSync(path.join(root, process.env.BRAND_DIR!, 'map.json'))).toBe(true);
+    expect(fs.existsSync(path.join(root, process.env.BRAND_DIR!, 'map.json'))).toBe(false);
   });
 });
 
@@ -302,9 +302,9 @@ describe('importing a brand pack', () => {
     return f;
   };
 
-  it('moves a whole pack in: its exact colours and rules, its logos and its map, with the form filled from it', async () => {
+  it('moves a whole pack in: its exact colours and rules and its logos, with the form filled from it', async () => {
     const api = await admin();
-    const res = await api.post('/api/settings/brand/import', form({ brand: PACK('brand.json'), full: PACK('logos/logo-full.png'), mark: PACK('logos/logo-mark.png'), map: PACK('map.json') }));
+    const res = await api.post('/api/settings/brand/import', form({ brand: PACK('brand.json'), full: PACK('logos/logo-full.png'), mark: PACK('logos/logo-mark.png') }));
     expect(res.status).toBe(200);
     expect(res.body).toMatchObject({ saved: true, logosMissing: false, logos: { fullSize: [1740, 338] } });
     expect(res.body.settings).toMatchObject({ name: 'Acme Savings', timezone: 'Europe/London', logo: { wordmarkFrom: 360, markGap: 39 } });
@@ -315,8 +315,8 @@ describe('importing a brand pack', () => {
     expect(written.spelling).toEqual(pack.spelling);
     expect(written).not.toHaveProperty('series');
     expect(written.logos.full).toBe(`${process.env.BRAND_DIR}/logos/logo-full.png`);
-    expect(fs.existsSync(path.join(root, process.env.BRAND_DIR!, 'map.json'))).toBe(true);
-    expect((await t.prisma.auditLog.findFirstOrThrow({ where: { action: 'brand.import' } })).detail).toMatchObject({ name: 'Acme Savings', map: true });
+    expect(fs.existsSync(path.join(root, process.env.BRAND_DIR!, 'map.json'))).toBe(false);
+    expect((await t.prisma.auditLog.findFirstOrThrow({ where: { action: 'brand.import' } })).detail).toMatchObject({ name: 'Acme Savings' });
   });
 
   it('keeps a pack\'s own font when its .woff2 comes with it, and says so plainly when it does not', async () => {

@@ -61,7 +61,7 @@ export function AdvancedSection({ ctx }: { ctx: BrandCtx }) {
   const { view, s, set, fields } = ctx;
   const oldPattern = !!s.money && parseCurrencyPattern(s.money.foreign) === null;
   return (
-    <Section id="advanced" title="Advanced" description="For people who work with Qerr's brand files: brand.json (described in docs/design.md) and the dot map. Most teams never need this section.">
+    <Section id="advanced" title="Advanced" description="For people who work with Qerr's brand files: brand.json (described in docs/design.md). Most teams never need this section.">
       <p className="text-[13px] text-muted-foreground">For people who work with Qerr's brand files. Everything here is saved straight away, not with the Save bar.</p>
       {oldPattern && s.money && (
         <div className="flex flex-col gap-2">
@@ -79,17 +79,15 @@ export function AdvancedSection({ ctx }: { ctx: BrandCtx }) {
 
 function AdvancedJson({ view, onSaved }: { view: BrandView; onSaved: (v: BrandView) => void }) {
   const [advanced, setAdvanced] = useState(() => JSON.stringify(view.advanced ?? {}, null, 2));
-  const [map, setMap] = useState(() => (view.map ? JSON.stringify(view.map) : ''));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [lines, setLines] = useState<string[]>([]);
   async function save() {
     setBusy(true); setError(''); setLines([]);
     try {
-      let a: unknown, m: unknown = null;
+      let a: unknown;
       try { a = JSON.parse(advanced || '{}'); } catch { throw new Error('The brand.json fragment is not valid JSON'); }
-      try { m = map.trim() ? JSON.parse(map) : null; } catch { throw new Error('The map is not valid JSON'); }
-      onSaved(await api.put<BrandView>('/api/settings/brand/advanced', { advanced: a, map: m }));
+      onSaved(await api.put<BrandView>('/api/settings/brand/advanced', { advanced: a }));
       toast.success('The Advanced settings are saved.');
     } catch (err) {
       setError(err instanceof ApiError ? errorMessage(err) : (err as Error).message);
@@ -100,10 +98,9 @@ function AdvancedJson({ view, onSaved }: { view: BrandView; onSaved: (v: BrandVi
   }
   return (
     <details className="border-t pt-3">
-      <summary className="cursor-pointer text-[13.5px] font-medium">Edit the brand.json fragment and the dot map</summary>
+      <summary className="cursor-pointer text-[13.5px] font-medium">Edit the brand.json fragment</summary>
       <div className="mt-3 flex flex-col gap-3">
         <TextAreaField label="brand.json fragment" hint="Merged over what the other sections make; the logos and the fonts always come from uploads." mono rows={10} value={advanced} onChange={(e) => setAdvanced(e.target.value)} />
-        <TextAreaField label="Dot map (map.json)" optional mono rows={4} value={map} onChange={(e) => setMap(e.target.value)} hint="Needed only for the map poster. Leave empty for none." />
         <FormProblem error={error} lines={lines} />
         <div><BusyButton variant="outline" loading={busy} onClick={() => void save()}>Save the Advanced settings</BusyButton></div>
       </div>
@@ -111,10 +108,10 @@ function AdvancedJson({ view, onSaved }: { view: BrandView; onSaved: (v: BrandVi
   );
 }
 
-type PackKey = 'brand' | 'full' | 'mark' | 'map' | 'font';
-const NO_FILES: Record<PackKey, File | null> = { brand: null, full: null, mark: null, map: null, font: null };
+type PackKey = 'brand' | 'full' | 'mark' | 'font';
+const NO_FILES: Record<PackKey, File | null> = { brand: null, full: null, mark: null, font: null };
 
-// A brand pack folder (brand.json, logos/logo-full.png, logos/logo-mark.png, optional map.json) moved in at once.
+// A brand pack folder (brand.json, logos/logo-full.png, logos/logo-mark.png) moved in at once.
 function ImportPack({ onSaved }: { onSaved: (v: BrandView) => void }) {
   const [files, setFiles] = useState<Record<PackKey, File | null>>(NO_FILES);
   const [busy, setBusy] = useState(false);
@@ -147,11 +144,10 @@ function ImportPack({ onSaved }: { onSaved: (v: BrandView) => void }) {
       <summary className="cursor-pointer text-[13.5px] font-medium">Import a brand pack</summary>
       <p className="mt-2 flex items-center gap-1 text-[13px] text-muted-foreground">
         Importing replaces the saved brand and logos.
-        <Hint about="Import a brand pack">Choose the files of a brand pack folder (brand.json, its logos and an optional map.json, such as brands/demo in the repository). Its exact colours and rules are kept in the brand.json fragment, and the other sections are filled from it. Nothing is changed until you import.</Hint>
+        <Hint about="Import a brand pack">Choose the files of a brand pack folder (brand.json and its logos, such as brands/demo in the repository). Its exact colours and rules are kept in the brand.json fragment, and the other sections are filled from it. Nothing is changed until you import.</Hint>
       </p>
       <div className="mt-3 grid gap-3 md:grid-cols-2">
         {row('brand', 'brand.json', 'application/json,.json')}
-        {row('map', 'map.json', 'application/json,.json', true)}
         {row('full', 'logos/logo-full.png', 'image/png')}
         {row('mark', 'logos/logo-mark.png', 'image/png')}
         {row('font', 'The headline and text font (.woff2)', '.woff2,font/woff2', true)}

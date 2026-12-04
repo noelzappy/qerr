@@ -1,12 +1,11 @@
 // node brands/pennyhive/make-assets.mjs
-// Draws the Pennyhive pack's logos and its map. Pennyhive is a fictional brand: everything here is synthetic, drawn from the
+// Draws the Pennyhive pack's logos. Pennyhive is a fictional brand: everything here is synthetic, drawn from the
 // shapes in this file with the standard library only (no Chrome, no font file, no photograph, no real person, place,
 // organisation or amount). Run it again after changing a drawing; the files it writes are committed with the pack.
 //   brands/pennyhive/logos/logo-mark.svg, logo-full.svg   the logos as drawn (the source: a hive cell with a coin, and a
 //                                                          monoline lowercase "pennyhive" built from strokes and arcs)
 //   brands/pennyhive/logos/logo-mark.png, logo-full.png   the same shapes as transparent PNGs, which is what the engine reads
 //                                                          (it embeds PNG logos only, never SVG)
-//   brands/pennyhive/map.json                             an invented coastline in three districts, for the dot map
 // The pack draws no pictures of its own: its example batch uses the engine's synthetic demo pictures
 // (packages/engine/design/assets/demo/, drawn by brands/demo/make-assets.mjs).
 import fs from 'node:fs';
@@ -121,24 +120,6 @@ function wordmark(word, left) {
   return { list, right: x - T - GAP + C };
 }
 
-// An invented coastline on a 32 x 40 grid, cut into three districts from west to east: not a real place.
-function coastMap() {
-  const cols = 32, rows = 40, names = ['Westmere', 'Hollow Bay', 'Eastfold'];
-  const regions = names.map((name) => ({ name, cells: [], sum: [0, 0] }));
-  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
-    const a = Math.atan2(r - 20, c - 16), wobble = 1 + 0.1 * Math.sin(a * 4 + 0.6) + 0.06 * Math.cos(a * 7);
-    if (((c - 16) / 14.5) ** 2 + ((r - 20) / 17) ** 2 > wobble ** 2) continue;
-    if (((c - 22) / 4) ** 2 + ((r - 9) / 5) ** 2 < 1) continue; // the bay
-    const reg = regions[c < 11 ? 0 : c < 21 ? 1 : 2];
-    reg.cells.push(c, r); reg.sum[0] += c; reg.sum[1] += r;
-  }
-  return {
-    _source: 'Invented for the Pennyhive pack by brands/pennyhive/make-assets.mjs; not a real place.',
-    grid: { cols, rows }, lit: ['Hollow Bay', 'Eastfold'],
-    regions: regions.map(({ name, cells, sum }) => ({ name, capital: sum.map((v) => Math.round((v / (cells.length / 2)) * 10) / 10), cells })),
-  };
-}
-
 const WORD_LEFT = 377, WORDMARK_FROM = 360;
 
 function main() {
@@ -149,8 +130,6 @@ function main() {
   const W = Math.ceil(word.right) + 6, full = [...mark(0, H), ...word.list];
   fs.writeFileSync(out('brands/pennyhive/logos/logo-full.svg'), svgOf(W, H, full, 'Pennyhive'));
   fs.writeFileSync(out('brands/pennyhive/logos/logo-full.png'), rasterise(W, H, full));
-  const map = coastMap();
-  fs.writeFileSync(out('brands/pennyhive/map.json'), `{\n  "_source": ${JSON.stringify(map._source)},\n  "grid": ${JSON.stringify(map.grid)},\n  "lit": ${JSON.stringify(map.lit)},\n  "regions": [\n${map.regions.map((r) => `    ${JSON.stringify(r)}`).join(',\n')}\n  ]\n}\n`);
   console.log(`logo-full.png is ${W} x ${H}: logos.fullSize [${W}, ${H}], wordmarkFrom ${WORDMARK_FROM}, markGap ${WORDMARK_FROM - H} in brand.json`);
 }
 

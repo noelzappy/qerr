@@ -21,8 +21,8 @@ export function repoPath(rel, root = ROOT) {
   return inside.startsWith('..') || path.isAbsolute(inside) ? abs : own;
 }
 
-// The brand pack: one folder with brand.json, the logos, and optionally map.json (the dot map), vault.json (the web app's
-// first vault) and prompts/ (the AI's prompts). BRAND_DIR names it, relative to the repository root, in the environment; it
+// The brand pack: one folder with brand.json, the logos, and optionally vault.json (the web app's first vault) and prompts/
+// (the AI's prompts). BRAND_DIR names it, relative to the repository root, in the environment; it
 // must stay inside the repository.
 export const DEFAULT_BRAND_DIR = 'brands/demo';
 

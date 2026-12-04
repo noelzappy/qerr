@@ -1,9 +1,10 @@
 // node --test   (the brand file's website tokens of 2026-11-20 (gradient, glow, dots, fade, type and poster), which validateBrand still
-// checks, and the pack's dot map (map.json), checked field by field; no Chrome needed)
+// checks; and the dot map (map.json), which no design draws, is no longer read; no Chrome needed)
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { loadBrand, mapProblems, validateBrand } from './lib/design/brand.mjs';
+import * as brandModule from './lib/design/brand.mjs';
+import { loadBrand, validateBrand } from './lib/design/brand.mjs';
 import { brandFile } from './lib/core.mjs';
 
 const has = (errs, frag) => errs.some((e) => e.includes(frag));
@@ -25,15 +26,7 @@ test('brand file: the gradient, glow, dots, fade, type and poster tokens are che
   assert.deepEqual(Object.values(good.gradient), ['#4A6FA5', '#2F8FBF', '#9CC3EE', '#F0805F', '#E8603C']); // the website's --g-1 ... --g-5
 });
 
-test('a bad map.json is refused field by field (the pack\'s map is still read and checked; no look draws it)', () => {
-  assert.ok(loadBrand().map, 'the demo pack has a map.json');
-  const good = { grid: { cols: 4, rows: 3 }, lit: ['A'], regions: [{ name: 'A', capital: [1.5, 1], cells: [0, 0, 1, 1, 3, 2] }] };
-  assert.deepEqual(mapProblems(good), []);
-  const bad = (f) => { const m = structuredClone(good); f(m); return mapProblems(m).join('\n'); };
-  assert.match(bad((m) => { m.grid.cols = 'x'; }), /grid.cols/);
-  assert.match(bad((m) => { m.regions[0].cells.push(4, 0); }), /inside the grid/);
-  assert.match(bad((m) => { m.regions[0].cells.push(1); }), /pairs/);
-  assert.match(bad((m) => { m.regions[0].capital = ['1', 1]; }), /capital/);
-  assert.match(bad((m) => { m.lit = ['Nowhere']; }), /lit must list/);
-  assert.match(bad((m) => { m.regions = []; }), /1 to 100 regions/);
+test('a pack\'s map.json is no longer read: the loaded brand carries no map, and the engine has no map check', () => {
+  assert.equal('map' in loadBrand(), false);
+  assert.equal('mapProblems' in brandModule, false);
 });

@@ -3,7 +3,7 @@
 //   GET    /                      the settings in force, whether they are saved, the logos, the font and the contrast checks
 //   PUT    /                      save the settings (checked by the engine's own brand validator before they are stored)
 //   POST   /preview               what unsaved settings would give: the page colours, the contrast checks, the adjusted colours
-//   PUT    /advanced              a brand.json fragment and the optional dot map, for people who know the engine's brand file
+//   PUT    /advanced              a brand.json fragment, for people who know the engine's brand file
 //   POST   /logo/:which           the full logo or the mark (PNG); :which is full | mark
 //   GET    /logo/:which           the uploaded file
 //   POST   /font?role=            a woff2 font with its family name: body (default: text, and headlines unless they have their
@@ -14,7 +14,7 @@
 //   POST   /google-font           { role, family }: download that family from Google Fonts once, in every weight the role is drawn
 //                                 at (or the nearest it has), and store it as the role's font, like an upload
 //                                 (services/google-fonts.ts)
-//   POST   /import                a brand pack's brand.json, its two logos, its optional map.json and font, all at once
+//   POST   /import                a brand pack's brand.json, its two logos and its optional font, all at once
 //   GET    /references            the design references, each with a short-lived picture address
 //   POST   /references            upload a picture (and a note); the AI describes it in the background
 //   PATCH  /references/:id        the note, the brief and whether drafts use it
@@ -31,7 +31,7 @@ import { badRequest, HttpError, notFound, readJson } from '../http.js';
 import { requireRole, requireUser } from '../middleware.js';
 import { enqueueTracked } from '../services/activity.js';
 import {
-  advancedSchema, applyProposal, assetsOf, baseBrand, bodyFont, brandFromProfile, fontFileKeys, proposalOf, brandProblems, brandSettingsSchema, contrastChecks, explicitRoles, paletteChanges, currentSettings, mapProblems, splitPackBrand, syncBrand,
+  advancedSchema, applyProposal, assetsOf, baseBrand, bodyFont, brandFromProfile, fontFileKeys, proposalOf, brandProblems, brandSettingsSchema, contrastChecks, explicitRoles, paletteChanges, currentSettings, splitPackBrand, syncBrand,
   familyWeightsOf, nearestWeights, storedWeights, type AssetFont, type BrandAssets,
 } from '../services/brand-settings.js';
 import { fetchGoogleFont, findGoogleFont, GOOGLE_FONT_CATEGORIES, GOOGLE_FONTS, GoogleFontError } from '../services/google-fonts.js';
@@ -156,7 +156,6 @@ export function brandRoutes(deps: Deps): Hono<AppEnv> {
       // Where each role's font came from, and the address of its file for the page's preview.
       fontSources: Object.fromEntries(FONT_ROLES.map((r) => [r, fontSource(r, r === 'body' ? (p ? bodyFont(p) : null) : assets[r], brand)])),
       advanced: p?.advanced ?? {},
-      map: p?.map ?? null,
       ...look(settings, brand, p?.advanced),
       // Images cannot be made until the logo and the mark are uploaded.
       logosMissing: p ? state.logosMissing || !p.logoFullKey || !p.logoMarkKey : false,
@@ -191,19 +190,15 @@ export function brandRoutes(deps: Deps): Hono<AppEnv> {
   app.put('/advanced', async (c) => {
     const actor = c.get('user');
     const body = await readJson(c, advancedSchema);
-    if (body.map !== null && body.map !== undefined) {
-      const bad = mapProblems(body.map);
-      if (bad.length) throw badRequest('The map is not valid', bad);
-    }
     const p = await ensureProfile(actor.id);
     const candidate = brandFromProfile({ ...p, advanced: body.advanced as Prisma.JsonValue });
     const problems = brandProblems(candidate);
     if (problems.length) throw badRequest('The brand is not valid with these Advanced settings', problems);
     await deps.prisma.brandProfile.update({
       where: { id: 'brand' },
-      data: { advanced: body.advanced as Prisma.InputJsonValue, map: body.map === null || body.map === undefined ? (null as unknown as Prisma.InputJsonValue) : (body.map as Prisma.InputJsonValue), updatedById: actor.id },
+      data: { advanced: body.advanced as Prisma.InputJsonValue, updatedById: actor.id },
     });
-    await audit(deps, actor, 'brand.advanced.update', 'brand', 'brand', { keys: Object.keys(body.advanced).slice(0, 30), map: body.map != null });
+    await audit(deps, actor, 'brand.advanced.update', 'brand', 'brand', { keys: Object.keys(body.advanced).slice(0, 30) });
     return c.json(await view());
   });
 
@@ -379,26 +374,24 @@ export function brandRoutes(deps: Deps): Hono<AppEnv> {
     return c.json(await view());
   });
 
-  // A brand pack moved in one step: brand.json (checked by the engine), the full logo and the mark (PNG), and map.json if the
-  // pack has one. The pack's own values become the settings and the Advanced fragment; nothing in the pack is run.
+  // A brand pack moved in one step: brand.json (checked by the engine), the full logo and the mark (PNG).
+  // The pack's own values become the settings and the Advanced fragment; nothing in the pack is run.
   app.post('/import', async (c) => {
     const actor = c.get('user');
     let form: Record<string, unknown>;
     try { form = await c.req.parseBody(); } catch { throw new HttpError(400, 'Send the files as multipart form data'); }
     const file = (k: string) => (form[k] instanceof File ? form[k] as File : null);
-    const brandFile = file('brand'), full = file('full'), mark = file('mark'), mapFile = file('map'), fontUpload = file('font');
+    const brandFile = file('brand'), full = file('full'), mark = file('mark'), fontUpload = file('font');
     if (!brandFile || !full || !mark) throw badRequest('Send brand.json, the full logo and the mark');
-    if (brandFile.size > 512 * 1024 || (mapFile && mapFile.size > 512 * 1024)) throw new HttpError(413, 'brand.json and map.json must be under 512 KB');
+    if (brandFile.size > 512 * 1024) throw new HttpError(413, 'brand.json must be under 512 KB');
     if (full.size > MAX_LOGO_BYTES || mark.size > MAX_LOGO_BYTES) throw new HttpError(413, 'Each logo must be under 2 MB');
-    let brand: unknown, map: unknown = null;
+    let brand: unknown;
     try { brand = JSON.parse(await brandFile.text()); } catch { throw badRequest('brand.json is not valid JSON'); }
-    try { if (mapFile) map = JSON.parse(await mapFile.text()); } catch { throw badRequest('map.json is not valid JSON'); }
     const fullBytes = Buffer.from(await full.arrayBuffer()), markBytes = Buffer.from(await mark.arrayBuffer());
     const fullSize = pngSize(fullBytes);
     if (!fullSize || !pngSize(markBytes)) throw new HttpError(415, 'Both logos must be PNG files');
     const problems = brandProblems(brand as Record<string, unknown>);
     if (problems.length) throw badRequest('The brand.json is not valid', problems);
-    if (map !== null) { const bad = mapProblems(map); if (bad.length) throw badRequest('The map is not valid', bad); }
     let split: ReturnType<typeof splitPackBrand>;
     try { split = splitPackBrand(brand as Record<string, unknown>); } catch { throw badRequest('The brand.json could not be read into the settings'); }
     // The pack's font files are paths inside its folder, which the upload does not carry. Its headline and text font comes
@@ -439,7 +432,7 @@ export function brandRoutes(deps: Deps): Hono<AppEnv> {
     const fontKey = fontBytes ? privateKey('brand', 'brand.woff2') : null;
     if (fontKey && fontBytes) await deps.storage.putObject(fontKey, fontBytes, 'font/woff2');
     const data = {
-      settings: settings as unknown as Prisma.InputJsonValue, advanced: split.advanced as Prisma.InputJsonValue, map: (map ?? null) as unknown as Prisma.InputJsonValue,
+      settings: settings as unknown as Prisma.InputJsonValue, advanced: split.advanced as Prisma.InputJsonValue,
       logoFullKey: fullKey, logoFullWidth: fullSize.width, logoFullHeight: fullSize.height, logoMarkKey: markKey, updatedById: actor.id,
       fontKey, fontFamily: fontKey ? family : null,
       // A Google body font's files and source go with the font they described.
@@ -447,7 +440,7 @@ export function brandRoutes(deps: Deps): Hono<AppEnv> {
     };
     await deps.prisma.brandProfile.upsert({ where: { id: 'brand' }, create: data, update: data });
     for (const old of [before?.logoFullKey, before?.logoMarkKey, ...fontFileKeys(before ? bodyFont(before) : null)]) if (old) await deps.storage.deleteObject(old).catch(() => undefined);
-    await audit(deps, actor, 'brand.import', 'brand', 'brand', { name: settings.name, map: map !== null, font: !!fontKey, advancedKeys: Object.keys(split.advanced).length });
+    await audit(deps, actor, 'brand.import', 'brand', 'brand', { name: settings.name, font: !!fontKey, advancedKeys: Object.keys(split.advanced).length });
     return c.json({ ...(await view()), notes });
   });
 

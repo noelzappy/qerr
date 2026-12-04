@@ -1,13 +1,13 @@
 # packages/engine/design/
 
 What the design engine draws from (see [docs/design.md](../../../docs/design.md)), apart from the brand itself. The brand
-(`brand.json`, the logos, the optional dot map) is the one saved in the web app's Settings, written out as a pack under
+(`brand.json` and the logos) is the one saved in the web app's Settings, written out as a pack under
 `state/brand/`, or until then a **brand pack** under `brands/` chosen with `BRAND_DIR` (default `brands/demo`); see "The
 brand and the design references" in the [README](../../../README.md).
 
 | Path | What it is | In git? |
 | --- | --- | --- |
-| `brand.css` | The brand stylesheet every page carries. It uses the variables made from the pack's `brand.json` and the size variables from `packages/engine/lib/design/sizes.mjs`; it holds no literal colours or file names. | yes |
+| `brand.css` | The stylesheet every page carries before the look's own: the page box, the picture window and its photo treatment, the logo's wordmark and the measuring switch. It uses the variables made from the pack's `brand.json` and the size variables from `packages/engine/lib/design/sizes.mjs`; it holds no literal colours or file names. | yes |
 | `directions/kit.css` | The stylesheet of the look interpreter's kit (`lib/design/directions/kit.mjs`): the classes a look's page is drawn with. | yes |
 | `fonts/` | Inter and IBM Plex Mono (woff2 files) and `OFL.txt` (SIL Open Font License 1.1). A pack's `brand.json` names the files it uses. | yes |
 | `assets/demo/` | The demo brand's pictures: `object-jar.jpg` (an object on a plain ground), `scene-market.jpg` (a busy scene) and `screen-desk.png` (a desktop screen). Synthetic drawings made by `brands/demo/make-assets.mjs`: no photograph, no real person, place or amount. Committed so a fresh install can render the example batches (the Pennyhive pack's example batch, `brands/pennyhive/batches/`, uses them too). | yes |

@@ -98,7 +98,7 @@ test('a post design: kinds, required fields, limits, unknown keys, variant, feed
   assert.ok(has(ok({ kind: 'photo', headline: 'x', image: 'a.jpg', focal: '50%;x' }), 'focal must look like') && has(ok({ kind: 'photo', headline: 'x', image: 'a.jpg', zoom: 4 }), 'zoom must be a number from 1 to 3'));
   assert.deepEqual(ok({ kind: 'photo', headline: 'x', image: 'a.jpg', focal: { x: 0.2, y: 0.8 }, zoom: 1.5, name: 'a-b', sizes: ['feed'] }), []);
   // feed only
-  assert.ok(has(ok({ kind: 'statement', headline: 'x', sizes: ['square'] }), 'post is made for the feed format (1080x1350) only'));
+  assert.ok(has(ok({ kind: 'statement', headline: 'x', sizes: ['square'] }), 'sizes must be from feed (got "square")'));
   // a style.direction that names none of the brand's looks: refused, with the way out
   const none = validateDesign({ template: 'post', kind: 'statement', headline: 'x' }, 'p', { direction: 'swiss' });
   assert.ok(has(none, 'names none of its looks'), none.join('|'));

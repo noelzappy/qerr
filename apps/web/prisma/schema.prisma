@@ -419,12 +419,10 @@ model ActivityRun {
 // AI library (see services/brand-settings.ts).
 model BrandProfile {
   id             String   @id @default("brand")
-  // The form's fields: name, website, colours, type, series, voice, visual direction... (brandSettingsSchema)
+  // The form's fields: name, website, colours, type, voice, visual direction... (brandSettingsSchema)
   settings       Json
   // A brand.json fragment merged over what the settings make (Advanced); logos and font files are always the uploaded ones.
   advanced       Json     @default("{}")
-  // The optional dot map (map.json), checked by the engine's mapProblems
-  map            Json?
   // Uploaded files in storage (brand/...): the full logo and the mark are PNGs, the font a woff2
   logoFullKey    String?
   logoFullWidth  Int?

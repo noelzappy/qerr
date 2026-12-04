@@ -222,16 +222,10 @@
   ],
   "lint": {
     "headlineMaxChars": {
-      "feed": 70,
-      "wide": 48,
-      "story": 70,
-      "square": 50
+      "feed": 70
     },
     "subMaxChars": {
-      "feed": 120,
-      "wide": 90,
-      "story": 120,
-      "square": 90
+      "feed": 120
     }
   },
   "contrast": {

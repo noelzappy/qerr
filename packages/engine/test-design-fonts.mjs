@@ -23,7 +23,7 @@ test('the stylesheets set no weight that roleWeights does not know about', () =>
   // fixed weights; a new literal weight must be added to FIXED_ROLE_WEIGHTS (so that Google fonts bring it too)
   const sources = [
     path.join(ENGINE_DIR, 'design', 'brand.css'),
-    ...fs.readdirSync(path.join(ENGINE_DIR, 'lib', 'design')).filter((f) => f.endsWith('.mjs')).map((f) => path.join(ENGINE_DIR, 'lib', 'design', f)),
+    ...fs.readdirSync(path.join(ENGINE_DIR, 'lib', 'design'), { recursive: true }).filter((f) => f.endsWith('.mjs')).map((f) => path.join(ENGINE_DIR, 'lib', 'design', f)),
   ];
   const fixed = new Set(Object.values(FIXED_ROLE_WEIGHTS).flat());
   let seen = 0;
@@ -37,7 +37,10 @@ test('the stylesheets set no weight that roleWeights does not know about', () =>
       else if (v !== 'inherit') assert.ok(fixed.has(Number(v)), `${path.basename(file)}: font-weight ${v} is not in FIXED_ROLE_WEIGHTS`);
     }
   }
-  assert.ok(seen > 10, `only ${seen} font-weight declarations found`);
+  // the classic stylesheet held most literal weights; a look's weights are its own values (\${...}), so few literal ones remain. The scan
+  // must still find them: the matcher reads a declaration, and the sources hold at least one.
+  assert.deepEqual([...'a{font-weight:600}'.matchAll(/font-weight:([^;}"'`\s]+)/g)].map((m) => m[1]), ['600']);
+  assert.ok(seen >= 1, `only ${seen} font-weight declarations found`);
 });
 
 test('the weights of each role follow the brand: headline, accent, poster, body and label weights', () => {

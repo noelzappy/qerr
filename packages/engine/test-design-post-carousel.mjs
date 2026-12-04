@@ -45,7 +45,7 @@ test('a post carousel takes 2 to 10 pages, feed only', () => {
   const many = validateDesign(carousel(Array.from({ length: MAX_PAGES + 1 }, () => closing)), 'd', { look: look() });
   assert.ok(many.some((e) => /pages needs 2 to 10 pages/.test(e)));
   const wide = validateDesign(carousel([cover, closing], { sizes: ['wide'] }), 'd', { look: look() });
-  assert.ok(wide.some((e) => /feed format/.test(e)));
+  assert.ok(wide.some((e) => /sizes must be from feed/.test(e)));
 });
 
 test('hostile words in a page are refused or kept as plain data (never markup): limits and one-line rules apply per page', () => {
