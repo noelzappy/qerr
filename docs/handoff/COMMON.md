@@ -61,22 +61,20 @@ brand.json fragments) move behind an "Advanced" disclosure, they are never delet
 | ledger | ledger table |
 | passbook | passbook page |
 | register card | member card |
-| slab | colour panel |
 | bleed | run to the page edge |
 | scrim | dark fade behind the text |
 | running head | top label |
 | eyebrow | small label above the headline |
 | ground | page colour |
-| series | post type |
-| template (of a post) | layout |
+| template (of a post), look's composition | look |
 | spec / design block | design |
-| the engine accepts / would not accept this layout | This layout is ready to use / This layout needs fixing: |
+| the engine accepts / would not accept this look | This look is ready to use / `N values need fixing` |
 | the engine / the design engine | Qerr |
 | vault (nav label, page title) | Facts |
 | library (nav label, page title) | Pictures |
 | render / re-render (buttons) | Make the image / Make the image again |
 | render failed | The image could not be made |
-| raw design JSON, layout JSON, brand.json fragment | keep the name, but only inside an "Advanced" disclosure |
+| raw design JSON, look JSON, brand.json fragment | keep the name, but only inside an "Advanced" disclosure |
 
 "Batch" stays "batch". "Buffer" stays "Buffer". Network names stay.
 

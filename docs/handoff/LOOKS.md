@@ -2,20 +2,19 @@
 
 Product: Qerr (formerly Vesk; the code, packages and UI now use Qerr).
 Owner's decisions: (1) panel users with no code access must build their own look entirely from the web panel;
-(2) shipped looks (retail, swiss, later more) are authored in the SAME data format so they can be duplicated and
+(2) shipped looks (retail, swiss, and the looks since) are authored in the SAME data format so they can be duplicated and
 edited; (3) the product will be hosted as a multi-customer SaaS, so looks must be tenancy-ready; (4) security model
 unchanged (AGENTS.md rule 11): nothing from data reaches the page except through escaping, checked images,
 validated numbers and fixed lists; no raw HTML/CSS/URLs from data; CSP unchanged.
 
 Decision: a NEW declarative look + composition schema interpreted onto `packages/engine/lib/design/directions/kit.ts`.
-The existing layout system (`layout.mjs`, the `layout` template, built-ins, a brand's own layouts and their Settings page)
-stays as "Classic layouts", untouched and frozen. A brand with a look ignores classic layouts. (Later, on 4 Dec 2026, a
-brand's own layouts, their Settings page and the `layout` template were removed; the built-in layouts remain.)
+The earlier layout system (the `layout` template, built-ins, a brand's own layouts and their Settings page) was kept
+frozen next to looks while this was built, and has since been removed entirely: every post is drawn by a look.
 
 Reused ideas from the layout system: catalogue-driven editor (`layoutCatalogue()` → `lookCatalogue()`), the `when`
 grammar (`present`/`absent`), validate/preview/save/duplicate route shapes (`apps/web/src/server/routes/layouts.ts`),
 validation three times (on save, in `validateBrand`, before drawing), the markup-fixture harness
-(`packages/engine/testlib/markup-fixture.mjs`, `CONVERTING.md`).
+(removed with the code compositions it compared against).
 
 ## 1. Schema
 
@@ -133,7 +132,7 @@ New engine files (under `packages/engine/lib/design/`):
 - `directions/interpret.ts` — `renderComposition(look, comp, c)`: resolves each `place` to pixel numbers with the
   grid helpers and tokens, then calls kit builders.
 - `directions/primitives/*.ts` — one module per primitive.
-- `looks/retail.mjs`, `looks/swiss.mjs` — frozen shipped data.
+- `looks/retail.look.json`, `looks/swiss.look.json` — shipped data (JSON, one file per look).
 `directions/index.ts`: the registry holds SHIPPED looks only (frozen at load); a brand's looks are resolved per call
 from the `brand` object (`brand.looks`) — no module-level mutable per-brand state; any memo is keyed by content hash.
 
@@ -168,7 +167,7 @@ hostile field text through every binding/transform; a brand look containing a `r
 ## 3. Migration
 1. Retail code: remove estimate arithmetic and raw `extra`/`cls` (flow + measured fit); re-approve its sheet once.
 2. Record fixtures from that code: seven kinds × sample/stress/minimal copy × three colour sets × hostile text.
-3. Write `looks/retail.mjs`. Equivalence: markup hash equal after stripping `data-el` (npm test); geometry within 1 px
+3. Write `looks/retail.look.json`. Equivalence: markup hash equal after stripping `data-el` (npm test); geometry within 1 px
    via `postMetrics()` (Chrome suite); pixels against the prototype sheets (owner sign-off, not CI).
 Swiss has no code oracle: geometry + pixel levels against the prototype
 (`(the swiss prototype, not in the repo)`).
@@ -227,7 +226,7 @@ body, photo, filled device, empty) from `postMetrics()`;
 weight bucket, width, case) + 0.15·ground and colour-logic distance`, min over variant pairs; look score = mean over
 kinds; a shipped look needs ≥ 0.35 against every existing look and no kind below 0.2 (calibrate on the real looks).
 Factory: brief → static prototype on fixed content sets + stress copy → owner approval → gap list (new primitives)
-→ author `looks/<id>.mjs` → gate → sample sheets + docs row.
+→ author `looks/<id>.look.json` → gate → sample sheets + docs row.
 
 ## 8. Order of work
 1 retail code tidy (S) · 2 `look.ts` schema/validator/catalogue + hostile tests (M) · 3 `interpret.ts` + base

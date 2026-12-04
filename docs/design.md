@@ -196,9 +196,9 @@ The brand file is `brand.json` in the brand pack that `BRAND_DIR` names (default
 packs" in the README). It holds the name, website, tagline, descriptor, grounds, text colours, accents, surfaces, scale,
 radii, shadows, fonts, logo paths, spelling rules, length guidance, the contrast targets
 and the photo thresholds, the brand's `style` and its `looks`. A look takes its colours from these (`directions/colour.ts`
-works its palette roles out of the grounds, text colours and accents), its logos and the brand's own fonts; a few older values the
-classic templates drew with (`shadows`, the photo thresholds) are still required and checked but drawn by nothing. The keys only
-the classic templates read (`poster`, `dots`, `glow`, `phone`, `window`, `gradient`, `figure`) are refused, as are a `layouts` list and a
+works its palette roles out of the grounds, text colours and accents), its logos and the brand's own fonts; a few values
+no look draws with (`shadows`, the photo thresholds) are still required and checked but drawn by nothing. The keys no look reads
+(`poster`, `dots`, `glow`, `phone`, `window`, `gradient`, `figure`) are refused, as are a `layouts` list and a
 `series` block (the named recurring series of the web
 app are another thing; see [apps/web/README.md](../apps/web/README.md)). Every value is checked when the file is loaded (`validateBrand` in `packages/engine/lib/design/brand.ts`), and a
 wrong one is refused with a list of every problem. A brand saved in Settings, Brand and look is written out as this file
@@ -252,7 +252,7 @@ wrong one is refused with a list of every problem. A brand saved in Settings, Br
   - `direction`: the `id` of the entry of `looks` that draws the brand's posts. Left out, the brand draws with the shipped Clean
     look. Anything else is refused: "style.direction must name one of the brand's own looks". See "The post template".
 
-  The keys the classic templates read (`type.*.case`, `type.*.tracking`, `type.scale`, `type.accent`, `surface`, `decoration`,
+  The keys no look reads (`type.*.case`, `type.*.tracking`, `type.scale`, `type.accent`, `surface`, `decoration`,
   `footer`) are refused with the key named.
 - **`looks`** (optional): the brand's looks written as data, at most 20, each checked in full by `validateLook` (problems start
   `brand.json: looks[i]`), ids unique, origin `copy:...`. The web app writes the active look here (a shipped look as a copy of
@@ -771,7 +771,7 @@ lines (the frame inset, `extraLines`) are what the grid check holds text to. `da
 canvas, fonts (library families with their fallback stacks and metrics from `design/fonts/library.json`, or the brand's own roles), type
 scale, devices and angles. Font files embedded are the union of the weights the composition's elements use (`fontUsage`), at most the
 files the manifest has. Colours are palette roles (`palette()` with the brand's display contrast target); `colour.logic: one-accent`
-sets the accent as type only where the brand's contrast targets allow (`accentPlan`, as the swiss direction did).
+sets the accent as type only where the brand's contrast targets allow (`accentPlan`, as the swiss look does).
 
 **One stylesheet**: a look's page loads the `kit` sheet only. Its look-wide values reach the page as numeric custom properties on the root
 (`--k-dstretch`, `--k-dcase`, `--k-dword`, `--k-hl-top`, `--k-hl-h`, `--k-hl-pr`, `--k-hl-pl`, `--k-hl-tilt`) and as enum classes
@@ -857,8 +857,7 @@ paper, `on-field` to the ink, `body-dark` and `muted-dark` to the light greys), 
 
 `shippedLooks()` (`directions/index.ts`) returns `{ retail, swiss, soft, bloom, clean, loud, ledger, studio, roast, plate, guide }`: the full looks of `lib/design/looks/*.look.json` (nine compositions each: two
 statements, a figure, a list, a quote, two photos, an event and an offer; clean has ten (a second figure, over a photo), soft eleven (a third statement and a second figure over a photo), loud thirteen, ledger twelve, see below, studio seventeen, roast twelve, plate ten and guide ten), read once, validated with `{ shipped: true }`, deep frozen. Retail and swiss
-were written from the engine's earlier code directions of the same name (retail was held within 3 px of the code until the code was removed); swiss is
-held to the approved prototype by eye. Soft (one sans in medium weights on pale tints of the brand colour, the logo top
+are data like the others; swiss is held to its approved prototype by eye. Soft (one sans in medium weights on pale tints of the brand colour, the logo top
 left and the web address top right, rounded panels and pills, pictures shown whole on a page that takes their background colour (`colour.fromPicture: "picture"`), a myth and fact page and a big
 figure over a rounded panel, and a statement whose headline breaks out of a large white disc: `statement/2` Breakout, the shipped example of `overlap`) bloom (a serif with italics, arch, oval and circle windows, keylines and dotted rules) and clean (the classic poster pages as a look: the brand's own
 fonts, two-tone headlines, a picture shown whole on a page that takes its background colour, myth and fact on rounded cards on the dark page, fine rings of the brand colour spreading from a corner of the dark quote page: a `backdrop`) and studio (an editorial product-studio feed in Inter: a tight bold grotesk in cream or near-black on a red,

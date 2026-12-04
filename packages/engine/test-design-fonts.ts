@@ -40,8 +40,9 @@ test('the stylesheets set no weight that roleWeights does not know about', () =>
       else if (v !== 'inherit') assert.ok(fixed.has(Number(v)), `${path.basename(file)}: font-weight ${v} is not in FIXED_ROLE_WEIGHTS`);
     }
   }
-  // a look's weights are its own values (\${...}), so few literal ones remain: exactly these. A new one fails here until it is listed (and, when
-  // it is a weight, added to FIXED_ROLE_WEIGHTS above); one that goes away fails here too, so the scan can never silently find nothing.
+  // a look's weights are its own values (\${...}), so few literal ones remain; the scan pins exactly these. A new literal fails here until it is
+  // listed (and, when it is a weight, added to FIXED_ROLE_WEIGHTS above), and one that goes away fails here too. The first line checks that the
+  // pattern itself still matches a plain declaration; the file count above checks that the sources are found.
   assert.deepEqual([...'a{font-weight:600}'.matchAll(/font-weight:([^;}"'`\s]+)/g)].map((m) => m[1]), ['600']);
   assert.deepEqual(seen.sort(), ['kit.css 800', 'kit.ts 500']);
   // kit.css sets the emphasised phrase of a bold emphasis (.k-em-b em) at 800, in the family of the text it sits in: a headline (display) or
