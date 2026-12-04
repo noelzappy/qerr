@@ -28,6 +28,7 @@ import {
   WORDS, BLENDS,
   angle, bool, d, en, field, int, length, list, num, obj, oneOf, role, text, tuple,
 } from './look-desc.ts';
+import type { Descriptor } from './look-desc.ts';
 import { GRADIENT_AT, GRADIENT_KINDS, GRADIENT_SHAPES, GRADIENT_STOPS, GRAPHIC_SIZES, GRAPHIC_SLOTS, OVERLAY_FROM, VAULT_REF, gradientDesc, swashDesc, SWASH_SHAPES, SWASH_WORDS, SWASH_WEIGHTS } from './look-desc.ts';
 import { BACKDROP_MASKS, BACKDROP_PATTERNS, FROM_PICTURE, OVERLAP_MAX, OVERLAP_WITH, SHAPE_KEYS } from './look-desc.ts';
 import * as fittedStack from './directions/primitives/fitted-stack.ts';
@@ -56,11 +57,34 @@ import * as chart from './directions/primitives/chart.ts';
 import * as backdrop from './directions/primitives/backdrop.ts';
 import * as art from './directions/primitives/art.ts';
 // the shapes of a headline's pills (kit.ts PILL_SHAPES)
+// What an element type is: its label, group and help for the editor, how it is placed, whether it flows in a box and what it may hold,
+// its own properties and the common ones it takes.
+export interface ElementSpec {
+  label: string;
+  group: string;
+  help: string;
+  placement: string;
+  flow: boolean;
+  container?: string | null;
+  text: boolean;
+  fitted?: boolean;
+  sticker?: boolean;
+  required?: string[];
+  own: Record<string, Descriptor>;
+  common: string[];
+  [key: string]: any;
+}
+// A primitive's module (directions/primitives/*.ts): its element spec, and the functions the static checks and the kit call.
+export interface PrimitiveModule {
+  SPEC: ElementSpec & { required: string[] };
+  [key: string]: any;
+}
 export const PILL_SHAPES = ['pill', 'soft', 'outline'];
 export { ALIGNS, ANGLE_NAMES, BASELINES, BODY_SIZES, BORDER_STYLES, COLOUR_LOGICS, EDGES, EMPHASES, FIT_MODES, FLOW_ALIGNS, FOLIOS, FORMATS, GLYPHS, GROUNDS, ITEM_SIZES, JUSTIFIES, LABEL_SIZES, LENGTH_TOKENS, LIMITS, METAROW_SOURCES, ORIGINS, PARTS, PHOTO_SHAPES, PHOTO_TREATS, ROW_EACH, ROW_KEYS, ROW_NUMBERS, RULE_WEIGHTS, SHADOWS, SOFT_SHADOWS, CORNERS, ROUND_SHAPES, RULE_STYLES, SHORT_FIELDS, SIZE_RANGE, SOURCES, SPLIT_SEPARATORS, STICKER_SHAPES, STYLES, TEXT_FIELDS, UNIT_AT, VALIGNS, WORDMARK_SEPS, WORDS, BLENDS };
 export { GRADIENT_AT, GRADIENT_KINDS, GRADIENT_SHAPES, GRADIENT_STOPS, GRAPHIC_SIZES, GRAPHIC_SLOTS, OVERLAY_FROM, VAULT_REF, SWASH_SHAPES, SWASH_WORDS, SWASH_WEIGHTS };
 export { BACKDROP_MASKS, BACKDROP_PATTERNS, OVERLAP_MAX, OVERLAP_WITH, SHAPE_KEYS };
-export const PRIMITIVES = Object.freeze({ 'fitted-stack': fittedStack, numeral, 'mantra-rows': mantraRows, rows, seam, band, 'meta-row': metaRow, 'wordmark-pattern': wordmarkPattern, scrim, 'punch-hole': punchHole,
+export type { Descriptor };
+export const PRIMITIVES: Readonly<Record<string, PrimitiveModule>> = Object.freeze({ 'fitted-stack': fittedStack, numeral, 'mantra-rows': mantraRows, rows, seam, band, 'meta-row': metaRow, 'wordmark-pattern': wordmarkPattern, scrim, 'punch-hole': punchHole,
   // gradients, colour over a picture, brand graphics and cut-outs
   gradient, overlay, graphic,
   // info rows, a button and a row of round pictures
@@ -97,7 +121,7 @@ export const FORBIDDEN_KEYS = Object.freeze(['render', '__proto__', 'constructor
 // A figure may carry a tag (a small change pill such as "+12%"), a quote a gallery (round pictures of the people quoted) or an avatar (one portrait
 // picture of the person quoted); an event may carry an avatar too (the speaker).
 // Any kind but a quote may carry a chart (chart.ts: a bar or line chart, a sparkline, a donut or a progress bar drawn from its numbers).
-export const KIND_FIELDS = Object.freeze({
+export const KIND_FIELDS: Readonly<Record<string, string[]>> = Object.freeze({
   statement: ['label', 'headline', 'sub', 'cta', 'info', 'gallery', 'chart'],
   figure: ['label', 'headline', 'big', 'unit', 'sub', 'image', 'tag', 'chart'],
   list: ['label', 'headline', 'sub', 'items', 'cta', 'chart'],
@@ -113,7 +137,7 @@ export const PICTURE_FIELDS = ['image', 'avatar'];
 export const FIELD_NAMES = [...TEXT_FIELDS, ...LIST_FIELDS, ...PICTURE_FIELDS, 'chart'];
 
 // ---- the common properties of elements ----
-export const COMMON = Object.freeze({
+export const COMMON: Readonly<Record<string, Descriptor>> = Object.freeze({
   place: d({ kind: 'place' }, 'Place', 'Where it goes: on the page grid, at pixel positions, anchored to the edges, or filling the page, margins or frame. Inside a box, leave it out to flow with the other items.'),
   bleed: obj({
     edges: list(en(EDGES, 'Edge', 'A page edge.'), 4, 'Edges', 'The page edges it runs over, only edges it touches.', { min: 1, unique: true }),
@@ -161,7 +185,7 @@ export const COMMON = Object.freeze({
 export const FLOW_ONLY = ['grow', 'minH', 'w', 'h', 'before', 'nudgeX', 'alignSelf'];
 
 // ---- place ----
-export const PLACE_FORMS = Object.freeze({
+export const PLACE_FORMS: Readonly<Record<string, Descriptor>> = Object.freeze({
   grid: obj({
     col: int(1, 24, 'Column', 'First column (1 is the left).'), span: int(1, 24, 'Columns', 'How many columns wide.'),
     row: int(1, 16, 'Row', 'First row (1 is the top row of the page grid).'), rowSpan: int(1, 16, 'Rows', 'How many rows tall.'),
@@ -176,7 +200,7 @@ export const PLACE_FORMS = Object.freeze({
   inset: en(['page', 'margins', 'frame'], 'Fill', 'Fills the whole page, inside the margins, or inside the frame.'),
 });
 // Modifiers that go beside a grid place (the swiss bar is one gutter wide: { grid: {...}, w: "gutter" }).
-export const PLACE_MODIFIERS = Object.freeze({
+export const PLACE_MODIFIERS: Readonly<Record<string, Descriptor>> = Object.freeze({
   w: length(1, 1200, 'Width', 'A width other than the columns\': pixels or a token.'), h: length(1, 1350, 'Height', 'A height other than the rows\': pixels or a token.'),
   dx: int(-200, 200, 'Nudge across', 'Moves it across, in pixels.'), dy: int(-200, 200, 'Nudge down', 'Moves it down, in pixels.'),
   minH: int(0, 600, 'Least height', 'The least height of a box placed here, in pixels (it grows with its content).'), square: bool('Square', 'As tall as it is wide (a grid place: the height is the width; with rows it sits at the foot or top of them).', false),
@@ -187,7 +211,7 @@ export const PLACE_MODIFIERS = Object.freeze({
 // 'none' (the element has its own geometry and takes no place). flow: it may flow in a box. container: what it may hold.
 // text: its words must read (the text-over-photo check). fitted: sized to its box by the runtime.
 const SPEC_FIELDS = field(TEXT_FIELDS, 'Field', 'Which of the post\'s words it shows.');
-const ELEMENTS_BASE = {
+const ELEMENTS_BASE: Record<string, ElementSpec> = {
   box: {
     label: 'Box', group: 'Layout', help: 'A container: items flow in it in a column or a row, or sit in it at places of their own. May have a fill, padding, a shadow, a turn.',
     placement: 'required', flow: true, container: 'any', text: false,
@@ -280,24 +304,24 @@ const ELEMENTS_BASE = {
     common: ['place', 'rot', 'z', 'when', 'textShadow'],
   },
 };
-const PRIM = Object.fromEntries(Object.entries(PRIMITIVES).map(([k, m]) => [k, { ...m.SPEC }]));
+const PRIM: Record<string, ElementSpec> = Object.fromEntries(Object.entries(PRIMITIVES).map(([k, m]) => [k, { ...m.SPEC }]));
 for (const [k, spec] of Object.entries(PRIM)) { delete spec.required; spec.own = { ...spec.own }; ELEMENTS_BASE[k] = spec; }
-export const ELEMENTS = Object.freeze({ ...ELEMENTS_BASE });
+export const ELEMENTS: Readonly<Record<string, ElementSpec>> = Object.freeze({ ...ELEMENTS_BASE });
 export const ELEMENT_TYPES = Object.keys(ELEMENTS);
 // The own properties an element must give (the others have defaults).
-export const REQUIRED_OWN = Object.freeze({ glyph: ['glyph'], ...Object.fromEntries(Object.entries(PRIMITIVES).filter(([, m]) => m.SPEC.required.length).map(([k, m]) => [k, [...m.SPEC.required]])) });
+export const REQUIRED_OWN: Readonly<Record<string, string[]>> = Object.freeze({ glyph: ['glyph'], ...Object.fromEntries(Object.entries(PRIMITIVES).filter(([, m]) => m.SPEC.required.length).map(([k, m]) => [k, [...m.SPEC.required]])) });
 // The elements that may be placed only at the top of a composition (their own geometry), the types that may go in a box.
 export const TOP_ONLY = ELEMENT_TYPES.filter((t) => ELEMENTS[t].placement === 'none');
 export const FLOWING = ELEMENT_TYPES.filter((t) => ELEMENTS[t].flow);
 export const CONTAINERS = ELEMENT_TYPES.filter((t) => ELEMENTS[t].container);
 // Every property name an element of a type takes (the validator's allow-list and the catalogue's property list).
-export const keysOf = (type) => ['type', ...Object.keys(ELEMENTS[type].own), ...ELEMENTS[type].common, ...(ELEMENTS[type].container ? ['children'] : []), ...(ELEMENTS[type].sticker ? ['sticker'] : [])];
+export const keysOf = (type: any) => ['type', ...Object.keys(ELEMENTS[type].own), ...ELEMENTS[type].common, ...(ELEMENTS[type].container ? ['children'] : []), ...(ELEMENTS[type].sticker ? ['sticker'] : [])];
 // The descriptor of a property of an element type.
-export const descriptorOf = (type, name) => (Object.hasOwn(ELEMENTS[type].own, name) ? ELEMENTS[type].own[name] : COMMON[name]);
+export const descriptorOf = (type: any, name: any) => (Object.hasOwn(ELEMENTS[type].own, name) ? ELEMENTS[type].own[name] : COMMON[name]);
 
 // ---- the look-level sections ----
-const marginSide = (l) => int(0, 300, l, 'Pixels.');
-const weight = (label) => int(100, 900, label, 'Font weight, 100 to 900.');
+const marginSide = (l: any) => int(0, 300, l, 'Pixels.');
+const weight = (label: any) => int(100, 900, label, 'Font weight, 100 to 900.');
 const FONT_PROPS = {
   library: obj({
     source: en(['library'], 'Source', 'A font of the engine\'s library.'), family: text(40, 'Family', 'A family of the font library.'),
@@ -307,7 +331,7 @@ const FONT_PROPS = {
   brand: obj({ source: en(['brand'], 'Source', 'The brand\'s own font.'), role: en(['display', 'label', 'sans', 'mono'], 'Role', 'Which of the brand\'s fonts.') }, 'Brand font', 'The font the brand brought for this role.', ['source', 'role']),
 };
 const FONT = d({ kind: 'tagged', key: 'source', forms: FONT_PROPS }, 'Font', 'A library font or the brand\'s own.');
-export const SECTIONS = Object.freeze({
+export const SECTIONS: Readonly<Record<string, Descriptor>> = Object.freeze({
   canvas: obj({
     feed: obj({
       margin: obj({ top: marginSide('Top'), right: marginSide('Right'), bottom: marginSide('Bottom'), left: marginSide('Left') }, 'Margins', 'Pixels round the page.', ['top', 'right', 'bottom', 'left']),

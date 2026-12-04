@@ -747,7 +747,7 @@ test('normaliseLook: a canonical deep-frozen copy with defaults, ids derived', (
   const n = normaliseLook(RETAIL);
   assert.ok(Object.isFrozen(n) && Object.isFrozen(n.compositions[0].elements[0]) && Object.isFrozen(n.canvas.feed.margin));
   assert.throws(() => { n.name = 'x'; }, TypeError);
-  assert.throws(() => { n.compositions[0].elements.push({}); }, TypeError);
+  assert.throws(() => { n.compositions[0].elements.push({} as any); }, TypeError);
   assert.deepEqual(n.compositions.map((c) => c.id), ['photo/0', 'statement/0', 'statement/1', 'list/0']);
   assert.equal(compOf(RETAIL, 'Frame pop').id, undefined, 'the id is derived, never stored');
   assert.equal(n.compositions[0].fit, 'margins'); assert.equal(n.compositions[1].fit, 'margins'); assert.equal(n.compositions[1].calm, null); assert.deepEqual(n.compositions[1].accepts, []);
