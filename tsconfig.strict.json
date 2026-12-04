@@ -1,0 +1,16 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "strict": true,
+    "noImplicitAny": true
+  },
+  "files": [
+    "packages/engine/lib/design/spec.ts",
+    "packages/engine/lib/design/post-spec.ts",
+    "packages/engine/lib/design/look.ts",
+    "packages/engine/lib/design/look-validate.ts",
+    "packages/engine/lib/design/look-static.ts",
+    "packages/engine/lib/design/look-desc.ts",
+    "packages/engine/lib/design/look-elements.ts"
+  ]
+}

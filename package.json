@@ -20,7 +20,7 @@
     "test:scripts": "node --test scripts/test-*.mjs",
     "export-public": "node scripts/export-public.mjs",
     "build": "npm run build --workspace @qerr/web",
-    "typecheck": "tsc -p packages/engine && tsc -p packages/ai && npm run typecheck --workspace @qerr/web"
+    "typecheck": "tsc -p packages/engine && tsc -p packages/ai && npm run typecheck --workspace @qerr/web && node scripts/typecheck-strict.mjs"
   },
   "devDependencies": {
     "@types/node": "26.6.6",

@@ -9,13 +9,53 @@ import { ICON_NAMES } from './icons.ts';
 import { chartProblems, chartKindFor, POST_CHART } from './chart.ts';
 
 export { POST_CHART };
+import type { Composition } from './look.ts';
 import { emojiAsTwo, emojiProblem } from './emoji.ts';
 
 export { POST_KINDS };
 export const POST_TEMPLATES = ['post'];
+
+// A post's design block as postProblems accepts it: its kind, the variant of the look's compositions of that kind (or its own composition),
+// its words (POST_FIELDS), its lists, picture, chart and graphics, and the batch's sizes and name. Untrusted until postProblems passes it.
+export interface PostDesign {
+  template: 'post';
+  kind: string;
+  variant?: number;
+  composition?: Composition;
+  sizes?: string[] | string;
+  name?: string;
+  networkSizes?: Record<string, string>;
+  image?: string;
+  focal?: unknown;
+  zoom?: number;
+  items?: string[];
+  info?: { key: string; value: string }[];
+  gallery?: { image: string; caption?: string }[];
+  chart?: Record<string, any>;
+  avatar?: { image: string; focal?: unknown };
+  graphics?: { ref: string; image: string; tintable?: boolean }[];
+  label?: string;
+  headline?: string;
+  sub?: string;
+  big?: string;
+  unit?: string;
+  quote?: string;
+  by?: string;
+  meta?: string;
+  tag?: string;
+  cta?: string;
+}
+// A carousel: two to ten post pages, with the batch's sizes and name.
+export interface PostCarousel {
+  template: 'carousel';
+  pages: PostDesign[];
+  sizes?: string[] | string;
+  name?: string;
+  networkSizes?: Record<string, string>;
+}
 export const IMAGE_EXTS = ['.jpg', '.jpeg', '.png', '.webp', '.gif'];
 // The fields of a post, with their limits. Lengths count what is seen: the asterisks of an emphasis and the line breaks do not count.
-export const POST_FIELDS = {
+export const POST_FIELDS: Readonly<Record<string, { max: number; emphasis?: boolean }>> = {
   label: { max: 28 }, headline: { max: 70, emphasis: true }, sub: { max: 140 }, big: { max: 8 }, unit: { max: 24 },
   quote: { max: 160 }, by: { max: 40 }, meta: { max: 40 }, tag: { max: 16 }, cta: { max: 24 },
 };
@@ -30,7 +70,7 @@ export const POST_GALLERY = { min: 2, max: 5, caption: 24 };
 // rights and consent rule, the AI's usable pictures); the engine checks the shape here and the file when the page is made.
 export const POST_AVATAR = Object.freeze({ keys: ['image', 'focal'] });
 // The lists of a post counted by entries: { min, max } of each (a look's composition may narrow them).
-export const POST_LISTS = { items: POST_ITEMS, info: POST_INFO, gallery: POST_GALLERY };
+export const POST_LISTS: Readonly<Record<string, { min: number; max: number; [limit: string]: number }>> = { items: POST_ITEMS, info: POST_INFO, gallery: POST_GALLERY };
 // The fields that are a picture (no length; the file is read and checked when the page is made).
 export const PICTURE_FIELDS = Object.freeze(['image', 'avatar']);
 
@@ -42,12 +82,12 @@ export const pillMarks = () => /\[\[([^[\]*{}\n\\]{1,40})\]\]/g;
 export const iconMarks = () => /\{\{([a-z][a-z-]{0,19})\}\}/g;
 const STRAY = /\[\[|\]\]|\{\{|\}\}/;
 // The words of a text without its inline marks (an icon leaves nothing), and what is seen of it for counting (an icon counts as two characters).
-export const withoutMarks = (v) => String(v).replace(iconMarks(), '').replace(pillMarks(), '$1').replace(/ {2,}/g, ' ');
+export const withoutMarks = (v: any) => String(v).replace(iconMarks(), '').replace(pillMarks(), '$1').replace(/ {2,}/g, ' ');
 // (an emoji counts as two characters, like an icon)
-export const seenText = (v) => emojiAsTwo(String(v)).replace(iconMarks(), '■■').replace(pillMarks(), '$1').replace(/\*/g, '').replace(/\\n|\n/g, '');
+export const seenText = (v: any) => emojiAsTwo(String(v)).replace(iconMarks(), '■■').replace(pillMarks(), '$1').replace(/\*/g, '').replace(/\\n|\n/g, '');
 
 // The problems of the inline marks of one text of a post (sentences without a place; empty when fine).
-export function markProblems(text, field) {
+export function markProblems(text: any, field: any) {
   if (typeof text !== 'string') return [];
   if (!INLINE.fields.includes(field)) return STRAY.test(text) ? [`${field} takes no [[pill]] words or {{icon}} marks; only the headline does`] : [];
   const out = [], pills = [...text.matchAll(pillMarks())], icons = [...text.matchAll(iconMarks())];
@@ -68,7 +108,7 @@ export function markProblems(text, field) {
 }
 export const MAX_VARIANT = 9;
 // What every kind needs, by field (a list is "items").
-export const POST_REQUIRED = {
+export const POST_REQUIRED: Readonly<Record<string, string[]>> = {
   statement: ['headline'], figure: ['big'], list: ['headline', 'items'], quote: ['quote'], photo: ['image', 'headline'], event: ['headline', 'meta'], offer: ['headline', 'tag'],
 };
 // The keys a post design may carry besides its fields (a batch's file name and sizes, the network sizes).
@@ -78,10 +118,10 @@ const OWN = ['template', 'kind', 'variant', 'sizes', 'name', 'networkSizes', 'im
 // shape; the files are read and checked (type, size, transparency) when the page is made (render.ts preparePage).
 export const POST_GRAPHICS = Object.freeze({ max: 6, exts: ['.png', '.webp'] });
 const GRAPHIC_REF = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-export function graphicsProblems(list, where) {
+export function graphicsProblems(list: any, where: any) {
   if (list === undefined) return [];
   if (!Array.isArray(list) || list.length > POST_GRAPHICS.max) return [`${where}: graphics must be a list of up to ${POST_GRAPHICS.max} { ref, image, tintable }`];
-  const e = [], refs = new Set();
+  const e: string[] = [], refs = new Set();
   list.forEach((g, i) => {
     const w = `${where}: graphics[${i}]`;
     if (!g || typeof g !== 'object' || Array.isArray(g)) return e.push(`${w} must be an object with ref (the vault id), image (the file) and tintable`);
@@ -99,10 +139,10 @@ export function graphicsProblems(list, where) {
 }
 export const POST_KEYS = [...OWN, ...Object.keys(POST_FIELDS)];
 
-const seen = (v) => seenText(v);
-const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
-const clip = (v) => String(v).slice(0, 40);
-const isNum = (v, lo, hi) => typeof v === 'number' && Number.isFinite(v) && v >= lo && v <= hi;
+const seen = (v: any) => seenText(v);
+const isObj = (v: any) => !!v && typeof v === 'object' && !Array.isArray(v);
+const clip = (v: any) => String(v).slice(0, 40);
+const isNum = (v: any, lo: any, hi: any) => typeof v === 'number' && Number.isFinite(v) && v >= lo && v <= hi;
 
 // Problems of a post design (a list of texts, empty when fine). focalOk(f): the spec's focal checker.
 // brief: lookBrief(look) of the brand's look (then kind, variant and the word budgets are held to the look's own compositions); without it only the
@@ -112,8 +152,8 @@ const isNum = (v, lo, hi) => typeof v === 'number' && Number.isFinite(v) && v >=
 // EMOJI_MAX real emoji (emoji.ts).
 // ownDesign(composition, kind): the problems of a post's own composition held to the brand's look (look.ts postCompositionProblems, passed by
 // spec.ts when the brand's look is known); without it a post that carries one is refused.
-export function postProblems(d, where = 'design', { direction, focalOk, brief, emoji = false, ownDesign }: Record<string, any> = {}) {
-  const e = [];
+export function postProblems(d: any, where = 'design', { direction, focalOk, brief, emoji = false, ownDesign }: Record<string, any> = {}) {
+  const e: string[] = [];
   // a post's own design (one composition, the look's schema, drawn with the look's settings in place of a variant of the look)
   if (d.composition !== undefined) {
     if (typeof ownDesign !== 'function') e.push(`${where}: composition: a post's own design is drawn with the brand's look, and the brand's look is not known here`);
@@ -138,7 +178,7 @@ export function postProblems(d, where = 'design', { direction, focalOk, brief, e
   if (d.items !== undefined) {
     const { min, max, chars } = POST_ITEMS;
     if (!Array.isArray(d.items) || d.items.length < min || d.items.length > max) e.push(`${where}: items must be a list of ${min} to ${max} short texts`);
-    else d.items.forEach((t, i) => {
+    else d.items.forEach((t: any, i: any) => {
       if (typeof t !== 'string' || !t.trim()) e.push(`${where}: items[${i}] must be a non-empty text`);
       else if (/[\r\n]|\\n/.test(t)) e.push(`${where}: items[${i}] must be one line`);
       else if ([...seen(t)].length > chars) e.push(`${where}: items[${i}] is ${[...seen(t)].length} characters; the most is ${chars}`);
@@ -165,18 +205,18 @@ export const POST_CAROUSEL_KEYS = ['template', 'pages', 'sizes', 'name', 'networ
 export const POST_PAGES = { min: 2, max: 10 };
 // Keys a page leaves to its carousel (one file name stem and one size for every page).
 const PAGE_OWN = ['sizes', 'name', 'networkSizes'];
-const isObjLike = (v) => v && typeof v === 'object' && !Array.isArray(v);
+const isObjLike = (v: any) => v && typeof v === 'object' && !Array.isArray(v);
 // Whether a design is (or holds) a post design: a post, or a carousel with a post page.
-export const usesPostTemplate = (d) => isObjLike(d) && (d.template === 'post' || (d.template === 'carousel' && Array.isArray(d.pages) && d.pages.some((p) => isObjLike(p) && p.template === 'post')));
-export const isPostCarousel = (d) => isObjLike(d) && d.template === 'carousel' && usesPostTemplate(d);
+export const usesPostTemplate = (d: any) => isObjLike(d) && (d.template === 'post' || (d.template === 'carousel' && Array.isArray(d.pages) && d.pages.some((p: any) => isObjLike(p) && p.template === 'post')));
+export const isPostCarousel = (d: any) => isObjLike(d) && d.template === 'carousel' && usesPostTemplate(d);
 
 // Problems of a carousel of post pages (a list of texts). opts as for postProblems; every page is held to them.
-export function postCarouselProblems(d, where = 'design', opts = {}) {
-  const e = [];
+export function postCarouselProblems(d: any, where = 'design', opts = {}) {
+  const e: string[] = [];
   for (const k of Object.keys(d)) if (!POST_CAROUSEL_KEYS.includes(k)) e.push(`${where}: "${clip(k)}" is not used by a carousel of post pages (each page carries its own words; the carousel takes ${POST_CAROUSEL_KEYS.slice(1).join(', ')})`);
   const { min, max } = POST_PAGES;
   if (!Array.isArray(d.pages) || d.pages.length < min || d.pages.length > max) return [...e, `${where}: pages needs ${min} to ${max} pages (a cover, body pages and a closing page)`];
-  d.pages.forEach((p, i) => {
+  d.pages.forEach((p: any, i: any) => {
     const pw = `${where} page ${i + 1}`;
     if (!isObjLike(p) || p.template !== 'post') return e.push(`${pw}: every page of this carousel must be a post page ({"template": "post", "kind": ...}), not ${isObjLike(p) ? `"${clip(p.template)}"` : 'that'}`);
     for (const k of PAGE_OWN) if (p[k] !== undefined) e.push(`${pw}: ${k} belongs to the carousel, not to a page`);
@@ -187,8 +227,8 @@ export function postCarouselProblems(d, where = 'design', opts = {}) {
 
 // Kind, variant and word budgets of a post against the brief of a look written as data (look.ts lookBrief): a kind the look has no composition for is
 // refused; a named variant must exist and holds the post to its own budgets; with no variant a field must fit the roomiest composition of the kind.
-function briefProblems(d, where, brief) {
-  const e = [], kinds = brief?.kinds ?? {}, name = clip(brief?.name ?? brief?.id ?? 'look');
+function briefProblems(d: any, where: any, brief: any) {
+  const e: string[] = [], kinds = brief?.kinds ?? {}, name = clip(brief?.name ?? brief?.id ?? 'look');
   if (!POST_KINDS.includes(d.kind)) return e;
   const entry = Object.hasOwn(kinds, d.kind) ? kinds[d.kind] : null;
   if (!entry || !entry.variants.length) return [`${where}: the ${name} look has no ${d.kind} composition (it draws ${Object.keys(kinds).join(', ') || 'nothing'})`];
@@ -200,7 +240,7 @@ function briefProblems(d, where, brief) {
   }
   for (const [f, { max }] of Object.entries(POST_FIELDS)) {
     if (typeof d[f] !== 'string') continue;
-    const budgets = pool.map((v) => v.fields?.[f]?.max).filter((m) => Number.isFinite(m));
+    const budgets = pool.map((v: any) => v.fields?.[f]?.max).filter((m: any) => Number.isFinite(m));
     if (!budgets.length) continue;
     const room = Math.max(...budgets), n = [...seen(d[f])].length;
     if (n > room && n <= max) e.push(`${where}: ${f} is ${n} characters; the ${name} look draws it with up to ${room}`);
@@ -208,19 +248,19 @@ function briefProblems(d, where, brief) {
   for (const [f, base] of Object.entries(POST_LISTS)) {
     if (!Array.isArray(d[f])) continue;
     // items keep the old rule (every variant counts); an info block or a row of pictures is judged on the variants that draw one
-    const drawing = f === 'items' ? pool : pool.filter((v) => v.fields?.[f]);
+    const drawing = f === 'items' ? pool : pool.filter((v: any) => v.fields?.[f]);
     if (!drawing.length) continue;
-    const lo = Math.min(...drawing.map((v) => v.fields?.[f]?.min ?? base.min)), hi = Math.max(...drawing.map((v) => v.fields?.[f]?.max ?? base.max));
+    const lo = Math.min(...drawing.map((v: any) => v.fields?.[f]?.min ?? base.min)), hi = Math.max(...drawing.map((v: any) => v.fields?.[f]?.max ?? base.max));
     if (d[f].length < lo || d[f].length > hi) e.push(`${where}: the ${name} look draws ${lo} to ${hi} ${f === 'gallery' ? 'pictures in a row' : f === 'info' ? 'info rows' : 'items'}, not ${d[f].length}`);
   }
   // a chart: only where a composition of the pool draws one, of a kind it draws (the look's chart elements list their kinds), with as many points as it takes
   if (d.chart !== undefined && d.chart && typeof d.chart === 'object' && Array.isArray(d.chart.series)) {
-    const drawing = pool.filter((v) => v.fields?.chart);
+    const drawing = pool.filter((v: any) => v.fields?.chart);
     if (!drawing.length) e.push(`${where}: the ${name} look draws no chart in a ${d.kind} post${d.variant !== undefined ? ' of this variant' : ''}`);
-    else if (!drawing.some((v) => chartKindFor(d.chart, v.fields.chart.kinds ?? []))) e.push(`${where}: the ${name} look draws ${[...new Set(drawing.flatMap((v) => v.fields.chart.kinds ?? []))].join(', ') || 'no'} charts in a ${d.kind} post, not this one${d.chart.kind === undefined ? ' (name its kind)' : ''}`);
+    else if (!drawing.some((v: any) => chartKindFor(d.chart, v.fields.chart.kinds ?? []))) e.push(`${where}: the ${name} look draws ${[...new Set(drawing.flatMap((v: any) => v.fields.chart.kinds ?? []))].join(', ') || 'no'} charts in a ${d.kind} post, not this one${d.chart.kind === undefined ? ' (name its kind)' : ''}`);
     else {
-      const n = d.chart.series.length, fits = drawing.filter((v) => chartKindFor(d.chart, v.fields.chart.kinds ?? []));
-      const lo = Math.min(...fits.map((v) => v.fields.chart.min ?? POST_CHART.min)), hi = Math.max(...fits.map((v) => v.fields.chart.max ?? POST_CHART.max));
+      const n = d.chart.series.length, fits = drawing.filter((v: any) => chartKindFor(d.chart, v.fields.chart.kinds ?? []));
+      const lo = Math.min(...fits.map((v: any) => v.fields.chart.min ?? POST_CHART.min)), hi = Math.max(...fits.map((v: any) => v.fields.chart.max ?? POST_CHART.max));
       if (n > 1 && (n < lo || n > hi)) e.push(`${where}: the ${name} look draws charts of ${lo} to ${hi} points, not ${n}`);
     }
   }
@@ -228,7 +268,7 @@ function briefProblems(d, where, brief) {
 }
 
 // One line of plain words: a non-empty text, one line, at most max seen characters, no inline marks. Returns a problem or null.
-function lineProblem(v, what, max, emoji = false) {
+function lineProblem(v: any, what: any, max: any, emoji = false) {
   if (typeof v !== 'string' || !v.trim()) return `${what} must be a non-empty text`;
   if (/[\r\n]|\\n/.test(v)) return `${what} must be one line`;
   if (/\*|\[\[|\]\]|\{\{|\}\}/.test(v)) return `${what} takes no *emphasis*, [[pill]] or {{icon}} marks`;
@@ -236,11 +276,11 @@ function lineProblem(v, what, max, emoji = false) {
   return n > max ? `${what} is ${n} characters; the most is ${max}` : emojiProblem(v, what, emoji);
 }
 // The rows of an info block: [{ key, value }], the key from INFO_KEYS (never echoed back), each key once.
-function infoProblems(info, where, emoji) {
+function infoProblems(info: any, where: any, emoji: any) {
   if (info === undefined) return [];
   const { min, max, value } = POST_INFO;
   if (!Array.isArray(info) || info.length < min || info.length > max) return [`${where}: info must be a list of ${min} to ${max} rows like { "key": "When", "value": "Sat 12 Dec, 6pm" }`];
-  const e = [], keys = new Set();
+  const e: string[] = [], keys = new Set();
   info.forEach((r, i) => {
     const at = `${where}: info[${i}]`;
     if (!isObj(r)) { e.push(`${at} must be an object like { "key": "Where", "value": "The roastery" }`); return; }
@@ -254,10 +294,10 @@ function infoProblems(info, where, emoji) {
   return e;
 }
 // The portrait picture of a quotation: { image, focal? }. Nothing of a refused value is echoed (a key or a path may be anything).
-export function avatarProblems(a, where, focalOk) {
+export function avatarProblems(a: any, where: any, focalOk: any) {
   if (a === undefined) return [];
   if (!isObj(a)) return [`${where}: avatar must be an object like { "image": "design/assets/photos/a.jpg", "focal": "50% 30%" }`];
-  const e = [];
+  const e: string[] = [];
   const extra = Object.keys(a).filter((k) => !POST_AVATAR.keys.includes(k));
   if (extra.length) e.push(`${where}: avatar takes only image and focal (${extra.length} other key${extra.length === 1 ? '' : 's'} given)`);
   if (typeof a.image !== 'string' || !a.image.trim() || a.image.includes('\0')) e.push(`${where}: avatar.image must be a file path`);
@@ -266,11 +306,11 @@ export function avatarProblems(a, where, focalOk) {
   return e;
 }
 // The pictures of a row of round pictures: [{ image, caption? }], each picture once.
-function galleryProblems(g, where, emoji) {
+function galleryProblems(g: any, where: any, emoji: any) {
   if (g === undefined) return [];
   const { min, max, caption } = POST_GALLERY;
   if (!Array.isArray(g) || g.length < min || g.length > max) return [`${where}: gallery must be a list of ${min} to ${max} pictures like { "image": "design/assets/photos/a.jpg", "caption": "Ama" }`];
-  const e = [], images = new Set();
+  const e: string[] = [], images = new Set();
   g.forEach((p, i) => {
     const at = `${where}: gallery[${i}]`;
     if (!isObj(p)) { e.push(`${at} must be an object like { "image": "...", "caption": "..." }`); return; }

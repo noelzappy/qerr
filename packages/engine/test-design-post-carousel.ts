@@ -58,6 +58,6 @@ test('one image per page, in order, and the pages keep their own words', () => {
   const spec = normaliseDesign(carousel([cover, body, closing]));
   assert.deepEqual(outputFiles(spec, { stem: 'tips' }).map((f) => [f.file, f.slide]), [['tips-1.jpg', 0], ['tips-2.jpg', 1], ['tips-3.jpg', 2]]);
   assert.deepEqual(spec.pages.map((p) => [p.template, p.kind, p.sizes]), [['post', 'statement', ['feed']], ['post', 'list', ['feed']], ['post', 'statement', ['feed']]]);
-  assert.equal(spec.pages[0].series, undefined);
+  assert.equal((spec.pages![0] as unknown as Record<string, unknown>).series, undefined);
   assert.deepEqual(textFieldsOf(spec).map((f) => f.field).slice(0, 3), ['page 1 headline', 'page 1 label', 'page 2 headline']);
 });

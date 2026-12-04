@@ -39,14 +39,78 @@ import { validateLook, validateLooks } from './look-validate.ts';
 export { validateLook, validateLooks, LOOK_SCHEMA, KINDS, ELEMENTS, COMMON, SECTIONS, LIMITS, GLYPHS, STICKER_SHAPES, PHOTO_SHAPES, PHOTO_TREATS, FORMATS, EMPHASES, KIND_FIELDS, ELEMENT_TYPES };
 export const MAX_LOOKS = LIMITS.looksPerBrand;
 
-const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+const isObj = (v: any): v is Record<string, any> => !!v && typeof v === 'object' && !Array.isArray(v);
+
+// ---- the shapes ----
+// A look as written (validateLook checks every part; normaliseLook fills the defaults). Sections are described by SECTIONS (look-elements.ts).
+export interface Look {
+  schema?: number;
+  id?: string;
+  name?: string;
+  description?: string;
+  origin?: string;
+  canvas?: Record<string, any>;
+  fonts?: Record<string, any>;
+  type?: Record<string, any>;
+  colour?: Record<string, any>;
+  devices?: Record<string, any>;
+  photo?: Record<string, any>;
+  logo?: Record<string, any>;
+  dials?: Record<string, any>;
+  compositions?: Composition[];
+}
+// One element of a composition: its type (ELEMENT_TYPES) and the properties that type takes (keysOf); boxes hold children, a seam a sticker.
+export interface LookElement {
+  type: string;
+  children?: LookElement[];
+  sticker?: LookElement;
+  [property: string]: any;
+}
+// A post field a composition shows: whether it is required and its longest text (a list's or chart's entry counts).
+export interface CompositionField {
+  required?: boolean;
+  max?: number;
+  min?: number;
+}
+// One way of drawing a kind of post. `id` (`<kind>/<index>`) is derived by normaliseLook and never stored.
+export interface Composition {
+  id?: string;
+  kind: string;
+  name?: string;
+  describe?: string;
+  ground?: string | { when?: Record<string, any>; ground: string }[];
+  fields?: Record<string, CompositionField>;
+  accepts?: Record<string, any>[];
+  calm?: { maxShare: number } | null;
+  levels?: { max: number; ratio?: number };
+  fromPicture?: string;
+  fit?: string | Record<string, any>;
+  elements?: LookElement[];
+}
+// What lookBrief tells the AI and the post editor about one variant of a kind.
+export interface LookBriefVariant {
+  index: number;
+  name?: string;
+  describe?: string;
+  fields: Record<string, { required: boolean; max?: number; min?: number; kinds?: string[] }>;
+  accepts: Record<string, any>[];
+  marks: { pills: boolean; icons: boolean };
+  device?: 'phone' | 'tablet';
+}
+export interface LookBrief {
+  id?: string;
+  name?: string;
+  kinds: Record<string, { variants: LookBriefVariant[] }>;
+}
+// The graphics one composition of a look places (lookCompositionGraphics).
+export interface CompositionGraphics { kind: string; variant: number; name: string; refs: string[] }
 
 // ---- the catalogue ----
-const KIND_INFO = {
+const KIND_INFO: Readonly<Record<string, string[]>> = {
   statement: ['Statement', 'One strong line, with an optional sub line.'], figure: ['Figure', 'One big number or figure with its unit.'], list: ['List', 'A headline and two to five short points.'],
   quote: ['Quote', 'A quotation and who said it.'], photo: ['Photo', 'A picture with a headline.'], event: ['Event', 'A date, a place and what is on.'], offer: ['Offer', 'A product or offer with its price or tag.'],
 };
-const FIELD_INFO = {
+const FIELD_INFO: Readonly<Record<string, string[]>> = {
   label: ['Small label', 'A short label (up to 28 characters).'], headline: ['Headline', 'The main line; *an emphasised phrase* is allowed.'], sub: ['Sub line', 'One or two supporting sentences.'],
   big: ['Big figure', 'One short figure like 12 kg or £4.50.'], unit: ['Unit', 'The words that go with the figure.'], quote: ['Quote', 'The quotation.'], by: ['Quote source', 'Who said it.'],
   meta: ['Event line', 'Date, time and place, split by dots.'], tag: ['Tag or price', 'A short word or price for a sticker.'], items: ['List points', 'Two to five short points.'], image: ['Picture', 'The post\'s picture.'],
@@ -56,8 +120,8 @@ const FIELD_INFO = {
   avatar: ['Portrait picture', 'One picture of the person quoted, cropped round, square or rounded round its focal point.'],
 };
 // the counted lists of a post: their limits, and what the editor counts per entry
-const LIST_INFO = { items: { ...POST_ITEMS }, info: { min: POST_INFO.min, max: POST_INFO.max, chars: POST_INFO.value }, gallery: { min: POST_GALLERY.min, max: POST_GALLERY.max, chars: POST_GALLERY.caption } };
-const clone = (v) => JSON.parse(JSON.stringify(v));
+const LIST_INFO: Readonly<Record<string, Record<string, number>>> = { items: { ...POST_ITEMS }, info: { min: POST_INFO.min, max: POST_INFO.max, chars: POST_INFO.value }, gallery: { min: POST_GALLERY.min, max: POST_GALLERY.max, chars: POST_GALLERY.caption } };
+const clone = (v: any) => JSON.parse(JSON.stringify(v));
 // A slot is one element of a fixed type held as a property of its element (not in children): a seam's sticker on its edge.
 const SLOT_INFO = { sticker: { of: 'sticker', label: 'Sticker on the edge', help: 'One sticker sitting on the slanted edge. Its place is an anchor or px place measured from the top edge of the split; a negative top lifts it above the edge. It takes no layer.', places: ['anchor', 'px'] } };
 
@@ -65,7 +129,7 @@ const SLOT_INFO = { sticker: { of: 'sticker', label: 'Sticker on the edge', help
 export function lookCatalogue() {
   const elements: Record<string, any> = {};
   for (const t of ELEMENT_TYPES) {
-    const s = ELEMENTS[t], properties = {};
+    const s = ELEMENTS[t], properties: Record<string, any> = {};
     for (const [k, v] of Object.entries<any>(s.own)) properties[k] = { ...v, group: 'own' };
     for (const k of s.common) properties[k] = { ...COMMON[k], group: FLOW_ONLY.includes(k) ? 'flow' : 'common' };
     elements[t] = {
@@ -104,7 +168,7 @@ export function lookCatalogue() {
       grounds: GROUNDS, angles: ANGLE_NAMES, lengthTokens: LENGTH_TOKENS, origins: ORIGINS, glyphs: GLYPHS, stickerShapes: STICKER_SHAPES, photoShapes: PHOTO_SHAPES, photoTreats: PHOTO_TREATS,
       styles: STYLES, emphases: EMPHASES, formats: FORMATS, splitSeparators: SPLIT_SEPARATORS, rowKeys: ROW_KEYS, baselines: BASELINES, roles: COLOUR_NAMES, fillRoles: Object.keys(INK_ON),
       bodySizes: BODY_SIZES, itemSizes: ITEM_SIZES, labelSizes: LABEL_SIZES, forbiddenKeys: FORBIDDEN_KEYS,
-      icons: ICON_NAMES, iconLabels: Object.fromEntries(ICON_NAMES.map((n) => [n, ICONS[n].label])), infoKeys: INFO_KEYS, pillShapes: PILL_SHAPES,
+      icons: ICON_NAMES, iconLabels: Object.fromEntries(ICON_NAMES.map((n) => [n, (ICONS as Readonly<Record<string, { label: string }>>)[n].label])), infoKeys: INFO_KEYS, pillShapes: PILL_SHAPES,
     },
     inline: { ...INLINE },
     sizeRange: SIZE_RANGE,
@@ -122,9 +186,9 @@ export function lookCatalogue() {
 // Each variant also says which of the headline's inline marks it draws (marks: { pills, icons }): a design without them shows [[pill]] words
 // plainly and leaves {{icon}} marks out (kit inlineMarks), so the post editor can say so.
 // Which inline marks a composition's headline elements draw (at any depth): a text element of the headline with `pills` or `icons`.
-function headlineMarks(comp) {
+function headlineMarks(comp: Composition): LookBriefVariant['marks'] {
   const out = { pills: false, icons: false };
-  const walk = (list) => {
+  const walk = (list: any) => {
     for (const el of Array.isArray(list) ? list : []) {
       if (!isObj(el)) continue;
       if (el.type === 'text' && el.field === 'headline') { if (isObj(el.pills)) out.pills = true; if (isObj(el.icons)) out.icons = true; }
@@ -134,8 +198,8 @@ function headlineMarks(comp) {
   walk(comp?.elements);
   return out;
 }
-export function lookBrief(look) {
-  const kinds: Record<string, any> = {};
+export function lookBrief(look: Look | null | undefined): LookBrief {
+  const kinds: LookBrief['kinds'] = {};
   for (const c of Array.isArray(look?.compositions) ? look.compositions : []) {
     if (!isObj(c) || !KINDS.includes(c.kind)) continue;
     const entry = (kinds[c.kind] ??= { variants: [] });
@@ -154,9 +218,9 @@ export function lookBrief(look) {
 }
 
 // The chart kinds a composition's chart elements draw, each once, in the order the elements list them (at any depth).
-export function chartKindsOf(comp) {
-  const out = [];
-  const walk = (list) => { for (const el of Array.isArray(list) ? list : []) { if (!isObj(el)) continue; if (el.type === 'chart') for (const k of Array.isArray(el.kinds) ? el.kinds : ['bar']) if (CHART_KINDS.includes(k) && !out.includes(k)) out.push(k); walk(el.children); } };
+export function chartKindsOf(comp: Partial<Composition> | null | undefined): string[] {
+  const out: string[] = [];
+  const walk = (list: any) => { for (const el of Array.isArray(list) ? list : []) { if (!isObj(el)) continue; if (el.type === 'chart') for (const k of Array.isArray(el.kinds) ? el.kinds : ['bar']) if (CHART_KINDS.includes(k) && !out.includes(k)) out.push(k); walk(el.children); } };
   walk(comp?.elements);
   return out;
 }
@@ -164,9 +228,9 @@ export function chartKindsOf(comp) {
 // ---- the device a composition draws round its picture ----
 // 'phone' or 'tablet' when one of its elements (at any depth) is a device: its picture is then a screenshot (a bare one, the device drawn round it,
 // or a capture with the device already drawn); null when it draws none. Read from the look as written.
-export function compositionDevice(comp) {
-  let out = null;
-  const walk = (list) => {
+export function compositionDevice(comp: Partial<Composition> | null | undefined): 'phone' | 'tablet' | null {
+  let out: 'phone' | 'tablet' | null = null;
+  const walk = (list: any) => {
     for (const el of Array.isArray(list) ? list : []) {
       if (out || !isObj(el)) continue;
       if (el.type === 'device') { out = el.model === 'tablet' ? 'tablet' : 'phone'; return; }
@@ -180,9 +244,9 @@ export function compositionDevice(comp) {
 // ---- brand graphics a composition places ----
 // The vault ids its `graphic` elements name (at any depth), in order, each once. Only well-formed ids (look-desc VAULT_REF) are listed;
 // the validator refuses any other. The app finds the files by these ids; a look never names a path.
-export function compositionGraphicRefs(comp) {
-  const out = [];
-  const walk = (list) => {
+export function compositionGraphicRefs(comp: Partial<Composition> | null | undefined): string[] {
+  const out: string[] = [];
+  const walk = (list: any) => {
     for (const el of Array.isArray(list) ? list : []) {
       if (!isObj(el)) continue;
       if (el.type === 'graphic' && typeof el.ref === 'string' && VAULT_REF.test(el.ref) && !out.includes(el.ref)) out.push(el.ref);
@@ -195,8 +259,8 @@ export function compositionGraphicRefs(comp) {
 }
 // The composition `index` of `kind` in a look (as lookBrief numbers them) with the graphics it places: { kind, variant, name, refs },
 // or null when the look has no such composition. Read from the look as written; nothing is validated here.
-export function lookCompositionGraphics(look, kind, index) {
-  const comps = (Array.isArray(look?.compositions) ? look.compositions : []).filter((c) => isObj(c) && c.kind === kind);
+export function lookCompositionGraphics(look: Look | null | undefined, kind: string, index: number): CompositionGraphics | null {
+  const comps = (Array.isArray(look?.compositions) ? look.compositions : []).filter((c: any) => isObj(c) && c.kind === kind);
   const comp = Number.isInteger(index) ? comps[index] : undefined;
   if (!comp) return null;
   return { kind, variant: index, name: typeof comp.name === 'string' ? comp.name : `${kind} ${index + 1}`, refs: compositionGraphicRefs(comp) };
@@ -209,24 +273,24 @@ export function lookCompositionGraphics(look, kind, index) {
 // check, with the look's own grounds, fonts, angles and grid). A shipped look is held as its own copy. At most OWN_DESIGN.bytes of JSON.
 export const OWN_DESIGN = Object.freeze({ bytes: 64 * 1024 });
 // The look a post's own design is drawn with: the look's settings and this one composition.
-export function lookWithOwnDesign(look, comp) {
+export function lookWithOwnDesign(look: unknown, comp: Composition): Look {
   const base = isObj(look) ? look : {};
   return { ...base, ...(base.origin === 'shipped' ? { origin: `copy:shipped:${typeof base.id === 'string' ? base.id : 'look'}` } : {}), compositions: [comp] };
 }
 // -> [problem sentences], empty when the post's own design can be drawn with the look. kind: the post's kind.
-export function postCompositionProblems(comp, look, kind) {
+export function postCompositionProblems(comp: unknown, look: unknown, kind?: string): string[] {
   if (!isObj(comp)) return ['must be one design: an object like { "kind": "statement", "name": "...", "ground": "paper", "fields": {...}, "elements": [...] }'];
   let size = 0;
   try { size = JSON.stringify(comp).length; } catch { return ['cannot be written as JSON']; }
   if (size > OWN_DESIGN.bytes) return [`is ${Math.round(size / 1024)} KB; a post's own design is at most ${OWN_DESIGN.bytes / 1024} KB`];
   if (typeof kind === 'string' && comp.kind !== kind) return [`is a design of ${typeof comp.kind === 'string' && KINDS.includes(comp.kind) ? `a ${comp.kind}` : 'another kind of'} post; this post is a ${kind}`];
   if (!isObj(look)) return ['needs the brand\'s look to be drawn with'];
-  return validateLook(lookWithOwnDesign(look, comp), 'design').map((p) => p.replace(/^design(?: "[^"]*")?: compositions\[0\](?:\.|: )?/, '').replace(/^design(?: "[^"]*")?: /, 'the look: ').trim());
+  return validateLook(lookWithOwnDesign(look, comp as Composition), 'design').map((p: any) => p.replace(/^design(?: "[^"]*")?: compositions\[0\](?:\.|: )?/, '').replace(/^design(?: "[^"]*")?: /, 'the look: ').trim());
 }
 
 // ---- normalise and hash ----
-const hasDefaults = (desc) => desc.default !== undefined || (desc.kind === 'object' && Object.values(desc.props).some(hasDefaults));
-function fill(desc, v) {
+const hasDefaults = (desc: any) => desc.default !== undefined || (desc.kind === 'object' && Object.values(desc.props).some(hasDefaults));
+function fill(desc: any, v: any) {
   if (!isObj(v) || desc.kind !== 'object') return v;
   for (const [k, sub] of Object.entries<any>(desc.props)) {
     if (v[k] === undefined) { if (sub.default !== undefined) v[k] = clone(sub.default); else if (sub.kind === 'object' && !sub.required && hasDefaults(sub)) v[k] = fill(sub, {}); }
@@ -234,7 +298,7 @@ function fill(desc, v) {
   }
   return v;
 }
-function fillElement(el, top = true) {
+function fillElement(el: any, top = true) {
   const out = { ...el };
   for (const k of keysOf(el.type)) {
     if (k === 'type' || k === 'children' || k === 'sticker' || k === 'place' || (k === 'z' && !top)) continue;
@@ -242,13 +306,13 @@ function fillElement(el, top = true) {
     if (out[k] === undefined && desc.default !== undefined) out[k] = clone(desc.default);
     else if (out[k] !== undefined) out[k] = fill(desc, out[k]);
   }
-  if (Array.isArray(el.children)) out.children = el.children.map((c) => fillElement(c, false));
+  if (Array.isArray(el.children)) out.children = el.children.map((c: any) => fillElement(c, false));
   if (isObj(el.sticker)) out.sticker = fillElement(el.sticker, false);
   return out;
 }
-const deepFreeze = (o) => { if (o && typeof o === 'object' && !Object.isFrozen(o)) { Object.freeze(o); for (const v of Object.values(o)) deepFreeze(v); } return o; };
+const deepFreeze = (o: any) => { if (o && typeof o === 'object' && !Object.isFrozen(o)) { Object.freeze(o); for (const v of Object.values(o)) deepFreeze(v); } return o; };
 
-export function normaliseLook(look) {
+export function normaliseLook(look: unknown): Look {
   if (!isObj(look)) throw new TypeError('normaliseLook: a look must be an object');
   const l = clone(look);
   l.description ??= '';
@@ -265,21 +329,21 @@ export function normaliseLook(look) {
   l.devices ??= {};
   l.devices.highlight ??= { pad: [0, 0, 0, 0], tilt: 0 };
   l.devices.shadow ??= { x: 0, y: 0, colour: 'ink' };
-  l.compositions = (Array.isArray(l.compositions) ? l.compositions : []).map((c) => ({ ...c, kind: c.kind }));
+  l.compositions = (Array.isArray(l.compositions) ? l.compositions : []).map((c: any) => ({ ...c, kind: c.kind }));
   const index: Record<string, any> = {};
-  l.compositions = l.compositions.map((c) => {
+  l.compositions = l.compositions.map((c: any) => {
     const i = (index[c.kind] = (index[c.kind] ?? -1) + 1);
     const fields: Record<string, any> = {};
     for (const [name, f] of Object.entries<any>(c.fields ?? {})) fields[name] = { ...f, required: f.required === true || POST_REQUIRED[c.kind]?.includes(name) || false, ...(!LIST_FIELDS.includes(name) && !PICTURE_FIELDS.includes(name) && name !== 'chart' ? { max: f.max ?? POST_FIELDS[name]?.max } : {}) };
-    return { ...c, id: `${c.kind}/${i}`, fields, accepts: c.accepts ?? [], calm: c.calm ?? null, fit: c.fit ?? 'margins', elements: (c.elements ?? []).map((e) => fillElement(e, true)) };
+    return { ...c, id: `${c.kind}/${i}`, fields, accepts: c.accepts ?? [], calm: c.calm ?? null, fit: c.fit ?? 'margins', elements: (c.elements ?? []).map((e: any) => fillElement(e, true)) };
   });
   return deepFreeze(l);
 }
 
 // Sorted-key JSON, so that two looks that mean the same write the same bytes.
-export function canonicalJson(v) {
+export function canonicalJson(v: any): string {
   if (Array.isArray(v)) return `[${v.map(canonicalJson).join(',')}]`;
   if (isObj(v)) return `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${canonicalJson(v[k])}`).join(',')}}`;
   return JSON.stringify(v) ?? 'null';
 }
-export const lookHash = (look) => crypto.createHash('sha256').update(canonicalJson({ schema: LOOK_SCHEMA, look: normaliseLook(look) })).digest('hex');
+export const lookHash = (look: unknown): string => crypto.createHash('sha256').update(canonicalJson({ schema: LOOK_SCHEMA, look: normaliseLook(look) })).digest('hex');
