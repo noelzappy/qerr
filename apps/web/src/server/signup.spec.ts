@@ -1,6 +1,6 @@
-// Sign-up, email verification, creating a company (owner, waiting or active) and the waiting page's status.
+// Sign-up (the emailed link confirms the address and chooses the password), creating a company (owner, waiting or active) and the waiting page's status.
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { createTestApp, TEST_ORIGIN, type TestApp } from './testing.js';
+import { createTestApp, type TestApp } from './testing.js';
 
 let t: TestApp;
 beforeAll(async () => { t = await createTestApp(); });
@@ -8,35 +8,42 @@ afterAll(() => t.close());
 beforeEach(() => t.reset());
 
 const PASSWORD = 'a long enough password';
-const signUp = (email: string, name = 'Sam Example') => t.api().post('/api/auth/sign-up/email', { name, email, password: PASSWORD });
+const ATTACKER_PASSWORD = 'the attacker chose this one';
+const signUp = (email: string, name = 'Sam Example') => t.api().post('/api/auth/sign-up/email', { name, email });
+const signIn = (email: string, password: string) => t.api().post('/api/auth/sign-in/email', { email, password });
 
-// The verification link from the last email sent to `email`, as a path the test app answers.
-function verifyPath(email: string): string {
+// The token of the last "finish signing up" (or reset) link sent to `email`.
+function linkToken(email: string): string {
   const mail = [...t.mailer.sent].reverse().find((m) => m.to === email);
-  const link = mail?.text.match(/https?:\/\/\S+verify-email\S+/)?.[0];
-  if (!link) throw new Error(`no verification link for ${email}`);
-  const u = new URL(link);
-  return u.pathname + u.search;
+  const token = mail?.text.match(/\/reset-password\?token=([^&\s]+)/)?.[1];
+  if (!token) throw new Error(`no password link for ${email}`);
+  return decodeURIComponent(token);
 }
 
+const choosePassword = (email: string, password = PASSWORD) => t.api().post('/api/auth/reset-password', { token: linkToken(email), newPassword: password });
 const cookiesOf = (res: Response) => res.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ');
 
+// Signs up, follows the emailed link to choose a password, signs in: the cookies of that session.
 async function signUpAndVerify(email: string): Promise<string> {
   expect((await signUp(email)).status).toBe(200);
-  const res = await t.app.request(verifyPath(email), { headers: { origin: TEST_ORIGIN } });
-  expect(res.status).toBe(302);
-  const cookies = cookiesOf(res);
+  expect((await choosePassword(email)).status).toBe(200);
+  const res = await signIn(email, PASSWORD);
+  expect(res.status).toBe(200);
+  const cookies = cookiesOf(res.res);
   expect(cookies).toContain('session_token');
   return cookies;
 }
 
 describe('sign-up', () => {
-  it('sends a verification email and answers a new and a known email alike', async () => {
+  it('emails a link to confirm the address and choose a password, and answers a new and a known email alike', async () => {
     const fresh = await signUp('new.person@example.test');
     expect(fresh).toMatchObject({ status: 200, body: { ok: true } });
+    expect(fresh.res.headers.getSetCookie().join(';')).not.toContain('session_token=');
     expect(t.mailer.sent).toHaveLength(1);
     expect(t.mailer.sent[0]!.to).toBe('new.person@example.test');
-    expect(t.mailer.sent[0]!.text).toContain('/api/auth/verify-email?token=');
+    expect(t.mailer.sent[0]!.text).toMatch(/\/reset-password\?token=\S+&welcome=1/);
+    // The name the sign-up typed is not put into the email (anyone can sign up with any address).
+    expect(t.mailer.sent[0]!.text).not.toContain('Sam Example');
 
     const known = await t.createUser('editor', { email: 'known@example.test', name: 'Known Person' });
     const again = await signUp(known.email, 'Someone Else');
@@ -45,15 +52,24 @@ describe('sign-up', () => {
     // The known person is told, and nothing about their account changed.
     expect(t.mailer.sent).toHaveLength(2);
     expect(t.mailer.sent[1]!.to).toBe(known.email);
-    expect(t.mailer.sent[1]!.text).not.toContain('verify-email');
+    expect(t.mailer.sent[1]!.text).not.toContain('reset-password');
     const row = await t.prisma.user.findUniqueOrThrow({ where: { email: known.email } });
     expect(row.name).toBe('Known Person');
+    expect((await signIn(known.email, known.password)).status).toBe(200);
   });
 
-  it('refuses a short password with the field named, and makes no account', async () => {
-    const res = await t.api().post('/api/auth/sign-up/email', { name: 'Sam', email: 'short@example.test', password: 'short' });
-    expect(res.status).toBe(400);
-    expect(await t.prisma.user.count({ where: { email: 'short@example.test' } })).toBe(0);
+  it('sends a fresh link when an unconfirmed address signs up again', async () => {
+    await signUp('again@example.test');
+    const first = linkToken('again@example.test');
+    expect((await signUp('again@example.test')).status).toBe(200);
+    expect(linkToken('again@example.test')).not.toBe(first);
+    expect(await t.prisma.user.count({ where: { email: 'again@example.test' } })).toBe(1);
+  });
+
+  it('refuses a bad email or a missing name, and makes no account', async () => {
+    expect((await t.api().post('/api/auth/sign-up/email', { name: 'Sam', email: 'not-an-email' })).status).toBe(400);
+    expect((await t.api().post('/api/auth/sign-up/email', { name: ' ', email: 'noname@example.test' })).status).toBe(400);
+    expect(await t.prisma.user.count({ where: { email: 'noname@example.test' } })).toBe(0);
   });
 
   it('is refused while the server has no way to send email', async () => {
@@ -66,19 +82,30 @@ describe('sign-up', () => {
     }
   });
 
-  it('refuses sign-in before the email is verified, and signs in after', async () => {
-    await signUp('unverified@example.test');
-    const before = await t.api().post('/api/auth/sign-in/email', { email: 'unverified@example.test', password: PASSWORD, callbackURL: '/companies/new' });
-    expect(before.status).toBe(403);
-    expect(before.res.headers.getSetCookie().join(';')).not.toContain('session_token=');
-    // Trying to sign in sends a fresh link (the first may be lost or expired).
-    expect(t.mailer.sent.filter((m) => m.to === 'unverified@example.test')).toHaveLength(2);
+  it('lets nobody sign in until the address\'s owner has chosen a password from the link', async () => {
+    await t.api().post('/api/auth/sign-up/email', { name: 'Sam', email: 'unverified@example.test', password: ATTACKER_PASSWORD });
+    for (const password of [ATTACKER_PASSWORD, PASSWORD]) {
+      const before = await signIn('unverified@example.test', password);
+      expect(before.status).toBeGreaterThanOrEqual(400);
+      expect(before.res.headers.getSetCookie().join(';')).not.toContain('session_token=');
+    }
+    expect((await choosePassword('unverified@example.test')).status).toBe(200);
+    expect((await t.prisma.user.findUniqueOrThrow({ where: { email: 'unverified@example.test' } })).emailVerified).toBe(true);
+    expect((await signIn('unverified@example.test', PASSWORD)).status).toBe(200);
+  });
 
-    const res = await t.app.request(verifyPath('unverified@example.test'), { headers: { origin: TEST_ORIGIN } });
-    expect(res.status).toBe(302);
-    expect(res.headers.get('location')).toBe('/companies/new');
-    const after = await t.api().post('/api/auth/sign-in/email', { email: 'unverified@example.test', password: PASSWORD });
-    expect(after.status).toBe(200);
+  it('gives someone who signed up with another person\'s address no way in once that person confirms it', async () => {
+    // A signs up with E's address (and tries to set a password of their own); E opens the link and chooses a password.
+    await t.api().post('/api/auth/sign-up/email', { name: 'Not E', email: 'e@example.test', password: ATTACKER_PASSWORD });
+    expect((await choosePassword('e@example.test')).status).toBe(200);
+    expect((await signIn('e@example.test', ATTACKER_PASSWORD)).status).toBe(401);
+    expect(await t.prisma.session.count()).toBe(0);
+    const e = await signIn('e@example.test', PASSWORD);
+    expect(e.status).toBe(200);
+    // A signing up again changes nothing for E: E is told, and keeps the password.
+    await t.api().post('/api/auth/sign-up/email', { name: 'Not E', email: 'e@example.test', password: ATTACKER_PASSWORD });
+    expect((await signIn('e@example.test', ATTACKER_PASSWORD)).status).toBe(401);
+    expect((await t.api(cookiesOf(e.res)).get('/api/me')).status).toBe(200);
   });
 
   it('writes an account audit row (no company) for the new account', async () => {
@@ -86,6 +113,24 @@ describe('sign-up', () => {
     const rows = await t.prisma.auditLog.findMany({ where: { action: 'user.signup' } });
     expect(rows).toHaveLength(1);
     expect(rows[0]!.companyId).toBeNull();
+    expect(await t.prisma.auditLog.count({ where: { action: 'user.password_reset' } })).toBe(0);
+  });
+});
+
+describe('password reset', () => {
+  it('ends every session of the account', async () => {
+    const user = await t.createUser('editor');
+    const one = await t.signIn(user);
+    const two = await t.signIn(user, '203.0.113.9');
+    expect((await t.api(one).get('/api/me')).status).toBe(200);
+    expect((await t.api().post('/api/auth/request-password-reset', { email: user.email, redirectTo: '/reset-password' })).status).toBe(200);
+    expect(t.mailer.sent.at(-1)!.text).not.toContain('welcome=1');
+    expect((await choosePassword(user.email, 'a brand new password')).status).toBe(200);
+    expect((await t.api(one).get('/api/me')).status).toBe(401);
+    expect((await t.api(two).get('/api/me')).status).toBe(401);
+    expect(await t.prisma.session.count({ where: { userId: user.id } })).toBe(0);
+    expect((await signIn(user.email, user.password)).status).toBe(401);
+    expect((await signIn(user.email, 'a brand new password')).status).toBe(200);
   });
 });
 
