@@ -196,18 +196,23 @@ The brand file is `brand.json` in a brand pack (for example `brands/demo/brand.j
 engine never picks a pack itself: every function that reads a brand takes its folder per call (`loadBrand`, `loadLook`,
 `loadDirection` and `loadEmoji` take `{ dir }` or `{ file }` and throw when given neither; `designBlockProblems`, `designGraphicNeeds`,
 `designScreenNeeds`, `renderDesignBlock` and `validateBatch` take `brandDir`), relative to the repository root and kept inside it.
-Only the command-line tools and the tests read `BRAND_DIR` (`brandDir()` in `lib/core.ts`), once, and pass the folder down. The file holds the name, website, tagline, descriptor, grounds, text colours, accents, surfaces, scale,
-radii (`radius.card`), shadows (`shadows.card`), fonts, logo paths, spelling rules, length guidance, the contrast targets
+Only the command-line tools and the tests read `BRAND_DIR` (`brandDir()` in `lib/core.ts`), once, and pass the folder down. The file holds the name, website, tagline, descriptor, grounds, text colours, accents, surfaces,
+fonts, logo paths, spelling rules, length guidance, the contrast targets
 and the photo thresholds, the brand's `style` and its `looks`. A look takes its colours from these (`directions/colour.ts`
-works its palette roles out of the grounds, text colours and accents), its logos and the brand's own fonts; a few values
-no look draws with (`radius.card`, `shadows.card`, the photo thresholds) are still required and checked but drawn by nothing. The keys no look reads
-(`poster`, `dots`, `glow`, `phone`, `window`, `gradient`, `figure`) are refused, as are the fields inside
-`shadows`, `radius` and `font` that nothing draws with (`shadows.window`, `shadows.phone`, `radius.device`, `radius.button`,
-`font.tracking`, `font.leading`: a look sets its own tracking and leading), a `layouts` list and a
+works its palette roles out of the grounds, `text.ink`, `text.inverse` and the accents), its logos and the brand's own fonts. A few
+values no page draws with are still required and checked because the web app reads them: `text.body`, `text.muted`, `text.mutedInv`
+and `text.invBody` (the readability checks in Settings) and `surfaces` (`panel`, `card`, `outline`: the colour fine-tuning and the
+preview); the photo thresholds are checked too. The keys no look reads
+(`poster`, `dots`, `glow`, `phone`, `window`, `gradient`, `figure`, `radius`, `shadows`, `scale`) are refused, as are the fields
+nothing draws with (`font.tracking` and `font.leading`: a look sets its own tracking and leading; `text.hair`; `surfaces.line`), a
+`layouts` list and a
 `series` block (the named recurring series of the web
 app are another thing; see [apps/web/README.md](../apps/web/README.md)). Every value is checked when the file is loaded (`validateBrand` in `packages/engine/lib/design/brand.ts`), and a
 wrong one is refused with a list of every problem. A brand saved in Settings, Brand and look is written out as this file
-(see [apps/web/README.md](../apps/web/README.md), "The brand").
+(see [apps/web/README.md](../apps/web/README.md), "The brand"). The page carries only the brand variables something reads
+(`brandCssVars`): the grounds (`--g-*`), `--ink`, `--inv`, `--gold` and `--primary` (brand.css, and the colours a photo treatment may
+name), `--logo-full`, the four font families (`--font`, `--mono`, `--display`, `--label`: a look's brand font roles), `--h-scale` (the
+fit loop) and the photo treatment (`--ph-*`).
 
 - **Paths.** `logos.full` and `logos.mark` are PNG files, relative to the repository root and inside it (the demo:
   `brands/demo/logos/logo-full.png` and `logo-mark.png`). Font files are `design/fonts/...` paths, found in the engine's

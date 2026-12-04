@@ -38,7 +38,7 @@ const INTER = () => fs.readFileSync(path.join(root, 'packages', 'engine', 'desig
 const SETTINGS_BEFORE = {
   name: 'Globex Garden', website: 'globex.example', tagline: 'Grow with us.', descriptor: 'A fictional garden centre.', timezone: 'America/New_York',
   language: 'American English', money: null, colours: { primary: '#2E7D32', accent: '#F9A825', dark: '#1B2A1E', light: '#F3F7F2' },
-  headlineWeight: 500, corners: 'round',
+  headlineWeight: 500,
   spellings: [{ wrong: 'GlobexGarden', right: 'Globex Garden' }], voice: 'Friendly and practical.', visualDirection: 'Airy pages, one plant photo, lots of white.',
   logo: { wordmarkFrom: 0, markGap: 0 },
 };
@@ -57,6 +57,13 @@ function upload(api: ReturnType<TestApp['api']>, url: string, name: string, body
 
 const activeBrand = () => JSON.parse(fs.readFileSync(path.join(root, process.env.BRAND_DIR!, 'brand.json'), 'utf8'));
 
+describe('the settings form', () => {
+  it('has no corners choice: nothing a post draws took its radius from it', () => {
+    expect(brandSettingsSchema.safeParse({ ...SETTINGS, corners: 'round' }).success).toBe(false);
+    expect(SETTINGS).not.toHaveProperty('corners');
+  });
+});
+
 describe('expanding the settings', () => {
   it('makes a complete brand the engine accepts, with the colours spread over every ground', async () => {
     const engine = await import('@qerr/engine/design/brand' as string) as { validateBrand(b: unknown): string[] };
@@ -67,7 +74,10 @@ describe('expanding the settings', () => {
     expect(contrast((b.accents as Record<string, string>).primary!, '#2E7D32')).toBeLessThan(1.1);
     expect(contrastChecks(b).filter((c) => !c.ok)).toEqual([]);
     expect((b.grounds as Record<string, string>).dark).toBe('#1B2A1E');
-    expect((b.radius as Record<string, number>).card).toBe(20);
+    // nothing the page does not read: no radii, shadows or scale, no hairline or line colour
+    for (const k of ['radius', 'shadows', 'scale']) expect(b).not.toHaveProperty(k);
+    expect(b.text).not.toHaveProperty('hair');
+    expect(b.surfaces).not.toHaveProperty('line');
     expect(b).not.toHaveProperty('series');
     expect(b.spelling).toEqual([{ wrong: 'GlobexGarden', flags: '', right: 'Globex Garden' }]);
     expect(b.voice).toBe('Friendly and practical.');

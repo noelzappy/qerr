@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { ROOT, brandFile } from './lib/core.ts';
-import { brandCssVars, canonicalGrounds, loadBrand, normaliseBrand, resolveStyle, styleClasses, styleProblems, validateBrand } from './lib/design/brand.ts';
+import { brandCssVars, canonicalGrounds, loadBrand, normaliseBrand, resolveStyle, roleWeights, styleClasses, styleProblems, validateBrand } from './lib/design/brand.ts';
 import { renderPost } from './lib/design/directions/index.ts';
 import { buildPage } from './lib/design/page.ts';
 import { SIZES } from './lib/design/sizes.ts';
@@ -50,8 +50,8 @@ test('which grounds are dark is worked out from their colours, so any ground can
   assert.equal(isDarkColour('#1C2D52'), true);
   const neon = withStyle(undefined, { grounds: { light: '#0A0A0A', soft: '#111111', cool: '#00FF85', warm: '#FF2EC4', dark: '#000000', deep: '#151515' } });
   assert.deepEqual(neon.darkGrounds, ['light', 'soft', 'dark', 'deep']);
-  assert.ok(brandCssVars(neon).includes('--pill:#FFFFFF') && brandCssVars(brand).includes('--pill:#FFFFFF'));
-  assert.ok(brandCssVars(withStyle(undefined, { grounds: { ...RAW.grounds, light: '#FBF6EE' } })).includes('--pill:#FBF6EE'));
+  // the page's grounds follow the brand's colours, a dark light ground included
+  assert.ok(brandCssVars(neon).includes('--g-light:#0A0A0A'));
 });
 
 test('style block: every field is checked against its list or range, and unknown fields, the classic templates\' keys among them, are refused', () => {
@@ -88,7 +88,8 @@ test('the defaults: a brand without a style block resolves to the defaults, and 
   assert.deepEqual(resolveStyle(undefined), JSON.parse(JSON.stringify(STYLE_DEFAULTS)));
   assert.equal(styleClasses(brand), '');
   const vars = brandCssVars(brand);
-  for (const t of ['--hw:400', '--aw:300', '--b-w:400', '--l-w:500', "--display:'Inter'", "--label:'IBM Plex Mono'", '--inv:#FFFFFF']) assert.ok(vars.includes(t), t);
+  for (const t of ["--display:'Inter'", "--label:'IBM Plex Mono'", '--inv:#FFFFFF']) assert.ok(vars.includes(t), t);
+  assert.deepEqual(roleWeights(brand), { sans: [400, 500, 600, 800], display: [300, 400, 600, 800], label: [500], mono: [400, 500] });
   assert.equal(/<html lang="en"(?: class="([^"]*)")?/.exec(page(brand, { kind: 'statement', headline: 'a *b*' }))[1] ?? '', '');
 });
 
@@ -97,15 +98,16 @@ test('colour roles: the inverse text colour and the outline colour can be set, a
   assert.equal(brand.surfaces.outline, brand.text.ink);
   const b = withStyle(undefined, { text: { ...RAW.text, inverse: '#FFF4E0' }, surfaces: { ...RAW.surfaces, outline: '#FF2EC4' } });
   const vars = brandCssVars(b);
-  assert.ok(vars.includes('--inv:#FFF4E0') && vars.includes('--outline:#FF2EC4'), vars);
+  assert.ok(vars.includes('--inv:#FFF4E0'), vars);
+  assert.equal(b.surfaces.outline, '#FF2EC4');
   for (const [k, v] of [['text', 'inverse'], ['surfaces', 'outline']]) {
     assert.ok(validateBrand({ ...RAW, [k]: { ...RAW[k], [v]: 'red;}</style>' } }).some((e) => e.includes(`${k}.${v} must be a #rrggbb`)), v);
   }
 });
 
-test('type roles: the weights reach the page as checked values, and display and label fonts of their own are checked', () => {
-  const vars = brandCssVars(withStyle(FULL));
-  for (const t of ['--hw:800', '--aw:500', '--b-w:400', '--l-w:600']) assert.ok(vars.includes(t), t);
+test('type roles: the weights reach the embedded fonts as checked values, and display and label fonts of their own are checked', () => {
+  const w = roleWeights(withStyle(FULL));
+  for (const [role, v] of [['display', 800], ['display', 500], ['sans', 400], ['label', 600]] as const) assert.ok(w[role].includes(v), `${role} ${v}`);
   // fonts: a display and a label family, each with its own files (or the sans or mono by name)
   const files = [...RAW.font.files, { role: 'display', weight: '400 900', file: 'design/fonts/inter-v20-latin.woff2', range: 'U+0000-00FF' }];
   assert.deepEqual(validateBrand({ ...RAW, font: { ...RAW.font, display: 'Brand Display', files } }), []);

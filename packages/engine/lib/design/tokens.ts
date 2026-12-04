@@ -22,9 +22,6 @@ export function isDarkColour(hex) {
   return (1.05 / (l + 0.05)) > ((l + 0.05) / 0.05);
 }
 
-// card: drawn artefacts and raised photos, the one shadow a brand's `shadows` holds (`--shadow-card`). The window and phone shadows
-// are gone: no look drew them, and validateBrand refuses them by name.
-export const SHADOW_NAMES = ['card'];
 export const HEX = /^#[0-9a-fA-F]{6}$/;
 
 // ---- the style layer (brand.json `style`, every field optional) -----------------------------------------------------------

@@ -1,8 +1,6 @@
 // Brand and look, Colours, Type, Surfaces and photos.
-import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { Hint, Notice } from '@/components/kit';
-import { SegmentedField } from '@/components/kit/segmented-field';
 import { groundColours, type BrandSettings } from '../brand-types';
 import { LogoColours } from './logo-colours';
 import { Section } from '../section';
@@ -11,12 +9,6 @@ import { ColourField } from './fields';
 import { LOOK_HINT, type BrandCtx } from './model';
 import { Changes, Readability } from './preview';
 import { ContrastDisplay } from './contrast-display';
-
-// Each choice drawn as the corner it makes.
-const corner = (r: string) => <span aria-hidden="true" className="mr-1.5 inline-block size-3 border-[1.5px] border-current" style={{ borderRadius: r }} />;
-const CORNERS: Array<{ value: BrandSettings['corners']; label: ReactNode }> = [
-  { value: 'square', label: <>{corner('0')}Square</> }, { value: 'soft', label: <>{corner('3px')}Softly rounded</> }, { value: 'round', label: <>{corner('999px')}Round</> },
-];
 
 export function ColoursSection({ ctx }: { ctx: BrandCtx }) {
   const { s, set, fields, look, view } = ctx;
@@ -36,7 +28,6 @@ export function ColoursSection({ ctx }: { ctx: BrandCtx }) {
         <Notice tone="info">Imported brand settings (see Advanced) set the exact page and text colours, so changing these four colours has little effect. Clear them under Advanced to let these colours decide.</Notice>
       )}
       <Changes changes={look?.changes ?? []} />
-      <SegmentedField label="Corners" hint="How rounded cards and panels are." value={s.corners} onValueChange={(v) => set('corners', v as BrandSettings['corners'])} options={CORNERS} />
       <ContrastDisplay value={s.contrastDisplay} onChange={(v) => set('contrastDisplay', v)} error={fields.contrastDisplay} />
       <Readability checks={checks} />
       <details className="border-t pt-3" open={customised > 0}>

@@ -57,7 +57,6 @@ export interface BrandSettings {
   colours: { primary: string; accent: string; dark: string; light: string };
   roles: BrandRoles;
   headlineWeight: number;
-  corners: 'square' | 'soft' | 'round';
   // The contrast large headlines need (3 to 7); null: the standard 4.5.
   contrastDisplay: number | null;
   style: StyleSettings;

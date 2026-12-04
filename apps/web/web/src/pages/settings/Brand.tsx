@@ -2,7 +2,7 @@
 // One page, one form, split into sections that each have an address (/settings/brand/<section>):
 //   Identity            name, website, tagline, what the brand does, time zone, language, currency
 //   Logos               the full logo and the mark (PNG), or a simple pair drawn from the name; where the name starts
-//   Colours             four colours to start from, then each colour set one by one; corners; the readability checks
+//   Colours             four colours to start from, then each colour set one by one; the readability checks
 //   Type                headlines, body and labels: font (built in, Google Fonts or a .woff2)
 //   Surfaces and photos photo treatment and logo place
 //   Voice and spelling  how the brand sounds and how its images should look (the AI follows both), names to spell exactly

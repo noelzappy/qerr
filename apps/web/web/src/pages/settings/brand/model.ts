@@ -27,7 +27,7 @@ export function sectionFromHash(hash: string): SectionId | null {
 // Which section holds the field a server problem names (the path the server gives, such as `colours.primary`).
 export function sectionOfPath(path: string): SectionId {
   const head = path.split('.')[0] ?? '';
-  if (head === 'colours' || head === 'roles' || head === 'corners' || head === 'headlineWeight' || head === 'contrastDisplay') return 'colours';
+  if (head === 'colours' || head === 'roles' || head === 'headlineWeight' || head === 'contrastDisplay') return 'colours';
   if (head === 'logo') return 'logos';
   if (head === 'style') {
     const second = path.split('.')[1];

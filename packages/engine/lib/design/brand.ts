@@ -1,4 +1,4 @@
-// Loads brand.json from a brand pack (the folder each call names, see packPath in core.ts), the one place for colours, surfaces, shadows, radii, fonts, logos, looks, website,
+// Loads brand.json from a brand pack (the folder each call names, see packPath in core.ts), the one place for colours, surfaces, fonts, logos, looks, website,
 // tagline and spelling rules.
 // Every value is checked here and the CSS is built from the checked numbers, so nothing in the file can become markup.
 import fs from 'node:fs';
@@ -11,16 +11,17 @@ import { numbersProblems } from './chart.ts';
 import { emojiIn } from './emoji.ts';
 import { isCountryCode } from '../countries.ts';
 import {
-  FONT_ROLES, GROUND_ALIASES, GROUND_NAMES, HEX, LOGO_PLACES, PHOTO_TREATMENTS, SHADOW_NAMES, STYLE_COLOURS, STYLE_DEFAULTS, groundName, isDarkColour,
+  FONT_ROLES, GROUND_ALIASES, GROUND_NAMES, HEX, LOGO_PLACES, PHOTO_TREATMENTS, STYLE_COLOURS, STYLE_DEFAULTS, groundName, isDarkColour,
 } from './tokens.ts';
 
-const REQUIRED = ['name', 'website', 'tagline', 'grounds', 'text', 'accents', 'surfaces', 'scale', 'radius', 'shadows', 'font', 'logos', 'spelling', 'lint', 'contrast', 'photo'];
+const REQUIRED = ['name', 'website', 'tagline', 'grounds', 'text', 'accents', 'surfaces', 'font', 'logos', 'spelling', 'lint', 'contrast', 'photo'];
 // The keys only the classic templates drew with (the poster pages, the dot and grid textures, the glow behind phones, the phone and window
 // slots, the gradient stops, the drawn figures). No look reads them, so a brand file that still carries one is refused, never read.
 const CLASSIC_KEYS = ['poster', 'dots', 'glow', 'phone', 'window', 'gradient', 'figure'];
-// Fields inside shadows, radius and font that nothing draws with (the window and phone shadows, the device and button radii, the
-// headline tracking and leading: a look sets its own). A brand file that still carries one is refused, never read.
-const UNREAD_FIELDS = [['shadows', 'window'], ['shadows', 'phone'], ['radius', 'device'], ['radius', 'button'], ['font', 'tracking'], ['font', 'leading']];
+// Keys and fields that nothing draws with: the radii, the shadows and the website scale they were sized by, the headline tracking and
+// leading (a look sets its own), the hairline colour and the panel line. A brand file that still carries one is refused, never read.
+const UNREAD_KEYS = ['radius', 'shadows', 'scale'];
+const UNREAD_FIELDS = [['font', 'tracking'], ['font', 'leading'], ['text', 'hair'], ['surfaces', 'line']];
 // lint: the length guidance for the words of a post (lint.ts), by size; feed is the only size.
 const LINT_KEYS = ['headlineMaxChars', 'subMaxChars'];
 const RANGE = /^U\+[0-9A-Fa-f?]{1,6}(-[0-9A-Fa-f]{1,6})?(, ?U\+[0-9A-Fa-f?]{1,6}(-[0-9A-Fa-f]{1,6})?)*$/;
@@ -40,23 +41,6 @@ const fontWeightOk = (w) => {
 // stays inside the repository, see assets.ts).
 const fontPathOk = (p) => typeof p === 'string' && p.length <= 300 && /^[A-Za-z0-9_][A-Za-z0-9_./-]*\.woff2$/.test(p) && !p.split('/').some((seg) => seg === '..' || seg === '.' || seg === '');
 
-// A shadow layer: finite numbers in sane ranges, a #rrggbb colour and an alpha from 0 to 1.
-export function shadowProblems(s, where) {
-  if (!s || typeof s !== 'object' || Array.isArray(s)) return [`${where} must be an object`];
-  const bad = [];
-  for (const [k, lo, hi] of [['x', -200, 200], ['y', -200, 200], ['blur', 0, 300], ['spread', -200, 200]]) {
-    if (!isNum(s[k], lo, hi)) bad.push(`${where}.${k} must be a number from ${lo} to ${hi}`);
-  }
-  if (typeof s.color !== 'string' || !HEX.test(s.color)) bad.push(`${where}.color must be a #rrggbb colour`);
-  if (!isNum(s.alpha, 0, 1)) bad.push(`${where}.alpha must be a number from 0 to 1`);
-  if (s.inset !== undefined && typeof s.inset !== 'boolean') bad.push(`${where}.inset must be true or false`);
-  return bad;
-}
-
-const colourAlpha = (o, where, errors) => {
-  if (!o || typeof o !== 'object' || typeof o.color !== 'string' || !HEX.test(o.color)) errors.push(`brand.json: ${where}.color must be a #rrggbb colour`);
-  if (!isNum(o?.alpha, 0, 1)) errors.push(`brand.json: ${where}.alpha must be a number from 0 to 1`);
-};
 const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 const OLD_NAME = Object.fromEntries(Object.entries(GROUND_ALIASES).map(([old, now]) => [now, old]));
 
@@ -137,6 +121,7 @@ export function validateBrand(b) {
   const errors = [];
   if (!b || typeof b !== 'object') return ['brand.json must be a JSON object'];
   for (const k of REQUIRED) if (b[k] === undefined) errors.push(`brand.json: "${k}" is missing`);
+  for (const k of UNREAD_KEYS) if (b[k] !== undefined) errors.push(`brand.json: "${k}" is no longer read (no look draws with it), so remove "${k}"`);
   for (const k of CLASSIC_KEYS) if (b[k] !== undefined) errors.push(`brand.json: "${k}" is no longer read (only the classic templates drew with it; a look takes its colours from the grounds, text and accents), so remove "${k}"`);
   if (errors.length) return errors;
   for (const k of ['name', 'website', 'tagline', 'descriptor']) {
@@ -177,22 +162,15 @@ export function validateBrand(b) {
   const hexes = (obj, where, keys) => { for (const k of keys) if (typeof obj?.[k] !== 'string' || !HEX.test(obj[k])) errors.push(`brand.json: ${where}.${k} must be a #rrggbb colour`); };
   const same = (obj, where, keys) => { const extra = Object.keys(obj ?? {}).filter((k) => !keys.includes(k)); if (extra.length) errors.push(`brand.json: ${where} has unknown entries (${extra.join(', ')})`); };
   errors.push(...groundsProblems(b.grounds));
-  hexes(b.text, 'text', ['ink', 'body', 'muted', 'mutedInv', 'invBody']); colourAlpha(b.text?.hair, 'text.hair', errors);
+  hexes(b.text, 'text', ['ink', 'body', 'muted', 'mutedInv', 'invBody']);
   // inverse: headlines on dark grounds (default: the light ground's colour)
   if (b.text?.inverse !== undefined) hexes(b.text, 'text', ['inverse']);
   hexes(b.accents, 'accents', ['gold', 'goldDeep', 'primary']);
-  hexes(b.surfaces, 'surfaces', ['panel', 'card']); colourAlpha(b.surfaces?.line, 'surfaces.line', errors);
+  hexes(b.surfaces, 'surfaces', ['panel', 'card']);
   // outline: the line of outlined cards and panels (default: the ink)
   if (b.surfaces?.outline !== undefined) hexes(b.surfaces, 'surfaces', ['outline']);
   errors.push(...styleProblems(b.style, undefined, { looks: b.looks }));
-  if (!isNum(b.scale, 1, 4)) errors.push('brand.json: scale must be a number from 1 to 4 (post pixels per website pixel)');
   for (const [o, k] of UNREAD_FIELDS) if (isObj(b[o]) && b[o][k] !== undefined) errors.push(`brand.json: "${o}.${k}" is no longer read (no look draws with it), so remove "${o}.${k}"`);
-  if (!isNum(b.radius?.card, 0, 64)) errors.push('brand.json: radius.card must be a number from 0 to 64');
-  for (const name of SHADOW_NAMES) {
-    const list = b.shadows?.[name];
-    if (!Array.isArray(list) || list.length < 1 || list.length > 8) { errors.push(`brand.json: shadows.${name} must be a list of 1 to 8 layers`); continue; }
-    list.forEach((s, i) => errors.push(...shadowProblems(s, `brand.json: shadows.${name}[${i}]`)));
-  }
   if (b.art !== undefined) errors.push('brand.json: art is no longer used (it was dropped); remove it');
   const f = b.font ?? {};
   for (const k of ['family', 'mono']) if (!FAMILY.test(f[k] ?? '')) errors.push(`brand.json: font.${k} may only use letters, digits, space, _ and -`);
@@ -318,20 +296,15 @@ function brandAssets(raw, { root }) {
 }
 
 const num = (n) => String(+Number(n).toFixed(3));
-const rgba = (hex, a) => `rgba(${parseInt(hex.slice(1, 3), 16)},${parseInt(hex.slice(3, 5), 16)},${parseInt(hex.slice(5, 7), 16)},${num(a)})`;
 
-// "x y blur spread colour" for each validated layer, joined into one box-shadow value. k scales the offsets, blur and spread
-// (the website's values are in its CSS pixels; a post is drawn at `scale` post pixels per website pixel).
-export const shadowCss = (layers, k = 1) => layers.map((s) => `${s.inset ? 'inset ' : ''}${num(s.x * k)}px ${num(s.y * k)}px ${num(s.blur * k)}px ${num(s.spread * k)}px ${rgba(s.color, s.alpha)}`).join(',');
-export const rgbaOf = (o) => rgba(o.color, o.alpha);
 
 // The brand colours a photo treatment may name (STYLE_COLOURS), as the variables that hold them.
 const STYLE_COLOUR_VAR = { primary: 'var(--primary)', accent: 'var(--gold)', ink: 'var(--ink)', inverse: 'var(--inv)', ...Object.fromEntries(GROUND_NAMES.map((n) => [n, `var(--g-${n})`])) };
 // An entry of one of these tables, or the fallback: a key that is not the table's own (even "__proto__") never picks anything.
 const pickOf = (table, key, fallback) => (typeof key === 'string' && Object.hasOwn(table, key) ? table[key] : fallback);
 
-// The weights of the type roles, as the page's variables carry them: --hw (headlines, and bold words in body text), --aw (the
-// lighter accent and big figures), --b-w (body text) and --l-w (labels). A display weight set in the style block sets the headlines
+// The weights of the type roles, which roleWeights embeds fonts for: hw (headlines, and bold words in body text), aw (the lighter accent
+// and big figures), bw (body text) and lw (labels). A display weight set in the style block sets the headlines
 // (and, 300 lighter, the accent); without one they keep font.headlineWeight and font.accentWeight.
 // (validateBrand has checked them; a value that is not a number in range is still never copied: it falls back.)
 function typeWeights(brand) {
@@ -344,7 +317,7 @@ function typeWeights(brand) {
   };
 }
 
-// The fixed weights each role's family is drawn at besides the variables above: sans 400, 500, 600 and 800, display 600 and 800,
+// The fixed weights each role's family is drawn at besides the weights above: sans 400, 500, 600 and 800, display 600 and 800,
 // mono 400 and 500. 800 is the bold emphasis of kit.css (.k-em-b em), set in the family of the text it sits in (a headline or body
 // text); the others are the weights the classic stylesheets set, kept so that a brand's stored fonts (one file per weight) keep their
 // files. test-design-fonts.ts fails when the kit or a stylesheet sets a weight that is not listed here.
@@ -353,8 +326,8 @@ export const FIXED_ROLE_WEIGHTS = Object.freeze({ sans: [400, 500, 600, 800], di
 const sortedUnique = (list) => [...new Set<any>(list)].sort((a, b) => a - b);
 
 // The weights the page draws each type role at, for this brand: what a font for that role needs so that no weight is faked
-// by the browser. sans: body text (--b-w), its bold words (--hw) and the fixed weights; display: headlines (--hw), the accent
-// and big figures (--aw) and the fixed weights; label: --l-w; mono: the figures.
+// by the browser. sans: body text (bw), its bold words (hw) and the fixed weights; display: headlines (hw), the accent
+// and big figures (aw) and the fixed weights; label: lw; mono: the figures.
 export function roleWeights(input) {
   const brand = input.darkGrounds ? input : normaliseBrand(input);
   const { hw, aw, bw, lw } = typeWeights(brand);
@@ -406,28 +379,21 @@ export function weightRanges(weights) {
   return out;
 }
 
-// The page's variables, built from the checked numbers and colours. The style block only picks entries of the fixed tables above
-// or gives numbers in their ranges; nothing in it is copied into the CSS as it is.
+// The page's variables, built from the checked numbers and colours: only those a stylesheet, html.ts, the runtime or a look reads (the
+// grounds, ink and logo for brand.css; the colours a photo treatment may name; the font families of the look's brand roles; the headline
+// scale the fit loop multiplies by; the photo treatment). The style block only picks entries of the fixed tables above or gives numbers in
+// their ranges; nothing in it is copied into the CSS as it is.
 export function brandCssVars(input) {
   const brand = input.darkGrounds ? input : normaliseBrand(input);
-  const t = brand.text, a = brand.accents, s = brand.surfaces, k = brand.scale, st = brand.style, ph = st.photo;
+  const t = brand.text, a = brand.accents, st = brand.style, ph = st.photo;
   const grounds = GROUND_NAMES.map((n) => `--g-${n}:${brand.grounds[n]}`).join(';');
-  const { hw, aw, bw, lw } = typeWeights(brand);
-  const lt = 0.07;
   return [
     grounds,
-    `--ink:${t.ink};--body:${t.body};--muted:${t.muted};--muted-inv:${t.mutedInv};--inv-body:${t.invBody};--inv:${t.inverse};--hair:${rgba(t.hair.color, t.hair.alpha)}`,
-    `--gold:${a.gold};--gold-deep:${a.goldDeep};--primary:${a.primary}`,
-    `--panel:${s.panel};--card:${s.card};--line:${rgba(s.line.color, s.line.alpha)};--outline:${s.outline};--ow:${num(Math.max(1, 1.5 * k))}px`,
-    // the light backing of the full colour logo (the logo pill): the light ground, or the inverse text colour when that ground is dark
-    `--pill:${isDarkColour(brand.grounds.light) ? t.inverse : brand.grounds.light}`,
-    `--r-card:${num(brand.radius.card * k)}px`,
-    `--shadow-card:${shadowCss(brand.shadows.card, k)}`,
+    `--ink:${t.ink};--inv:${t.inverse}`,
+    `--gold:${a.gold};--primary:${a.primary}`,
     `--logo-full:url("${brand.logoFullSrc}")`,
     `--font:'${brand.font.family}';--mono:'${brand.font.mono}';--display:'${brand.font.display}';--label:'${brand.font.label}'`,
-    `--hw:${hw};--aw:${aw};--h-scale:1;--d-case:none`,
-    `--b-w:${bw};--b-track:${num(-0.006)}em;--b-case:none`,
-    `--l-w:${lw};--l-track:${num(lt)}em;--l-track-n:${num(Math.min(lt, 0.01))}em;--l-case:uppercase`,
+    `--h-scale:1`,
     `--ph-k:${num(isNum(ph.strength, 0, 1) ? ph.strength : 0.5)};--ph-c:${pickOf(STYLE_COLOUR_VAR, ph.colour, 'var(--primary)')};--ph-lo:${pickOf(STYLE_COLOUR_VAR, ph.shadows, 'var(--g-dark)')};--ph-hi:${pickOf(STYLE_COLOUR_VAR, ph.highlights, 'var(--g-light)')}`,
   ].join(';');
 }
