@@ -14,7 +14,7 @@ import { requireCompany } from '../middleware.js';
 import { LICENCES, publicVaultItem, staleFigureDays, VAULT_KINDS } from '../services/vault.js';
 import { staleInfo } from '../services/vault-rules.js';
 import { describeError, logger } from '../log.js';
-import { privateKey } from '../storage/types.js';
+import { privateKey, StorageError } from '../storage/types.js';
 import { framingOfBytes, phoneFramedOf } from '../services/screen-framing.js';
 import { cutoutProblem, imageFacts, pictureSizeProblem } from '../services/image-header.js';
 import { graphicUsage } from '../services/graphics.js';
@@ -306,7 +306,8 @@ export function vaultRoutes(deps: Deps): Hono<AppEnv> {
     const { file, bytes, kind, facts } = await readPicture(c, item.role);
     const sha = createHash('sha256').update(bytes).digest('hex');
     const name = safeName(file.name, kind.ext);
-    // The same bytes under the same name keep the stored key (old-format keys included); anything else gets a fresh unguessable key.
+    // The same bytes under the same name keep the stored key (only a key under this company's vault); anything else gets a fresh
+    // unguessable key.
     const leaf = `${sha.slice(0, 16)}-${name}`;
     const key = item.fileKey?.startsWith(`${companyScope(c).companyId}/vault/`) && item.fileKey.endsWith(`/${leaf}`) ? item.fileKey : privateKey(companyScope(c), 'vault', item.id, leaf);
     if (key !== item.fileKey) await storageOf(deps, companyScope(c)).putObject(key, bytes, kind.type);
@@ -328,7 +329,11 @@ export function vaultRoutes(deps: Deps): Hono<AppEnv> {
     const item = await live(companyScope(c), c.req.param('id'));
     if (!item.fileKey) throw notFound('This item has no file');
     const ttl = 300;
-    const url = await storageOf(deps, companyScope(c)).presignGet(item.fileKey, ttl);
+    // A key outside this company's prefix is refused by the company's storage: it answers as a missing file, never a signed link.
+    const url = await storageOf(deps, companyScope(c)).presignGet(item.fileKey, ttl).catch((err: unknown) => {
+      if (err instanceof StorageError && err.code === 'not_found') throw notFound('This item has no file');
+      throw err;
+    });
     return c.json({ url, expiresAt: new Date(deps.now().getTime() + ttl * 1000).toISOString() });
   });
 

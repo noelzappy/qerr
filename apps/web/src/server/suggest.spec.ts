@@ -217,8 +217,8 @@ describe('POST /api/suggest/picture-description', () => {
 
   it('describes a vault item\'s stored picture; peopleVisible never changes the item or its consent', async () => {
     const { editor } = await setup();
-    const item = await t.db.vaultItem.create({ data: { companyId: t.company.id, kind: 'photo', title: 'Counter', body: '', status: 'unconfirmed', fileKey: 'vault/x/counter.png', fileName: 'counter.png', contentType: 'image/png', size: PNG.length, peoplePresent: false, consentRecorded: false } });
-    await t.storage.putObject('vault/x/counter.png', PNG, 'image/png');
+    const item = await t.db.vaultItem.create({ data: { companyId: t.company.id, kind: 'photo', title: 'Counter', body: '', status: 'unconfirmed', fileKey: `${t.company.id}/vault/x/counter.png`, fileName: 'counter.png', contentType: 'image/png', size: PNG.length, peoplePresent: false, consentRecorded: false } });
+    await t.storage.putObject(`${t.company.id}/vault/x/counter.png`, PNG, 'image/png');
     fake.fetch = async () => reply(PICTURE);
     const res = await editor.post('/api/suggest/picture-description', { vaultItemId: item.id });
     expect(res.status).toBe(200);

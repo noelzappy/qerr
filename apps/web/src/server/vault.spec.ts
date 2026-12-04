@@ -242,15 +242,17 @@ describe('vault: files', () => {
     expect(await keyOf(other.id)).toBe(third);
   });
 
-  it('still reads and keeps a file stored under an old-format key', async () => {
+  it('never signs, reads or deletes a file key outside the company\'s prefix, and a new file replaces it', async () => {
     const { editorApi, item } = await photo();
     const oldKey = `vault/${item.id}/0123456789abcdef-old.png`;
     await t.storage.putObject(oldKey, PNG, 'image/png');
     await t.prisma.vaultItem.update({ where: { id: item.id }, data: { fileKey: oldKey, fileName: 'old.png', contentType: 'image/png', size: PNG.length } });
-    expect((await editorApi.get(`/api/vault/${item.id}/file-url`)).body.url).toBe(await t.storage.presignGet(oldKey, 300));
-    // A different file replaces it and the old object is removed.
-    await editorApi.post(`/api/vault/${item.id}/file`, upload(JPG, 'new.jpg', 'image/jpeg'));
-    expect(t.storage.objects.has(oldKey)).toBe(false);
+    const res = await editorApi.get(`/api/vault/${item.id}/file-url`);
+    expect(res.status).toBe(404);
+    expect(res.body.url).toBeUndefined();
+    // A different file replaces it under the company's prefix; the old object is not this company's to delete, so it stays.
+    expect((await editorApi.post(`/api/vault/${item.id}/file`, upload(JPG, 'new.jpg', 'image/jpeg'))).status).toBe(200);
+    expect(t.storage.objects.has(oldKey)).toBe(true);
     expect((await t.prisma.vaultItem.findUniqueOrThrow({ where: { id: item.id } })).fileKey).toMatch(new RegExp(`^${t.company.id}/vault/[A-Za-z0-9_-]{43}/`));
   });
 
