@@ -124,19 +124,19 @@ describe('POST /api/settings/brand/google-font', () => {
     fakeGoogle();
     const res = await pick(api, { role: 'display', family: 'Fraunces' });
     expect(res.status).toBe(200);
-    // the demo draws headlines at 400, the lighter accent at 300 and poster headlines at 600: one CSS request for the three,
-    // then each latin and latin-ext file once; the vietnamese files are never asked for
+    // the demo draws headlines at 400, the lighter accent at 300, tags at 600 and the bold emphasis at 800: one CSS request for the
+    // four, then each latin and latin-ext file once; the vietnamese files are never asked for
     expect(t.fetchCalls.map((c) => c.url)).toEqual([
-      'https://fonts.googleapis.com/css2?family=Fraunces:wght@300;400;600&display=swap',
-      ...[300, 400, 600].flatMap((w) => [`https://fonts.gstatic.com/s/x/v1/${w}-latin.woff2`, `https://fonts.gstatic.com/s/x/v1/${w}-ext.woff2`]),
+      'https://fonts.googleapis.com/css2?family=Fraunces:wght@300;400;600;800&display=swap',
+      ...[300, 400, 600, 800].flatMap((w) => [`https://fonts.gstatic.com/s/x/v1/${w}-latin.woff2`, `https://fonts.gstatic.com/s/x/v1/${w}-ext.woff2`]),
     ]);
     expect(String((t.fetchCalls[0]!.init?.headers as Record<string, string>)['user-agent'])).toMatch(/Chrome\/\d+/);
     expect(t.fetchCalls.every((c) => c.init?.redirect === 'error')).toBe(true);
-    expect(res.body.fontSources.display).toEqual({ family: 'Fraunces', source: 'google', google: { family: 'Fraunces', weights: [300, 400, 600], missing: [] }, file: '/api/settings/brand/font/display' });
+    expect(res.body.fontSources.display).toEqual({ family: 'Fraunces', source: 'google', google: { family: 'Fraunces', weights: [300, 400, 600, 800], missing: [] }, file: '/api/settings/brand/font/display' });
     expect(res.body.fonts.display).toBe('Fraunces');
     // headlines switch to their own font; nothing else in the settings changes
     expect(res.body.settings.style.type.display.font).toBe('own');
-    expect([...t.storage.objects.values()].map((o) => o.contentType)).toEqual(Array(6).fill('font/woff2'));
+    expect([...t.storage.objects.values()].map((o) => o.contentType)).toEqual(Array(8).fill('font/woff2'));
 
     // each file in the pack, declared for the weights it is the nearest to
     const written = activeBrand();
@@ -147,10 +147,12 @@ describe('POST /api/settings/brand/google-font', () => {
       { role: 'display', weight: '100 350', file: at(300, 'latin-ext'), range: RANGE_EXT },
       { role: 'display', weight: '351 500', file: at(400, 'latin'), range: RANGE_LATIN },
       { role: 'display', weight: '351 500', file: at(400, 'latin-ext'), range: RANGE_EXT },
-      { role: 'display', weight: '501 900', file: at(600, 'latin'), range: RANGE_LATIN },
-      { role: 'display', weight: '501 900', file: at(600, 'latin-ext'), range: RANGE_EXT },
+      { role: 'display', weight: '501 699', file: at(600, 'latin'), range: RANGE_LATIN },
+      { role: 'display', weight: '501 699', file: at(600, 'latin-ext'), range: RANGE_EXT },
+      { role: 'display', weight: '700 900', file: at(800, 'latin'), range: RANGE_LATIN },
+      { role: 'display', weight: '700 900', file: at(800, 'latin-ext'), range: RANGE_EXT },
     ]);
-    for (const w of [300, 400, 600]) {
+    for (const w of [300, 400, 600, 800]) {
       expect(packFile(`display-${w}-latin.woff2`).equals(fileFor('latin', String(w)))).toBe(true);
       expect(packFile(`display-${w}-latin-ext.woff2`).equals(fileFor('latin-ext', String(w)))).toBe(true);
     }
@@ -158,9 +160,9 @@ describe('POST /api/settings/brand/google-font', () => {
     // the engine embeds every file under the family, each weight its own face, as data: URIs (the render page loads nothing)
     const loaded = engine.loadBrand({ root, file: path.join(root, DIR(), 'brand.json') });
     const faces = loaded.fontFaces.filter((f) => f.family === 'Fraunces');
-    expect(faces.map((f) => `${f.weight}|${f.range === RANGE_LATIN ? 'latin' : 'ext'}`)).toEqual(['100 350|latin', '100 350|ext', '351 500|latin', '351 500|ext', '501 900|latin', '501 900|ext']);
+    expect(faces.map((f) => `${f.weight}|${f.range === RANGE_LATIN ? 'latin' : 'ext'}`)).toEqual(['100 350|latin', '100 350|ext', '351 500|latin', '351 500|ext', '501 699|latin', '501 699|ext', '700 900|latin', '700 900|ext']);
     expect(faces.every((f) => f.src.startsWith('data:font/woff2;base64,'))).toBe(true);
-    expect(new Set(faces.map((f) => f.src)).size).toBe(6);
+    expect(new Set(faces.map((f) => f.src)).size).toBe(8);
     expect(Buffer.from(faces[4]!.src.split(',')[1]!, 'base64').equals(fileFor('latin', '600'))).toBe(true);
 
     // the page can show the font in its own face, from the app itself: the latin file of the regular weight
@@ -168,9 +170,9 @@ describe('POST /api/settings/brand/google-font', () => {
     expect(preview.status).toBe(200);
     expect(preview.headers.get('content-type')).toBe('font/woff2');
     const audit = await t.prisma.auditLog.findFirstOrThrow({ where: { action: 'brand.font.google' } });
-    expect(audit.detail).toMatchObject({ role: 'display', family: 'Fraunces', weights: [300, 400, 600], licence: 'OFL-1.1', files: 6, subsets: ['latin', 'latin-ext'] });
+    expect(audit.detail).toMatchObject({ role: 'display', family: 'Fraunces', weights: [300, 400, 600, 800], licence: 'OFL-1.1', files: 8, subsets: ['latin', 'latin-ext'] });
 
-    // another family replaces it: all six old files are removed; a family with one weight brings that one, for every weight
+    // another family replaces it: all eight old files are removed; a family with one weight brings that one, for every weight
     const again = await pick(api, { role: 'display', family: 'Bebas Neue' });
     expect(again.status).toBe(200);
     expect(again.body.fontSources.display).toMatchObject({ family: 'Bebas Neue', google: { family: 'Bebas Neue', weights: [400], missing: [] } });
@@ -202,9 +204,9 @@ describe('POST /api/settings/brand/google-font', () => {
     const res = await pick(api, { role: 'display', family: 'Fraunces' });
     expect(res.status).toBe(200);
     expect(t.fetchCalls.map((c) => c.url)).toEqual([
-      'https://fonts.googleapis.com/css2?family=Fraunces:wght@300;400;600&display=swap', 'https://fonts.gstatic.com/s/x/v1/var-latin.woff2', 'https://fonts.gstatic.com/s/x/v1/var-ext.woff2',
+      'https://fonts.googleapis.com/css2?family=Fraunces:wght@300;400;600;800&display=swap', 'https://fonts.gstatic.com/s/x/v1/var-latin.woff2', 'https://fonts.gstatic.com/s/x/v1/var-ext.woff2',
     ]);
-    expect(res.body.fontSources.display.google.weights).toEqual([300, 400, 600]);
+    expect(res.body.fontSources.display.google.weights).toEqual([300, 400, 600, 800]);
     expect(t.storage.objects.size).toBe(2);
     expect(filesOf('display')).toEqual([
       { role: 'display', weight: '100 900', file: `${DIR()}/fonts/display-300-latin.woff2`, range: RANGE_LATIN },
@@ -220,19 +222,19 @@ describe('POST /api/settings/brand/google-font', () => {
     const api = await admin();
     fakeGoogle();
     expect((await pick(api, { role: 'display', family: 'Fraunces' })).status).toBe(200);
-    // bold headlines: 700, the accent at 600 and posters at 900
+    // bold headlines: 700, and the accent at 600
     const view = (await api.get('/api/settings/brand')).body;
     const saved = await api.put('/api/settings/brand', { ...view.settings, headlineWeight: 700 });
     expect(saved.status).toBe(200);
-    expect(saved.body.fontSources.display.google).toEqual({ family: 'Fraunces', weights: [300, 400, 600], missing: [700, 900] });
-    // until it is picked again the nearest stored weight stands in: 600 is declared for everything above 500
-    expect(filesOf('display').at(-1).weight).toBe('501 900');
+    expect(saved.body.fontSources.display.google).toEqual({ family: 'Fraunces', weights: [300, 400, 600, 800], missing: [700] });
+    // until it is picked again the nearest stored weight stands in: 800 is declared for 700 and up
+    expect(filesOf('display').at(-1).weight).toBe('700 900');
     // picked again, it brings exactly what the headlines now use
     t.fetchCalls.length = 0;
     const again = await pick(api, { role: 'display', family: 'Fraunces' });
-    expect(t.fetchCalls[0]!.url).toBe('https://fonts.googleapis.com/css2?family=Fraunces:wght@600;700;900&display=swap');
-    expect(again.body.fontSources.display.google).toEqual({ family: 'Fraunces', weights: [600, 700, 900], missing: [] });
-    expect(filesOf('display').map((f: { weight: string }) => f.weight)).toEqual(['100 649', '100 649', '650 799', '650 799', '800 900', '800 900']);
+    expect(t.fetchCalls[0]!.url).toBe('https://fonts.googleapis.com/css2?family=Fraunces:wght@600;700;800&display=swap');
+    expect(again.body.fontSources.display.google).toEqual({ family: 'Fraunces', weights: [600, 700, 800], missing: [] });
+    expect(filesOf('display').map((f: { weight: string }) => f.weight)).toEqual(['100 649', '100 649', '650 749', '650 749', '750 900', '750 900']);
     expect(t.storage.objects.size).toBe(6);
   });
 
@@ -241,13 +243,14 @@ describe('POST /api/settings/brand/google-font', () => {
     fakeGoogle();
     const body = await pick(api, { role: 'body', family: 'Inter' });
     expect(body.status).toBe(200);
-    // body text 400, its bold words and the headlines 400, the accent 300, website and pills 500, tags and posters 600
-    expect(body.body.fontSources.body).toMatchObject({ family: 'Inter', source: 'google', google: { family: 'Inter', weights: [300, 400, 500, 600], missing: [] } });
+    // body text 400, its bold words and the headlines 400, the accent 300, website and pills 500, tags 600, the bold emphasis 800
+    expect(body.body.fontSources.body).toMatchObject({ family: 'Inter', source: 'google', google: { family: 'Inter', weights: [300, 400, 500, 600, 800], missing: [] } });
     expect(body.body.font).toEqual({ family: 'Inter' });
     const sans = filesOf('sans');
     expect(sans.map((f: { file: string; weight: string }) => `${f.weight} ${path.basename(f.file)}`)).toEqual([
       '100 350 brand-300-latin.woff2', '100 350 brand-300-latin-ext.woff2', '351 449 brand-400-latin.woff2', '351 449 brand-400-latin-ext.woff2',
-      '450 549 brand-500-latin.woff2', '450 549 brand-500-latin-ext.woff2', '550 900 brand-600-latin.woff2', '550 900 brand-600-latin-ext.woff2',
+      '450 549 brand-500-latin.woff2', '450 549 brand-500-latin-ext.woff2', '550 699 brand-600-latin.woff2', '550 699 brand-600-latin-ext.woff2',
+      '700 900 brand-800-latin.woff2', '700 900 brand-800-latin-ext.woff2',
     ]);
     expect(filesOf('mono')).toHaveLength(4);
     // the preview (and the profile's font key) is the regular weight's latin file
@@ -262,7 +265,7 @@ describe('POST /api/settings/brand/google-font', () => {
     // a mono for labels from Google is not the built-in IBM Plex Mono either
     const mono = await pick(api, { role: 'label', family: 'IBM Plex Mono' });
     expect(mono.body.fontSources.label).toMatchObject({ family: 'IBM Plex Mono Label', google: { weights: [500] } });
-    expect(t.storage.objects.size).toBe(8 + 2);
+    expect(t.storage.objects.size).toBe(10 + 2);
     // an uploaded body font replaces the Google one and all of its files, and is declared for every weight as before
     const form = new FormData();
     form.set('file', new File([new Uint8Array(LATIN())], 'brand.woff2'));
@@ -292,7 +295,7 @@ describe('POST /api/settings/brand/google-font', () => {
     } });
     const view = (await api.get('/api/settings/brand')).body;
     // its one weight, and the weights picking it again would add
-    expect(view.fontSources.display).toEqual({ family: 'Fraunces', source: 'google', google: { family: 'Fraunces', weights: [600], missing: [300, 400] }, file: '/api/settings/brand/font/display' });
+    expect(view.fontSources.display).toEqual({ family: 'Fraunces', source: 'google', google: { family: 'Fraunces', weights: [600], missing: [300, 400, 800] }, file: '/api/settings/brand/font/display' });
     // its two files, each drawn for every weight as before
     expect(filesOf('display')).toEqual([
       { role: 'display', weight: '100 900', file: `${DIR()}/fonts/display-latin.woff2`, range: RANGE_LATIN },
@@ -302,7 +305,7 @@ describe('POST /api/settings/brand/google-font', () => {
     // picking it again brings the weights and removes the old files
     fakeGoogle();
     const again = await pick(api, { role: 'display', family: 'Fraunces' });
-    expect(again.body.fontSources.display.google).toEqual({ family: 'Fraunces', weights: [300, 400, 600], missing: [] });
+    expect(again.body.fontSources.display.google).toEqual({ family: 'Fraunces', weights: [300, 400, 600, 800], missing: [] });
     for (const k of keys) expect(t.storage.objects.has(k)).toBe(false);
   });
 
@@ -311,7 +314,7 @@ describe('POST /api/settings/brand/google-font', () => {
     fakeGoogle();
     expect((await pick(api, { role: 'body', family: 'Manrope' })).status).toBe(200);
     const googleKeys = [...t.storage.objects.keys()];
-    expect(googleKeys).toHaveLength(8);
+    expect(googleKeys).toHaveLength(10);
     const pack = (f: string) => fs.readFileSync(path.join(root, 'brands', 'demo', f));
     const form = new FormData();
     for (const [k, v] of Object.entries({ brand: pack('brand.json'), full: pack('logos/logo-full.png'), mark: pack('logos/logo-mark.png') })) form.set(k, new File([new Uint8Array(v)], k));
@@ -388,17 +391,17 @@ describe('POST /api/settings/brand/google-font', () => {
 
   it('says clearly when Google no longer serves the font, fails, or cannot be reached, and stores nothing', async () => {
     const api = await admin();
-    // Lora comes in 400 to 700: the body's 300 is drawn with its 400
+    // Lora comes in 400 to 700: the body's 300 is drawn with its 400, its 800 with its 700
     fakeGoogle({ css: () => new Response('<html>Bad request</html>', { status: 400 }) });
     const gone = await pick(api, { role: 'body', family: 'Lora' });
     expect(gone.status).toBe(502);
-    expect(gone.body.error).toBe('Google Fonts no longer serves Lora 400, 500, 600. Choose another family.');
+    expect(gone.body.error).toBe('Google Fonts no longer serves Lora 400, 500, 600, 700. Choose another family.');
     fakeGoogle({ css: () => new Response('not found', { status: 404 }) });
     expect((await pick(api, { role: 'body', family: 'Lora' })).body.error).toMatch(/no longer serves/);
     fakeGoogle({ css: () => new Response('<html>server error SECRET-PAGE</html>', { status: 500 }) });
     const down = await pick(api, { role: 'body', family: 'Lora' });
     expect(down.status).toBe(502);
-    expect(down.body.error).toBe('Google Fonts did not answer for Lora 400, 500, 600 (HTTP 500). Try again later.');
+    expect(down.body.error).toBe('Google Fonts did not answer for Lora 400, 500, 600, 700 (HTTP 500). Try again later.');
     expect(JSON.stringify(down.body)).not.toContain('SECRET-PAGE');
     t.setFetch(async () => { throw new TypeError('fetch failed'); });
     const offline = await pick(api, { role: 'body', family: 'Lora' });

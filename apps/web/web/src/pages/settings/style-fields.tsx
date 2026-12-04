@@ -37,12 +37,12 @@ export function styleSwatches(colours: { primary: string; accent: string; dark: 
 // What a role is now: the colour people set, or the one the server made from the four colours.
 const paletteValue = (p: Palette | null, group: RoleGroup, key: string): string | undefined => (p?.[group] as Record<string, string> | undefined)?.[key];
 
-// The roles under plain headings; the two panel groups the server keeps apart read as one set to people.
+// The roles under plain headings.
 const ROLE_SETS: Array<{ title: string; groups: RoleGroup[] }> = [
   { title: 'Page colours', groups: ['grounds'] },
   { title: 'Text', groups: ['text'] },
   { title: 'Accents', groups: ['accents'] },
-  { title: 'Panels and cards', groups: ['surfaces', 'slabs'] },
+  { title: 'Panels and cards', groups: ['surfaces'] },
 ];
 
 export function ColourRoles({ roles, palette, onChange }: { roles: BrandRoles; palette: Palette | null; onChange: (r: BrandRoles) => void }) {
@@ -115,7 +115,7 @@ export function TypeFields({ style, onChange, fonts, version, busy, onUpload, on
   );
 }
 
-// ---- surfaces, decoration, photos, logo ----
+// ---- photos, logo ----
 
 // What a look reads from the brand's style besides colours and fonts: the photo treatment and the logo's place.
 export function LookFields({ style, onChange, swatches }: {

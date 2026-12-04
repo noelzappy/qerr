@@ -47,7 +47,7 @@ markup**. This matters because the texts may be written by a program from web re
   one inline script, allowed by a per-page nonce, which contains no spec data). Chrome runs without file-access flags, the
   page is loaded from a string (no file is opened), every request except `data:` is blocked through the DevTools protocol
   (and logged as a warning if a page ever tries one), and DNS is switched off. The fonts and logos are embedded too.
-- **The brand file is checked as well**: colours must be `#rrggbb`, every shadow layer finite numbers in range with an alpha from 0 to 1, radii, the scale and the window chrome numbers in range, the font families plain letters, weights numbers, unicode-ranges well formed, and asset paths must stay inside the repository. Its looks are checked in full by `validateLook`.
+- **The brand file is checked as well**: colours must be `#rrggbb`, every shadow layer finite numbers in range with an alpha from 0 to 1, radii and the scale in range, `lint` holding only the feed's length guidance, the font families plain letters, weights numbers, unicode-ranges well formed, and asset paths must stay inside the repository. Its looks are checked in full by `validateLook`.
 - **A chart is numbers and escaped words.** A post's `chart` is checked by `chartProblems` (`lib/design/chart.mjs`: fixed kinds, units and
   highlights, finite values in range with at most two decimals, labels of plain words) and checked again when drawn (`chartOf` in
   `directions/kit.mjs`: anything it refuses draws no chart). The marks are SVG paths whose every coordinate is a number the kit computed,
@@ -185,7 +185,8 @@ Warnings, never blockers (they come from the brand pack's `brand.json`, so you c
   `Acme savings`, `Acmesavings`, `Acme-savings` and `ACME SAVINGS`, which should be `Acme Savings`. Write the pattern so it
   does not catch the website address, which is often lower case on purpose (the demo's `acmesavings.example` is not flagged).
 - No emoji in image text, unless the brand turns them on (see "Emoji" below); with emoji on, the lint leaves them to the design checks.
-- Headline length guidance (brand.json `lint`, by size, `feed` only): the statement (the words outside the `*continuation*`) up to 60
+- Headline length guidance (brand.json `lint`: `headlineMaxChars` and `subMaxChars`, each `{ feed }`, whole numbers of characters from 1
+  to 1000; any other key, or a limit for another size, is refused): the statement (the words outside the `*continuation*`) up to 60
   characters, and the whole headline up to the sub line's guidance (110); sub line 110. Pills and
   check list items are linted for spelling and emoji too.
 
@@ -193,11 +194,12 @@ Warnings, never blockers (they come from the brand pack's `brand.json`, so you c
 
 The brand file is `brand.json` in the brand pack that `BRAND_DIR` names (default `brands/demo/brand.json`; see "Brand
 packs" in the README). It holds the name, website, tagline, descriptor, grounds, text colours, accents, surfaces, scale,
-radii, shadows, window chrome, phone slot, fonts, logo paths, spelling rules, length guidance, the contrast targets
+radii, shadows, fonts, logo paths, spelling rules, length guidance, the contrast targets
 and the photo thresholds, the brand's `style` and its `looks`. A look takes its colours from these (`directions/colour.mjs`
-works its palette roles out of the grounds, text colours and accents), its logos and the brand's own fonts; several older keys the
-classic templates drew with (`poster`, `dots`, `glow`, `phone`, `window`, `gradient`, `shadows`, the photo thresholds) are still
-required and checked but drawn by nothing. A `layouts` list and a `series` block are refused (the named recurring series of the web
+works its palette roles out of the grounds, text colours and accents), its logos and the brand's own fonts; a few older values the
+classic templates drew with (`shadows`, the photo thresholds) are still required and checked but drawn by nothing. The keys only
+the classic templates read (`poster`, `dots`, `glow`, `phone`, `window`, `gradient`, `figure`) are refused, as are a `layouts` list and a
+`series` block (the named recurring series of the web
 app are another thing; see [apps/web/README.md](../apps/web/README.md)). Every value is checked when the file is loaded (`validateBrand` in `packages/engine/lib/design/brand.mjs`), and a
 wrong one is refused with a list of every problem. A brand saved in Settings, Brand and look is written out as this file
 (see [apps/web/README.md](../apps/web/README.md), "The brand").
@@ -212,7 +214,7 @@ wrong one is refused with a list of every problem. A brand saved in Settings, Br
 - **Colour roles.** Besides `grounds`, `text` (`ink`, `body`, `muted` on light grounds; `mutedInv`, `invBody` and the
   optional `inverse`, the headline colour on dark grounds, default the light ground or white), `accents` (`primary` on
   light grounds, `gold` on dark ones, `goldDeep`), `surfaces` (`panel`, `card`, `line` and the optional `outline`, default
-  the ink) and `poster.slabs` (`myth`, `fact`). In Settings each can be set by hand; the ones left out are made from four
+  the ink). In Settings each can be set by hand; the ones left out are made from four
   colours and fitted for contrast; the ones set by hand are used as set and the checks say where they do not read.
 - **Fonts by role.** `font.family` is the sans (body text, and headlines unless they have their own), `font.mono` the mono
   (figures in drawn artefacts, and labels unless they have their own). Optional `font.display` (headlines) and `font.label`
@@ -223,9 +225,9 @@ wrong one is refused with a list of every problem. A brand saved in Settings, Br
   files, 18 per role. A name with no files is refused.
 - **Weights by role.** The page draws each role at these weights (`roleWeights` in `lib/design/brand.mjs`): body text
   (`sans`) at the body weight (`style.type.body.weight`, default 400), its bold words at the headline weight, and 400, 500
-  (website, pills) and 600 (tags); headlines (`display`) at the headline weight (`font.headlineWeight` or
+  (website, pills), 600 (tags) and 800 (the bold emphasis of `kit.css`); headlines (`display`) at the headline weight (`font.headlineWeight` or
   `style.type.display.weight`), the lighter accent and big figures at `font.accentWeight` (or the display weight minus
-  300), `poster.headlineWeight` (or the display weight; kept from the classic poster pages, so stored fonts keep their files) and 600; labels
+  300), 600 and 800 (the bold emphasis); labels
   at the label weight (`style.type.label.weight`, default 500); the mono of drawn figures at 400 and 500. A family that
   fills several roles (the sans for headlines too) is drawn at the weights of each (`familyWeights`).
   `test-design-fonts.mjs` fails when the kit or a look's stylesheet sets a weight this list does not know.

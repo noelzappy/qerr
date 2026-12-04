@@ -33,13 +33,6 @@
     "goldDeep": "#A8401F",
     "primary": "#2F5BB7"
   },
-  "gradient": {
-    "sage": "#4A6FA5",
-    "teal": "#2F8FBF",
-    "mint": "#9CC3EE",
-    "gold": "#F0805F",
-    "amber": "#E8603C"
-  },
   "surfaces": {
     "panel": "#F5F7FB",
     "card": "#FFFFFF",
@@ -102,41 +95,6 @@
       }
     ]
   },
-  "window": {
-    "refWidth": 560,
-    "bar": 32,
-    "dot": 8,
-    "dotGap": 6,
-    "padX": 12,
-    "titleGap": 12,
-    "titleSize": 10,
-    "titlePadX": 8,
-    "titlePadY": 2,
-    "tilt": {
-      "perspective": 1600,
-      "rotateY": -8,
-      "rotateX": 4
-    }
-  },
-  "phone": {
-    "refWidth": 300,
-    "fade": 56
-  },
-  "glow": {
-    "opacity": 0.6,
-    "blur": 64,
-    "inset": 40
-  },
-  "dots": {
-    "size": 1,
-    "spacing": 24,
-    "alpha": 0.08
-  },
-  "figure": {
-    "strong": 0.42,
-    "soft": 0.16,
-    "grid": 0.2
-  },
   "font": {
     "family": "Inter",
     "mono": "IBM Plex Mono",
@@ -182,21 +140,6 @@
         "range": "U+0100-02BA, U+20A0-20AB, U+20AD-20C4"
       }
     ]
-  },
-  "poster": {
-    "headlineWeight": 600,
-    "tracking": -0.035,
-    "leading": 1.06,
-    "slabs": {
-      "myth": "#23365E",
-      "fact": "#E8EEF9"
-    },
-    "slabRadius": 28,
-    "texture": {
-      "alpha": 0.045,
-      "spacing": 9,
-      "angle": 135
-    }
   },
   "logos": {
     "full": "brands/demo/logos/logo-full.png",

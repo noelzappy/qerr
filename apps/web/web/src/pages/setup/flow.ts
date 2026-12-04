@@ -182,7 +182,7 @@ export function brandSettingsFor(base: BrandSettings, d: BrandDraft, firstSave: 
     ...base, ...words,
     money: null,
     spellings: [],
-    roles: { grounds: {}, text: {}, accents: {}, surfaces: {}, slabs: {} },
+    roles: { grounds: {}, text: {}, accents: {}, surfaces: {} },
     visualDirection: '',
   };
 }

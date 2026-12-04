@@ -14,7 +14,7 @@ import { SIZES } from './lib/design/sizes.mjs';
 import { forSize, normaliseDesign } from './lib/design/spec.mjs';
 
 const RAW = JSON.parse(fs.readFileSync(brandFile('brand.json'), 'utf8'));
-const WEIGHT_VARS = ['--hw', '--aw', '--pw', '--b-w', '--l-w'];
+const WEIGHT_VARS = ['--hw', '--aw', '--b-w', '--l-w'];
 const PLEX = (w) => `design/fonts/ibm-plex-mono-v23-${w}-latin.woff2`;
 const LATIN = 'U+0000-00FF';
 
@@ -23,40 +23,44 @@ test('the stylesheets set no weight that roleWeights does not know about', () =>
   // fixed weights; a new literal weight must be added to FIXED_ROLE_WEIGHTS (so that Google fonts bring it too)
   const sources = [
     path.join(ENGINE_DIR, 'design', 'brand.css'),
+    path.join(ENGINE_DIR, 'design', 'directions', 'kit.css'),
     ...fs.readdirSync(path.join(ENGINE_DIR, 'lib', 'design'), { recursive: true }).filter((f) => f.endsWith('.mjs')).map((f) => path.join(ENGINE_DIR, 'lib', 'design', f)),
   ];
   const fixed = new Set(Object.values(FIXED_ROLE_WEIGHTS).flat());
-  let seen = 0;
+  const seen = [];
   for (const file of sources) {
     for (const m of fs.readFileSync(file, 'utf8').matchAll(/font-weight:([^;}"'`\s]+)/g)) {
       const v = m[1];
       if (v.startsWith('${')) continue; // page.mjs: the @font-face rules, from checked brand values
-      seen++;
+      seen.push(`${path.basename(file)} ${v}`);
       const name = /^var\((--[a-z-]+)\)$/.exec(v)?.[1];
       if (name) assert.ok(WEIGHT_VARS.includes(name), `${path.basename(file)}: font-weight ${v} is not a type weight variable`);
       else if (v !== 'inherit') assert.ok(fixed.has(Number(v)), `${path.basename(file)}: font-weight ${v} is not in FIXED_ROLE_WEIGHTS`);
     }
   }
-  // the classic stylesheet held most literal weights; a look's weights are its own values (\${...}), so few literal ones remain. The scan
-  // must still find them: the matcher reads a declaration, and the sources hold at least one.
+  // a look's weights are its own values (\${...}), so few literal ones remain: exactly these. A new one fails here until it is listed (and, when
+  // it is a weight, added to FIXED_ROLE_WEIGHTS above); one that goes away fails here too, so the scan can never silently find nothing.
   assert.deepEqual([...'a{font-weight:600}'.matchAll(/font-weight:([^;}"'`\s]+)/g)].map((m) => m[1]), ['600']);
-  assert.ok(seen >= 1, `only ${seen} font-weight declarations found`);
+  assert.deepEqual(seen.sort(), ['kit.css 800', 'kit.mjs 500']);
+  // kit.css sets the emphasised phrase of a bold emphasis (.k-em-b em) at 800, in the family of the text it sits in: a headline (display) or
+  // body text (sans). Both roles list 800, so a brand's own font for either brings its 800 weight.
+  for (const role of ['sans', 'display']) assert.ok(FIXED_ROLE_WEIGHTS[role].includes(800), role);
 });
 
-test('the weights of each role follow the brand: headline, accent, poster, body and label weights', () => {
+test('the weights of each role follow the brand: headline, accent, body and label weights', () => {
   const b = loadBrand();
-  // the demo: headlines 400, the accent 300, posters 600, body 400, labels 500
-  assert.deepEqual(roleWeights(b), { sans: [400, 500, 600], display: [300, 400, 600], label: [500], mono: [400, 500] });
+  // the demo: headlines 400, the accent 300, body 400, labels 500, and the fixed weights (800: the bold emphasis of kit.css)
+  assert.deepEqual(roleWeights(b), { sans: [400, 500, 600, 800], display: [300, 400, 600, 800], label: [500], mono: [400, 500] });
   // its sans is also the headline face, and its mono the label face
-  assert.deepEqual(familyWeights(b), { Inter: [300, 400, 500, 600], 'IBM Plex Mono': [400, 500] });
+  assert.deepEqual(familyWeights(b), { Inter: [300, 400, 500, 600, 800], 'IBM Plex Mono': [400, 500] });
   const styled = { ...RAW, font: { ...RAW.font, headlineWeight: 700, accentWeight: 400 }, style: { type: { body: { weight: 300 }, label: { weight: 600 } } } };
-  assert.deepEqual(roleWeights(styled), { sans: [300, 400, 500, 600, 700], display: [400, 600, 700], label: [600], mono: [400, 500] });
-  // a display weight in the style block sets the headlines, the posters and (300 lighter) the accent
-  assert.deepEqual(roleWeights({ ...RAW, style: { type: { display: { weight: 800 } } } }).display, [500, 600, 800]);
+  assert.deepEqual(roleWeights(styled), { sans: [300, 400, 500, 600, 700, 800], display: [400, 600, 700, 800], label: [600], mono: [400, 500] });
+  // a display weight in the style block sets the headlines and (300 lighter) the accent
+  assert.deepEqual(roleWeights({ ...RAW, style: { type: { display: { weight: 700 } } } }).display, [400, 600, 700, 800]);
   // a display family of its own needs the display weights only; labels in the sans add theirs to the sans
   const files = [...RAW.font.files, { role: 'display', weight: '100 900', file: PLEX(500), range: LATIN }];
   const own = { ...RAW, font: { ...RAW.font, display: 'Brand Display', label: 'Inter', files } };
-  assert.deepEqual(familyWeights(own), { Inter: [400, 500, 600], 'IBM Plex Mono': [400, 500], 'Brand Display': [300, 400, 600] });
+  assert.deepEqual(familyWeights(own), { Inter: [400, 500, 600, 800], 'IBM Plex Mono': [400, 500], 'Brand Display': [300, 400, 600, 800] });
 });
 
 test('several weights of one family are each declared for the weights they are nearest to', () => {

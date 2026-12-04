@@ -20,7 +20,9 @@ describe('the traits of the shipped looks', () => {
 
 describe('the closest look', () => {
   it('suggests retail for loud, heavy, framed pictures and says why', () => {
-    const a = analysis({ typography: 'Heavy black sans-serif headlines in capitals', layout: 'Full-bleed photo in a thick frame with a round sticker', proposal: { colours: {}, display: { case: 'upper', weight: 900 }, label: { case: 'upper' }, accent: 'colour', surface: 'flat', decoration: { kind: 'none' }, photo: { treatment: 'none' } } });
+    const a = analysis({ typography: 'Heavy black sans-serif headlines in capitals', layout: 'Full-bleed photo in a thick frame with a round sticker', proposal: { colours: {}, display: { weight: 900 }, label: {}, photo: { treatment: 'none' } } });
+    // capitals come from the written analysis (the proposal holds only what a look reads from the brand: no case, no decoration)
+    expect(referenceTraits(a)).toMatchObject({ heavy: true, caps: true, framed: true });
     const r = closestLook(referenceTraits(a), looks);
     expect(r?.ref).toBe('shipped:retail');
     expect(r?.reasons).toEqual(expect.arrayContaining(['heavy type', 'frames and stickers']));

@@ -1,5 +1,5 @@
 // "Find the closest look": an honest suggestion from what is already stored about a design reference (the AI's written analysis and
-// its proposed style settings), compared with the traits of each shipped look. No AI is asked and the picture is not looked at again.
+// its proposed headline weight and label font), compared with the traits of each shipped look. No AI is asked and the picture is not looked at again.
 // A trait the stored text does not settle is left out; with fewer than two known traits, or no clear winner, the answer is null
 // ("We can't tell from this picture yet") rather than a guess.
 import type { DesignReference } from '../brand-types';
@@ -20,12 +20,8 @@ export function referenceTraits(analysis: DesignReference['analysis']): Traits {
   if (!analysis) return {};
   const t: Traits = {};
   const p = analysis.proposal;
-  if (p?.display) {
-    if (typeof p.display.weight === 'number') { if (p.display.weight >= 900) t.heavy = true; else if (p.display.weight <= 600) t.heavy = false; }
-    if (p.display.case === 'upper') t.caps = true; else if (p.display.case === 'as-typed') t.caps = false;
-  }
+  if (typeof p?.display?.weight === 'number') { if (p.display.weight >= 900) t.heavy = true; else if (p.display.weight <= 600) t.heavy = false; }
   if (p?.label?.font === 'mono') t.mono = true; else if (p?.label?.font === 'body') t.mono = false;
-  if (p?.decoration?.kind === 'grid' || p?.decoration?.kind === 'lines') t.grid = true;
   const type = `${analysis.typography ?? ''}`.toLowerCase();
   const layout = `${analysis.layout ?? ''} ${analysis.imagery ?? ''}`.toLowerCase();
   if (/sans[- ]?serif|grotesk|grotesque|geometric|helvetica|neo-grotesque/.test(type)) t.serif = false;

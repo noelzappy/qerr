@@ -35,13 +35,6 @@
     "goldDeep": "#9C4718",
     "primary": "#2B211C"
   },
-  "gradient": {
-    "sage": "#5A4A40",
-    "teal": "#2B211C",
-    "mint": "#C9B79E",
-    "gold": "#E07B3C",
-    "amber": "#B5562A"
-  },
   "surfaces": {
     "panel": "#1E1916",
     "card": "#EFE6D7",
@@ -104,41 +97,6 @@
       }
     ]
   },
-  "window": {
-    "refWidth": 560,
-    "bar": 32,
-    "dot": 8,
-    "dotGap": 6,
-    "padX": 12,
-    "titleGap": 12,
-    "titleSize": 10,
-    "titlePadX": 8,
-    "titlePadY": 2,
-    "tilt": {
-      "perspective": 1600,
-      "rotateY": -8,
-      "rotateX": 4
-    }
-  },
-  "phone": {
-    "refWidth": 300,
-    "fade": 56
-  },
-  "glow": {
-    "opacity": 0.6,
-    "blur": 64,
-    "inset": 40
-  },
-  "dots": {
-    "size": 1,
-    "spacing": 24,
-    "alpha": 0.08
-  },
-  "figure": {
-    "strong": 0.42,
-    "soft": 0.16,
-    "grid": 0.2
-  },
   "font": {
     "family": "Hanken Grotesk",
     "mono": "JetBrains Mono",
@@ -185,21 +143,6 @@
       }
     ],
     "display": "Fraunces"
-  },
-  "poster": {
-    "headlineWeight": 650,
-    "tracking": -0.035,
-    "leading": 1.06,
-    "slabs": {
-      "myth": "#1E1916",
-      "fact": "#E6DBC9"
-    },
-    "slabRadius": 28,
-    "texture": {
-      "alpha": 0.045,
-      "spacing": 9,
-      "angle": 135
-    }
   },
   "logos": {
     "full": "brands/saltandember/logos/logo-full.png",

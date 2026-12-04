@@ -1302,7 +1302,7 @@ test('analyseReference: the picture goes to Anthropic as an image part, uses the
   assert.equal(out.analysis.palette[0].hex, '#F5F1EA');
   assert.match(out.brief, /^Quiet pages with one large headline\. Palette: #F5F1EA background, #1A1A1A headline\./);
   assert.match(out.brief, /The team likes: the calm layout$/);
-  assert.equal(out.notes.promptVersion, 'reference-4');
+  assert.equal(out.notes.promptVersion, 'reference-5');
   assert.equal(logs[0].task, 'reference');
 });
 
@@ -1319,8 +1319,7 @@ test('analyseReference: an OpenAI-compatible provider gets a data URL; bad input
 
 const PROPOSAL = {
   colours: { light: '#0b0b0f', dark: '#000000', ink: '#F4F4F6', inverse: '#ffffff', primary: '#39ff88', accent: '#39FF88' },
-  display: { case: 'upper', tracking: 0.01, weight: 700 }, label: { case: 'upper', tracking: 0.12, font: 'mono' },
-  accent: 'colour', surface: 'outline', decoration: { kind: 'grid', on: 'all' }, photo: { treatment: 'duotone', strength: 0.8 },
+  display: { weight: 700 }, label: { font: 'mono' }, photo: { treatment: 'duotone', strength: 0.8 },
 };
 
 test('analyseReference: the model proposes style settings from the engine\'s own lists, and they come back checked', async () => {
@@ -1328,13 +1327,17 @@ test('analyseReference: the model proposes style settings from the engine\'s own
   const ai = createAI({ providers: [anthropic], fetch: f, now: NOW, prices: PRICES, sleep: noSleep });
   const out = await ai.analyseReference({ image: { mediaType: 'image/png', data: PNG_B64 } });
   assert.deepEqual(out.analysis.proposal.colours, { light: '#0B0B0F', dark: '#000000', ink: '#F4F4F6', inverse: '#FFFFFF', primary: '#39FF88', accent: '#39FF88' });
-  assert.equal(out.analysis.proposal.surface, 'outline');
-  // the schema the model is given carries the lists, so it can only pick from them
+  assert.deepEqual(out.analysis.proposal.display, { weight: 700 });
+  // the schema the model is given carries the lists, so it can only pick from them; it proposes only what a look reads from the brand
+  // (colours, the headline weight, the label font, the photo treatment)
   const schema = f.calls[0].body.tools[0].input_schema.properties.proposal;
-  assert.deepEqual(schema.properties.surface.enum, ['shadow', 'outline', 'flat']);
-  assert.ok(!schema.properties.decoration.properties.kind.enum.includes('artwork'), 'artwork is a picture the team uploads, never proposed');
-  assert.ok(!schema.properties.accent.enum.includes('series'));
+  assert.deepEqual(Object.keys(schema.properties), ['colours', 'display', 'label', 'photo']);
+  assert.deepEqual(Object.keys(schema.properties.display.properties), ['weight']);
+  assert.deepEqual(Object.keys(schema.properties.label.properties), ['font']);
+  assert.deepEqual(schema.properties.photo.properties.treatment.enum, ['none', 'tint', 'duotone', 'overlay']);
   assert.match(f.calls[0].body.system, /`proposal`: the style settings/);
+  // the prompt asks for none of the classic-only settings
+  for (const word of ['`case`', '`tracking`', '`accent`:', '`surface`', '`decoration`']) assert.ok(!f.calls[0].body.system.includes(word), word);
   // without a proposal the brief still comes back (older answers, or a model that leaves it out)
   const plain = await createAI({ providers: [anthropic], fetch: fakeFetch(anthropicOk(STYLE)), now: NOW, prices: PRICES, sleep: noSleep }).analyseReference({ image: { mediaType: 'image/png', data: PNG_B64 } });
   assert.equal(plain.analysis.proposal, undefined);
@@ -1342,9 +1345,14 @@ test('analyseReference: the model proposes style settings from the engine\'s own
 
 test('analyseReference: a proposal outside the lists or ranges is refused, never passed on', async () => {
   const bad = [
-    { ...PROPOSAL, surface: 'glass' }, { ...PROPOSAL, colours: { light: 'red;}</style>' } }, { ...PROPOSAL, colours: { neon: '#00FF00' } },
-    { ...PROPOSAL, display: { case: 'lower' } }, { ...PROPOSAL, display: { case: 'upper', tracking: 2 } }, { ...PROPOSAL, label: { case: 'upper', font: 'Comic Sans' } },
-    { ...PROPOSAL, decoration: { kind: 'artwork' } }, { ...PROPOSAL, photo: { treatment: 'sepia' } }, { ...PROPOSAL, accent: 'series' }, { ...PROPOSAL, css: 'x' },
+    { ...PROPOSAL, colours: { light: 'red;}</style>' } }, { ...PROPOSAL, colours: { neon: '#00FF00' } }, { ...PROPOSAL, display: { weight: 950 } },
+    { ...PROPOSAL, label: { font: 'Comic Sans' } }, { ...PROPOSAL, photo: { treatment: 'sepia' } }, { ...PROPOSAL, css: 'x' },
+    // the words only the classic layouts drew with are no longer proposals: each is refused, even with a value the old lists held
+    { ...PROPOSAL, display: { case: 'upper', weight: 700 } }, { ...PROPOSAL, display: { tracking: 0.01 } },
+    { ...PROPOSAL, label: { case: 'upper', font: 'mono' } }, { ...PROPOSAL, label: { tracking: 0.12 } },
+    { ...PROPOSAL, accent: 'colour' }, { ...PROPOSAL, surface: 'outline' }, { ...PROPOSAL, decoration: { kind: 'grid', on: 'all' } },
+    // a whole proposal in the old words (what reference-4 asked for)
+    { ...PROPOSAL, display: { case: 'upper', tracking: 0.01, weight: 700 }, label: { case: 'upper', tracking: 0.12, font: 'mono' }, accent: 'colour', surface: 'outline', decoration: { kind: 'grid', on: 'all' } },
   ];
   for (const proposal of bad) {
     const f = fakeFetch(anthropicOk({ ...STYLE, proposal }), anthropicOk({ ...STYLE, proposal }));
