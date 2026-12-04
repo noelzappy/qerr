@@ -633,7 +633,10 @@ null), which no company's audit log shows.
 
 Background work runs in pg-boss, started with the server (`src/server/jobs/`). Payloads hold ids only, never secrets; every payload but `refresh-sweep`'s carries the `companyId` the work belongs to, and
 the handler works through that company's scope. Each handler first checks that company again, from the database: the company
-must still exist and be `active`, and the row the job names (the post, batch or design reference) must be that company's. A job
+must still exist and be `active`; the person who started the job (`actorId`) must still be a member of it with an account that
+is not disabled (`send-batch`, `draft-batch` and `redesign-batch` must name one; `rewrite-post`, `research-run` and
+`analyse-reference` are checked when they do; `render-post`, `refresh-delivery` and the `refresh-sweep` timer have no actor and
+skip this check); and the row the job names (the post, batch or design reference) must be that company's. A job
 that fails the check does nothing: its run ends as failed with the reason ("Refused: the company is not active (disabled)",
 "Refused: the post was not found in this company"), and the handler returns without throwing, so the queue never retries it.
 A payload with no `companyId` is refused when it is queued and again when it runs. "One waiting job per key" is per company:
