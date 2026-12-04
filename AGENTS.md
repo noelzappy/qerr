@@ -3,7 +3,8 @@
 These apply to anyone who changes or runs this repository or a Qerr deployment.
 
 1. **Never print or commit a key or secret.** That means every Buffer API key, every AI and search provider key, the S3
-   secret access key, `APP_ENCRYPTION_KEY`, `BETTER_AUTH_SECRET`, the mail keys and `SEED_SECRETS_B64`. Buffer and AI keys
+   secret access key, `APP_ENCRYPTION_KEY`, `BETTER_AUTH_SECRET`, `STAFF_AUTH_SECRET` (the staff app's own session secret), the
+   mail keys and `SEED_SECRETS_B64`. Buffer and AI keys
    live encrypted in the database: an admin enters them in Settings (Buffer accounts; AI and search), and the app shows
    only their last four characters. Never put a key in a file git tracks, a command line, a message, a test, a log line,
    a batch or a document, and never return one to the browser. Errors and logs are masked by the app
@@ -41,8 +42,8 @@ These apply to anyone who changes or runs this repository or a Qerr deployment.
 9. **Keep the engine (`packages/engine`) and the AI library (`packages/ai`) dependency-free** (Node 22.18+, standard
    library only; the AI library may depend on `@qerr/engine` and nothing else). They are TypeScript run directly by Node's
    type stripping: erasable syntax only (no enums, namespaces or parameter properties), imports written `./x.ts`, no
-   build step and no runtime dependencies; `typescript` is a root dev dependency that only checks. Only `apps/web` has
-   runtime dependencies. Keep
+   build step and no runtime dependencies; `typescript` is a root dev dependency that only checks. Only the two apps,
+   `apps/web` and `apps/staff`, have runtime dependencies. Keep
    `README.md`, `apps/web/README.md` and the `docs/` folder consistent with the code when you change a page, a route, an
    environment variable, a batch field or a design option.
 10. **Design rules.** Images are made by the engine's renderer (`packages/engine/lib/design-render.ts`, run by the web

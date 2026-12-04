@@ -1,7 +1,9 @@
-# Qerr: one image with the web app, the design engine and Chromium. A Node 22 npm-workspaces monorepo.
-# apps/web/package.json has the scripts build, start and migrate; the server listens on PORT and answers GET /healthz.
+# Qerr: one image with the web app, the staff app, the design engine and Chromium. A Node 22 npm-workspaces monorepo.
+# apps/web/package.json has the scripts build, start and migrate; apps/staff/package.json has build, start and create-staff.
+# Each server listens on PORT and answers GET /healthz. The entrypoint starts the web app (after migrating) or, given the
+# argument `staff`, the staff app (which never migrates).
 
-# ---- Stage 1: install every workspace and build the web app ----
+# ---- Stage 1: install every workspace and build both apps ----
 FROM node:22-bookworm-slim AS build
 WORKDIR /build
 # openssl must be present while Prisma installs, or it fetches its schema engine for the wrong OpenSSL (1.1) and the
@@ -12,6 +14,7 @@ COPY package.json package-lock.json ./
 COPY packages/engine/package.json packages/engine/package.json
 COPY packages/ai/package.json packages/ai/package.json
 COPY apps/web/package.json apps/web/package.json
+COPY apps/staff/package.json apps/staff/package.json
 RUN npm ci
 COPY packages/ packages/
 COPY apps/ apps/
@@ -47,6 +50,8 @@ COPY --from=build /build/packages ./packages
 COPY --from=build /build/apps/web/package.json /build/apps/web/prisma.config.ts ./apps/web/
 COPY --from=build /build/apps/web/prisma ./apps/web/prisma
 COPY --from=build /build/apps/web/dist ./apps/web/dist
+COPY --from=build /build/apps/staff/package.json ./apps/staff/package.json
+COPY --from=build /build/apps/staff/dist ./apps/staff/dist
 COPY brands/ ./brands/
 COPY deploy/entrypoint.sh ./deploy/entrypoint.sh
 
