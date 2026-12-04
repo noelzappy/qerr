@@ -62,7 +62,6 @@ brand.json fragments) move behind an "Advanced" disclosure, they are never delet
 | passbook | passbook page |
 | register card | member card |
 | slab | colour panel |
-| myth slab / fact slab | myth panel / fact panel |
 | bleed | run to the page edge |
 | scrim | dark fade behind the text |
 | running head | top label |
