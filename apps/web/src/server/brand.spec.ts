@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { brandInfo, readBrandInfo } from './brand.js';
 import { createTestApp, testConfig, type TestApp } from './testing.js';
 
@@ -30,6 +30,18 @@ describe('the brand pack in the web app', () => {
     expect(res.headers.get('content-type')).toBe('image/png');
     const bytes = Buffer.from(await res.arrayBuffer());
     expect(bytes.subarray(1, 4).toString('latin1')).toBe('PNG');
+  });
+
+  it('/api/app fails plainly when the membership cannot be read, instead of passing off the pack\'s brand', async () => {
+    const cookie = await t.signIn(await t.createUser('editor'));
+    const spy = vi.spyOn(t.prisma.membership, 'findUnique').mockRejectedValue(new Error('database down'));
+    const quiet = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+    try {
+      expect((await t.api(cookie).get('/api/app')).status).toBe(500);
+    } finally {
+      spy.mockRestore();
+      quiet.mockRestore();
+    }
   });
 
   it('APP_NAME and MAIL_FROM_NAME override the names taken from the brand', () => {

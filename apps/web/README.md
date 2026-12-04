@@ -455,7 +455,7 @@ that names the variable, never its value.
 | `LOCAL_STORAGE_DIR` | Directory for the `local` driver, default `.data/storage` (relative to `apps/web/`) |
 | `S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_PUBLIC_BASE_URL` | Required with `STORAGE_DRIVER=s3` (the engine's `loadS3Config`). `S3_PUBLIC_BASE_URL` is the public address of the bucket; Buffer is given URLs under it. |
 | `S3_REGION` | Region, for Hetzner the location (`fsn1`, `nbg1`, `hel1`). Taken from the endpoint when it is a Hetzner `*.your-objectstorage.com` host; required otherwise. |
-| `S3_PREFIX` | The public prefix, default `public/`. Vault files (`vault/`) and renders (`renders/`) stay private; only what is about to be sent is copied under this prefix. The bucket is publicly readable, so private objects are protected only by an unguessable key: `vault/<random>/<id>/<sha>-<name>` and `renders/<random>/<batchId>/<postKey>/<sha>-<name>`, where `<random>` is 32 random bytes in base64url (43 characters) drawn per object and stored in the database. Old keys without it still work. |
+| `S3_PREFIX` | The public prefix, default `public/`. Vault files (`<companyId>/vault/`) and renders (`<companyId>/renders/`) stay private; only what is about to be sent is copied under this prefix. The bucket is publicly readable, so private objects are protected only by an unguessable key: `<companyId>/vault/<random>/<id>/<sha>-<name>` and `<companyId>/renders/<random>/<batchId>/<postKey>/<sha>-<name>`, where `<random>` is 32 random bytes in base64url (43 characters) drawn per object and stored in the database. |
 | `S3_PATH_STYLE` | `false` for virtual-hosted style addressing; default is path style |
 | `CHROME_PATH` | Path to the Chrome or Chromium executable, read by the design engine. Unset, it looks for Chrome, then Chromium, in the usual places. Without either, rendering fails with a message that says so. |
 | `RENDER_CONCURRENCY` | How many images are drawn at the same time, each in its own Chrome: a whole number from 1 to 16, default 1. It caps the render-post job (the job runner takes that many at once; the rest wait in the database queue), the post editor's previews and the Looks pages' pictures together (`services/render-limit.ts`), and the engine's machine-wide lock has as many slots. Allow about 300 to 500 MB of memory for each. Any other value stops the server at start with a message that names the variable. |
@@ -591,8 +591,10 @@ has left, 404 `{ error: 'Not found' }`; a waiting company 403 `{ error, waitlist
 **The scope rule.** Server code reaches a company's rows only through `dbFor(deps, scope)` or `forCompany(prisma, companyId)`
 (`src/server/scope.ts`), a Prisma client extension that adds the company to the `where` of every read, update and delete and
 to the `data` of every create, and throws on a `companyId` that names another company. Children point at their parent with a
-composite foreign key on `(id, companyId)` (a post at its batch, a delivery at its post, a route at its account, a composition at
-its look), so a row cannot hang off another company's parent. `company-scope-lint.spec.ts` refuses `prisma.<companyModel>`
+composite foreign key on `(id, companyId)` (a post at its batch and its series, a delivery at its post, a route at its account, a
+composition at its look, a run at its batch and post; `ON UPDATE RESTRICT`, so no row moves company), so a row cannot hang off
+another company's parent. Through the scoped client a link to company rows is written as its scalar id, never as a nested
+`connect`, `create` or `set` (the one exception, a look's compositions created with it, is listed in `NESTED_CREATES`). `company-scope-lint.spec.ts` refuses `prisma.<companyModel>`
 outside `scope.ts` and raw SQL outside a short allowlist. Routes take the scope from the session's member
 (`companyScope(c)`), never from the request; jobs carry `companyId` in their payload. Stored files live under
 `<companyId>/<area>/<random>/...`.
@@ -617,7 +619,7 @@ handlers are plain functions (`src/server/jobs/handlers.ts`), so tests call them
 
 | Job | Payload | Does |
 |---|---|---|
-| `render-post` | `{ companyId, postId }` | Renders the post's `design` block with the real design engine and Chrome into private storage under `renders/<random>/<batchId>/`. One at a time, one waiting job per post. Queued when a batch is imported and when a post's design changes. |
+| `render-post` | `{ companyId, postId }` | Renders the post's `design` block with the real design engine and Chrome into private storage under `<companyId>/renders/<random>/<batchId>/`. One at a time, one waiting job per post. Queued when a batch is imported and when a post's design changes. |
 | `send-batch` | `{ batchId, mode, actorId, planToken }` | Copies the media about to be sent to the public prefix, then runs the engine's push loop against Buffer as `draft` or `live`. Never retried: an unclear answer is stored as `unknown` for a person to resolve. |
 | `refresh-delivery` | `{ batchId }` | Lists scheduled and draft posts in each Buffer account and reconciles the deliveries. |
 | `refresh-sweep` | none | Cron, every 15 minutes: for each active company, enqueues `refresh-delivery` for batches that have deliveries to check. |
@@ -652,7 +654,7 @@ The AI composes each single post's design in the look's own composition schema; 
   (`patchPost`: the batch checks, an approval taken back, the images made again); a post the AI could not design well keeps the look's
   design, and the run's result lists it with the reason. Every call goes through the AI service (budget, `ai_calls`, cost per call).
 - **Two designs per post**: the design a post had before (the look's, or the AI's) is kept on the post (`posts.designAlt`: `{ design, media,
-  warnings, savedAt }`), its images copied under keys of their own (`renders/.../alt-<random>-...`) so a later render never overwrites them.
+  warnings, savedAt }`), its images copied under keys of their own (`<companyId>/renders/.../alt-<random>-...`) so a later render never overwrites them.
   `POST /api/posts/:id/design/switch` (admin, editor) switches to it: the words stay as they are now, the other design's images are used when
   the words are the same as when they were made (else the post is drawn again), the design it leaves becomes the other one, and an approval is
   taken back as for every edit. `GET /api/posts/:id` carries `aiDesigned`, `ownDesignUsed` (false when a check refused the post's own design

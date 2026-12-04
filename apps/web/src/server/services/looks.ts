@@ -253,7 +253,6 @@ const slugify = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').repla
 const sha = (s: string) => createHash('sha256').update(s).digest('hex');
 
 export function createLooks(deps: Pick<Deps, 'prisma'>, options: LookOptions = {}) {
-  const prisma = deps.prisma;
   const shipped = options.shipped ?? shippedLooks;
 
   const shippedById = async (id: string) => (await shipped()).find((l) => l.id === id) ?? null;

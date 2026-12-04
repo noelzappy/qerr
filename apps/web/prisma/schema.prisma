@@ -231,7 +231,7 @@ model ChannelRoute {
   // instagram | linkedin | facebook | x
   network     String
   accountId   String
-  account     BufferAccount @relation(fields: [accountId, companyId], references: [id, companyId], onDelete: Restrict)
+  account     BufferAccount @relation(fields: [accountId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
   channelId   String
   channelName String?
   updatedAt   DateTime      @default(now()) @updatedAt
@@ -332,7 +332,7 @@ model VaultItem {
   validFrom       DateTime?
   validUntil      DateTime?
   tags            String[]
-  // file fields (photos and screens); fileKey starts with 'vault/'
+  // file fields (photos and screens); fileKey starts with '<companyId>/vault/'
   fileKey         String?
   fileName        String?
   contentType     String?
@@ -399,7 +399,7 @@ model Post {
   companyId    String
   company      Company    @relation(fields: [companyId], references: [id], onDelete: Restrict)
   batchId      String
-  batch        Batch      @relation(fields: [batchId, companyId], references: [id, companyId], onDelete: Cascade)
+  batch        Batch      @relation(fields: [batchId, companyId], references: [id, companyId], onDelete: Cascade, onUpdate: Restrict)
   // engine post id, unique per batch
   postKey      String
   position     Int
@@ -415,7 +415,7 @@ model Post {
   // The post's other design, kept when the AI redesigned it (or a person switched back), so a person can switch per post:
   // { design, media: the render entries of its images, copied under their own keys, savedAt, ai: whether it is the AI's }.
   designAlt    Json?
-  // list of { rel, key, sha256, size, contentType, kind } under renders/<batchId>/...
+  // list of { rel, key, sha256, size, contentType, kind } under <companyId>/renders/<random>/<batchId>/...
   media        Json       @default("[]")
   // 'none' | 'queued' | 'rendering' | 'ok' | 'failed'
   renderStatus String     @default("none")
@@ -434,7 +434,8 @@ model Post {
   // The brand's named series this post belongs to, and its number in it ("Tip #12" is the design's own label; these only link it).
   // Deleting a series keeps its posts and their words.
   seriesId     String?
-  series       BrandSeries? @relation(fields: [seriesId], references: [id], onDelete: SetNull)
+  // NoAction here; the migration's hand-written block makes it ON DELETE SET NULL ("seriesId") so only the link is cleared, never companyId.
+  series       BrandSeries? @relation(fields: [seriesId, companyId], references: [id, companyId], onDelete: NoAction, onUpdate: Restrict)
   seriesNumber Int?
 
   @@unique([id, companyId])
@@ -449,7 +450,7 @@ model Delivery {
   companyId     String
   company       Company   @relation(fields: [companyId], references: [id], onDelete: Restrict)
   postId        String
-  post          Post      @relation(fields: [postId, companyId], references: [id, companyId], onDelete: Cascade)
+  post          Post      @relation(fields: [postId, companyId], references: [id, companyId], onDelete: Cascade, onUpdate: Restrict)
   network       String
   // Buffer account name
   account       String
@@ -494,9 +495,11 @@ model ActivityRun {
   // null for runs the system started (the 15-minute status check)
   actorId    String?
   batchId    String?
-  batch      Batch?    @relation(fields: [batchId], references: [id], onDelete: SetNull)
+  // NoAction here; the migration's hand-written block makes it ON DELETE SET NULL ("batchId") so only the link is cleared, never companyId.
+  batch      Batch?    @relation(fields: [batchId, companyId], references: [id, companyId], onDelete: NoAction, onUpdate: Restrict)
   postId     String?
-  post       Post?     @relation(fields: [postId], references: [id], onDelete: SetNull)
+  // NoAction here; the migration's hand-written block makes it ON DELETE SET NULL ("postId") so only the link is cleared, never companyId.
+  post       Post?     @relation(fields: [postId, companyId], references: [id, companyId], onDelete: NoAction, onUpdate: Restrict)
   // the pg-boss job id
   jobId      String?
   // { step: string, done?: number, total?: number }
@@ -617,7 +620,7 @@ model BrandLookComposition {
   companyId  String
   company    Company   @relation(fields: [companyId], references: [id], onDelete: Restrict)
   lookId     String
-  look       BrandLook @relation(fields: [lookId, companyId], references: [id, companyId], onDelete: Cascade)
+  look       BrandLook @relation(fields: [lookId, companyId], references: [id, companyId], onDelete: Cascade, onUpdate: Restrict)
   kind       String
   position   Int       @default(0)
   name       String
@@ -668,6 +671,7 @@ model BrandSeries {
   updatedAt   DateTime @default(now()) @updatedAt
   posts       Post[]
 
+  @@unique([id, companyId])
   @@unique([companyId, slug])
   @@index([companyId, position])
   @@map("brand_series")

@@ -19,12 +19,17 @@ function sources(dir: string): string[] {
 // Test helpers set up rows of any company on purpose; everything else goes through the scope.
 const EXEMPT = new Set(['scope.ts', 'testing.ts', 'testing-batches.ts']);
 
-// Raw SQL, by file. Every other file must not use it.
-const RAW_SQL: Record<string, string> = {
-  'app.ts': 'the health check runs SELECT 1 and reads no table',
-  'db.ts': 'the start-up check reads the migrations table, which belongs to no company',
-  'services/graphics.ts': 'counts where a picture is used; every query filters on "companyId" (checked below)',
+// Raw SQL, call by call: the file, then the start of each statement, in order. Every other file must have none, and these files
+// no more than these.
+const RAW_SQL: Record<string, { why: string; statements: string[] }> = {
+  'app.ts': { why: 'the health check reads no table', statements: ['SELECT 1'] },
+  'db.ts': { why: 'the start-up check reads the migrations table, which belongs to no company', statements: ['SELECT count(*) AS pending FROM "_prisma_migrations"'] },
+  'services/graphics.ts': {
+    why: 'counts where a picture is used; every table is filtered on "companyId" (checked below)',
+    statements: ['SELECT count(*) AS n FROM posts WHERE "companyId" =', 'SELECT (SELECT count(*) FROM brand_looks WHERE "companyId" ='],
+  },
 };
+const RAW_CALL = /\$(?:queryRaw|executeRaw)(?:Unsafe)?\b(?:<[^`(]*>)?\s*(?:`([^`]*)`|\()/g;
 
 const lowerFirst = (s: string) => s[0]!.toLowerCase() + s.slice(1);
 const files = sources(here).map((f) => ({ rel: path.relative(here, f).split(path.sep).join('/'), text: fs.readFileSync(f, 'utf8') }));
@@ -44,10 +49,25 @@ describe('the company scope in the server source', () => {
     expect(found).toEqual([]);
   });
 
-  it('keeps raw SQL to the allowlisted files', () => {
-    const raw = /\$(queryRaw|executeRaw)(Unsafe)?\b/;
-    const using = files.filter((f) => raw.test(f.text)).map((f) => f.rel).sort();
-    expect(using).toEqual(Object.keys(RAW_SQL).sort());
+  it('keeps raw SQL to the allowlisted statements, call by call', () => {
+    const found = Object.fromEntries(files
+      .map((f) => [f.rel, [...f.text.matchAll(RAW_CALL)].map((m) => (m[1] === undefined ? '(a call with arguments)' : m[1].replace(/\s+/g, ' ').trim()))] as const)
+      .filter(([, calls]) => calls.length));
+    expect(Object.keys(found).sort()).toEqual(Object.keys(RAW_SQL).sort());
+    for (const [file, { statements }] of Object.entries(RAW_SQL)) {
+      expect(found[file]!.length, file).toBe(statements.length);
+      statements.forEach((start, i) => expect(found[file]![i]!.startsWith(start), `${file}: ${found[file]![i]}`).toBe(true));
+    }
+  });
+
+  it('reaches the bare client only by name: no alias, destructuring or bracket access outside scope.ts', () => {
+    const ways = [/=\s*(?:\w+\.)?prisma\s*[;,)]/, /\}\s*=\s*(?:\w+\.)?prisma\b/, /\bprisma\s*(?:\?\.)?\s*\[/];
+    const found = files
+      .filter((f) => !EXEMPT.has(f.rel))
+      .flatMap((f) => f.text.split('\n').map((line, i) => ({ line, at: `${f.rel}:${i + 1}` })))
+      .filter(({ line }) => ways.some((w) => w.test(line)))
+      .map(({ at, line }) => `${at}: ${line.trim()}`);
+    expect(found).toEqual([]);
   });
 
   it('filters every raw query on a company table by companyId', () => {
@@ -55,7 +75,7 @@ describe('the company scope in the server source', () => {
     const queries = [...graphics.matchAll(/\$queryRaw[^`]*`([^`]*)`/g)].map((m) => m[1]!);
     expect(queries.length).toBeGreaterThan(0);
     for (const q of queries) {
-      const tables = [...q.matchAll(/\bFROM\s+(\w+)/gi)].length;
+      const tables = [...q.matchAll(/\b(?:FROM|JOIN)\s+("?\w+"?)/gi)].length;
       const filters = [...q.matchAll(/"companyId"\s*=\s*\$\{/g)].length;
       expect(filters).toBe(tables);
     }

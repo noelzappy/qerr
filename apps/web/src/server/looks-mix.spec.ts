@@ -2,7 +2,7 @@
 // at the limit of three per kind), a look started blank from the engine's starter, and a blank design added to a kind.
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { currentSettings, resetBrandState } from './services/brand-settings.js';
-import { createLooks, resetLookLogs, type GateRecord } from './services/looks.js';
+import { createLooks, looksFor, resetLookLogs, type GateRecord } from './services/looks.js';
 import { createTestApp, type TestApp, TEST_COMPANY } from './testing.js';
 
 let t: TestApp;
@@ -236,9 +236,7 @@ describe('adding a design to the look in use', () => {
     // another brand uses its own look; this brand has no profile, so it draws with the shipped Clean look and cannot add to it yet
     const other = await t.makeCompany();
     await t.prisma.brandProfile.create({ data: { companyId: other.id, settings: currentSettings(null) as object, activeLookRef: 'own:theirs' } });
-    await api.post(`${BASE}/blank`, { name: 'Theirs' });
-    // moved to the other company; its compositions follow by ON UPDATE CASCADE
-    await t.prisma.brandLook.updateMany({ where: { slug: 'theirs' }, data: { companyId: other.id } });
+    await looksFor(t.deps).createBlankLook({ companyId: other.id }, { id: (await t.createUser('editor', { company: other })).id, email: 'o@example.test' }, { name: 'Theirs' });
     expect((await api.post(`${BASE}/add-design/plan`, { source: 'shipped:soft', kind: 'photo', index: 0 })).body.target.ref).toBe('shipped:clean');
     const unsaved = await api.post(`${BASE}/add-design`, { source: 'shipped:soft', kind: 'photo', index: 0, copy: true });
     expect(unsaved.status).toBe(409);

@@ -58,6 +58,17 @@ describe('overview', () => {
     expect(home.body.spend).toEqual({ spentUsd: 0, monthlyBudgetUsd: null });
   });
 
+  it('the team step counts the people of this company only', async () => {
+    const owner = await t.createUser('owner');
+    const elsewhere = await t.makeCompany({ ownerEmail: 'busy-owner@example.test' });
+    await t.createUser('editor', { company: elsewhere });
+    await t.createUser('editor', { company: null });
+    const teamStep = async () => (await t.api(await t.signIn(owner)).get('/api/overview/home')).body.setup.find((s: { key: string }) => s.key === 'team');
+    expect(await teamStep()).toMatchObject({ done: false });
+    await t.createUser('editor');
+    expect(await teamStep()).toMatchObject({ done: true });
+  });
+
   it('the AI step says which part is missing: the provider, then the monthly budget', async () => {
     await seed();
     const admin = t.api(await t.signIn(await t.createUser('admin')));

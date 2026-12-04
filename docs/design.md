@@ -77,7 +77,7 @@ markup**. This matters because the texts may be written by a program from web re
   `ffmpeg` if it is there, else Chrome itself is asked for a JPEG. The last line of every run says which was used.
   Output is quality 92. Use a `.png` file name to keep the lossless PNG.
 - **Nothing is sent anywhere.** Rendering needs no key and no network. The render job draws into a temporary folder
-  under `out/` (ignored by git), stores the images in private storage under `renders/`, and removes the folder.
+  under `out/` (ignored by git), stores the images in private storage under `<companyId>/renders/`, and removes the folder.
 
 ## Sizes
 

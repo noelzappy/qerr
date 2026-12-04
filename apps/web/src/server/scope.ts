@@ -7,7 +7,7 @@
 // The few lookups that by nature start without a company (the memberships of a person, an invite found by its token, an
 // account-level audit row) live at the end of this file, each narrow and named.
 import type { Context } from 'hono';
-import type { Prisma, PrismaClient } from '@prisma/client';
+import { Prisma, type PrismaClient } from '@prisma/client';
 import type { AppEnv, CompanyStatus, Deps, Member, Role } from './deps.js';
 import { HttpError } from './http.js';
 
@@ -28,6 +28,40 @@ export class ScopeError extends Error {
   constructor(message: string) {
     super(message);
     this.name = 'ScopeError';
+  }
+}
+
+// Relation writes. A nested `connect`, `connectOrCreate`, `set`, `update` or `create` names a row by its own id and lets Prisma fill
+// the foreign key, companyId included where the relation is composite; so it could hang a row on, or move it to, another company.
+// Through a company scope a relation to Company or to a company model is written with its scalar id (which the database's composite
+// foreign key checks), never as a relation object. The one exception is a nested create listed here: the child links back to the
+// parent through a composite (id, companyId) key, so Prisma copies the parent's companyId, and the nested rows may not name one.
+export const NESTED_CREATES: Readonly<Record<string, Readonly<Record<string, string>>>> = Object.freeze({
+  BrandLook: Object.freeze({ compositions: 'BrandLookComposition' }),
+});
+
+// model -> relation field -> the model it points at, from the generated client.
+const RELATIONS = new Map(Prisma.dmmf.datamodel.models.map((m) => [m.name, new Map(m.fields.filter((f) => f.kind === 'object').map((f) => [f.name, f.type]))]));
+const GUARDED = new Set([...COMPANY_MODELS, 'Company']);
+const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+
+/** Refuses a relation write, anywhere in `data`, that reaches Company or a company model other than through NESTED_CREATES. */
+export function checkRelationWrites(model: string, data: unknown): void {
+  if (Array.isArray(data)) { for (const d of data) checkRelationWrites(model, d); return; }
+  if (!isRecord(data)) return;
+  for (const [key, value] of Object.entries(data)) {
+    const target = RELATIONS.get(model)?.get(key);
+    if (!target || !GUARDED.has(target) || value === undefined) continue;
+    const child = NESTED_CREATES[model]?.[key];
+    if (!child || !isRecord(value) || Object.keys(value).some((k) => k !== 'create')) {
+      throw new ScopeError(`${model}.${key}: write the scalar id; a relation to company rows is not written as a nested object`);
+    }
+    const rows = Array.isArray(value.create) ? value.create : [value.create];
+    for (const row of rows) {
+      if (!isRecord(row)) throw new ScopeError(`${model}.${key}: a nested create must be an object`);
+      if ('companyId' in row) throw new ScopeError(`${model}.${key}: a nested row takes its parent's company; leave companyId out`);
+      checkRelationWrites(child, row);
+    }
   }
 }
 
@@ -53,6 +87,7 @@ function scopedData(data: unknown, companyId: string, model: string): Record<str
   const d = { ...(data as Record<string, unknown>) };
   sameCompany(d.companyId, companyId, model, 'data.companyId');
   if ('company' in d) throw new ScopeError(`${model}: set companyId, not the company relation`);
+  checkRelationWrites(model, d);
   d.companyId = companyId;
   return d;
 }
@@ -62,6 +97,7 @@ function checkedUpdate(data: unknown, companyId: string, model: string): unknown
     const d = data as Record<string, unknown>;
     sameCompany(d.companyId, companyId, model, 'data.companyId');
     if ('company' in d) throw new ScopeError(`${model}: a row never moves to another company`);
+    checkRelationWrites(model, d);
   }
   return data;
 }
@@ -95,7 +131,14 @@ export function forCompany(prisma: PrismaClient, companyId: string) {
     query: {
       $allModels: {
         $allOperations({ model, operation, args, query }) {
-          if (!SCOPED.has(model)) return query(args);
+          if (!SCOPED.has(model)) {
+            // Another model (a user, say) passes through, but cannot reach company rows by a nested write either.
+            const a = (args ?? {}) as Args;
+            checkRelationWrites(model, a.data);
+            checkRelationWrites(model, a.create);
+            checkRelationWrites(model, a.update);
+            return query(args);
+          }
           return query(scopeArgs(model, operation, args as Args, companyId) as typeof args);
         },
       },

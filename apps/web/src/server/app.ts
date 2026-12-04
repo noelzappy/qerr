@@ -87,8 +87,10 @@ export function createAppAndDeps(input: AppDeps | Deps, options: { webDir?: stri
     let member: Member | undefined;
     try {
       await requireMember(deps)(c, async () => { member = c.get('member'); });
-    } catch {
-      return undefined;
+    } catch (err) {
+      // Signed out answers as no member; anything else (the database down, say) is a real failure.
+      if (err instanceof HttpError && err.status === 401) return undefined;
+      throw err;
     }
     return member;
   }

@@ -87,14 +87,15 @@ export async function patchPost(scope: CompanyScope, deps: Deps, actor: Actor, i
   // The title is a label for the team; everything else changes what is published or where.
   const contentChanged = changedFields.some((f) => f !== 'title');
 
-  const data: Prisma.PostUpdateInput = {};
+  const data: Prisma.PostUncheckedUpdateInput = {};
   if (changedFields.includes('title')) data.title = next.title;
   if (changedFields.includes('caption')) data.caption = next.caption;
   if (changedFields.includes('date')) data.date = next.date;
   if (changedFields.includes('time')) data.time = next.time;
   if (changedFields.includes('networks')) data.networks = next.networks as Prisma.InputJsonValue;
   if (changedFields.includes('sources')) data.sources = next.sources;
-  if (seriesChanged) Object.assign(data, input.series ? { series: { connect: { id: input.series.id } }, seriesNumber: input.series.number } : { series: { disconnect: true }, seriesNumber: null });
+  // the scalar id: the composite (seriesId, companyId) key keeps it inside the company
+  if (seriesChanged) Object.assign(data, input.series ? { seriesId: input.series.id, seriesNumber: input.series.number } : { seriesId: null, seriesNumber: null });
   let droppedRenders: MediaEntry[] = [];
   if (designChanged) {
     if (next.design) {
