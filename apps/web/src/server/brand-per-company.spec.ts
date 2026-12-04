@@ -7,7 +7,7 @@ import { brandInfoFor } from './brand.js';
 import { pipelineEngine, type PipelineEngine } from './engine/pipeline.js';
 import { forCompany, type CompanyScope } from './scope.js';
 import { seedCompany } from './seed.js';
-import { BRAND_FOLDER_GRACE_MS, brandDirFor, brandSettingsSchema, currentSettings, resetBrandState, STATE_BRANDS_DIR, type BrandSettings } from './services/brand-settings.js';
+import { BRAND_FOLDER_GRACE_MS, BrandUnavailable, brandDirFor, brandSettingsSchema, currentSettings, resetBrandState, STATE_BRANDS_DIR, type BrandSettings } from './services/brand-settings.js';
 import { renderPost } from './services/render.js';
 import { createTestApp, type TestApp, type TestCompany } from './testing.js';
 
@@ -56,6 +56,14 @@ async function saveBrand(api: ReturnType<TestApp['api']>, s: BrandSettings, logo
   expect((await api.put('/api/settings/brand', s)).status).toBe(200);
   expect((await upload(api, '/api/settings/brand/logo/full?wordmarkFrom=360&markGap=39', 'logo.png', LOGO(logos, 'logo-full.png'))).status).toBe(200);
   expect((await upload(api, '/api/settings/brand/logo/mark', 'mark.png', LOGO(logos, 'logo-mark.png'))).status).toBe(200);
+}
+
+// A post of the company's own, in a batch of its own, ready to render.
+async function postOf(c: TestCompany, design: Record<string, unknown>) {
+  const db = forCompany(t.prisma, c.id);
+  const owner = await t.createUser('editor', { company: c });
+  const batch = await db.batch.create({ data: { companyId: c.id, name: `b-${c.id.slice(0, 6)}`, title: 'Batch', timezone: 'UTC', defaultTime: '09:00', defaultNetworks: ['instagram'], status: 'draft', ownerId: owner.id } });
+  return db.post.create({ data: { companyId: c.id, batchId: batch.id, postKey: 'p1', position: 0, title: 'Post', date: '2027-06-01', time: '09:00', caption: 'Hello', networks: {}, design: design as object, media: [], renderStatus: 'queued', sources: [], warnings: [], status: 'draft' } });
 }
 
 const brandJson = (dir: string) => JSON.parse(fs.readFileSync(path.join(root, dir, 'brand.json'), 'utf8'));
@@ -159,12 +167,30 @@ describe('a brand that cannot be written', () => {
       expect(brandInfoFor(failed).name).toBe('Initech Bakery');
       // B's frame, post kinds and time zone are B's own
       expect((await b.api.get('/api/brand')).body).toMatchObject({ name: 'Initech Bakery' });
-      // with no last good folder (a fresh process), B gets the configured pack, still never A's
+      // with no last good folder (a fresh process), B is refused: a company with a saved brand is never drawn, drafted or approved
+      // with another brand, A's or the demo pack (deliberate change, review I1: this used to answer brands/demo)
       resetBrandState();
       await brandDirFor(t.deps, a.scope);
-      const fresh = await brandDirFor(t.deps, b.scope);
-      expect(fresh).toMatchObject({ dir: 'brands/demo', source: 'pack' });
-      expect(fresh.dir.includes(a.c.id)).toBe(false);
+      await expect(brandDirFor(t.deps, b.scope)).rejects.toThrow(/This company's saved brand could not be read or written out/);
+      await expect(brandDirFor(t.deps, b.scope)).rejects.toBeInstanceOf(BrandUnavailable);
+      // a render of B's post fails with that reason, and nothing is drawn
+      const post = await postOf(b.c, { template: 'post', kind: 'statement', headline: 'Hello' });
+      await renderPost(t.deps, { companyId: b.c.id, postId: post.id });
+      const row = await forCompany(t.prisma, b.c.id).post.findUnique({ where: { id: post.id } });
+      expect(row).toMatchObject({ renderStatus: 'failed', media: [] });
+      expect(row!.renderError).toMatch(/saved brand could not be read or written out/);
+      // approval refuses, and the frame and the logo show no brand rather than another
+      const approve = await b.api.post(`/api/posts/${post.id}/approve`, {});
+      expect(approve.status).toBe(409);
+      expect(approve.body.error).toMatch(/This company's saved brand could not be read or written out/);
+      expect((await b.api.get('/api/brand')).status).toBe(409);
+      expect((await b.api.get('/api/brand/logo-mark.png')).status).toBe(404);
+      // Settings, Brand still opens, so the brand can be fixed there, and says why nothing is drawn
+      const view = await b.api.get('/api/settings/brand');
+      expect(view.status).toBe(200);
+      expect(view.body.drawnWith).toMatchObject({ source: 'unavailable' });
+      // A is untouched
+      expect((await brandDirFor(t.deps, a.scope)).dir).toBe(aNow);
     } finally {
       spy.mockRestore();
     }
@@ -265,13 +291,7 @@ describe.skipIf(!chrome)('two companies rendering, one at a time', () => {
     await saveBrand(a.api, A_SETTINGS, 'demo');
     await saveBrand(b.api, B_SETTINGS, 'pennyhive');
     const design = { template: 'post', kind: 'figure', big: '1,200+', unit: 'loaves baked', sub: 'Every one of them by hand this year.' };
-    const postOf = async (c: TestCompany) => {
-      const db = forCompany(t.prisma, c.id);
-      const owner = await t.createUser('editor', { company: c });
-      const batch = await db.batch.create({ data: { companyId: c.id, name: `b-${c.id.slice(0, 6)}`, title: 'Batch', timezone: 'UTC', defaultTime: '09:00', defaultNetworks: ['instagram'], status: 'draft', ownerId: owner.id } });
-      return db.post.create({ data: { companyId: c.id, batchId: batch.id, postKey: 'p1', position: 0, title: 'Post', date: '2027-06-01', time: '09:00', caption: 'Hello', networks: {}, design, media: [], renderStatus: 'queued', sources: [], warnings: [], status: 'draft' } });
-    };
-    const pa = await postOf(a.c), pb = await postOf(b.c);
+    const pa = await postOf(a.c, design), pb = await postOf(b.c, design);
 
     // what each render was drawn with: the name in the brand folder the engine was given
     const engine = await pipelineEngine() as PipelineEngine;

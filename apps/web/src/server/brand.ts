@@ -41,7 +41,7 @@ export function readBrandInfo(file: string): BrandInfo {
   try {
     raw = JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, unknown>;
   } catch (e) {
-    throw new Error(`The brand pack is not usable: ${path.relative(core.ROOT, file)} could not be read (${(e as Error).message}). Set BRAND_DIR to a folder under brands/.`);
+    throw new Error(`The brand pack is not usable: ${path.relative(core.ROOT, file)} could not be read (${(e as Error).message}).`);
   }
   const tz = text(raw.timezone, 'UTC');
   const mark = (raw.logos as { mark?: unknown } | undefined)?.mark;

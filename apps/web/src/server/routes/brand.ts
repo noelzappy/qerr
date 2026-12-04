@@ -39,7 +39,7 @@ import { badRequest, HttpError, notFound, readJson } from '../http.js';
 import { requireCompany } from '../middleware.js';
 import { enqueueTracked } from '../services/activity.js';
 import {
-  advancedSchema, applyProposal, assetsOf, baseBrand, bodyFont, brandFromProfile, fontFileKeys, proposalOf, brandProblems, brandSettingsSchema, contrastChecks, explicitRoles, paletteChanges, currentSettings, splitPackBrand, brandDirFor, CONFIGURED_BRAND_DIR,
+  advancedSchema, applyProposal, assetsOf, baseBrand, bodyFont, brandFromProfile, fontFileKeys, proposalOf, brandProblems, brandSettingsSchema, contrastChecks, explicitRoles, paletteChanges, currentSettings, splitPackBrand, brandDirFor, BrandUnavailable, DEMO_BRAND_DIR,
   familyWeightsOf, nearestWeights, storedWeights, type AssetFont, type BrandAssets,
 } from '../services/brand-settings.js';
 import { fetchGoogleFont, findGoogleFont, GOOGLE_FONT_CATEGORIES, GOOGLE_FONTS, GoogleFontError } from '../services/google-fonts.js';
@@ -149,12 +149,15 @@ export function brandRoutes(deps: Deps): Hono<AppEnv> {
     const p = await profile(scope);
     const settings = currentSettings(p);
     const brand = brandFromProfile({ settings, ...profileFields(p) }, settings);
-    const state = await brandDirFor(deps, scope);
+    // A saved brand that cannot be written out is shown here all the same (this is where it is fixed), with the reason nothing is drawn.
+    const state = await brandDirFor(deps, scope).catch((e: unknown) => (e instanceof BrandUnavailable ? e : Promise.reject(e)));
     const assets = assetsOf(p?.assets);
     return {
       saved: !!p,
-      // What draws the company's posts now: its own brand, or, until its first save, the configured pack (read-only).
-      drawnWith: state.source === 'database' ? { source: 'database' as const, pack: null } : { source: 'pack' as const, pack: CONFIGURED_BRAND_DIR },
+      // What draws the company's posts now: its own brand; until its first save, the demo pack (read-only); or nothing, and why.
+      drawnWith: state instanceof BrandUnavailable
+        ? { source: 'unavailable' as const, pack: null, problem: state.message, details: Array.isArray(state.details) ? state.details.map(String) : [] }
+        : state.source === 'database' ? { source: 'database' as const, pack: null } : { source: 'pack' as const, pack: DEMO_BRAND_DIR },
       settings,
       logos: {
         full: p?.logoFullKey ? '/api/settings/brand/logo/full' : null,
@@ -169,7 +172,7 @@ export function brandRoutes(deps: Deps): Hono<AppEnv> {
       advanced: p?.advanced ?? {},
       ...look(settings, brand, p?.advanced),
       // Images cannot be made until the logo and the mark are uploaded.
-      logosMissing: p ? state.logosMissing || !p.logoFullKey || !p.logoMarkKey : false,
+      logosMissing: p ? (!(state instanceof BrandUnavailable) && state.logosMissing) || !p.logoFullKey || !p.logoMarkKey : false,
       updatedAt: p?.updatedAt ?? null,
     };
   }
@@ -453,7 +456,7 @@ export function brandRoutes(deps: Deps): Hono<AppEnv> {
     const body = await readJson(c, referencePatch);
     const row = await dbFor(deps, companyScope(c)).designReference.update({ where: { id: r.id }, data: body });
     await audit(companyScope(c), deps, actor, 'design_reference.update', 'design_reference', r.id, { changed: Object.keys(body) });
-    await brandDirFor(deps, companyScope(c));
+    await refreshBrand(deps, companyScope(c));
     return c.json({ reference: await publicReference(row) });
   });
 
@@ -502,7 +505,7 @@ export function brandRoutes(deps: Deps): Hono<AppEnv> {
     await dbFor(deps, companyScope(c)).designReference.delete({ where: { id: r.id } });
     await deps.storage.deleteObject(r.fileKey).catch(() => undefined);
     await audit(companyScope(c), deps, actor, 'design_reference.delete', 'design_reference', r.id, { fileName: r.fileName });
-    await brandDirFor(deps, companyScope(c));
+    await refreshBrand(deps, companyScope(c));
     return c.json({ ok: true });
   });
 
@@ -578,6 +581,12 @@ export async function importBrandPack(
 
 // The company's brand for the web app's frame (any member of an active company). Another company's brand is never reachable: the
 // folder is the session's active company's, so B asking for the logo gets B's or 404.
+// Writes the company's folder again after a change of its references. The change itself is saved; a brand that cannot be written
+// out now is logged by brandDirFor and refused where it is used (render, AI, approval), so it does not fail this request.
+async function refreshBrand(deps: Deps, scope: CompanyScope): Promise<void> {
+  await brandDirFor(deps, scope).catch((e: unknown) => { if (!(e instanceof BrandUnavailable)) throw e; });
+}
+
 export function companyBrandRoutes(deps: Deps): Hono<AppEnv> {
   const app = new Hono<AppEnv>();
   app.use('*', ...requireCompany(deps));
@@ -585,16 +594,17 @@ export function companyBrandRoutes(deps: Deps): Hono<AppEnv> {
   app.get('/', async (c) => {
     const state = await brandDirFor(deps, companyScope(c));
     const b = brandInfoFor(state);
-    // The address changes with the brand folder (?v=), so the picture may be cached privately.
+    // The address changes with the brand folder (?v=); the picture is checked again on each use, as the folder is the active company's.
     const logo = b.logoMarkFile && !state.logosMissing ? `/api/brand/logo-mark.png?v=${encodeURIComponent(path.basename(state.dir))}` : null;
     return c.json({ name: b.name, website: b.website, timezone: b.timezone, logo, source: state.source });
   });
 
   app.get('/logo-mark.png', async (c) => {
-    const state = await brandDirFor(deps, companyScope(c));
+    const state = await brandDirFor(deps, companyScope(c)).catch((e: unknown) => (e instanceof BrandUnavailable ? null : Promise.reject(e)));
+    if (!state) return c.json({ error: 'Not found' }, 404);
     const file = brandInfoFor(state).logoMarkFile;
     if (!file || state.logosMissing || !fs.existsSync(file)) return c.json({ error: 'Not found' }, 404);
-    return c.body(new Uint8Array(fs.readFileSync(file)), 200, { 'content-type': 'image/png', 'cache-control': 'private, max-age=3600' });
+    return c.body(new Uint8Array(fs.readFileSync(file)), 200, { 'content-type': 'image/png', 'cache-control': 'private, no-cache' });
   });
 
   return app;

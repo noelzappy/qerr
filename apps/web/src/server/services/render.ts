@@ -13,9 +13,9 @@ import type { Deps } from '../deps.js';
 import { pipelineEngine } from '../engine/pipeline.js';
 import { describeError, logger } from '../log.js';
 import { privateKey } from '../storage/types.js';
-import { trackRun, type RunHandle } from './activity.js';
+import { readableError, trackRun, type RunHandle } from './activity.js';
 import { withRenderSlot } from './render-limit.js';
-import { brandDirFor } from './brand-settings.js';
+import { BrandUnavailable, brandDirFor } from './brand-settings.js';
 import { attachGraphics, copyVaultFile, designProblems, photosOfDesign, withoutVaultIds } from './design-images.js';
 import { asMedia, assertInside, MEDIA_TYPES, POST_KEY_RE, type MediaEntry } from './post-model.js';
 import { dbFor, scopeOf, type CompanyScope } from '../scope.js';
@@ -53,7 +53,9 @@ async function renderNow(scope: CompanyScope, deps: Deps, postId: string, handle
 
   handle.progress({ step: 'Checking the design' });
   // The company's own brand folder (written from Settings, Brand when it changed); the engine is given it on every call below.
-  const brand = await brandDirFor(deps, scope);
+  // A saved brand that cannot be written out (and no earlier folder of this company) is refused: the post is never drawn with another brand.
+  const brand = await brandDirFor(deps, scope).catch((e: unknown) => (e instanceof BrandUnavailable ? e : Promise.reject(e)));
+  if (brand instanceof BrandUnavailable) return await fail(scope, deps, post, readableError(brand), handle);
   if (brand.logosMissing) return await fail(scope, deps, post, 'Add your logo and its mark in Settings, Brand before images can be made', handle);
   const engine = await pipelineEngine();
   const runDir = path.join(engine.root, 'out', 'app-render', randomUUID());

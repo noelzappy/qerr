@@ -1,7 +1,7 @@
 // No brand of the process: every engine and AI call of the web app is given the company's own brand folder (brandDirFor). This keeps it
 // that way. The server code (specs and test helpers aside) never reads a process-wide brand in force, never writes BRAND_DIR, and reads
-// BRAND_DIR only where the configured pack (the read-only default for a company with no saved brand) is named. The engine wrappers
-// refuse a call that names no brand folder.
+// BRAND_DIR at all (it is for the command-line tools and the engine's tests; a company with no saved brand draws with brands/demo).
+// The engine wrappers refuse a call that names no brand folder.
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -28,8 +28,6 @@ const FORBIDDEN: Array<[string, RegExp]> = [
   ['writing BRAND_DIR', /process\.env\.BRAND_DIR\s*=[^=]|process\.env\[['"]BRAND_DIR['"]\]\s*=[^=]|delete\s+process\.env\.BRAND_DIR/],
   ['the engine\'s brandFile() (reads BRAND_DIR)', /\bbrandFile\s*\(/],
 ];
-// The configured pack is named in these two files only (read once, never written).
-const READS_BRAND_DIR = new Set(['services/brand-settings.ts', 'services/looks.ts']);
 
 describe('the brand folder per call', () => {
   it('finds the server files', () => {
@@ -42,9 +40,9 @@ describe('the brand folder per call', () => {
     });
   }
 
-  it('reads BRAND_DIR or the engine\'s brandDir() only where the configured pack is named', () => {
-    const readers = files.filter((f) => /process\.env\.BRAND_DIR|\bcore\.brandDir\s*\(|BRAND_DIR:\s/.test(code(f.text))).map((f) => f.rel);
-    expect(readers.filter((r) => !READS_BRAND_DIR.has(r))).toEqual([]);
+  it('never reads BRAND_DIR or the engine\'s brandDir() (the BRAND_DIR reader)', () => {
+    const readers = files.filter((f) => /\bBRAND_DIR\b|\bcore\.brandDir\s*\(|\.brandDir\s*\(\s*\{/.test(code(f.text))).map((f) => f.rel);
+    expect(readers).toEqual([]);
   });
 
   it('the engine wrappers refuse a call that names no brand folder', async () => {
