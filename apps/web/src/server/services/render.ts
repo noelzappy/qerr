@@ -3,7 +3,10 @@
 // The design engine reads pictures from disk relative to the repository root, so a vault photo, and each brand graphic the active
 // look's chosen composition places (design-images.ts attachGraphics), is copied from the bucket into out/app-render/<run>/
 // (git-ignored) and only the temporary copy of the spec points at it. The folder is removed
-// afterwards. At most RENDER_CONCURRENCY renders at once (services/render-limit.ts): the job runner takes that many jobs and each takes a slot.
+// afterwards. The drawing waits for its turn in the render queue (render-queue.ts, class `post`, one waiting job per post): companies take
+// turns, so one company's large batch cannot hold another's renders. A render that a newer one of the same post replaced while it waited
+// (superseded), or that waited longer than POST_WAIT_MS (expired), draws nothing and leaves the post as it was, waiting for its images
+// (renderStatus `queued`), never failed: the newer render draws it, and an expired one puts the post back in line with a new job.
 import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -13,8 +16,8 @@ import type { Deps } from '../deps.js';
 import { pipelineEngine } from '../engine/pipeline.js';
 import { describeError, logger } from '../log.js';
 import { privateKey } from '../storage/types.js';
-import { trackRun, type RunHandle } from './activity.js';
-import { withRenderSlot } from './render-limit.js';
+import { enqueueTracked, trackRun, type RunHandle } from './activity.js';
+import { submit } from './render-queue.js';
 import { brandDirFor } from './brand-settings.js';
 import { attachGraphics, copyVaultFile, designProblems, photosOfDesign, withoutVaultIds } from './design-images.js';
 import { asMedia, assertInside, MEDIA_TYPES, POST_KEY_RE, type MediaEntry } from './post-model.js';
@@ -26,13 +29,35 @@ export const OWN_DESIGN_NOT_USED = "the post's own design was not used, so the l
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 
 
-export function renderPost(deps: Deps, payload: { companyId: string; postId: string; activityId?: string }): Promise<void> {
+// How long a post's render may wait for its turn in the render queue. Less than the render-post job's expiry (jobs/index.ts, 600 s), so
+// the job ends, and puts the post back in line, before the job runner gives up on it.
+export const POST_WAIT_MS = 5 * 60_000;
+export const REPLACED_NOTE = 'A newer render of this post took the place of this one';
+export const REQUEUED_NOTE = 'This render waited too long for its turn, so the post went back in line';
+
+// Tests only: `waitMs` stands in for POST_WAIT_MS. The job handler passes nothing.
+export interface RenderPostOptions { waitMs?: number }
+
+export function renderPost(deps: Deps, payload: { companyId: string; postId: string; activityId?: string }, opts: RenderPostOptions = {}): Promise<void> {
   const scope = scopeOf(payload.companyId);
   const meta = async () => {
     const post = await dbFor(deps, scope).post.findUnique({ where: { id: payload.postId }, select: { title: true, batchId: true } });
     return { title: `Render: ${post?.title ?? 'a post'}`, batchId: post?.batchId ?? null, postId: post ? payload.postId : null };
   };
-  return trackRun(scope, deps, 'render-post', payload, meta, (handle) => withRenderSlot(() => renderNow(scope, deps, payload.postId, handle)));
+  return trackRun(scope, deps, 'render-post', payload, meta, async (handle) => {
+    handle.progress({ step: 'Waiting for its turn' });
+    const turn = await submit({ companyId: scope.companyId, class: 'post', supersedeKey: payload.postId, deadline: Date.now() + (opts.waitMs ?? POST_WAIT_MS) },
+      () => renderNow(scope, deps, payload.postId, handle));
+    if (turn.status === 'done') return;
+    // Nothing was drawn and the post was not touched: it still waits for its images.
+    if (turn.status === 'superseded') { handle.result({ skipped: REPLACED_NOTE }); return; }
+    // expired (a post is never answered busy): a new job puts the post back in line, unless one is waiting already.
+    const post = await dbFor(deps, scope).post.findUnique({ where: { id: payload.postId }, select: { title: true, batchId: true, status: true, design: true, renderStatus: true } });
+    if (post && post.status !== 'removed' && post.design && post.renderStatus === 'queued') {
+      await enqueueTracked(scope, deps, 'render-post', { postId: payload.postId }, { singletonKey: payload.postId }, { title: `Render: ${post.title}`, actorId: null, batchId: post.batchId, postId: payload.postId });
+    }
+    handle.result({ skipped: REQUEUED_NOTE });
+  });
 }
 
 async function fail(scope: CompanyScope, deps: Deps, post: Post, message: string, handle: RunHandle): Promise<void> {

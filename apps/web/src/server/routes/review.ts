@@ -75,7 +75,7 @@ export function reviewRoutes(deps: Deps): Hono<AppEnv> {
   });
   app.post('/:id/own-design/preview', async (c) => {
     const { definition } = await readJson(c, ownDesignBody);
-    return c.json(await previewOwnDesign(companyScope(c), deps, c.req.param('id'), definition));
+    return c.json(await previewOwnDesign(companyScope(c), deps, c.req.param('id'), definition, c.get('user').id));
   });
   app.put('/:id/own-design', async (c) => {
     const id = c.req.param('id');

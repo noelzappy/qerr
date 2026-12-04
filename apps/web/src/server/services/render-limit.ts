@@ -1,11 +1,12 @@
 // How many images this server draws at once, and how many previews may wait for a turn (README, "Configuration").
 //
-//   RENDER_CONCURRENCY (1 to 16, default 1): renders running at the same time, each in its own Chrome. Every render takes a slot here:
-//   the render-post job, the post editor's and the layout editor's previews and the Looks pages' pictures (through the render queue). The
-//   engine's machine-wide lock files have the same number of slots, so other processes on the machine are held to it too.
+//   RENDER_CONCURRENCY (1 to 16, default 1): renders running at the same time, each in its own Chrome. Every render takes a slot here,
+//   and only through the render queue (render-queue.ts), which decides whose turn it is: the render-post job, the AI designer's trial
+//   drawings, the post editor's and the design editor's previews, the Looks pages' pictures and the look checks. The engine's machine-wide
+//   lock files have the same number of slots, so other processes on the machine are held to it too.
 //   RENDER_QUEUE_MAX (0 to 10000, default 50): previews that may wait for a slot. A preview that would be one more is refused at once with
 //   a "busy, try again" answer (HTTP 503), so a burst of traffic cannot pile up requests and Chromes on the server. The render-post job is
-//   never refused: its jobs wait in the database queue, and the job runner takes only RENDER_CONCURRENCY of them at a time.
+//   never refused: its jobs wait in the database queue, and the job runner takes only RENDER_CONCURRENCY of each company's at a time.
 //
 // The limits are set once at start-up (setRenderLimits, from the config); until then, and in tests, one render at a time and 50 waiting.
 import { HttpError } from '../http.js';
@@ -73,13 +74,10 @@ export const renderQueueMaxPerCompany = (): number => queueMaxPerCompany ?? defa
 
 const limiter = createRenderLimiter({ concurrency: renderConcurrency, queueMax: renderQueueMax });
 
-// Every render in this process goes through here.
+// Every render in this process takes a slot here. Only the render queue (render-queue.ts) calls it: anything else would jump the
+// companies' turns (render-fair.spec.ts checks that no other code does).
 export function withRenderSlot<T>(fn: () => Promise<T>): Promise<T> {
   return limiter.run(fn);
-}
-// A preview someone is waiting on: refused at once with RenderBusyError (503) when RENDER_QUEUE_MAX previews already wait.
-export function withPreviewSlot<T>(fn: () => Promise<T>): Promise<T> {
-  return limiter.run(fn, { refuseWhenBusy: true });
 }
 export const rendersRunning = (): number => limiter.running();
 export const rendersWaiting = (): number => limiter.waiting();
