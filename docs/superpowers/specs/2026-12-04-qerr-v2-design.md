@@ -5,17 +5,18 @@ Status: design, agreed in conversation on 4 Dec 2026. Not built.
 ## Intent and why
 
 Qerr today is a self-hosted design-and-scheduling tool for one brand per server, with a deep design toolkit (looks, compositions,
-art layers, type levels, overlap allowances) exposed to the person using it. v2 turns it into a product **startups sign up for**:
+art layers, type levels, overlap allowances) exposed to the person using it. v2 turns it into a product **startups use**:
 companies that cannot yet afford a designer or a social media manager. A company sets its brand up once as **rules** (its layouts,
 facts, pictures and occasions, each saying how and when it may be used) and the AI and the engine produce consistent, on-brand posts
 from those rules. The person using it is a founder or a small team, not a designer.
 
-Success: a startup signs up, connects its AI key and Buffer, lets the AI draft its brand and layouts from its website, tweaks them,
+Success: a startup accepts its invite, connects its AI key and Buffer, lets the AI draft its brand and layouts from its website, tweaks them,
 adds facts and pictures with simple usage rules, and gets weekly batches that respect every rule, without touching expert controls.
 
 ## Goals
 
-- Many companies on one deployment; people sign up, create a company, invite teammates; one person may belong to several companies
+- Many companies on one deployment; Qerr staff create a company and invite its owner (invite-only for now), the owner invites
+  teammates; one person may belong to several companies
   and switches between them.
 - Each company brings its own AI keys and its own Buffer accounts.
 - One template format. Templates come from three places: AI-drafted from the company's website, layout packs the Qerr team
@@ -86,8 +87,7 @@ by role and spacing); a **pack** is one or more template sets published for impo
 ### Stage 1: companies and teams
 
 **Data.** New `Company` (id, name, slug, createdAt) and `Membership` (userId, companyId, role `owner | admin | editor`, unique per
-pair). `User.role` is replaced by membership roles plus a platform `staff` flag (Qerr team: publishes packs, later reviews
-contributions; staff do not get access to company data by being staff). `Invite` gains `companyId`. The existing `brandId` column
+pair). `User.role` is replaced by membership roles. Staff are not users of the app at all (see Staff portal). `Invite` gains `companyId`. The existing `brandId` column
 (today always `"brand"`) becomes `companyId` and is added to every company-owned table that lacks it: `BufferAccount`,
 `ChannelRoute` (key becomes `[companyId, network]`), `AiProvider`, `AiCall`, `SearchSetting`, `AppSetting` (split into platform and
 company settings), `VaultItem`, `Batch`, `Post` (via batch), `Delivery`, `ActivityRun`, `AuditLog`, `BrandProfile` (one per
@@ -99,8 +99,16 @@ request for a company the user is not a member of is refused, 404 not 403). Ever
 the existing `LookScope` in `services/looks.ts` is the pattern. Jobs (render, send, AI) carry `companyId` and re-check it. Tests:
 for each route family, a test that a second company's ids are invisible and unchangeable.
 
-**Sign-up and switching.** Open sign-up with email verification creates a user; creating a company makes them its owner. A user in
-several companies picks one at login and switches with a company switcher; the active company is per session.
+**Invite-only companies and switching.** There is no open sign-up. Staff create a company in the staff portal and invite its owner
+by email; accepting the invite creates the user (or adds the membership to an existing user) as owner. Owners and admins invite
+teammates from the app. A user in several companies picks one at login and switches with a company switcher; the active company is
+per session. Open sign-up or a waitlist can be added later; nothing in the schema assumes invite-only.
+
+**Staff portal.** A separate web app (`apps/staff`) in the monorepo, served on its own origin and port, sharing the database,
+storage and engine but nothing else: its own `StaffUser` accounts and sessions (separate tables, separate cookie), its own routes,
+its own build. A company user's session can never reach it, and a staff session grants nothing in the company app. v2 scope: staff
+sign-in (staff accounts created by a CLI script, no self-registration), create and disable companies, invite or re-invite a
+company's owner, and publish packs. Staff do not browse company data; anything that needs it later is a separate decision.
 
 **The brand per company.** The brand's source of truth is the company's `BrandProfile` and its uploads in storage. For rendering,
 the app materialises the company's pack into a cache directory `state/brands/<companyId>/<hash>/` (the hash of the profile and
@@ -177,7 +185,7 @@ item is created and can be changed on it.
 
 ### Stage 3: the startup experience and the template library
 
-**Setup flow.** Sign up → create company → paste website: the AI suggests brand name, colours, voice (existing
+**Setup flow.** Accept the invite → paste website: the AI suggests brand name, colours, voice (existing
 `suggestBrandFromSite`) and drafts a template set from the site: the AI picks the shipped or pack look that fits the site best, then adapts it (palette roles
 from the suggested colours, type choice from the font library, and one composition per post kind written by the AI designer starting
 from that look's own compositions); every composition must pass every check or it keeps the look's original. Writing a whole look
@@ -188,7 +196,7 @@ from blank is out of scope for v2
 active set and packs), Calendar, Settings (brand, channels, AI, team). Look, composition, art-layer and type-level editing stay
 available under Templates, behind an "advanced" entry, for owners and admins.
 
-**Packs.** Packs live in the database and storage, published by staff through a staff page (not committed to the repository, so
+**Packs.** Packs live in the database and storage, published by staff in the staff portal (not committed to the repository, so
 rules 7 and 14 are untouched). The engine's shipped looks are seeded as the first Qerr pack at startup. A pack version is
 immutable; its bundled files live in pack-owned storage (`packs/<packId>/<version>/...`), read-only and shared, never copied into a
 company's vault. An imported copy is frozen at its version; a newer version is offered as an update the company may take, never
@@ -201,6 +209,8 @@ The public contribution flow (anyone submits, staff review, then it is listed) i
 
 ## Decided in conversation
 
+- Invite-only: staff create companies and invite their owners; the staff portal is a separate app from the company app.
+- No backwards compatibility: the platform is not live, so v2 starts clean.
 - Evolve in place, staged (A). No Go. Whole project in TypeScript.
 - Several companies per person, with a switcher.
 - Bring-your-own AI keys now; hosted AI and plans later.
@@ -211,7 +221,8 @@ The public contribution flow (anyone submits, staff review, then it is listed) i
 
 - Look/composition is the single template format; classic and own layouts are converted and removed.
 - Materialised per-company pack directories instead of rewriting the engine to take brand data in memory.
-- Roles: owner, admin, editor per company; a separate platform staff flag that does not grant company data access.
+- Roles: owner, admin, editor per company. Staff are separate accounts in a separate staff portal app on its own origin, created
+  by a CLI script; staff see no company data in v2.
 - Storage prefixed by company id; public prefix per company.
 - Calendar occasions from the country list are suggested, not marked by default.
 - Node 22.18 minimum everywhere.
@@ -219,7 +230,7 @@ The public contribution flow (anyone submits, staff review, then it is listed) i
 - The rule unit is the post: a disallowed network refuses the post; one post is one use; wording checks run on every caption.
 - `minGapDays` between planned dates in both directions; `maxUses` lifetime.
 - No rule overrides; the checker runs at offering, post check, approval and before every send.
-- Packs in the database and storage via a staff page; shipped looks seeded as the first pack; imported copies frozen, updates offered.
+- Packs in the database and storage via the staff portal; shipped looks seeded as the first pack; imported copies frozen, updates offered.
 - The AI adapts the best-fitting existing look from the website; it does not write a whole look from blank in v2.
 - Round-robin render queue across companies.
 
