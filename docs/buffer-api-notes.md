@@ -19,11 +19,11 @@ one draft to one channel, looked at in Buffer (see "The first run against real B
 
 | Item | Value in the code | Source file |
 | --- | --- | --- |
-| Endpoint | `POST https://api.buffer.com` | `packages/engine/lib/client.mjs` |
-| Auth | Header `Authorization: Bearer <key>`; `Content-Type: application/json` | `packages/engine/lib/client.mjs` |
-| Body | `{ "query": "...", "variables": { ... } }` | `packages/engine/lib/client.mjs` |
+| Endpoint | `POST https://api.buffer.com` | `packages/engine/lib/client.ts` |
+| Auth | Header `Authorization: Bearer <key>`; `Content-Type: application/json` | `packages/engine/lib/client.ts` |
+| Body | `{ "query": "...", "variables": { ... } }` | `packages/engine/lib/client.ts` |
 | Key | Created at <https://publish.buffer.com/settings/api>. One key belongs to one account; an admin enters it in Settings, Channels, under Buffer accounts, where it is stored encrypted. **Keys expire** (30 days by default, according to `docs/spec/web-app.md`; not confirmed here), so a `401` or `403` after a quiet month usually means "create a new key" | |
-| Errors | HTTP 429 for rate limits; 401 or 403 for a bad key; a GraphQL `errors` array on a 200 answer | `packages/engine/lib/client.mjs` |
+| Errors | HTTP 429 for rate limits; 401 or 403 for a bad key; a GraphQL `errors` array on a 200 answer | `packages/engine/lib/client.ts` |
 
 ### Queries
 
@@ -140,9 +140,9 @@ mutation was sent, so everything else stays unconfirmed.
     the bucket policy (the signer matches AWS's published examples; nothing has been sent to Hetzner), and that Buffer
     can fetch from that host.
 19. Several images in one post (a carousel): that Buffer keeps the `assets` in the order sent, takes up to 10 on Instagram and
-    up to 4 on X (the limits Qerr enforces, `MEDIA_LIMITS` in `packages/engine/lib/networks.mjs`), and what it takes on LinkedIn
+    up to 4 on X (the limits Qerr enforces, `MEDIA_LIMITS` in `packages/engine/lib/networks.ts`), and what it takes on LinkedIn
     and Facebook (Qerr sets no limit there). Qerr sends a carousel's pages as one post's `assets`, in page order, as drafts first.
-20. The `deletePost(input: { id })` mutation in `packages/engine/lib/buffer-delete.mjs` and its `DeletePostSuccess` and `VoidMutationError`
+20. The `deletePost(input: { id })` mutation in `packages/engine/lib/buffer-delete.ts` and its `DeletePostSuccess` and `VoidMutationError`
     result types. They are assumptions from Buffer's other mutation names; nothing has run against Buffer.
 
 ## How to verify these
@@ -163,7 +163,7 @@ message, which usually names the field it did not accept.
 ## Channels
 
 - Instagram, LinkedIn, Facebook and X are wired into Qerr.
-- TikTok is supported by Buffer but not wired in. Adding a network means adding it to `packages/engine/lib/networks.mjs`, the metadata
-  rules in `packages/engine/lib/batch.mjs`, the channel matching in `apps/web/src/server/engine/buffer.ts` and the web app's
+- TikTok is supported by Buffer but not wired in. Adding a network means adding it to `packages/engine/lib/networks.ts`, the metadata
+  rules in `packages/engine/lib/batch.ts`, the channel matching in `apps/web/src/server/engine/buffer.ts` and the web app's
   pages, with tests.
 - WhatsApp is not a supported Buffer channel, so it cannot be added through Buffer.

@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import fs from 'node:fs';
 import path from 'node:path';
-import { ROOT } from './lib/core.mjs';
-import { validateBrand } from './lib/design/brand.mjs';
+import { ROOT } from './lib/core.ts';
+import { validateBrand } from './lib/design/brand.ts';
 import { COUNTRY_CODES, isCountryCode } from './lib/countries.ts';
 
 const demo = JSON.parse(fs.readFileSync(path.join(ROOT, 'brands/demo/brand.json'), 'utf8'));

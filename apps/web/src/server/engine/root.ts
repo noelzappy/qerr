@@ -1,6 +1,6 @@
 // The engine (the design renderer and the Buffer client) and the AI library are workspace packages, @qerr/engine and
-// @qerr/ai. They are plain .mjs with no type declarations, so they are loaded with a dynamic import by name and
-// the caller casts the result to the interface it uses, kept next to the wrapper that needs it.
+// @qerr/ai, run by Node as they are (the engine is TypeScript run by type stripping, the AI library plain .mjs). They are loaded
+// with a dynamic import by name and the caller casts the result to the interface it uses, kept next to the wrapper that needs it.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -30,8 +30,8 @@ export function appRoot(): string | null {
   }));
 }
 
-// Loads an engine module by its package subpath: 'client' is @qerr/engine/client (lib/client.mjs),
-// 'design/chrome' is lib/design/chrome.mjs.
+// Loads an engine module by its package subpath: 'client' is @qerr/engine/client (lib/client.ts),
+// 'design/chrome' is lib/design/chrome.ts.
 export async function engineImport<T = unknown>(name: string): Promise<T> {
   const specifier = `@qerr/engine/${name}`;
   return (await import(/* @vite-ignore */ specifier)) as T;

@@ -27,7 +27,7 @@ const captionLimitsOf = (value: unknown): Record<string, number> => {
   return out;
 };
 
-// The accounts and routing the engine's push loop takes (see packages/engine/lib/accounts.mjs), built from the database.
+// The accounts and routing the engine's push loop takes (see packages/engine/lib/accounts.ts), built from the database.
 // Keys are decrypted here and nowhere else;
 // never log or return the result.
 export async function loadAccountsConfig(deps: Pick<Deps, 'prisma' | 'config'>): Promise<AccountsConfig> {

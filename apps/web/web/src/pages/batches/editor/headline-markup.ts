@@ -1,5 +1,5 @@
 // The headline's markup and the editor's model of it, both ways. The stored value stays the markup string the engine reads
-// (packages/engine/lib/design/post-spec.mjs INLINE, lib/design/html.mjs fmtE): *words* in the second colour, [[words]] in a pill,
+// (packages/engine/lib/design/post-spec.ts INLINE, lib/design/html.ts fmtE): *words* in the second colour, [[words]] in a pill,
 // {{name}} an icon, and a line break as a new line (or the two characters \n). The editor works on runs of words instead, so a person
 // selects words and presses Colour, Pill or Plain and never types a mark. Pure: tested without a browser (web-headline-markup.spec.ts).
 //
@@ -14,7 +14,7 @@ export type Run = { t: 'text'; text: string } | { t: 'em'; text: string } | { t:
 export type Style = 'text' | 'em' | 'pill';
 export type Parsed = { ok: true; runs: Run[] } | { ok: false; reason: string };
 
-// The engine's limits on a headline's inline marks (post-spec.mjs INLINE).
+// The engine's limits on a headline's inline marks (post-spec.ts INLINE).
 export interface MarkLimits { pills: number; icons: number; pillWords: number; pillChars: number }
 export const INLINE_LIMITS: MarkLimits = { pills: 2, icons: 2, pillWords: 3, pillChars: 24 };
 

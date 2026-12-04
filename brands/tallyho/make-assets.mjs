@@ -10,8 +10,8 @@
 // (packages/engine/design/assets/demo/, drawn by brands/demo/make-assets.mjs).
 import fs from 'node:fs';
 import path from 'node:path';
-import { ROOT } from '../../packages/engine/lib/core.mjs';
-import { pngBytes } from '../../packages/engine/testlib/png.mjs';
+import { ROOT } from '../../packages/engine/lib/core.ts';
+import { pngBytes } from '../../packages/engine/testlib/png.ts';
 
 // The brand's colours (brand.json): the saturated blue primary, the orange accent and the deep purple of the dark ground.
 const BLUE = '#3D5AFE', ORANGE = '#FF7A1A', PURPLE = '#2A0E5E';

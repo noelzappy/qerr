@@ -13,7 +13,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-// The networks the app routes (packages/engine/lib/networks.mjs NETWORKS).
+// The networks the app routes (packages/engine/lib/networks.ts NETWORKS).
 const NETWORKS = ['instagram', 'linkedin', 'facebook', 'x'];
 const AI_MODEL = 'claude-sonnet-5-5';
 const SEARCH_VARS = [['brave', 'BRAVE_SEARCH_API_KEY'], ['tavily', 'TAVILY_API_KEY'], ['exa', 'EXA_API_KEY']];

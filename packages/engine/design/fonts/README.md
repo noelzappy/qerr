@@ -88,7 +88,7 @@ A heavy condensed display face with a single weight (400 is its only, and alread
 
 ## Noto Color Emoji
 
-The colour emoji font, embedded only on a post page whose words hold an emoji (a brand with `"emoji": true`; `lib/design/emoji.mjs`).
+The colour emoji font, embedded only on a post page whose words hold an emoji (a brand with `"emoji": true`; `lib/design/emoji.ts`).
 A COLRv1 build (colour vector glyphs), in the eleven unicode-range slices Google Fonts serves to Chrome; a page embeds only the slices its emoji need.
 
 - Source: https://fonts.googleapis.com/css2?family=Noto+Color+Emoji&display=swap (requested as Chrome 130)
@@ -102,7 +102,7 @@ The currency fallback: a subset of Noto Sans holding only the currency signs (U+
 the library lack signs such as the cedi (₵), naira (₦), won (₩), shekel (₪) or lira (₺) although their `latin-ext` unicode-range names them,
 so a page drew them in whatever system font the server had, or as an empty box. A page whose words hold one of these signs embeds this face
 under the alias `VF Symbols` and names it in every font stack right after the role's own font (and the emoji font), so the role's font
-still draws every sign it has. `symbols.json` lists the files; `symbolsLibraryProblems()` (`lib/design/font-library.mjs`) checks them. The
+still draws every sign it has. `symbols.json` lists the files; `symbolsLibraryProblems()` (`lib/design/font-library.ts`) checks them. The
 unicode-range declared for it leaves out € (U+20AC), which every library font draws.
 
 - Source: https://fonts.googleapis.com/css2?family=Noto+Sans:ital,wght@0,100..900;1,100..900&text=... (the text: U+20A0 to U+20C0, $ ¢ £ ¤ ¥ €)

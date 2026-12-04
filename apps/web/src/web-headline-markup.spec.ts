@@ -8,8 +8,8 @@ import {
 } from '../web/src/pages/batches/editor/headline-markup';
 
 const { markProblems: engineMarkProblems, pillMarks, iconMarks } = await engineImport<{ markProblems(t: string, f: string): string[]; pillMarks(): RegExp; iconMarks(): RegExp }>('design/post-spec');
-// the engine's formatter of a headline with its marks (lib/design/html.mjs, outside the package's exports)
-const htmlUrl = new URL('../../../packages/engine/lib/design/html.mjs', import.meta.url).href;
+// the engine's formatter of a headline with its marks (lib/design/html.ts, outside the package's exports)
+const htmlUrl = new URL('../../../packages/engine/lib/design/html.ts', import.meta.url).href;
 const { fmtE } = (await import(/* @vite-ignore */ htmlUrl)) as { fmtE(s: string): string };
 
 const runsOf = (v: string): Run[] => { const p = parseMarkup(v); if (!p.ok) throw new Error(p.reason); return p.runs; };

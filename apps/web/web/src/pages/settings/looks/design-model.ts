@@ -260,7 +260,7 @@ const toRect = (b: Box): Rect => ({ x: b.x0, y: b.y0, w: b.x1 - b.x0, h: b.y1 - 
 const toBox = (r: Rect): Box => ({ x0: r.x, y0: r.y, x1: r.x + r.w, y1: r.y + r.h });
 
 // The rectangle a place gives (page pixels). `mh` is the height of an element whose height the place does not give; null means unknown,
-// and then `unknown` is set. Mirrors the engine (look-static.mjs placeRect).
+// and then `unknown` is set. Mirrors the engine (look-static.ts placeRect).
 function placeBox(place: Json, base: Box, look: Json, g: Grid, mh: number | null): { box: Box; unknown: boolean } {
   let unknown = false;
   const f = frameOf(look);
@@ -691,18 +691,18 @@ export function bindingsOf(el: Json, look: Json): Binding[] {
     case 'numeral': return [{ field: f ?? 'big', sig: sig(f ?? 'big', 'numeral', (el.format as string) ?? '') }, ...(isObj(el.unit) ? [{ field: String(el.unit.field), sig: sig(String(el.unit.field), 'unit') }] : [])];
     case 'sticker': return f === undefined ? [] : [{ field: f, sig: sig(f, 'sticker') }];
     case 'photo': return [{ field: 'image', sig: 'image|all' }];
-    // the engine's primitives/taped-photo.mjs bindings(): the post's picture, taped on
+    // the engine's primitives/taped-photo.ts bindings(): the post's picture, taped on
     case 'taped-photo': return [{ field: 'image', sig: 'image|all' }];
     case 'seam': return el.upper === 'field' ? [] : [{ field: 'image', sig: 'image|all' }];
     case 'rows': return el.each === 'items' ? [{ field: 'items', sig: 'items|rows' }] : [{ field: 'meta', sig: 'meta|rows' }];
     case 'meta-row': return (((look.devices as Json | undefined)?.metaRow as Json | undefined)?.cells as Json[] | undefined ?? []).some((c) => c.source === 'label') ? [{ field: 'label', sig: 'label|all' }] : [];
-    // the engine's primitives/info-rows.mjs, button.mjs and photo-row.mjs bindings()
+    // the engine's primitives/info-rows.ts, button.ts and photo-row.ts bindings()
     case 'info-rows': return [{ field: 'info', sig: 'info|rows' }];
     case 'button': return [{ field: f ?? 'cta', sig: sig(f ?? 'cta', 'button') }];
     case 'photo-row': return [{ field: 'gallery', sig: 'gallery|row' }];
-    // the engine's primitives/chart.mjs bindings(): the post's chart
+    // the engine's primitives/chart.ts bindings(): the post's chart
     case 'chart': return [{ field: 'chart', sig: 'chart|chart' }];
-    // the engine's primitives/avatar.mjs and device.mjs bindings(): the portrait picture of a quote; the post's picture on a phone or tablet
+    // the engine's primitives/avatar.ts and device.ts bindings(): the portrait picture of a quote; the post's picture on a phone or tablet
     case 'avatar': return [{ field: 'avatar', sig: 'avatar|all' }];
     case 'device': return [{ field: 'image', sig: 'image|all' }];
     default: return [];

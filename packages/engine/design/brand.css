@@ -1,7 +1,7 @@
 /* The stylesheet every page shares, before the look's own (design/directions/kit.css): the page box, the brand's variables in use
-   (colours and fonts arrive as CSS variables built from the brand pack's checked brand.json; see brandCssVars in lib/design/brand.mjs),
+   (colours and fonts arrive as CSS variables built from the brand pack's checked brand.json; see brandCssVars in lib/design/brand.ts),
    the picture window and its photo treatment (the root's st-ph-* class; see styleClasses), the logo's wordmark, and the measuring
-   switch. Page sizes come from lib/design/sizes.mjs (--W, --H, ...). Nothing is hard-coded here: no literal brand colours, no font files. */
+   switch. Page sizes come from lib/design/sizes.ts (--W, --H, ...). Nothing is hard-coded here: no literal brand colours, no font files. */
 *{box-sizing:border-box;margin:0;padding:0}
 html,body{width:var(--W);height:var(--H);overflow:hidden;background:var(--g-light)}
 body{font-family:var(--font),sans-serif;color:var(--ink);-webkit-font-smoothing:antialiased;text-rendering:geometricPrecision}

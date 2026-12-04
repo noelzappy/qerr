@@ -1,4 +1,4 @@
-// The AI designer: composes each post's design in the look's own composition schema (packages/engine/lib/design/look.mjs), so the engine
+// The AI designer: composes each post's design in the look's own composition schema (packages/engine/lib/design/look.ts), so the engine
 // validates, checks and draws it like any composition of the look. It never writes HTML, CSS, canvas or a picture: only a composition, data.
 //
 //   designBatch(rt, { posts, check?, onProgress? }) -> { results: [{ id, composition | null, reasons, why, tries }], notes }

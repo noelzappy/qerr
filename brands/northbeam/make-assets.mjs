@@ -10,8 +10,8 @@
 // committed; each one's source and licence is a row in that folder's CREDITS.md).
 import fs from 'node:fs';
 import path from 'node:path';
-import { ROOT } from '../../packages/engine/lib/core.mjs';
-import { pngBytes } from '../../packages/engine/testlib/png.mjs';
+import { ROOT } from '../../packages/engine/lib/core.ts';
+import { pngBytes } from '../../packages/engine/testlib/png.ts';
 
 // The brand's colours (brand.json): the near-black ink, the red primary and the yellow accent.
 const INK = '#141414', RED = '#CC2A1F', YELLOW = '#F5C431';

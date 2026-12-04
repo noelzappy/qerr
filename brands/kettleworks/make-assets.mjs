@@ -12,8 +12,8 @@
 // One Chrome at a time: the engine's lock (out/design.lock) is taken while it draws.
 import fs from 'node:fs';
 import path from 'node:path';
-import { ENGINE_DIR, ROOT } from '../../packages/engine/lib/core.mjs';
-import { Browser, NO_CHROME, findChrome } from '../../packages/engine/lib/design/chrome.mjs';
+import { ENGINE_DIR, ROOT } from '../../packages/engine/lib/core.ts';
+import { Browser, NO_CHROME, findChrome } from '../../packages/engine/lib/design/chrome.ts';
 
 // The brand's colours (brand.json): espresso, the brown primary, cream and the tangerine accent.
 const ESPRESSO = '#2A1A12', BROWN = '#6A3B22', CREAM = '#F6EEDF', TANGERINE = '#F26A3D';

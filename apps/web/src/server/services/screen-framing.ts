@@ -1,10 +1,10 @@
 // Whether a vault screen is a pre-framed phone capture, a bare phone screenshot or a plain (desktop) screenshot.
 //
 // The engine decides it from the file: a phone capture has the phone drawn into a transparent picture, so it has an alpha
-// channel; a plain screenshot has none (hasAlpha in the engine's design/assets.mjs, the test the renderer uses before it will
+// channel; a plain screenshot has none (hasAlpha in the engine's design/assets.ts, the test the renderer uses before it will
 // put a picture in a phone layout). The answer is worked out when the file is uploaded and kept on the item (phoneFramed);
 // an item that has none yet (a file stored before this column) is read from storage the first time it is needed and kept.
-// A plain screenshot in portrait, 1.6 to 2.4 times as tall as it is wide (the engine's phone, design/directions/primitives/device.mjs
+// A plain screenshot in portrait, 1.6 to 2.4 times as tall as it is wide (the engine's phone, design/directions/primitives/device.ts
 // MODELS.phone), is a bare phone screenshot ('phone-bare'): a look's phone design draws the phone round it. Any other plain one is a
 // desktop screenshot. That is read from the width and height kept at upload, so no column is added.
 import type { VaultItem } from '@prisma/client';
@@ -15,7 +15,7 @@ import { logger } from '../log.js';
 export type Framing = 'phone' | 'desktop';
 // What an item is, for the AI and the checks: a framed phone capture, a bare phone screenshot, or a desktop screenshot.
 export type ScreenKind = Framing | 'phone-bare';
-// The engine's phone screenshots (device.mjs MODELS.phone lo and hi): held equal to it by screen-framing.spec.ts.
+// The engine's phone screenshots (device.ts MODELS.phone lo and hi): held equal to it by screen-framing.spec.ts.
 export const PHONE_SCREEN_RATIO = { lo: 1.6, hi: 2.4 } as const;
 
 // The engine's own test of a stored file: 'phone' (it has transparency), 'desktop' (it has none), or null when the header

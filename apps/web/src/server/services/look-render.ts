@@ -177,16 +177,18 @@ async function drawJobs(deps: Deps, look: Json, jobs: DrawJob[], opts: { brandId
   return out;
 }
 
-// The copy the engine's own sheets draw the shipped looks with (testlib/retail-copy.mjs, swiss-copy.mjs: NORMAL, STRESS, MINIMAL_CHECKED, keyed
+// The copy the engine's own sheets draw the shipped looks with (testlib/retail-copy.ts, swiss-copy.ts: NORMAL, STRESS, MINIMAL_CHECKED, keyed
 // "<look>/<kind>/<variant>"), used only for a design of a shipped look, or a copy of one, that the generated copy cannot satisfy with this brand.
 const curated = new Map<string, Promise<Record<string, Json>>>();
+// the file of that copy, by the look's id (engine-import.spec.ts holds it to an existing file: a failed import below counts as no copy)
+export const curatedCopyFile = (root: string, shipped: string) => path.join(root, 'packages', 'engine', 'testlib', `${shipped}-copy.ts`);
 async function curatedCopy(root: string, look: Json, scenario: CopyScenario, kind: string, index: number): Promise<Json | null> {
   const origin = String(look.origin ?? '');
   const shipped = origin === 'shipped' ? String(look.id) : /^copy:shipped:([a-z0-9-]+)$/.exec(origin)?.[1];
   if (!shipped || !/^(retail|swiss)$/.test(shipped)) return null;
   const key = `${shipped}|${scenario}`;
   if (!curated.has(key)) {
-    curated.set(key, import(/* @vite-ignore */ pathToFileURL(path.join(root, 'packages', 'engine', 'testlib', `${shipped}-copy.mjs`)).href)
+    curated.set(key, import(/* @vite-ignore */ pathToFileURL(curatedCopyFile(root, shipped)).href)
       .then((m: Record<string, Record<string, Json>>) => (scenario === 'minimal' ? m.MINIMAL_CHECKED ?? m.MINIMAL : scenario === 'stress' ? m.STRESS : m.NORMAL) ?? {}).catch(() => ({})));
   }
   const entry = (await curated.get(key)!)[`${shipped}/${kind}/${index}`];

@@ -1,5 +1,5 @@
-/* The design directions' shared stylesheet (lib/design/directions/kit.mjs): type behaviour, photo treatments, devices. It holds no
-   brand colour, no font name and no size of a page: colours are the post's palette (--c-*, lib/design/directions/colour.mjs, worked out
+/* The design directions' shared stylesheet (lib/design/directions/kit.ts): type behaviour, photo treatments, devices. It holds no
+   brand colour, no font name and no size of a page: colours are the post's palette (--c-*, lib/design/directions/colour.ts, worked out
    from the brand's colours), fonts are the direction's roles (--f-display, --f-text, --f-label, --f-mono) and every position and size is
    written by the kit from numbers. Nothing here may be written from a spec. Loaded after the brand's stylesheet, for post pages only. */
 .post{isolation:isolate;font-feature-settings:normal;font-kerning:normal;color:var(--c-ink);background:var(--bg,var(--c-paper))}
@@ -52,7 +52,7 @@
 /* the texture fades out toward its foot, so type set over it stays clean */
 .k-wm-fade{-webkit-mask-image:linear-gradient(to bottom,#000 0,#000 45%,transparent 100%);mask-image:linear-gradient(to bottom,#000 0,#000 45%,transparent 100%)}
 
-/* a headline fitted to the measure line by line (runtime.mjs fitLines) */
+/* a headline fitted to the measure line by line (runtime.ts fitLines) */
 .k-fit{white-space:nowrap}
 .k-fit .fl-line{display:block;white-space:nowrap}
 .k-fit .fl-in{display:inline-block;white-space:nowrap}
@@ -74,7 +74,7 @@
 .k-shape .k-run{max-width:100%;text-wrap:balance}
 .k-shape-stamp::before{content:"";position:absolute;inset:16px;border:5px dashed currentColor;border-radius:50%;pointer-events:none}
 .k-run{margin:0}
-/* a phrase repeated as outline rows around one solid row (runtime.mjs [data-echo]) */
+/* a phrase repeated as outline rows around one solid row (runtime.ts [data-echo]) */
 .k-echo{display:flex;flex-direction:column;overflow:visible}
 .k-echo-row{display:block;white-space:nowrap;line-height:.92;color:transparent;-webkit-text-stroke:var(--k-ol,3px) var(--c-on-field);pointer-events:none}
 .k-echo .k-fit{padding:.1em 0}
@@ -103,7 +103,7 @@
 .post .k-graphic.k-tinted{overflow:hidden}
 .post .k-graphic.k-tinted img{left:-100%}
 
-/* ======== looks written as data (lib/design/directions/interpret.mjs): ONE stylesheet; a look's own values arrive as numeric custom
+/* ======== looks written as data (lib/design/directions/interpret.ts): ONE stylesheet; a look's own values arrive as numeric custom
    properties on the page root (--k-*) and as the enum classes below, never as free CSS ======== */
 .k-look{font-synthesis:none}
 .k-look .k-display{font-stretch:var(--k-dstretch,100%);text-transform:var(--k-dcase,none)}
@@ -135,7 +135,7 @@
 /* a look's optical size for its display font (fonts.display.opsz): a fixed number written to --k-dvar by the engine */
 .k-look[style*="--k-dvar"] .k-display,.k-look[style*="--k-dvar"] .k-dfont{font-variation-settings:var(--k-dvar)}
 
-/* ======== words in pills, inline icons, info blocks, buttons and rows of round pictures (looks only: post-spec.mjs INLINE, the primitives
+/* ======== words in pills, inline icons, info blocks, buttons and rows of round pictures (looks only: post-spec.ts INLINE, the primitives
    info-rows, button and photo-row). Colours arrive as palette roles (--c-*) on the element, shapes as these fixed classes. ======== */
 /* a pill round one to three words of a headline, never broken across lines */
 .k-pl{display:inline-block;white-space:nowrap;padding:.08em .3em .14em;margin:0 .03em;line-height:1;vertical-align:baseline;box-sizing:border-box}
@@ -181,7 +181,7 @@
 .k-chart-s{display:block;overflow:hidden;pointer-events:none}
 /* while the page reads what is behind a chart's data marks (runtime hideMarks) */
 .measure-marks [data-mark]{visibility:hidden}
-/* a device drawn round a bare screenshot (kit device, primitives/device.mjs): the body in a fixed finish, a rim of light on its edge, the
+/* a device drawn round a bare screenshot (kit device, primitives/device.ts): the body in a fixed finish, a rim of light on its edge, the
    screen clipped by its own radius, a camera island or notch and the side buttons. A capture that already has the device drawn into it
    (data-framed, set by the runtime from its see-through corners) is shown whole and the drawn frame is hidden: never framed twice. */
 .post .k-dev-body{display:block;box-sizing:border-box}
@@ -211,6 +211,6 @@
 .measure-pattern-off .cv [data-pattern],.measure-pattern-off .cv [data-pattern] *{visibility:hidden}
 /* words that cross a shape's edge with an outline (overlap.outline): the stroke is painted under the letters */
 .k-olt,.k-olt *{-webkit-text-stroke:var(--k-olw) var(--k-olc);paint-order:stroke fill}
-/* a decorative swash (runtime.mjs placeSwashes): a tapered flourish under the headline's letters, in a palette colour set on the span */
+/* a decorative swash (runtime.ts placeSwashes): a tapered flourish under the headline's letters, in a palette colour set on the span */
 .post .k-swash{position:absolute;display:block;pointer-events:none}
 .post .k-swash svg{display:block;overflow:visible}

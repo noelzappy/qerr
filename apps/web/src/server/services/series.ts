@@ -1,6 +1,6 @@
 // A brand's named recurring series (Settings, Looks, Series): "Myth vs fact", "Tip of the week". Each is a kind of post drawn by chosen
 // designs of the active look, with an optional mark ("Tip #{n}") written into the post's label or tag, at a cadence. Every series is checked
-// by the engine's seriesProblems (packages/engine/lib/design/series.mjs) against the active look before it is stored; the AI drafter plans
+// by the engine's seriesProblems (packages/engine/lib/design/series.ts) against the active look before it is stored; the AI drafter plans
 // the enabled ones into a batch; the post editor assigns a post to one. The series never reaches the render: a post of a series is an
 // ordinary post whose label (or tag) holds the mark's words (AGENTS.md rule 11).
 //

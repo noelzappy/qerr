@@ -1,6 +1,6 @@
 {
   "brandName": "Emberwell Coffee",
-  "note": "Fictional content for the design-directions contact sheet (scripts/direction-sheet.mjs): one `post` design per kind, a fictional coffee roaster, words within each composition's budget, only the synthetic pictures of design/assets/demo/.",
+  "note": "Fictional content for the design-directions contact sheet (scripts/direction-sheet.ts): one `post` design per kind, a fictional coffee roaster, words within each composition's budget, only the synthetic pictures of design/assets/demo/.",
   "designs": [
     { "template": "post", "kind": "statement", "name": "sample-statement", "label": "The Roastery Notes", "headline": "A coffee worth *waiting for.*", "sub": "Small batches, roasted on Thursdays and gone by the weekend." },
     { "template": "post", "kind": "figure", "name": "sample-figure", "label": "Numbers", "big": "74%", "unit": "of our beans", "sub": "come straight from the farm we visited this spring, not through a broker." },

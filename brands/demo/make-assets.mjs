@@ -9,13 +9,13 @@
 //   packages/engine/design/assets/demo/screen-phone.png    a pre-framed phone capture (transparent around a drawn phone and its
 //                                                          app screen), for the layouts that show a phone (drawn without Chrome)
 //   packages/engine/design/assets/demo/screen-app.png      a bare phone screenshot of a made-up app (no transparency, no phone round
-//                                                          it), for a look's device, which draws the phone (testlib/screens.mjs, no Chrome)
+//                                                          it), for a look's device, which draws the phone (testlib/screens.ts, no Chrome)
 import fs from 'node:fs';
 import path from 'node:path';
-import { ENGINE_DIR, ROOT } from '../../packages/engine/lib/core.mjs';
-import { Browser, NO_CHROME, findChrome } from '../../packages/engine/lib/design/chrome.mjs';
-import { pngBytes } from '../../packages/engine/testlib/png.mjs';
-import { appScreen } from '../../packages/engine/testlib/screens.mjs';
+import { ENGINE_DIR, ROOT } from '../../packages/engine/lib/core.ts';
+import { Browser, NO_CHROME, findChrome } from '../../packages/engine/lib/design/chrome.ts';
+import { pngBytes } from '../../packages/engine/testlib/png.ts';
+import { appScreen } from '../../packages/engine/testlib/screens.ts';
 
 const NAVY = '#14213D', CORAL = '#E8603C', SKY = '#3D6FD1', PALE = '#F3EEE6';
 const font = (f) => `data:font/woff2;base64,${fs.readFileSync(path.join(ENGINE_DIR, 'design', 'fonts', f)).toString('base64')}`;

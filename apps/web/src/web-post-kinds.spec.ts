@@ -1,5 +1,5 @@
 // The editor's `post` design (web/src/pages/batches/design-model.ts): a kind of post and only the fields it uses, as designs the
-// engine accepts, and a static fallback that cannot drift from the engine's post-spec.mjs.
+// engine accepts, and a static fallback that cannot drift from the engine's post-spec.ts.
 import { describe, expect, it } from 'vitest';
 import {
   convertToPost, isPostDesign, newPostDesign, POST_KIND_FIELDS, POST_KINDS, POST_LIMITS, postFieldsFor, seenLength, setVariant, switchKind, withField,
@@ -42,7 +42,7 @@ describe('the static fallback for a post design', () => {
     expect(gallery).toEqual({ min: lists.POST_GALLERY.min, max: lists.POST_GALLERY.max, chars: lists.POST_GALLERY.caption });
     expect(infoKeys).toEqual(lists.INFO_KEYS);
     expect(icons).toEqual((await engineImport<{ ICON_NAMES: string[] }>('design/icons')).ICON_NAMES);
-    // a chart's limits, its kinds and its units match the engine's (lib/design/chart.mjs)
+    // a chart's limits, its kinds and its units match the engine's (lib/design/chart.ts)
     const ch = await engineImport<{ POST_CHART: { min: number; max: number; label: number }; CHART_KINDS: string[]; CHART_UNITS: string[] }>('design/chart');
     expect(chart).toEqual({ min: ch.POST_CHART.min, max: ch.POST_CHART.max, chars: ch.POST_CHART.label, kinds: ch.CHART_KINDS, units: ch.CHART_UNITS });
     // what is seen of a headline: the pill brackets do not count, an icon counts as two (the engine's seenText)

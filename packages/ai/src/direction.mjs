@@ -1,6 +1,6 @@
 // Every brand designs its images with ONE template, `post`, and says what each post is (its kind); the brand's look decides how it is
 // drawn: the look its brand file names (brand.json style.direction naming an entry of brand.looks), or the shipped Clean look when it names
-// none. This file reads the kinds, fields and word budgets from the engine (the look's brief, lib/design/look.mjs, and lib/design/post-spec.mjs),
+// none. This file reads the kinds, fields and word budgets from the engine (the look's brief, lib/design/look.ts, and lib/design/post-spec.ts),
 // so the model is told exactly what the renderer will accept and nothing is written twice. The compositions' budgets are the most characters
 // per field they are designed for.
 import { INFO_KEYS, INLINE, POST_FIELDS, POST_ITEMS, POST_KINDS, POST_LISTS, POST_REQUIRED } from '@qerr/engine/design/post-spec';

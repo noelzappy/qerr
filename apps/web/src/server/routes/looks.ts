@@ -1,5 +1,5 @@
 // Admin only: the brand's looks (Settings, Looks). Mounted at /api/settings/looks. A look is a whole way of composing a post, as
-// data (packages/engine/lib/design/look.mjs); services/looks.ts says what each call does. A look is named by a reference,
+// data (packages/engine/lib/design/look.ts); services/looks.ts says what each call does. A look is named by a reference,
 // `shipped:<id>` (the engine's own, read only) or `own:<slug>`; the brand is never taken from a request (brandScope).
 //
 //   GET    /                                 the looks (shipped, own), the active reference, the engine catalogue and the limits

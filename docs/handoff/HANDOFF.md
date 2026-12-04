@@ -26,7 +26,7 @@ Earlier work (interface overhaul, PR #2, e2e fixes) is on `main`. On this branch
 
 1. Engine: fonts shipped (`design/fonts/library.json`), the `post` template by kind (statement, figure, list, quote,
    photo, event, offer), design directions with four new checks (emptiness, scale, type levels, grid).
-2. Looks as data: schema, validator, catalogue (`lib/design/look*.mjs`), interpreter (`directions/interpret.mjs`),
+2. Looks as data: schema, validator, catalogue (`lib/design/look*.ts`), interpreter (`directions/interpret.ts`),
    ten primitives (`directions/primitives/`), tokens from a look, one stylesheet (`design/directions/kit.css`).
 3. Shipped looks as data: `lib/design/looks/retail.look.json` and `swiss.look.json` (nine designs each). Retail as data
    matches the old code version within 3 px.
@@ -37,7 +37,7 @@ Earlier work (interface overhaul, PR #2, e2e fixes) is on `main`. On this branch
    editor on a canvas with a choices-first properties pane, Inspiration (former design references) inside Looks, one
    Channels page (Buffer accounts and routing merged), "Contrast for large headlines" control.
 7. AI drafts from the active look (kinds, variants, each design's own limits), optional `guidance` on draft requests.
-8. Fixed: the classic logo setting leaked onto look pages (`kit.mjs` `logoHtml`).
+8. Fixed: the classic logo setting leaked onto look pages (`kit.ts` `logoHtml`).
 
 ## Work in progress, committed as a checkpoint (not finished, not reviewed)
 
@@ -59,9 +59,9 @@ Three agents were stopped mid-work when the session moved. Their partial changes
 ## What to do next, in order
 
 1. Bring the checkpoint to a working state: `npm run typecheck --workspace @qerr/web`, then the engine look tests
-   (`node --test packages/engine/test-design-look*.mjs`), fix what the stopped agents left half done.
+   (`node --test packages/engine/test-design-look*.ts`), fix what the stopped agents left half done.
 2. Finish Soft (to the standard of the owner's own posts) and Bloom; render sheets with
-   `node packages/engine/scripts/direction-sheet.mjs --look <file>` and look at every image.
+   `node packages/engine/scripts/direction-sheet.ts --look <file>` and look at every image.
 3. Finish the weak-design fixes and the text-collides-with-shape check. Never loosen an existing check.
 4. **"Clean" look**: port the earlier style of the owner's posts as a first-class look, probably the default.
 5. Engine gaps toward the reference accounts, each as a bounded, validated look capability usable in every look and

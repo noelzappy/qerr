@@ -1,4 +1,4 @@
-// A carousel of post pages (the engine's postCarouselProblems, packages/engine/lib/design/post-spec.mjs), as plain functions the post
+// A carousel of post pages (the engine's postCarouselProblems, packages/engine/lib/design/post-spec.ts), as plain functions the post
 // editor uses: page 1 is the cover, the last page the closing page, the pages between the body. Every page is a post design of its own
 // kind. The engine checks the result again when the post is saved.
 import { MAX_PAGES, MIN_PAGES } from '../design-model';
@@ -7,7 +7,7 @@ import type { Json } from './types';
 export { MAX_PAGES, MIN_PAGES };
 // What the carousel keeps for every page: its file name stem, sizes and network sizes. A page never carries them.
 const CAROUSEL_OWN = ['name', 'sizes', 'networkSizes'] as const;
-// The most images a network takes in one post (the engine's MEDIA_LIMITS in lib/networks.mjs). LinkedIn and Facebook limits through
+// The most images a network takes in one post (the engine's MEDIA_LIMITS in lib/networks.ts). LinkedIn and Facebook limits through
 // Buffer are not known, so none is set for them.
 export const IMAGE_LIMITS: Record<string, number> = { instagram: 10, x: 4 };
 const NAMES: Record<string, string> = { instagram: 'Instagram', x: 'X', linkedin: 'LinkedIn', facebook: 'Facebook' };

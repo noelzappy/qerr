@@ -1,11 +1,11 @@
 // A brand's looks (Settings, Looks): whole ways of composing a post, stored as data and checked by the engine's own look module
-// (packages/engine/lib/design/look.mjs: validateLook, lookBrief, lookHash...) before anything is stored, again when the brand pack
+// (packages/engine/lib/design/look.ts: validateLook, lookBrief, lookHash...) before anything is stored, again when the brand pack
 // is written, and once more when a page is drawn. People and the AI never write markup, CSS or code here.
 //
 // Two sources of looks, one reference format everywhere:
 //   shipped:<id>   the engine's own looks: engine data, global, read only, never rows (shippedLooks below)
 //   own:<slug>     a BrandLook of the caller's brand (tables brand_looks and brand_look_compositions)
-// A brand starts from a copy (duplicateLook) or from the engine's blank starter (createBlankLook: lib/design/look-starter.mjs, never a
+// A brand starts from a copy (duplicateLook) or from the engine's blank starter (createBlankLook: lib/design/look-starter.ts, never a
 // shipped look). The ACTIVE look is a pointer on the brand's profile
 // (BrandProfile.activeLookRef), not a flag on a row. Every post is drawn by a look; a brand starts on the shipped Clean look.
 //
@@ -67,7 +67,7 @@ interface EngineLook {
 
 let engineLoaded: Promise<EngineLook> | null = null;
 export const lookEngine = (): Promise<EngineLook> => (engineLoaded ??= engineImport<EngineLook>('design/look'));
-// The engine's blank starter (lib/design/look-starter.mjs): a minimal valid look in the brand's own fonts and colours, one plain composition per kind.
+// The engine's blank starter (lib/design/look-starter.ts): a minimal valid look in the brand's own fonts and colours, one plain composition per kind.
 interface EngineStarter { starterLook(o: { id: string; name: string }): Json; starterComposition(kind: string): Json | null }
 let starterLoaded: Promise<EngineStarter> | null = null;
 const starterEngine = (): Promise<EngineStarter> => (starterLoaded ??= engineImport<EngineStarter>('design/look-starter'));
@@ -130,7 +130,7 @@ export const formatRef = (source: LookRef['source'], id: string): string => {
 
 // ---- shipped looks -------------------------------------------------------------------------------------------------------
 
-// THE ONE ADAPTER for the engine's own looks: shippedLooks() of directions/index.mjs, frozen data authored in
+// THE ONE ADAPTER for the engine's own looks: shippedLooks() of directions/index.ts, frozen data authored in
 // packages/engine/lib/design/looks/*.look.json (retail, swiss, soft, bloom, clean, loud, ledger, studio, roast, plate). Nothing else in the web app knows where shipped looks come from.
 // Every look it returns passes validateLook(..., { shipped: true }).
 async function loadShippedLooks(engine: EngineLook): Promise<Json[]> {

@@ -53,7 +53,7 @@ export const CORNERS = ['square', 'soft', 'round'] as const;
 export const HEADLINE_WEIGHTS = [300, 400, 500, 600, 700] as const;
 
 // ---- the style layer in the form ----
-// The engine's own lists (lib/design/tokens.mjs), so the form can only hold what brand.json accepts.
+// The engine's own lists (lib/design/tokens.ts), so the form can only hold what brand.json accepts.
 const list = (values: string[], what: string) => z.string().refine((v) => values.includes(v), `Choose one of ${values.join(', ')} for ${what}`);
 // The colour roles, set one by one. Each is optional: a role left out is made from the four colours (and, for text, fitted
 // for contrast); a role that is set is used exactly as it is, and the checks say whether it reads.
@@ -108,7 +108,7 @@ export const brandSettingsSchema = z.object({
     local: line(200).pipe(z.string().min(1)),
     foreign: z.string().trim().max(300).refine(validPattern, 'This is not a valid pattern'),
   }).nullable().default(null),
-  // How numbers are written in charts (brand.json numbers; the engine's chart.mjs numbersProblems checks it again). null: 1,234.5 with no currency.
+  // How numbers are written in charts (brand.json numbers; the engine's chart.ts numbersProblems checks it again). null: 1,234.5 with no currency.
   numbers: z.object({
     decimal: z.enum(['.', ',']),
     group: z.enum([',', '.', ' ', 'thin', 'none']),
@@ -129,7 +129,7 @@ export const brandSettingsSchema = z.object({
   spellings: z.array(z.object({ wrong: line(80).pipe(z.string().min(1)), right: line(80).pipe(z.string().min(1)) }).strict()).max(30).default([]),
   voice: z.string().trim().max(4000).default(''),
   visualDirection: z.string().trim().max(4000).default(''),
-  // Emoji in the words of post images (brand.json "emoji": at most three standard emoji per text, the engine's emoji.mjs); off by default.
+  // Emoji in the words of post images (brand.json "emoji": at most three standard emoji per text, the engine's emoji.ts); off by default.
   emoji: z.boolean().default(false),
   // Where the wordmark starts in the full logo, and the gap the engine leaves between the mark and the wordmark on dark pages
   logo: z.object({ wordmarkFrom: z.number().int().min(0).max(20000), markGap: z.number().int().min(0).max(20000) }).strict().default({ wordmarkFrom: 0, markGap: 0 }),

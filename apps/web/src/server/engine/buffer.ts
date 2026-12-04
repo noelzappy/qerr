@@ -1,5 +1,5 @@
 // Typed access to the engine pieces the settings pages share: the Buffer client, the account name rule, the network
-// list and secret masking. Loaded once, lazily, because the engine is plain .mjs outside this package.
+// list and secret masking. Loaded once, lazily, because the engine is a package outside this one, loaded by name.
 import { engineImport } from './root.js';
 
 export interface EngineClient {

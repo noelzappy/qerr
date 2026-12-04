@@ -271,7 +271,7 @@ file, declared for every weight.
 and rendering never does. Uploading a woff2 file needs no outbound access.
 
 **Settings, Looks** (`/api/settings/looks`, `src/server/routes/looks.ts`, `src/server/services/looks.ts`, admins only) holds the
-brand's looks: whole ways of composing a post, as data the engine's look module checks (`packages/engine/lib/design/look.mjs`;
+brand's looks: whole ways of composing a post, as data the engine's look module checks (`packages/engine/lib/design/look.ts`;
 `validateLook`, `lookBrief`, `lookHash`). Every post is drawn by the active look; a brand has no layouts of its own.
 A look is named by a reference everywhere: `shipped:<id>` (the engine's own looks: global, read only, never rows; loaded by one
 adapter, `shippedLooks()` over the engine's `shippedLooks()`) or `own:<slug>` (a slug is lowercase letters, digits and `-`, never contains `:`, and
@@ -280,7 +280,7 @@ never equals a shipped id). Tables `brand_looks` (the look without compositions,
 `enabled`, `gate`); the active look is a pointer, `brand_profiles.activeLookRef` (`shipped:<id>` or `own:<slug>`, never empty: the column is
 `NOT NULL` with the default `shipped:clean`), so it can only be changed once the brand is saved in Settings, Brand. A newly saved
 brand starts on the shipped Clean look, and a brand not saved yet reads as `shipped:clean` too. A brand's own look starts from `POST /duplicate` (a deep copy of a
-shipped look or one of its own, a draft) or blank, from `POST /blank` (the engine's starter, `packages/engine/lib/design/look-starter.mjs`:
+shipped look or one of its own, a draft) or blank, from `POST /blank` (the engine's starter, `packages/engine/lib/design/look-starter.ts`:
 neutral settings in the brand's own fonts and colours and one plain design of every kind; its origin is `starter` and it is never a shipped
 look). **A new design is checked before it is drawn:** a design added to a look (from another look, a blank one, or "Add to my look") is
 stored with its gate record (validation, then with a renderer sample, stress and minimal copy) and switched on only when that passed; on a

@@ -1,5 +1,5 @@
 // A post's chart as the post editor holds it: a kind, a unit, the point to highlight, a table of points (a label and a number each) and, for a
-// donut or progress bar, the total. Pure, so it is tested without a browser (web-chart-editor.spec.ts). The engine (lib/design/chart.mjs)
+// donut or progress bar, the total. Pure, so it is tested without a browser (web-chart-editor.spec.ts). The engine (lib/design/chart.ts)
 // stays the authority: this only keeps what a person typed in the shape a post carries, and says plainly what is missing.
 
 export interface ChartRow { label: string; value: string }

@@ -1,7 +1,7 @@
 // The shapes of /api/settings/looks (apps/web/src/server/routes/looks.ts and services/looks.ts) and of the engine's catalogue.
 export type Json = Record<string, unknown>;
 
-// One descriptor of the engine's look catalogue (packages/engine/lib/design/look-elements.mjs): what a setting is and its bounds.
+// One descriptor of the engine's look catalogue (packages/engine/lib/design/look-elements.ts): what a setting is and its bounds.
 export interface Desc {
   kind: 'object' | 'number' | 'enum' | 'bool' | 'list' | 'tuple' | 'tagged' | 'role' | 'text' | string;
   label?: string;

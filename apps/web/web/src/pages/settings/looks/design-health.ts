@@ -1,5 +1,5 @@
 // "Design health": the guard rails of a design, worked out in the browser from the design's JSON while it is edited. They mirror the
-// engine's static checks (packages/engine/lib/design/look-static.mjs): at most three type levels (or the design's own levels, up to five), a headline at least 2.6 times the body,
+// engine's static checks (packages/engine/lib/design/look-static.ts): at most three type levels (or the design's own levels, up to five), a headline at least 2.6 times the body,
 // at most three turned pieces, every required field shown exactly once, and text over a picture with a block or a fade under it. The server
 // remains the authority (it also checks the drawn image); where it speaks, its sentences replace these in the page.
 import { angleDegrees, bindingsOf, isTurned, listTree, requiredFields, sketchRect, type Rect } from './design-model';

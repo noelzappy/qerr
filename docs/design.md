@@ -12,14 +12,14 @@ says so (see "What is weak or unverified" at the end).
 Each post can carry a `design` block: what kind of post it is, the words and the picture. The AI writes one for every post it
 drafts, a batch file can carry them (see "Design blocks in a batch" below and [batch-format.md](batch-format.md)), and
 people change them in review. Whenever a post's design is imported or changes, the web app's `render-post` job renders it
-with the engine (`renderDesignBlock` in `packages/engine/lib/design-render.mjs`) and keeps the images in private storage;
+with the engine (`renderDesignBlock` in `packages/engine/lib/design-render.ts`) and keeps the images in private storage;
 review shows them with every warning, and "Re-render" makes them anew.
 
 **Looks are the design system.** Every post is drawn by a look (see "Looks as data: the schema"): a design is
 `{ "template": "post", "kind": ... }` or a carousel of such pages, and the brand's look decides how it is drawn. A brand starts
 on the shipped **Clean** look: the web app stores the active look as `BrandProfile.activeLookRef` (never empty, `shipped:clean`
 by default) and writes it into the brand pack, and a pack whose `brand.json` names no look draws with Clean too
-(`lookOfBrand` in `lib/design/directions/index.mjs`).
+(`lookOfBrand` in `lib/design/directions/index.ts`).
 
 ```json
 { "template": "post", "kind": "photo", "variant": 1, "headline": "Save together, *see every step.*", "sub": "Group savings, goals and records in one place.", "image": "design/assets/demo/object-jar.jpg" }
@@ -30,7 +30,7 @@ by default) and writes it into the brand pack, and a pack whose `brand.json` nam
 Everything in a `design` block, whether it came from a batch file, the AI or the review page, is **data, never
 markup**. This matters because the texts may be written by a program from web research. What the engine does about it:
 
-- **One escape helper.** All text and attribute values go through `esc()` / `fmt()` in `packages/engine/lib/design/html.mjs`
+- **One escape helper.** All text and attribute values go through `esc()` / `fmt()` in `packages/engine/lib/design/html.ts`
   (and `fmtE()`, which marks the emphasis as an `<em>` instead). `fmt()` escapes first and only then adds
   `<br>` (for `\n`) and `<span class="gold">` (for `*accent*`), so those are the only tags text can ever produce.
 - **Strict validation at the spec boundary** (`validateDesign`, run on import, on every edit, by batch validation and
@@ -48,13 +48,13 @@ markup**. This matters because the texts may be written by a program from web re
   page is loaded from a string (no file is opened), every request except `data:` is blocked through the DevTools protocol
   (and logged as a warning if a page ever tries one), and DNS is switched off. The fonts and logos are embedded too.
 - **The brand file is checked as well**: colours must be `#rrggbb`, every shadow layer finite numbers in range with an alpha from 0 to 1, radii and the scale in range, `lint` holding only the feed's length guidance, the font families plain letters, weights numbers, unicode-ranges well formed, and asset paths must stay inside the repository. Its looks are checked in full by `validateLook`.
-- **A chart is numbers and escaped words.** A post's `chart` is checked by `chartProblems` (`lib/design/chart.mjs`: fixed kinds, units and
+- **A chart is numbers and escaped words.** A post's `chart` is checked by `chartProblems` (`lib/design/chart.ts`: fixed kinds, units and
   highlights, finite values in range with at most two decimals, labels of plain words) and checked again when drawn (`chartOf` in
-  `directions/kit.mjs`: anything it refuses draws no chart). The marks are SVG paths whose every coordinate is a number the kit computed,
+  `directions/kit.ts`: anything it refuses draws no chart). The marks are SVG paths whose every coordinate is a number the kit computed,
   their colours palette roles; the labels go through `esc()`. Neither a refusal nor a mark ever carries what the post gave.
 - **Never add an element that interpolates a raw value.** A look's elements reach the page only through the interpreter and the kit's
   builders: `esc()`/`fmt()` for text, `ctx.image()` for pictures, and numbers or table values for sizes.
-  `packages/engine/test-design-security.mjs` feeds hostile values to every kind in every shipped look and fails if any shows up as markup.
+  `packages/engine/test-design-security.ts` feeds hostile values to every kind in every shipped look and fails if any shows up as markup.
 
 ## Requirements and how images are made
 
@@ -64,7 +64,7 @@ markup**. This matters because the texts may be written by a program from web re
   fix it.
 - **One Chrome at a time, unless the deployment allows more.** By default the render job renders one post at a time, and one lock file
   for the whole machine (`qerr-chrome.lock` in the system's temporary folder, or the absolute path `QERR_CHROME_LOCK` names;
-  `chromeLockFile` in `lib/design/chrome.mjs`) makes every render wait while another Chrome runs, whichever checkout, worktree, test or
+  `chromeLockFile` in `lib/design/chrome.ts`) makes every render wait while another Chrome runs, whichever checkout, worktree, test or
   script started it (up to `QERR_CHROME_LOCK_WAIT_MS`, 30 minutes by default, then it stops with the reason). The file is created
   atomically and holds the pid of the process using Chrome; a lock left by a process that is gone is taken over. A server may set
   `RENDER_CONCURRENCY` (1 to 16, `renderConcurrency`): there are then that many slot files (`chromeLockFiles`: the first, then
@@ -82,7 +82,7 @@ markup**. This matters because the texts may be written by a program from web re
 ## Sizes
 
 A post and a carousel of post pages are drawn at one size, `feed` (1080 x 1350, 4:5), for the Instagram, Facebook and LinkedIn feeds.
-`sizes` may be left out (it is `["feed"]`); any other size is refused with: "sizes must be from feed". `lib/design/sizes.mjs` names
+`sizes` may be left out (it is `["feed"]`); any other size is refused with: "sizes must be from feed". `lib/design/sizes.ts` names
 `feed` only.
 
 ## Your own photos and screenshots
@@ -171,7 +171,7 @@ the post and the image is kept.
 | **Enlargement** | The shown size of every supplied image against its real pixel size | Above 1.3x: a warning naming the file, its size and the width it would need. |
 | **Pixel size** | The captured image and the saved file are read back | A mismatch fails the image. |
 | **Fonts and images load** | Every embedded font must load; every image must decode | A missing or unreadable image fails with its path. A missing font warns. |
-| **Glyphs** | Once the fonts have loaded, the page lists every character it draws (each visible text, as its case transform draws it; spaces and invisible format marks left out), grouped by the font stack it is set in (`glyphs()` in `lib/design/runtime.mjs`). Each character must be drawn by a font the page itself embeds: a face of its stack whose `unicode-range` takes it AND whose character map, read from the embedded file itself (`lib/design/font-cmap.mjs`: the `cmap` of the woff2, through `node:zlib`'s Brotli), has a real glyph for it (glyph 0, the `.notdef` box, counts as none). The brand's fonts, the library's, the emoji font and the currency fallback all count; system fonts never do, because they differ from machine to machine (`glyphProblems` in `lib/design/glyphs.mjs`). A face the engine cannot read is trusted for its range. | A character no font of its stack draws fails the render with a sentence that names the character and its code (`"₵" (U+20B5)`) and the kind of text it is in, never the text itself, and says to write it another way (a currency by its code, such as GHS) or to choose a look whose fonts have it. |
+| **Glyphs** | Once the fonts have loaded, the page lists every character it draws (each visible text, as its case transform draws it; spaces and invisible format marks left out), grouped by the font stack it is set in (`glyphs()` in `lib/design/runtime.ts`). Each character must be drawn by a font the page itself embeds: a face of its stack whose `unicode-range` takes it AND whose character map, read from the embedded file itself (`lib/design/font-cmap.ts`: the `cmap` of the woff2, through `node:zlib`'s Brotli), has a real glyph for it (glyph 0, the `.notdef` box, counts as none). The brand's fonts, the library's, the emoji font and the currency fallback all count; system fonts never do, because they differ from machine to machine (`glyphProblems` in `lib/design/glyphs.ts`). A face the engine cannot read is trusted for its range. | A character no font of its stack draws fails the render with a sentence that names the character and its code (`"₵" (U+20B5)`) and the kind of text it is in, never the text itself, and says to write it another way (a currency by its code, such as GHS) or to choose a look whose fonts have it. |
 | **A look's device** | A look's `device` reads its screenshot's four corners in the page: see-through corners are a pre-framed capture, shown whole without the drawn frame; any other picture is a bare screenshot, held to the model's proportions (a phone 1.6 to 2.4 times as tall as it is wide, a tablet 1.15 to 1.6) | Outside them the image **fails** with the screenshot's size and what the device takes (never its file name). Inside them it is cropped to the screen: a note says by how much, a warning when more than 6% is cut away. |
 | **Brand text** | The brand lint, run before every render | Warnings only, see below. |
 
@@ -195,12 +195,12 @@ Warnings, never blockers (they come from the brand pack's `brand.json`, so you c
 The brand file is `brand.json` in the brand pack that `BRAND_DIR` names (default `brands/demo/brand.json`; see "Brand
 packs" in the README). It holds the name, website, tagline, descriptor, grounds, text colours, accents, surfaces, scale,
 radii, shadows, fonts, logo paths, spelling rules, length guidance, the contrast targets
-and the photo thresholds, the brand's `style` and its `looks`. A look takes its colours from these (`directions/colour.mjs`
+and the photo thresholds, the brand's `style` and its `looks`. A look takes its colours from these (`directions/colour.ts`
 works its palette roles out of the grounds, text colours and accents), its logos and the brand's own fonts; a few older values the
 classic templates drew with (`shadows`, the photo thresholds) are still required and checked but drawn by nothing. The keys only
 the classic templates read (`poster`, `dots`, `glow`, `phone`, `window`, `gradient`, `figure`) are refused, as are a `layouts` list and a
 `series` block (the named recurring series of the web
-app are another thing; see [apps/web/README.md](../apps/web/README.md)). Every value is checked when the file is loaded (`validateBrand` in `packages/engine/lib/design/brand.mjs`), and a
+app are another thing; see [apps/web/README.md](../apps/web/README.md)). Every value is checked when the file is loaded (`validateBrand` in `packages/engine/lib/design/brand.ts`), and a
 wrong one is refused with a list of every problem. A brand saved in Settings, Brand and look is written out as this file
 (see [apps/web/README.md](../apps/web/README.md), "The brand").
 
@@ -223,14 +223,14 @@ wrong one is refused with a list of every problem. A brand saved in Settings, Br
   for, `"400"` or a range such as `"300 700"`, from 100 to 900, and its unicode range). Each file is its own `@font-face`
   rule with that `font-weight`. A file's path is relative, inside the repository, with no `..`; a brand has at most 64
   files, 18 per role. A name with no files is refused.
-- **Weights by role.** The page draws each role at these weights (`roleWeights` in `lib/design/brand.mjs`): body text
+- **Weights by role.** The page draws each role at these weights (`roleWeights` in `lib/design/brand.ts`): body text
   (`sans`) at the body weight (`style.type.body.weight`, default 400), its bold words at the headline weight, and 400, 500
   (website, pills), 600 (tags) and 800 (the bold emphasis of `kit.css`); headlines (`display`) at the headline weight (`font.headlineWeight` or
   `style.type.display.weight`), the lighter accent and big figures at `font.accentWeight` (or the display weight minus
   300), 600 and 800 (the bold emphasis); labels
   at the label weight (`style.type.label.weight`, default 500); the mono of drawn figures at 400 and 500. A family that
   fills several roles (the sans for headlines too) is drawn at the weights of each (`familyWeights`).
-  `test-design-fonts.mjs` fails when the kit or a look's stylesheet sets a weight this list does not know.
+  `test-design-fonts.ts` fails when the kit or a look's stylesheet sets a weight this list does not know.
 - **Fonts in the web app.** In Settings, Brand and look, Type, each role's font is built in, a woff2 upload (one file
   declared for every character and every weight, `100 900`), or a family from a curated list of Google Fonts that the
   server downloads once and stores: every weight the brand draws that role's family at (with the saved settings), or,
@@ -246,7 +246,7 @@ wrong one is refused with a list of every problem. A brand saved in Settings, Br
   - `photo`: `treatment` `none` (default), `tint`, `duotone` or `overlay`, on photographs only (never screenshots), with
     `colour`, `shadows` and `highlights` naming brand colours (`primary`, `accent`, `ink`, `inverse` or a ground) and
     `strength` (0 to 1). The contrast checks measure the treated pixels, and a page that takes its colour from a picture
-    reads the picture as treated (`lib/design/treatment.mjs`), so the page, the photo and the type picked against it agree.
+    reads the picture as treated (`lib/design/treatment.ts`), so the page, the photo and the type picked against it agree.
   - `logo`: `auto` (default), `top-left`, `top-right`, `bottom-left`, `bottom-right`: the corner a look's logo goes to when
     the look's `logo.default` is `corner`.
   - `direction`: the `id` of the entry of `looks` that draws the brand's posts. Left out, the brand draws with the shipped Clean
@@ -264,11 +264,11 @@ wrong one is refused with a list of every problem. A brand saved in Settings, Br
 - **`money`** (optional): `{ "local": "...", "foreign": "..." }`. `local` is one sentence on what the brand's money is (the
   demo: "Acme Savings works in euros (€) only"); `foreign` is a regular expression, matched without case, of other
   currencies that pictures must not show and that texts are warned about: the brand lint (`lintText`, so image text in every
-  render) and the AI library's caption check warn when a text matches it (`foreignMoneyWarning` in `lib/design/lint.mjs`), and the
+  render) and the AI library's caption check warn when a text matches it (`foreignMoneyWarning` in `lib/design/lint.ts`), and the
   web app's review page does the same for a caption a person wrote. The AI library uses both (see [ai.md](ai.md)).
 - **`numbers`** (optional): how the numbers of a post's `chart` are written. `{ "decimal": "." | ",", "group": "," | "." | " " | "thin" | "none",
   "currency": one to four letters or currency signs ("€", "kr", "GH₵") or "", "currencyAt": "before" | "after", "currencySpace": bool,
-  "percentSpace": bool }`, every key optional, the decimal mark and the thousands separator different (`numbersProblems` in `lib/design/chart.mjs`).
+  "percentSpace": bool }`, every key optional, the decimal mark and the thousands separator different (`numbersProblems` in `lib/design/chart.ts`).
   Without it a chart writes `1,234.5` and no currency sign. The fictional packs write euros: `{ "decimal": ".", "group": ",", "currency": "€",
   "currencyAt": "before" }`. Set in Settings, Brand and look, Identity, Numbers in charts.
 
@@ -298,7 +298,7 @@ says **what it is**, and the look decides **how it is drawn**:
 
 Lengths count what is seen: the asterisks of an emphasis and line breaks do not count. Unknown keys are refused, and a text
 that is empty, over its limit or on two lines where one is required is refused, all by `postProblems` in
-`lib/design/post-spec.mjs`, before Chrome starts. `image` is a picture file or a vault photo (see "Untrusted text"), `focal` and `zoom` crop it.
+`lib/design/post-spec.ts`, before Chrome starts. `image` is a picture file or a vault photo (see "Untrusted text"), `focal` and `zoom` crop it.
 
 | Field | Limit | Notes |
 |---|---|---|
@@ -317,11 +317,11 @@ that is empty, over its limit or on two lines where one is required is refused, 
 | `gallery` | 2 to 5 pictures | `{ "image", "caption"? }`: each picture once, read and checked like `image`; `caption` one line of up to 24 (a name, a product) |
 | `avatar` | one picture | `{ "image", "focal"? }`: the one portrait picture of the person a quote is by (or an event's speaker), read and checked like `image` (its enlargement too), cropped by the look's `avatar` element round `focal` (as for `image`). Nothing else may be in it; a refused key, path or focal point is never echoed. In the web app it may carry `vaultItemId` and is held to the vault's rules like any picture: a picture that shows identifiable people blocks approval until their consent is recorded |
 | `image`, `focal`, `zoom` | as elsewhere | `.jpg .jpeg .png .webp .gif`; zoom 1 to 3 |
-| `chart` | 2 to 12 points, or one value and its total | `{ "kind"?, "series": [{ "label"?, "value" }], "unit"?, "highlight"?, "total"? }` (`lib/design/chart.mjs`): `kind` one of bar, hbar (bars across), line, area, spark (a sparkline), donut, progress; `value` a finite number from -1,000,000,000 to 1,000,000,000 with at most two decimals; `label` one line of plain words of up to 14 (no mark, bracket or control character); `unit` number, currency or percent (written the brand's way, `numbers` in the brand file); `highlight` the index of a point, or last, max, min, none; a donut or progress bar takes one point and `total` (100 when the unit is percent), the value at most the total and never below zero. Refused without repeating what it was given |
-| `graphics` | up to 6 | `[{ ref, image, tintable? }]`: the brand graphics and cut-outs the look's `graphic` pieces name, by vault id (`ref`, a lowercase UUID), each a `.png` or `.webp` file (a path relative to the repository that stays inside it) read when the page is made and refused unless it has transparency. A piece whose `ref` is not listed is left out with a warning. The web app fills this from the vault for the composition that will draw the post (`designGraphicNeeds` in `lib/design-render.mjs`; `lookCompositionGraphics` in `lib/design/look.mjs` for one design of a look), with copies of the vault files in the run's own folder; it refuses a design that sets `graphics` itself (and holds any graphic file a design names to `design/assets/`) |
+| `chart` | 2 to 12 points, or one value and its total | `{ "kind"?, "series": [{ "label"?, "value" }], "unit"?, "highlight"?, "total"? }` (`lib/design/chart.ts`): `kind` one of bar, hbar (bars across), line, area, spark (a sparkline), donut, progress; `value` a finite number from -1,000,000,000 to 1,000,000,000 with at most two decimals; `label` one line of plain words of up to 14 (no mark, bracket or control character); `unit` number, currency or percent (written the brand's way, `numbers` in the brand file); `highlight` the index of a point, or last, max, min, none; a donut or progress bar takes one point and `total` (100 when the unit is percent), the value at most the total and never below zero. Refused without repeating what it was given |
+| `graphics` | up to 6 | `[{ ref, image, tintable? }]`: the brand graphics and cut-outs the look's `graphic` pieces name, by vault id (`ref`, a lowercase UUID), each a `.png` or `.webp` file (a path relative to the repository that stays inside it) read when the page is made and refused unless it has transparency. A piece whose `ref` is not listed is left out with a warning. The web app fills this from the vault for the composition that will draw the post (`designGraphicNeeds` in `lib/design-render.ts`; `lookCompositionGraphics` in `lib/design/look.ts` for one design of a look), with copies of the vault files in the run's own folder; it refuses a design that sets `graphics` itself (and holds any graphic file a design names to `design/assets/`) |
 
 **Words in pills and inline icons.** Besides its `*emphasis*`, a headline (and only a headline) may mark up to two runs of one to three words as
-`[[pill words]]` and place up to two icons as `{{name}}`, the name one of the engine's own icons (`lib/design/icons.mjs`: arrow-right,
+`[[pill words]]` and place up to two icons as `{{name}}`, the name one of the engine's own icons (`lib/design/icons.ts`: arrow-right,
 arrow-up-right, check, plus, star, spark, heart, bolt, leaf, calendar, clock, pin, ticket, tag, gift, phone, mail, user, play, dot, lock, shield, bowl). A pill holds
 plain words only (no emphasis, icon or bracket), an emphasis holds no pill or icon, and a pill is never the whole headline. The brackets do
 not count towards the length; an icon counts as two characters. A look draws the pills and icons only where its headline `text` says how
@@ -369,7 +369,7 @@ A carousel may be made of post pages, drawn by the brand's look like single post
 
 - 2 to 10 pages. Page 1 is the cover, the last page the closing page, the pages between are the body: a page's place is its role,
   and nothing else marks it. Each page names its own `kind` (and `variant`, if wanted) and is checked by `postProblems` exactly as a
-  single post is, against the brand's look (`postCarouselProblems` in `lib/design/post-spec.mjs`).
+  single post is, against the brand's look (`postCarouselProblems` in `lib/design/post-spec.ts`).
 - Every page must be a post page. The carousel itself takes only
   `template`, `pages`, `sizes` (feed), `name` and `networkSizes`; `sizes`, `name` and `networkSizes` are refused on a page.
 - The renderer makes one image per page, in order (`<stem>-1.jpg`, `<stem>-2.jpg`, ...), each drawn with its place in the
@@ -381,13 +381,13 @@ A carousel may be made of post pages, drawn by the brand's look like single post
 ### What the engine checks on a post
 
 Every check of "What the engine checks, by itself" runs: text fit, contrast measured on the pixels behind the text, the
-pixel size, the loaded fonts and the glyphs (every character drawn by a font the page embeds). A post adds four, measured by the page itself (`postMetrics` in `lib/design/runtime.mjs`) and
-judged by `findPostProblems` in `lib/design/checks.mjs`, with the numbers in `POST_LIMITS`. A failed check refuses the render
+pixel size, the loaded fonts and the glyphs (every character drawn by a font the page embeds). A post adds four, measured by the page itself (`postMetrics` in `lib/design/runtime.ts`) and
+judged by `findPostProblems` in `lib/design/checks.ts`, with the numbers in `POST_LIMITS`. A failed check refuses the render
 with a sentence that says what to change.
 
 | Check | Rule |
 |---|---|
-| Emptiness | The largest rectangle that no text, picture or deliberate filled device covers is at most 45% of the page. A composition may declare a calm area (`calm: { maxShare }`, above 0.45 and up to 0.8) and is then held to that. A decorative pattern (a look's `backdrop`) covers the page only where its pixels show it: the renderer hides everything but the patterns, takes a picture of the page, and counts a 20 px cell as covered when, in a window round it (twice the pattern's spacing, inside the pattern's box), the brightest and darkest 5% of the pixels differ by at least 1.5:1 (`patternCover` in `lib/design/runtime.mjs`). A quiet pattern, and the faded part of one, stays empty space. |
+| Emptiness | The largest rectangle that no text, picture or deliberate filled device covers is at most 45% of the page. A composition may declare a calm area (`calm: { maxShare }`, above 0.45 and up to 0.8) and is then held to that. A decorative pattern (a look's `backdrop`) covers the page only where its pixels show it: the renderer hides everything but the patterns, takes a picture of the page, and counts a 20 px cell as covered when, in a window round it (twice the pattern's spacing, inside the pattern's box), the brightest and darkest 5% of the pixels differ by at least 1.5:1 (`patternCover` in `lib/design/runtime.ts`). A quiet pattern, and the faded part of one, stays empty space. |
 | Scale | The headline (or the big numeral) is at least 2.6 times the largest body text, judged at the size it was designed for, before the fit loop shrank it. |
 | Levels | At most three sizes of type, sizes within 2 px counting as one. A headline fitted line by line counts as one level. A design written as data may allow four or five (its `levels`, below); the page is then held to a hierarchy instead. |
 | Grid | Every text block's left edge (or right edge, or centre) sits on the margin, a column line or the page centre, within 2 px. A block marked `data-grid="skip"`, and a block inside `data-deco`, is not judged. |
@@ -396,10 +396,10 @@ with a sentence that says what to change.
 **Words that cross a shape's edge on purpose** (approved by the owner on 22 Nov 2026). A headline breaking out of its panel or running across a circle
 is allowed only when the look says so for that text: the shape carries a `key` (one of `a` to `f`), the text an `overlap: { with: <key> | "any-shape",
 allow: true, outline? }`. It is author intent, never a default, and it changes only the edge check for that pairing (`crossesOnPurpose` in
-`lib/design/checks.mjs`). Everything else is still measured: the fit check, the overlap of text with other text (a headline's emphasised phrase now
+`lib/design/checks.ts`). Everything else is still measured: the fit check, the overlap of text with other text (a headline's emphasised phrase now
 counts with its headline there and at the margins), the enlargement and pixel size, and the contrast, which is judged on each part of the words on its
 own: the runtime cuts the words' rectangles at the edges of the shapes they may cross and measures each side on its own pixels (`measure` in
-`lib/design/runtime.mjs`, `partContrast` in `lib/design/render.mjs`), so words that run from a dark panel onto a light page must read on both, even
+`lib/design/runtime.ts`, `partContrast` in `lib/design/render.ts`), so words that run from a dark panel onto a light page must read on both, even
 where only a sliver of them crosses. Words that cannot read on both may carry an outline (`overlap.outline: { colour, w }`, 2 to 12 px): a part then
 passes when the letters reach the target on its pixels, or when the outline does AND the letters reach it on the outline, and only when the outline is
 at least 3% of the type size. The look's static check holds the same rule by the ink table: the ink must read on the shape and on the ground, or the
@@ -415,7 +415,7 @@ held to their cells instead (the fit check refuses a word that runs out of its s
 other text keeps 10 px off a chart's box like off any block (the box is added to the shapes in `postMetrics()` with its index, and a word
 inside it is matched to it). The data marks (bars, a line and its dots, a donut's share, a progress bar's fill, tagged `data-mark`; not the
 grid, the baseline, a track or an area's light fill) need 3:1 against the surface behind them (WCAG 2.2, 1.4.11, `MARK_CONTRAST` in
-`render.mjs`): the page samples points inside each mark's fill or stroke, reads them as drawn (a see-through colour as it looks) and again
+`render.ts`): the page samples points inside each mark's fill or stroke, reads them as drawn (a see-through colour as it looks) and again
 with the words and the marks hidden, and judges the worse side as for text; a mark below 3:1 is a warning that names it. The scale of bars, a donut and a progress bar always starts at zero (a bar's length is its value). A line, an area
 or a sparkline starts at zero too, unless its look sets `trim` on the chart element (an explicit choice of the look, refused on a design that
 draws bars): then the axis may start at the round value just below the lowest point, and never below zero for positive data.
@@ -423,7 +423,7 @@ draws bars): then the axis may start at the round value just below the lowest po
 **More sizes of type, in a hierarchy (`levels`, approved by the owner on 22 Nov 2026).** A composition of a look may declare
 `levels: { max, ratio? }`: `max` 4 or 5 sizes of type (3, the rule above, when left out), `ratio` 1.2 to 2 (1.25 when left out). It is the
 author's choice for that one design, never a default, and it is checked on the sizes the page really sets (`hierarchyProblems` in
-`lib/design/checks.mjs`, from `data-levels` and `data-ratio` on the page): at most `max` levels (sizes within 2 px are one; a block fitted
+`lib/design/checks.ts`, from `data-levels` and `data-ratio` on the page): at most `max` levels (sizes within 2 px are one; a block fitted
 line by line is one level at its smallest line); each level at least `ratio` times the next smaller one (the smaller level's largest size
 against the larger level's smallest), so a price badge, a label, a headline and a sub line can sit on one page but a scatter of near sizes
 is refused; and the headline (or the big numeral) above every other text by more than 2 px. Scale, fit, contrast, enlargement and the grid
@@ -431,7 +431,7 @@ are checked exactly as on any page. `validateLook` holds the same rules on the s
 refuses `levels` outside those bounds, a `ratio` with three levels, and any other key. The design editor offers Three, Four or Five under
 "More", the ratio under Fine-tune.
 
-Two rules about fit. A post's headline may shrink to 82% of its designed size (`POST_MIN_SCALE` in `render.mjs`); below that
+Two rules about fit. A post's headline may shrink to 82% of its designed size (`POST_MIN_SCALE` in `render.ts`); below that
 the render is refused with "shorten the headline to about N characters", an estimate from how much of it fitted. And a
 headline set by `fitLines` (a headline stacked so that each line fills the measure) is sized line by line between a `floor` and
 a `cap`; if the words would need a line smaller than the floor, or more lines than the box allows, the render is refused with
@@ -440,7 +440,7 @@ the same kind of character estimate. Nothing is squeezed past these limits, and 
 ### Contrast of large display type (`contrast.display`)
 
 On a post the contrast check holds text to a target chosen by its **rendered size**, not by its role alone.
-Text that is at least **64 px** on the 1080 px wide feed canvas (`LARGE_DISPLAY_PX` in `lib/design/checks.mjs`; about 24 CSS px at
+Text that is at least **64 px** on the 1080 px wide feed canvas (`LARGE_DISPLAY_PX` in `lib/design/checks.ts`; about 24 CSS px at
 phone size, the large-text threshold of the accessibility standard) at a weight of 400 or more, and whose role is a headline, a
 big figure (`stat`), an accent phrase or a label (a fitted headline and a sticker's words included), is judged against the brand's
 `contrast.display`. The same role set smaller keeps its own target (`contrast.headline` 7:1 for a headline or figure, the body
@@ -449,7 +449,7 @@ stricter target (`postContrastNeed`).
 
 `contrast.display` is a number from 3 to 7, 4.5 when absent; `validateBrand` refuses anything outside it, so 3:1, the minimum for
 large text, is a floor. It is a brand accessibility setting, not a design setting: a look cannot carry it, and every other
-role is untouched. The palette of a post page (`colour.mjs`) uses it instead of the old hard 7:1: the brand's primary
+role is untouched. The palette of a post page (`colour.ts`) uses it instead of the old hard 7:1: the brand's primary
 colour stays the field as it is whenever the light or the ink reads on it at the target, and is deepened (by the smallest step that
 passes) only when neither does. A composition that sets small body text directly on the field (`bodyOnField`: retail's Stack and
 Seam) needs the stricter of the display target and `contrast.sub` there, so its field is deepened as before; a low-contrast accent
@@ -469,19 +469,19 @@ subset of the currency signs (OFL, normal and italic, weights 100 to 900, `fonts
 `symbolsLibraryProblems()`), and a Noto Sans Symbols subset of the arrows U+2190 to U+2199 (`fonts/noto-sans-symbols/`, which Inter, Hanken
 Grotesk and IBM Plex Mono lack), are embedded under the alias `VF Symbols` on any page
 whose words hold a sign from U+20A0 to U+20C0 other than € or an arrow, and named in every font stack right after the role's own font and the emoji font; the role's font still draws
-every sign it has. With it, € £ $ ¥ ₦ ₵ ₹ ₱ ₩ ₪ ₺ ₴ ₽ render in every shipped look (`test-design-glyphs.mjs`), and the glyph check (see "What the
+every sign it has. With it, € £ $ ¥ ₦ ₵ ₹ ₱ ₩ ₪ ₺ ₴ ₽ render in every shipped look (`test-design-glyphs.ts`), and the glyph check (see "What the
 engine checks, by itself") refuses any character that no embedded font draws. Files are woff2, `latin` and `latin-ext` subsets only (and the
 currency subset of the fallback). `fonts/library.json` lists
 each file, and `fonts/README.md` gives each family's source URL, the fetch date, the axes and the file sizes; `libraryProblems()`
-(`lib/design/font-library.mjs`) checks that every listed file exists and is a woff2. A page embeds only what it uses: the faces
+(`lib/design/font-library.ts`) checks that every listed file exists and is a woff2. A page embeds only what it uses: the faces
 of the roles its composition draws in, the `latin-ext` file only when a character of its words needs it, each as one
 `@font-face` with a `data:` URI under an alias (`VF Fraunces`, so a brand's own fonts of the same name never clash). A brand
 that supplied its own display or label font keeps it where the look draws with the brand's fonts.
 
 ### The kit the interpreter draws with
 
-A look's compositions are data (see "Looks as data: the schema"); the interpreter (`lib/design/directions/interpret.mjs`) draws each
-element with the builders of the kit, the context made by `makeContext` in `lib/design/directions/kit.mjs`. Its stylesheet is the shared
+A look's compositions are data (see "Looks as data: the schema"); the interpreter (`lib/design/directions/interpret.ts`) draws each
+element with the builders of the kit, the context made by `makeContext` in `lib/design/directions/kit.ts`. Its stylesheet is the shared
 `kit.css`. All positions are in feed pixels. What the kit offers:
 
 - **Grid**: `col(i)`, `colR(i)`, `span(a, b)`, `gridLines()`, and `margin`, `grid`, `W`, `H`, `tokens`.
@@ -500,12 +500,12 @@ element with the builders of the kit, the context made by `makeContext` in `lib/
   largest first) with `maxLines` and/or `maxH` sets a text at the largest step it fits at; `fitLines` takes `h: 'auto'` (the height of
   its own flex slot) and `w: 'fit'` (its own natural width, between `minW` and `maxW`).
 - **Element addresses.** Every element a builder makes carries `data-el`, its index path among the addressed elements (digits and
-  dots, document order; `numberElements` in the kit), and the runtime's `postMetrics().els` lists a rectangle for each one. `renderImage` returns that list as `els` for a `post` (the web app's design editor reads it), and `designBlockProblems` holds a `post` to the brand's own look (`loadLook` in `lib/design/brand.mjs`: the entry of `brand.looks` that `style.direction` names) when it has one.
+  dots, document order; `numberElements` in the kit), and the runtime's `postMetrics().els` lists a rectangle for each one. `renderImage` returns that list as `els` for a `post` (the web app's design editor reads it), and `designBlockProblems` holds a `post` to the brand's own look (`loadLook` in `lib/design/brand.ts`: the entry of `brand.looks` that `style.direction` names) when it has one.
 - **Palette contract.** `palette(brand, need)` returns colour roles only (every value `#rrggbb` or `rgba(...)`); the non-colour facts
   of the derivation are `paletteFacts(brand)`: `{ accentInk: boolean, accentShift: number }`.
 - **Colours** are names, never literals: `paper ink white dark primary field on-field gold gold-deep accent accent-dark
   on-accent on-primary body soft muted body-dark muted-dark rule rule-soft rule-dark rule-field accent-type body-field field-deep paper-warm light-tint field-text` (`COLOUR_NAMES` in the kit). `onColour(bg, light, dark)` picks the type colour with more measured contrast on a field, and `textSafe` moves a colour toward the ink until it reads on a ground.
-  `lib/design/directions/colour.mjs` works them out from the brand's own colours and deepens any that must carry type until it
+  `lib/design/directions/colour.ts` works them out from the brand's own colours and deepens any that must carry type until it
   meets the brand's contrast target.
 - **Data attributes** the checks read, written by the helpers: `data-role` (what a text is: headline, stat, sub, item, label,
   meta, folio, accent), `data-scaled` (a text the page scales with the headline), `data-grid` (`left`, `right`, `center`, `skip`), `data-fill` (a deliberate filled device, which counts as
@@ -518,11 +518,11 @@ No element ever writes a spec value into HTML itself. Markup is a class (`Markup
 refuses a plain string, and positions, sizes and colour names are checked (finite numbers, names from the list, class names
 from a fixed alphabet). Never write a raw `${spec.x}` in the kit or the interpreter (rule 11 in `AGENTS.md`).
 
-`test-design-directions.mjs` checks the builders, the hostile-text cases over every shipped look, the sheet and its policy, and the
+`test-design-directions.ts` checks the builders, the hostile-text cases over every shipped look, the sheet and its policy, and the
 measured checks. To look at the shipped looks side by side, use the contact sheet:
 
 ```sh
-node packages/engine/scripts/direction-sheet.mjs [--content file.json] [--brand brands/demo] [--looks clean,loud] [--look file.json]
+node packages/engine/scripts/direction-sheet.ts [--content file.json] [--brand brands/demo] [--looks clean,loud] [--look file.json]
      [--kinds statement,figure] [--variants all|0|0,1] [--name "Brand name"] [--out out/directions] [--thumb 400] [--copy sample|stress|minimal]
 ```
 
@@ -535,12 +535,12 @@ per kind and only the synthetic demo pictures. The tool needs Chrome, runs one C
 ## What is weak or unverified
 
 - A page that takes its background colour from a picture (`colour.fromPicture`) decides from three strips of the picture's edge,
-  calibrated on one brand's photo library (`EDGE_LIMITS` in `lib/design/edge.mjs`, checked on real files by `test-design-edge.mjs` when
+  calibrated on one brand's photo library (`EDGE_LIMITS` in `lib/design/edge.ts`, checked on real files by `test-design-edge.ts` when
   they are present). A photo near a limit can go either way: look at every image, and move the crop with `focal` if it matters. A
   treated photo is judged on its treated pixels with the same limits, which were calibrated on untreated photos.
 - The example batches (`batches/example-launch.json`, `batches/example-editorial.json`) are format examples for the demo brand,
   with synthetic pictures and invented figures, not sets to post. Every post in them is a `post` drawn by the Clean look, the demo
-  pack's (`test-shipped-data.mjs` checks them and every pack's example batches against their look).
+  pack's (`test-shipped-data.ts` checks them and every pack's example batches against their look).
 - Contrast is measured, but a pass does not mean the picture is pleasant: busy backgrounds can pass under a scrim and
   still be hard to read. Look at every image.
 - The carousel PDF's page box is corrected after Chrome prints it (see "Carousels of post pages"); it was read back with poppler's
@@ -549,7 +549,7 @@ per kind and only the synthetic demo pictures. The tool needs Chrome, runs one C
   checked by `deploy/check.sh` with one page only.
 - Images are checked for pixel size and loaded fonts, not for correct language, facts or figures. Check the numbers.
 - The edge check (text near or across the edge of a shape) judges a round shape on its real outline: the page reports each shape's corners
-  as it resolved its `border-radius` (a circle, an ellipse, a pill, a rounded box; `radii()` in the runtime), and `inkGap` in `checks.mjs`
+  as it resolved its `border-radius` (a circle, an ellipse, a pill, a rounded box; `radii()` in the runtime), and `inkGap` in `checks.ts`
   measures the words to the curve (inside: the room above and below them at every x they span; across: crossing; outside: the distance to
   the outline). Words that cross a rounded shape on purpose (`overlap`) are cut for the contrast check on its curve too, in 4 px cells. A
   shape turned with its box, or clipped to a polygon, is still left out of the check, as before.
@@ -560,19 +560,19 @@ per kind and only the synthetic demo pictures. The tool needs Chrome, runs one C
 
 A **look** is a design system written as data, so that it can be
 shown in the panel, copied, edited and checked without a developer: the tables, the validator, the catalogue the panel draws its controls
-from, the brief the AI and the post editor read, and the renderer that draws a look (`directions/interpret.mjs`, the primitives). The
+from, the brief the AI and the post editor read, and the renderer that draws a look (`directions/interpret.ts`, the primitives). The
 engine's own retail, swiss, soft, bloom, clean, loud, ledger, studio, roast, plate and guide looks are shipped in this format (`lib/design/looks/*.look.json`). All of it is pure (no Chrome) and lives in `packages/engine/lib/design/`:
 
 | File | What it holds |
 |---|---|
-| `look.mjs` | the public API: `validateLook`, `validateLooks`, `lookCatalogue`, `lookBrief`, `normaliseLook`, `lookHash`, and the defaults |
-| `look-elements.mjs` | the tables: kinds and fields, fixed lists, limits, the common properties, the element types, the look-level sections |
-| `look-validate.mjs` | `validateLook`: guard pass, descriptor-driven checks, placement, composition rules |
-| `look-desc.mjs` | the descriptor builders and the fixed lists the tables are written with |
-| `look-static.mjs` | the static design checks (they need no picture) |
+| `look.ts` | the public API: `validateLook`, `validateLooks`, `lookCatalogue`, `lookBrief`, `normaliseLook`, `lookHash`, and the defaults |
+| `look-elements.ts` | the tables: kinds and fields, fixed lists, limits, the common properties, the element types, the look-level sections |
+| `look-validate.ts` | `validateLook`: guard pass, descriptor-driven checks, placement, composition rules |
+| `look-desc.ts` | the descriptor builders and the fixed lists the tables are written with |
+| `look-static.ts` | the static design checks (they need no picture) |
 
 Two partial sample looks, `packages/engine/testlib/looks/retail.sample.json` (Frame pop, Stack, Mantra, Blocks) and `swiss.sample.json` (Grid photo,
-Poster, Rows), are test fixtures only; the shipped looks are the full ones (see "The shipped looks and the engine's hooks"). `test-design-look.mjs`
+Poster, Rows), are test fixtures only; the shipped looks are the full ones (see "The shipped looks and the engine's hooks"). `test-design-look.ts`
 holds the fixtures, the catalogue and the validator together.
 
 **What a look is.** `{ schema: 1, id, name, description, origin, canvas, fonts, type, colour, devices, photo, logo, dials, compositions }`.
@@ -585,14 +585,14 @@ colour, no CSS font name, no asset path, no URL, no brand id**: colours are pale
 `origin` is `"shipped"` (only the engine's own looks, `validateLook(look, where, { shipped: true })`), `copy:shipped:<id>` / `copy:own:<slug>`, or
 `"starter"` for a look started blank (below).
 
-**The blank starter.** `look-starter.mjs` holds the look a brand starts from when it starts blank, as data: `starterLook({ id, name })` (a fresh
+**The blank starter.** `look-starter.ts` holds the look a brand starts from when it starts blank, as data: `starterLook({ id, name })` (a fresh
 copy, origin `"starter"`) and `starterComposition(kind)` (the plain design of one kind, for "Add a blank design"). It is not a shipped look: it is
 not in `shippedLooks()` and never in the gallery. Its settings are neutral and take the brand's own fonts (every font role is `source: "brand"`)
 and colours (palette roles): margins of 72, a six column grid without rows, tonal colour with the page colours most designs use (paper, dark,
 tint, field, soft), the logo at the top left. It has one plain composition for every kind, on paper: a headline and a sub line (a statement), a
 big figure with its unit and a sub line (a figure), a headline over numbered rows (a list), the quotation centred with who said it (a quote), a
 headline and sub line over the picture (a photo), a headline, the event line and a sub line (an event), a headline, the tag on a pill and a sub
-line (an offer). `test-design-look-starter.mjs` holds it to `validateLook`, checks that a design of every kind from the shipped looks fits it,
+line (an offer). `test-design-look-starter.ts` holds it to `validateLook`, checks that a design of every kind from the shipped looks fits it,
 and draws every composition from sample, stress and minimal copy in three sets of brand colours through every page check.
 
 **A design brings no typefaces.** A composition names the look's font roles (`display`, `text`, `label`, `mono`, and a text element's `font`) and
@@ -631,7 +631,7 @@ stored. At most 21 compositions, at most 3 of a kind.
 | `photo-row` | The post's `gallery`: two to five pictures in a row, each cropped to a circle, with optional names under them |
 | `taped-photo` | The post's picture pasted on like a print: an optional paper mount, a line round the picture, strips of tape on two or four corners, turned as a whole |
 | `paper-texture` | A light paper grain over the page or an area (decoration, never a fill the checks count) |
-| `icon-badge` | One of the engine's own icons (`lib/design/icons.mjs`) drawn large: bare, or on a round or rounded badge in a fill colour (a shield on a trust page, a tick, a small sticker beside a big figure) |
+| `icon-badge` | One of the engine's own icons (`lib/design/icons.ts`) drawn large: bare, or on a round or rounded badge in a fill colour (a shield on a trust page, a tick, a small sticker beside a big figure) |
 | `chart` | The post's `chart`: bars, bars across, a line, an area, a sparkline, a donut or a progress bar, in the brand's colour roles with one highlight colour |
 | `ribbon` | A straight band across one corner of the page at 45 degrees, in a colour role, with an optional thin stripe of a second role on its corner side; no words |
 | `avatar` | The post's `avatar`: one portrait picture of the person quoted, round, rounded or square, cropped round its focal point, with an optional ring in a colour role; beside the name in a row, or above it |
@@ -657,9 +657,9 @@ shorter headline uses its last word); the punctuation that closes the word belon
 `weight` `fine`, `medium` or `bold` (0.035, 0.055 or 0.08 of the letters' size), `overlap` true lets it cross the headline's other words.
 Why drawn flourishes and not a font's swash letters: no font the looks use has swash glyphs, a swash letter would tie a look to one family
 (and a brand font may have none), and its ink would reach outside the box the checks measure. A drawn swash works with every font, takes
-any brand colour, and is measured: the page (`placeSwashes` in `lib/design/runtime.mjs`, after the fit) reads the word's box and baseline
+any brand colour, and is measured: the page (`placeSwashes` in `lib/design/runtime.ts`, after the fit) reads the word's box and baseline
 from its own font, builds the curve from a fixed table of control points (numbers relative to the word's width and size), draws it as a
-tapered SVG outline of numbers only behind the letters, and `swashProblems` in `lib/design/checks.mjs` holds every point of the stroke
+tapered SVG outline of numbers only behind the letters, and `swashProblems` in `lib/design/checks.ts` holds every point of the stroke
 against the ink box of every word and punctuation mark on the page: it may touch only the word it is drawn against (and, with `overlap`, the
 other words of its own headline), never other text, and it must stay on the page. The contrast check then measures the words on the pixels
 with the swash under them. `validateLook` refuses a swash on anything but a whole display headline or quote, on a turned line or inside a
@@ -671,7 +671,7 @@ Bloom's Moon statement draws a tail under the headline's last word.
 ("emoji are off for this brand"). With `"emoji": true` (Settings, Brand, Voice and spelling: Emoji in post images) each text of a post
 (every field, each list item, info value and picture caption) may carry at most three emoji, and only real ones: every character
 cluster that looks like an emoji must be one of Unicode's recommended emoji (`\p{RGI_Emoji}`: single emoji, skin tones, flags, keycaps,
-tag flags and ZWJ sequences); a stray joiner, a lone flag letter, a doubled skin tone or a tag run is refused (`lib/design/emoji.mjs`). A plain
+tag flags and ZWJ sequences); a stray joiner, a lone flag letter, a doubled skin tone or a tag run is refused (`lib/design/emoji.ts`). A plain
 text symbol (©, ™, ☺ without the emoji selector) is text, as before. An emoji counts as two characters towards a field's limit. The brand's
 name never takes an emoji. Emoji reach the page as text, escaped like every other letter, and are drawn with the engine's own colour emoji
 font, Noto Color Emoji (OFL, a COLRv1 build in unicode-range slices, `design/fonts/noto-color-emoji/`, listed in `design/fonts/emoji.json`):
@@ -732,7 +732,7 @@ touches that edge (a numeral aside). The render-time checks (fit, contrast, enla
 the pictures.
 
 **The rule for growth.** No expressions, no references between elements, no free strings. A new capability is a named primitive with a
-parameter table of at most about eight validated parameters (a new entry in `ELEMENTS`, and later `directions/primitives/<name>.mjs` with its
+parameter table of at most about eight validated parameters (a new entry in `ELEMENTS`, and later `directions/primitives/<name>.ts` with its
 CSS and runtime hook), never a new kind of value in an existing property.
 
 **Limits.** 21 compositions, 3 per kind, 40 elements, 4 levels, description 300 characters, a serialised definition 256 KB, 20 looks per brand
@@ -743,9 +743,9 @@ a headline `text` element with `pills` or `icons`), so the post editor offers Pi
 
 ### The renderer: drawing a look from data
 
-`lib/design/directions/interpret.mjs` draws a composition of a look with the kit's builders (`kit.mjs`): `renderComposition(look, comp, c)`
+`lib/design/directions/interpret.ts` draws a composition of a look with the kit's builders (`kit.ts`): `renderComposition(look, comp, c)`
 returns the same `{ html, classes }` a code composition returns. A look is validated first (`validateLook`), normalised (`normaliseLook`) and
-only then drawn; `resolveLook(look, { shipped })` in `directions/index.mjs` does both, memoised by the content of the look (no state per
+only then drawn; `resolveLook(look, { shipped })` in `directions/index.ts` does both, memoised by the content of the look (no state per
 brand), and `renderPostWithLook(look, spec, ctx, { shipped })` draws a post with it, refusing an invalid look with "this look cannot be
 drawn" and the validator's problems. `renderPost` uses it when the brand object carries `looks` and `style.direction` names one of them
 (an own look's origin is `copy:...`; only the engine's own shipped looks are `shipped`). A brand file carries `looks` (see "The shipped looks and the engine's hooks").
@@ -759,7 +759,7 @@ How the data becomes the page:
 | `photo` | `c.photo`, `c.print`, a box for card, turn, shadow or ring | treatments from the element or the look; `punch` is a kit class |
 | `sticker` | `c.shape` with fitted or stepped words | `fit` is a fitted tag (`c.fitLines`), `w: "hug"` leaves the shape as wide as its words |
 | `rule`, `block`, `frame`, `keyline`, `glyph` | `c.rule`/`c.flowBlock`, `c.block`/`c.box`, `c.frame`, `c.keyline`, `c.glyph` | |
-| primitives | `directions/primitives/<name>.mjs` | see below |
+| primitives | `directions/primitives/<name>.ts` | see below |
 
 `place` is resolved to pixel numbers with the look's canvas: grid cells (`col`/`span`, `row`/`rowSpan` with the top label row `head`,
 `alignY`, `square`, `w`/`h`/`dx`/`dy`/`minH` modifiers), pixels, anchors (both sides of an axis give a size), `inset` page, margins or
@@ -767,7 +767,7 @@ frame, and the length tokens `margin`, `gutter`, `col`, `frame`, `frame+pad`. `r
 by `dials.tilt`. `data-grid="skip"` is written only for a turned element or one inside a turned box or a shape; a look's own text
 lines (the frame inset, `extraLines`) are what the grid check holds text to. `data-el` index paths come from the kit.
 
-**Tokens from the look** (`directions/look-tokens.mjs`, `tokensFromLook`): the token object the kit and the checks read, from the look's
+**Tokens from the look** (`directions/look-tokens.ts`, `tokensFromLook`): the token object the kit and the checks read, from the look's
 canvas, fonts (library families with their fallback stacks and metrics from `design/fonts/library.json`, or the brand's own roles), type
 scale, devices and angles. Font files embedded are the union of the weights the composition's elements use (`fontUsage`), at most the
 files the manifest has. Colours are palette roles (`palette()` with the brand's display contrast target); `colour.logic: one-accent`
@@ -801,28 +801,28 @@ outside the margin.
 | `info-rows` | `layout` (beside, stacked), `labelSpan` (1 to 6 grid columns; beside only), `valueStyle` (body, item, label), `valueSize` (20 to 60), `maxLines` (1 or 2; the words step down to 82% first), `labelInk`, `rule`, `gap`, `upper`. Each value sits in a cell as tall as its lines (`data-cell`): words that still run out are refused by the fit check |
 | `button` | `field` (cta, tag, label), `shape` (pill, rounded, square), `size` (20 to 60), `font` (label, display, text), `upper`, `icon` (none or an icon name), `width` (hug, full), `align` (hugging only); `fill` and `ink` (default accent and on-accent, a pair from the ink table). The words never wrap; its place is their cell |
 | `ribbon` | `corner` (top-left, top-right, bottom-left, bottom-right), `at` (40 to 480 px from the corner along each edge), `w` (16 to 200), `colour`, `edge` (a second role, optional), `edgeW` (4 to 40); its geometry is a clipped box computed from these numbers |
-| `backdrop` | `pattern` (dots, halftone, grid, stripes, rings, waves, blobs, confetti, plus, checker, grain), `colour`, `second`, `scale` (12 to 240 px: the spacing, or a blob's size), `density` (0.1 to 1: dot size, line weight, how many marks), `opacity` (0.03 to 0.6), `angle` (0 to 179), `seed` (0 to 9999), `mask` (none, fade-down, fade-up, fade-left, fade-right, vignette, edges), `at`; `radius` and `corners` round a panel's pattern. The geometry is pure (`directions/backdrop-geom.mjs`): one inline SVG of `<path>` elements whose path data is numbers rounded to a tenth of a pixel and whose colours are palette roles, or for the blob mesh two to four CSS radial gradients of palette roles at whole percentages; the masks are a fixed table. The same numbers draw the same pattern every time (a seeded generator); at most 5000 marks, the spacing grows when a box would hold more. Decoration (`data-deco`, `data-pattern`): the contrast check measures the words on the finished pixels, the pattern included; the emptiness check counts it only where its pixels show it. `PRESETS` in the primitive holds ready-made settings (the quiet ones: dots, grid, rings, waves, stripes and grain at 6 to 25% strength) |
+| `backdrop` | `pattern` (dots, halftone, grid, stripes, rings, waves, blobs, confetti, plus, checker, grain), `colour`, `second`, `scale` (12 to 240 px: the spacing, or a blob's size), `density` (0.1 to 1: dot size, line weight, how many marks), `opacity` (0.03 to 0.6), `angle` (0 to 179), `seed` (0 to 9999), `mask` (none, fade-down, fade-up, fade-left, fade-right, vignette, edges), `at`; `radius` and `corners` round a panel's pattern. The geometry is pure (`directions/backdrop-geom.ts`): one inline SVG of `<path>` elements whose path data is numbers rounded to a tenth of a pixel and whose colours are palette roles, or for the blob mesh two to four CSS radial gradients of palette roles at whole percentages; the masks are a fixed table. The same numbers draw the same pattern every time (a seeded generator); at most 5000 marks, the spacing grows when a box would hold more. Decoration (`data-deco`, `data-pattern`): the contrast check measures the words on the finished pixels, the pattern included; the emptiness check counts it only where its pixels show it. `PRESETS` in the primitive holds ready-made settings (the quiet ones: dots, grid, rings, waves, stripes and grain at 6 to 25% strength) |
 | `photo-row` | `size` (80 to 400, the most a circle is across; smaller when the row needs the room, refused below 60), `gap`, `overlap` (needs gap 0 and a ring, no names), `align`, `captions`, `captionInk`, `treat`; `ring`, a soft `shadow`. It counts as a picture for the text-over-picture check |
 | `taped-photo` | `mount` (0 to 40 px of paper border; `fill`, its colour, only with a mount), `keyline` (0 to 8 px) and `keylineColour`, `tapeOn` (`diagonal`, `other-diagonal`, `top`, `all`), `tapeColour` (a role; the tape is drawn see-through with torn ends by `kit.css`), `tapeLength` (60 to 260), `tapeWidth` (20 to 80), `treat`; `rot`, `shadow`. Its place needs a width and a height; the picture is read and checked like every picture and counts as one for the text-over-picture check. A post with no picture draws nothing |
 | `paper-texture` | `strength` (0.05 to 0.6), `grain` (`fine`, `coarse`): the page's own grain (`--k-grain`) multiplied over the ground; `data-deco`, so the emptiness check does not count it, and the contrast check measures the finished pixels |
 | `icon-badge` | `icon` (one of the engine's icons, never a path), `size` (the icon, 24 to 400 px), `shape` (circle, rounded, none), `badge` (the badge's side, 40 to 600 px, larger than the icon; about twice it when left out); `fill` (needed for a badge, refused on a bare icon) and `ink`, a pair from the ink table; `ring` and a soft `shadow` (`soft` or `lift`; a badge's only, refused on a bare icon), `rot`. It may flow in a box (a row beside a figure). Decoration (`data-deco`): no words of the post reach it |
 | `chart` | `kinds` (1 to 7 of bar, hbar, line, area, spark, donut, progress, each once; the first is the default), `colours` (`mark`, `highlight`, `track`, `grid`: palette roles; one highlight colour for the highlighted point, a donut's share and a progress bar's fill), `axis` (none, baseline, grid: light lines at round values), `values` and `labels` (on or off), `radius` (0 to 40, the ends of bars and progress bars; a donut's ends are round above 0), `stroke` (1 to 16, a line's width; refused on a design with no line), `thickness` (2 to 200, a bar's, a ring's or a progress bar's), `trim` (line kinds only, see the checks), `marks` (a line's dots: none, end, minmax, all; refused with no line), `textSize` (14 to 60, the labels; the look's label size when left out), `valueSize` (14 to 200), `valueFont` (label, display, text, mono), `upper`; `ink` (labels and values; else labels in the body colour and values in the ink, both checked against the ground). Its place needs a width and a height. The marks are SVG paths the kit (`c.chartSvg`) builds from numbers and palette roles only (`data-deco`); the labels and values are the post's words, escaped, set as runs with roles in cells. A chart the post does not bring draws nothing; one of a kind the design does not draw is refused |
 | `avatar` | `size` (48 to 400 px, its width and height), `shape` (`circle`, `rounded`: corners of 22% of its side, `square`), `treat` (the look's when left out); `ring` (`{ w: 0 to 16, colour: a role }`: the ring in the brand colour), a soft `shadow` (`soft` or `lift`). It flows in a box (a row beside the name and label, or a column above them) or takes a place of its own (a pixel place may give no width or height but its size). It shows the field `avatar`, which the composition must declare (`fields.avatar: {}`, quote and event only) and shows once; it counts as a picture for the text-over-picture check. The picture is drawn through the kit (`avatarPhoto`): an `img[data-user]` read from the checked `data:` URI, its focal point only as a checked percentage position; no avatar, nothing drawn |
-| `device` | `model` (`phone`, `tablet`), `finish` (`dark`, `light`: silver, `brand`: the palette's `primary`), `cutout` (`island`, `notch`, `none`; a phone's only), `buttons` (side buttons, on by default), `tilt` (whole degrees, -6 to 6, scaled by the look's tilt dial like every angle; a non-zero lean counts towards the three turned elements), `align` (left, center, right: where it sits across a place wider than it); a soft `shadow` (`soft` or `lift`, a fixed drop shadow that follows the body). Its place needs a width and a height; the body is the largest that fits at the model's proportions (a phone 2.04 times as tall as it is wide, a tablet 1.4), never under 160 px wide. Every line of it (body, bezel, screen radius, camera, buttons) is whole pixels worked out from fixed shares of its width in `primitives/device.mjs`; the finishes are fixed materials in `kit.css`. The screenshot fills the screen with `object-fit: cover` round the post's `focal` (and `zoom`), clipped by the screen's own corner radius. It shows `image` and counts as a picture. See "A device round a bare screenshot" below |
+| `device` | `model` (`phone`, `tablet`), `finish` (`dark`, `light`: silver, `brand`: the palette's `primary`), `cutout` (`island`, `notch`, `none`; a phone's only), `buttons` (side buttons, on by default), `tilt` (whole degrees, -6 to 6, scaled by the look's tilt dial like every angle; a non-zero lean counts towards the three turned elements), `align` (left, center, right: where it sits across a place wider than it); a soft `shadow` (`soft` or `lift`, a fixed drop shadow that follows the body). Its place needs a width and a height; the body is the largest that fits at the model's proportions (a phone 2.04 times as tall as it is wide, a tablet 1.4), never under 160 px wide. Every line of it (body, bezel, screen radius, camera, buttons) is whole pixels worked out from fixed shares of its width in `primitives/device.ts`; the finishes are fixed materials in `kit.css`. The screenshot fills the screen with `object-fit: cover` round the post's `focal` (and `zoom`), clipped by the screen's own corner radius. It shows `image` and counts as a picture. See "A device round a bare screenshot" below |
 
 **A device round a bare screenshot.** The `device` element draws the phone (or tablet) itself, so a plain screenshot of the app is enough: the
-demo pack has a synthetic one, `design/assets/demo/screen-app.png` (drawn without Chrome by `testlib/screens.mjs`, bars for words, no real app).
+demo pack has a synthetic one, `design/assets/demo/screen-app.png` (drawn without Chrome by `testlib/screens.ts`, bars for words, no real app).
 The page decides what the picture is from its pixels, not its name or header (runtime `ready()`): a picture whose four corners are see-through
 already has its device drawn round it, so the drawn body, camera and buttons are hidden (`data-framed`) and it is shown whole with
 `object-fit: contain`, never framed twice; any other picture (a JPEG, or a PNG with an alpha channel and opaque corners) is a bare screenshot
 in the drawn screen. A bare screenshot far from the model's proportions (a landscape or desktop screenshot, a scrolling capture) is refused;
 one near them is cropped to the screen with a note, or a warning above 6%, naming sizes only. The web app calls a plain portrait screenshot
 1.6 to 2.4 times as tall as it is wide a bare phone screenshot (`phone-bare`, from the width and height kept at upload) and lets it go in a
-design that draws a device; a desktop screenshot or a photo there is refused before any render (`designScreenNeeds` in `lib/design-render.mjs`
+design that draws a device; a desktop screenshot or a photo there is refused before any render (`designScreenNeeds` in `lib/design-render.ts`
 says which pictures a design draws on a device).
 
 A primitive module may also export `bindings(el)`, `sizes(el, look)`, `inks(el)`, `inkPairs(el)`, `ownFill(el)`, `picture`, `fonts(el, look)`
-and `rules(el, bad)`: the static checks (`look-static.mjs`), the validator and the font embedding read these, so a new primitive is checked like
+and `rules(el, bad)`: the static checks (`look-static.ts`), the validator and the font embedding read these, so a new primitive is checked like
 the built-in elements without a change to those files.
 
 **What the schema grew to draw the two full looks.** Each is a table entry (catalogue, validator, fuzz) with a bounded value and a rule; none is an
@@ -855,7 +855,7 @@ paper, `on-field` to the ink, `body-dark` and `muted-dark` to the light greys), 
 
 ### The shipped looks and the engine's hooks
 
-`shippedLooks()` (`directions/index.mjs`) returns `{ retail, swiss, soft, bloom, clean, loud, ledger, studio, roast, plate, guide }`: the full looks of `lib/design/looks/*.look.json` (nine compositions each: two
+`shippedLooks()` (`directions/index.ts`) returns `{ retail, swiss, soft, bloom, clean, loud, ledger, studio, roast, plate, guide }`: the full looks of `lib/design/looks/*.look.json` (nine compositions each: two
 statements, a figure, a list, a quote, two photos, an event and an offer; clean has ten (a second figure, over a photo), soft eleven (a third statement and a second figure over a photo), loud thirteen, ledger twelve, see below, studio seventeen, roast twelve, plate ten and guide ten), read once, validated with `{ shipped: true }`, deep frozen. Retail and swiss
 were written from the engine's earlier code directions of the same name (retail was held within 3 px of the code until the code was removed); swiss is
 held to the approved prototype by eye. Soft (one sans in medium weights on pale tints of the brand colour, the logo top
@@ -891,8 +891,8 @@ price in a turned black sticker over a rounded photograph (offer 0). The week ("
 the field and as a turned brand-colour chip over a photograph; the logo is top left on every page. What it cannot do: the decorative swash on
 one letter of the reference (a pill or an icon stands in), and a highlight bar behind an emphasis in a face with a tall ascent such as Anton
 (the bar is sized from the em box, so it sits high: the guide uses a soft pill instead of `emphasis: bar`).
-`test-design-look-retail.mjs`, `test-design-look-swiss.mjs`, `test-design-look-soft.mjs`, `test-design-look-bloom.mjs`, `test-design-look-clean.mjs`, `test-design-look-ledger.mjs`, `test-design-look-studio.mjs`, `test-design-look-roast.mjs`, `test-design-look-plate.mjs` and `test-design-look-guide.mjs` accept no problem at all from the
-validator, and `test-design-look-equivalence.mjs` draws every shipped look from sample, stress and minimal copy in three sets of brand colours through every check.
+`test-design-look-retail.ts`, `test-design-look-swiss.ts`, `test-design-look-soft.ts`, `test-design-look-bloom.ts`, `test-design-look-clean.ts`, `test-design-look-ledger.ts`, `test-design-look-studio.ts`, `test-design-look-roast.ts`, `test-design-look-plate.ts` and `test-design-look-guide.ts` accept no problem at all from the
+validator, and `test-design-look-equivalence.ts` draws every shipped look from sample, stress and minimal copy in three sets of brand colours through every check.
 The retail price tag (figure/0) sets its figure as large as the stage allows (up to 930 px, centred) with the unit fitted on a full-width accent block
 under it, in the code composition and the look alike. A folio is written only from the post's real place (its position in its batch, or a carousel
 page's); without one a page has no folio, never a number made up from the words or the date. The partial `testlib/looks/*.sample.json` stay as test fixtures.
@@ -906,31 +906,31 @@ up to 100 commands; filled, or a line with `stroke`), `dots` (a field of dots: `
 corners thousandths of its shorter side (a circle stays round when the box is resized), widths, gaps and dot sizes whole pixels. Every shape takes
 `colour` (a colour role a panel can be filled with) or, for a circle, ellipse or rectangle, a `gradient` of two or three such roles (linear or
 radial, as a box's), `opacity` 0.05 to 1, `rot` -180 to 180 (dots and stripes turn by their own angle) and `blend` (normal, multiply, screen,
-overlay, soft-light). At most **24 shapes and 400 path points in a composition** (`directions/art-geom.mjs` `ART_LIMITS`; a line counts two
+overlay, soft-light). At most **24 shapes and 400 path points in a composition** (`directions/art-geom.ts` `ART_LIMITS`; a line counts two
 points, every other shape one, a field at most 3000 marks). The geometry is pure (`artGeometry`): numbers rounded to a tenth of a pixel in one
 `<path>` per shape, or a box of a palette colour or gradient for a circle, ellipse or rectangle; no `url(`, no id, no free string reaches the page.
 On a page that takes its colour from the picture (`fromPicture`) the roles are the picture's own, so the art follows the picture's colours. It is
 never text, and every check still applies: the contrast check measures the words on the finished pixels, art included; **the page refuses a shape
-painted over any letter** (runtime `artCover` asks the browser what is painted at five points of every letter a shape reaches; checks.mjs kind
+painted over any letter** (runtime `artCover` asks the browser what is painted at five points of every letter a shape reaches; checks.ts kind
 `art`), so art goes behind the words (a lower layer, listed first) or beside them; and the emptiness check counts it as covering the page only
 where its pixels show it, like a pattern (`data-pattern`). The design editor offers it under Shapes (Art): the shapes as chips, a colour, a
-strength, moves, a size step and Delete, with the exact numbers under Fine-tune. Tests: `test-design-own.mjs`, `test-design-look-render.mjs`
-(every shape through the style grammar), `test-design-look.mjs` (the fuzz), `test-design-security.mjs`.
+strength, moves, a size step and Delete, with the exact numbers under Fine-tune. Tests: `test-design-own.ts`, `test-design-look-render.ts`
+(every shape through the style grammar), `test-design-look.ts` (the fuzz), `test-design-security.ts`.
 
 **A post's own design (`composition`).** A `post` design may carry `composition`: one composition in this schema, for the post's kind. It is drawn
 with the brand's look in use (its fonts, colours, type, logo, the picture-colour rule) in place of the look's variant (`renderPostWithLook`, the
 page's `data-comp` ends in `/own`), and held to exactly what the look's own compositions are held to: the look with its compositions replaced by
-this one passes `validateLook` (`look.mjs postCompositionProblems`, `lookWithOwnDesign`; at most 64 KB). `validateDesign` refuses one without a
+this one passes `validateLook` (`look.ts postCompositionProblems`, `lookWithOwnDesign`; at most 64 KB). `validateDesign` refuses one without a
 look, of another kind, or that the look refuses; a batch's validation holds it to the brand's look too (`validateBatch` passes `ownLook`). It
 goes through every check on the rendered pixels. `renderDesignBlock` never lets it stop a post: when the look refuses it (the look changed
 since) or a check of the finished page refuses it, the page is drawn with the look's own variant and a note names the reason; the result says
 `ownDesign: { asked, used, reasons }`. `strictOwn: true` (the AI designer's trial render) refuses instead. A brand graphic the design names is
 attached with the look's (`postCompositionGraphics` returns both). Who writes one: the AI designer (`packages/ai/src/design.mjs`, docs/ai.md)
-and a person in the design editor (the web app's "Edit this post's design"). `picture-probe.mjs probePicture` reads a picture's thumbnail and the
+and a person in the design editor (the web app's "Edit this post's design"). `picture-probe.ts probePicture` reads a picture's thumbnail and the
 colour of its edges for the AI, in one Chrome behind the lock.
 
 **Pages that make sense without their caption, and without a picture** (22 Nov 2026). Where a design leaves a large pale shape, the shape holds
-words (`test-design-look-context.mjs`). The Clean (`offer/0` Product), Soft (`offer/0` Price pill) and Bloom (`offer/0` Badge) offers without a
+words (`test-design-look-context.ts`). The Clean (`offer/0` Product), Soft (`offer/0` Price pill) and Bloom (`offer/0` Badge) offers without a
 picture no longer draw an empty card or disc with the price in it: the card hugs its words at the foot of the page, the price pill (Bloom: the
 price badge) and the sub under it (Bloom: beside it) inside the card, so the sub says what the price buys; with a picture the sub stays under the
 picture as before. Soft's `statement/0` Quiet sets its sub in a white rounded card at the foot, with a smaller pale dome rising behind the card's
@@ -939,7 +939,7 @@ the largest a label may take, so the label is readable at feed size; within 2 px
 
 **Page colours in turn (`colour.rotate`).** A look may list two or three light page colours (`paper`, `soft`, `tint`, each also in its
 `colour.grounds`) that a batch takes in turn: a composition whose page colour is one of them is drawn on the one the post's own words pick
-(an FNV-1a hash of its kind, headline, figure, quote, tag, label and sub: `rotatedGround` in `directions/index.mjs`), so posts without
+(an FNV-1a hash of its kind, headline, figure, quote, tag, label and sub: `rotatedGround` in `directions/index.ts`), so posts without
 pictures do not all sit on one pale tint, and the same post always gets the same colour. Dark page colours never rotate in: a composition sets
 its words in inks for a light page. The look's static ink table checks every text against every colour of the rotation, and every page check
 runs on the colour the page really has. Clean rotates `paper` and `tint`, Soft `tint` and `soft` (its white pills and cards need a tinted page).
@@ -959,7 +959,7 @@ its own `fromPicture` over the look's. **Clean and Soft set `picture`**, so the 
 not the brand's sage over an orange band. The look settings show it under Colour as "Page colour from the picture" (Brand colour, Picture when
 plain, Picture), and in the composition's properties. It applies to every picture of the look that is not turned, framed (print, card) or only
 faded (`blend: "fade"`): the photo, figure-over-photo and offer designs of Clean and Soft, and any look's melting picture.
-How the colour is read (`edge.mjs pictureEdge`, the same source in the page script): the picture's top edge and the top 60% of its sides (the
+How the colour is read (`edge.ts pictureEdge`, the same source in the page script): the picture's top edge and the top 60% of its sides (the
 crop as shown for a picture that does not melt) are cut into twenty segments; the background is the mean of the segments most of them agree
 with (within 10 delta-E of one); `share` is the part that agrees and `grain` their texture. `auto` needs 75% to agree with a grain of at most
 7, `picture` 60% and 12; below that (a market, a street, a pile of fruit) the page keeps the brand's colour. Why the owner's images kept the
@@ -977,7 +977,7 @@ Every page check still measures every text on its real pixels afterwards. A melt
 box, at its foot, centred): no crop and no band. Where its edge is plain (every segment agrees, grain at most 2.5, spread at most 1.5) it
 meets the page with no fade at all; otherwise its top, and its sides where they lie inside the page, fade softly into exactly the page's
 colour, never another. The render notes say what the page decided ("the page takes the picture's colour (rgb(...)), with dark type and a
-picture's own hue emphasis", or why it kept the brand's). `test-design-picture-colour.mjs` holds the reading, the colours, the setting and,
+picture's own hue emphasis", or why it kept the brand's). `test-design-picture-colour.ts` holds the reading, the colours, the setting and,
 with Chrome, a page that takes a studio colour and shows its subject whole, and a busy picture that keeps the brand page.
 
 **Loud** (`loud.look.json`, thirteen compositions) is loud and friendly, like a community app: Anton (a heavy condensed display face, shipped
@@ -987,7 +987,7 @@ paragraph in Hanken Grotesk 500 with its `*emphasis*` in bold (`emphasis: "bold"
 round icon badges, a sentence and the picture taped on at an angle; series labels top left and top right; the brand name small at the foot or the
 top. Shout carries halftone dots in the dark colour rising from the bottom right corner (a `backdrop`). Its designs: statement Shout, Letter, Centre stack; figure Truth metric (the only figure that shows a picture: `figure` compositions may
 declare `image`; this one requires it, since without the picture its lower half stays empty), Big number; list Numbered; quote Loud quote, Letter quote; photo Dark photo, Taped on colour, Pasted note; event Poster; offer
-Price sticker. Its test copy is `testlib/loud-copy.mjs` and `test-design-look-loud.mjs` holds it (with Chrome: every composition from sample,
+Price sticker. Its test copy is `testlib/loud-copy.ts` and `test-design-look-loud.ts` holds it (with Chrome: every composition from sample,
 stress and minimal copy in three sets of brand colours). The fictional `brands/tallyho` pack shows it off. What it cannot do yet: the
 headline face is condensed where the reference's is a wide geometric black; a sticker's words follow the look's case (as typed), so a pill
 of a unit or a source is not set in capitals; the accent page sets its type in the dark colour, because white on a bright orange does not reach
@@ -1020,7 +1020,7 @@ badge (`icon-badge`), a mark of fine rings round a brand-colour disc (keylines a
 | `event/0` Live session | event | white page; label chip, two-tone headline; the date, time and place of the meta line on ruled rows with a calendar, a clock and a pin; optional button |
 | `offer/0` Gradient offer | offer | deep page with a glow and the same mark of rings above; at the foot the headline, the tag fitted very large under it (such as "€0 fees"), the sub and an accent button |
 
-Its test copy is `testlib/ledger-copy.mjs` (euros only); the Pennyhive pack's `batches/example-ledger.json` shows it off, with a five-page
+Its test copy is `testlib/ledger-copy.ts` (euros only); the Pennyhive pack's `batches/example-ledger.json` shows it off, with a five-page
 how-it-works carousel (cover, three steps, closing page). What it cannot do yet: the figure has no chart or sparkline, and the emphasised phrase of a
 headline on a deep page stays white (the accent-as-type colour is made for light pages). The soft look's `quote/0` Speech card also takes an `avatar`:
 its pebbles then trail from the card to the portrait, and the source's pill sits beside it.
@@ -1029,8 +1029,8 @@ Where swiss differs from the prototype: the offer has the tag block top right in
 three-type-level rule: headline and tag are both fitted type), where the prototype puts the tag block bottom left; headlines are set in balanced lines
 (the prototype leaves them ragged); a list takes three to five items and sets five at 44 px; the list numbers are muted grey where the prototype's are
 the ink; photo/0 accepts a headline of up to 56 characters (else the Bar is used); the empty page the style is made of is declared as `calm` (0.55 to 0.75
-of the page) on the six compositions that can be sparse. The swiss minimal copy (`testlib/swiss-copy.mjs`) and the retail `MINIMAL_CHECKED`
-(`testlib/retail-copy.mjs`) carry the least a post of the kind needs to pass the checks (the code retail refuses the bare fields of the figure and the
+of the page) on the six compositions that can be sparse. The swiss minimal copy (`testlib/swiss-copy.ts`) and the retail `MINIMAL_CHECKED`
+(`testlib/retail-copy.ts`) carry the least a post of the kind needs to pass the checks (the code retail refuses the bare fields of the figure and the
 second photo too).
 
 **Hooks (the engine's public names, for the web app and the AI library):**
@@ -1043,18 +1043,18 @@ second photo too).
 | `postKinds(brand)` | same | `{ [kind]: { required, fields: { field: { max, budget? } or { min, max, chars } or {} }, variants: [{ variant, name, describe }] } }` for the brand's look (the shipped Clean look when it names none) |
 | `lookOfBrand(brand)` | same | the entry of `brand.looks` `style.direction` names; the shipped Clean look (`defaultLook()`) when the brand names none; null when `style.direction` names none of its looks |
 | `lookBrief(look)` | same, and `@qerr/engine/design/look` | the kinds, variants, fields and budgets of a raw look |
-| `postCompositionDevice(look, spec)`, `compositionDevice(comp)`, `designScreenNeeds(design)` | `directions/index`, `look`, `lib/design-render.mjs` | the device (`phone`, `tablet` or none) the composition that will draw a post draws round its picture; a variant of `lookBrief` and `postKinds` says `device` too |
-| `validateBrand(raw)` | `design/brand.mjs` | validates `brand.looks` (at most `MAX_LOOKS` = 20, each through `validateLook`, problems prefixed `brand.json: looks[i]`, ids unique, origin `copy:...`) and accepts `style.direction` only as the id of one of the brand's looks |
-| `validateDesign(d, where, { look })` | `design/spec.mjs` | a `post` design held to the kinds, variants and budgets of a data look (`postProblems(d, where, { brief })`); without `look` only the post's own fields and limits are checked |
-| `validateLook`, `validateLooks`, `lookCatalogue`, `normaliseLook`, `lookHash`, `MAX_LOOKS` | `design/look.mjs` | as above |
+| `postCompositionDevice(look, spec)`, `compositionDevice(comp)`, `designScreenNeeds(design)` | `directions/index`, `look`, `lib/design-render.ts` | the device (`phone`, `tablet` or none) the composition that will draw a post draws round its picture; a variant of `lookBrief` and `postKinds` says `device` too |
+| `validateBrand(raw)` | `design/brand.ts` | validates `brand.looks` (at most `MAX_LOOKS` = 20, each through `validateLook`, problems prefixed `brand.json: looks[i]`, ids unique, origin `copy:...`) and accepts `style.direction` only as the id of one of the brand's looks |
+| `validateDesign(d, where, { look })` | `design/spec.ts` | a `post` design held to the kinds, variants and budgets of a data look (`postProblems(d, where, { brief })`); without `look` only the post's own fields and limits are checked |
+| `validateLook`, `validateLooks`, `lookCatalogue`, `normaliseLook`, `lookHash`, `MAX_LOOKS` | `design/look.ts` | as above |
 
 `renderPost(spec, ctx)` draws with `lookOfBrand(ctx.brand)`: the brand's own look when `style.direction` names it, the shipped Clean look when it names none, and a refusal when it names a look the brand does not carry.
-`test-design-security.mjs` holds that a hostile look is refused by `validateBrand`; `test-design-look-hooks.mjs` holds the hooks.
+`test-design-security.ts` holds that a hostile look is refused by `validateBrand`; `test-design-look-hooks.ts` holds the hooks.
 
-**Drawing a look as a sheet:** `node packages/engine/scripts/direction-sheet.mjs --look packages/engine/lib/design/looks/retail.look.json,packages/engine/lib/design/looks/swiss.look.json
+**Drawing a look as a sheet:** `node packages/engine/scripts/direction-sheet.ts --look packages/engine/lib/design/looks/retail.look.json,packages/engine/lib/design/looks/swiss.look.json
 [--copy sample|stress|minimal] [--brand out/brand-a] [--content file.json] [--out out/lk/x]` draws every composition of the looks, one column per look;
-with `--copy` each composition is drawn from the test copy written for it (`testlib/retail-copy.mjs`, `testlib/swiss-copy.mjs`; for soft and bloom pass
-`--copy-lib testlib/soft-copy.mjs,testlib/bloom-copy.mjs,testlib/clean-copy.mjs,testlib/loud-copy.mjs,testlib/ledger-copy.mjs,testlib/studio-copy.mjs,testlib/roast-copy.mjs,testlib/plate-copy.mjs,testlib/guide-copy.mjs`), without it from the
-content file (the shipped looks are drawn as a brand's own copy). Tests: `test-design-look-render.mjs` (hostile text through every binding, the
-style grammar, class and attribute sets, validation first, no Chrome), `test-design-look-equivalence.mjs` (Chrome: all 119 shipped compositions through every check, from three copies in three sets of colours, and two
-retail pages that once failed), `test-design-look-hooks.mjs` (the engine hooks, no Chrome).
+with `--copy` each composition is drawn from the test copy written for it (`testlib/retail-copy.ts`, `testlib/swiss-copy.ts`; for soft and bloom pass
+`--copy-lib testlib/soft-copy.ts,testlib/bloom-copy.ts,testlib/clean-copy.ts,testlib/loud-copy.ts,testlib/ledger-copy.ts,testlib/studio-copy.ts,testlib/roast-copy.ts,testlib/plate-copy.ts,testlib/guide-copy.ts`), without it from the
+content file (the shipped looks are drawn as a brand's own copy). Tests: `test-design-look-render.ts` (hostile text through every binding, the
+style grammar, class and attribute sets, validation first, no Chrome), `test-design-look-equivalence.ts` (Chrome: all 119 shipped compositions through every check, from three copies in three sets of colours, and two
+retail pages that once failed), `test-design-look-hooks.ts` (the engine hooks, no Chrome).

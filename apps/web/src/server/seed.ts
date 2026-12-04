@@ -46,7 +46,7 @@ export interface SeedEnv {
   EXA_API_KEY?: string;
 }
 
-// The brand pack's vault.json (see BRAND_DIR in the engine's core.mjs).
+// The brand pack's vault.json (see BRAND_DIR in the engine's core.ts).
 export async function defaultVaultFile(): Promise<string> {
   const core = await engineImport<{ brandFile(name: string): string }>('core');
   return core.brandFile('vault.json');

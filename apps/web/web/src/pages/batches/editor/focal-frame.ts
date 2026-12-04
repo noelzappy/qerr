@@ -2,13 +2,13 @@
 // and which part of the picture each post size keeps. Pure, so it is tested without a browser (web-focal-frame.spec.ts).
 //
 // The engine crops a picture as CSS does: object-fit cover with object-position at the focus point, then scale(zoom) about that same point
-// (packages/engine/lib/design/directions/kit.mjs photo). The point at x% of the picture stays at x% of the frame, so the focus is always kept.
+// (packages/engine/lib/design/directions/kit.ts photo). The point at x% of the picture stays at x% of the frame, so the focus is always kept.
 // The stored values do not change: focal is "N% N%" and zoom a number from 1 to 3 (left out at 1).
 
 export interface Pt { x: number; y: number }
 export interface Box { x: number; y: number; w: number; h: number }
 
-// The engine's post sizes (lib/design/sizes.mjs), with a short name for the frame's tag.
+// The engine's post sizes (lib/design/sizes.ts), with a short name for the frame's tag.
 export const POST_SIZES: Record<string, { w: number; h: number; label: string }> = {
   feed: { w: 1080, h: 1350, label: 'Feed 4:5' },
 };

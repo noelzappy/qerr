@@ -21,7 +21,7 @@ const Err = ({ m }: { m: string }) => (m ? <p className="text-[12.5px] font-medi
 export const PATTERN_NAMES: Record<string, string> = {
   dots: 'Dots', halftone: 'Halftone', grid: 'Grid', stripes: 'Stripes', rings: 'Rings', waves: 'Waves', blobs: 'Soft blobs', confetti: 'Confetti', plus: 'Plus marks', checker: 'Checker', grain: 'Grain',
 };
-// ready-made settings (the engine's primitives/backdrop.mjs PRESETS, as the panel shows them)
+// ready-made settings (the engine's primitives/backdrop.ts PRESETS, as the panel shows them)
 export const PATTERN_PRESETS: Array<{ id: string; label: string; quiet?: boolean; set: Json }> = [
   { id: 'quiet-dots', label: 'Quiet dots', quiet: true, set: { pattern: 'dots', scale: 36, density: 0.35, opacity: 0.1 } },
   { id: 'quiet-grid', label: 'Quiet grid', quiet: true, set: { pattern: 'grid', scale: 54, density: 0.3, opacity: 0.08 } },
@@ -37,7 +37,7 @@ export const PATTERN_PRESETS: Array<{ id: string; label: string; quiet?: boolean
   { id: 'blob-mesh', label: 'Blob mesh', set: { pattern: 'blobs', scale: 160, density: 0.5, opacity: 0.5, seed: 3 } },
 ];
 const OWN = ['pattern', 'colour', 'second', 'scale', 'density', 'opacity', 'angle', 'seed', 'mask', 'at'];
-// which settings a pattern takes (the engine refuses the others: primitives/backdrop.mjs rules)
+// which settings a pattern takes (the engine refuses the others: primitives/backdrop.ts rules)
 const TAKES: Record<string, string[]> = {
   dots: ['colour', 'scale', 'density', 'opacity', 'angle', 'mask'], halftone: ['colour', 'scale', 'density', 'opacity', 'angle', 'mask', 'at'], grid: ['colour', 'scale', 'density', 'opacity', 'angle', 'mask'],
   stripes: ['colour', 'scale', 'density', 'opacity', 'angle', 'mask'], rings: ['colour', 'scale', 'density', 'opacity', 'mask', 'at'], waves: ['colour', 'scale', 'density', 'opacity', 'angle', 'mask'],

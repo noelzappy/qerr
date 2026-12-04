@@ -11,8 +11,8 @@
 // (packages/engine/design/assets/demo/, drawn by brands/demo/make-assets.mjs).
 import fs from 'node:fs';
 import path from 'node:path';
-import { ROOT } from '../../packages/engine/lib/core.mjs';
-import { pngBytes } from '../../packages/engine/testlib/png.mjs';
+import { ROOT } from '../../packages/engine/lib/core.ts';
+import { pngBytes } from '../../packages/engine/testlib/png.ts';
 
 // The logo is drawn in the brand's ink (brand.json text.ink), so it reads on the orange field and on the cream paper; on a
 // dark page the engine sets it light.

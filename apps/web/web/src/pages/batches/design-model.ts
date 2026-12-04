@@ -1,5 +1,5 @@
 // What the post editor does to a design (converting one the look does not draw, carousels of post pages), as plain functions.
-// The engine checks the result again when the post is saved (packages/engine/lib/design/spec.mjs validateDesign).
+// The engine checks the result again when the post is saved (packages/engine/lib/design/spec.ts validateDesign).
 import { CHART_LIMITS, type ChartLimits } from './editor/chart-model';
 import { postKindName } from './editor/catalogue';
 import type { Json as DesignBlock } from './editor/types';

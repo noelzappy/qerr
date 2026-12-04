@@ -1,6 +1,6 @@
 // Another currency in the words of a post. The brand's money.foreign (Settings, Brand: the other currencies list, stored as one
 // pattern) names the currencies the brand does not use; money.local says what its money is. The caption, each network's own
-// caption and the text on the image are scanned with the engine's own function (design/lint.mjs foreignMoneyWarning), so a
+// caption and the text on the image are scanned with the engine's own function (design/lint.ts foreignMoneyWarning), so a
 // post a person wrote gets the same warning as one the AI drafted. It is a warning: a person decides.
 import type { Post } from '@prisma/client';
 import { brandInfo } from '../brand.js';

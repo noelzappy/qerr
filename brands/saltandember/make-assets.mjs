@@ -13,8 +13,8 @@
 // One Chrome at a time: the engine's lock (out/design.lock) is taken while it draws.
 import fs from 'node:fs';
 import path from 'node:path';
-import { ENGINE_DIR, ROOT } from '../../packages/engine/lib/core.mjs';
-import { Browser, NO_CHROME, findChrome } from '../../packages/engine/lib/design/chrome.mjs';
+import { ENGINE_DIR, ROOT } from '../../packages/engine/lib/core.ts';
+import { Browser, NO_CHROME, findChrome } from '../../packages/engine/lib/design/chrome.ts';
 
 // The brand's colours (brand.json): the charcoal primary, the near-black ground, bone and the ember accent.
 const CHARCOAL = '#2B211C', BONE = '#EFE6D7', EMBER = '#E07B3C';

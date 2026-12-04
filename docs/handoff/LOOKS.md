@@ -7,7 +7,7 @@ edited; (3) the product will be hosted as a multi-customer SaaS, so looks must b
 unchanged (AGENTS.md rule 11): nothing from data reaches the page except through escaping, checked images,
 validated numbers and fixed lists; no raw HTML/CSS/URLs from data; CSP unchanged.
 
-Decision: a NEW declarative look + composition schema interpreted onto `packages/engine/lib/design/directions/kit.mjs`.
+Decision: a NEW declarative look + composition schema interpreted onto `packages/engine/lib/design/directions/kit.ts`.
 The existing layout system (`layout.mjs`, the `layout` template, built-ins, a brand's own layouts and their Settings page)
 stays as "Classic layouts", untouched and frozen. A brand with a look ignores classic layouts. (Later, on 4 Dec 2026, a
 brand's own layouts, their Settings page and the `layout` template were removed; the built-in layouts remain.)
@@ -41,7 +41,7 @@ validation three times (on save, in `validateBrand`, before drawing), the markup
   compositions:[ … ≤ 21 (≤ 3 per kind) ] }
 ```
 No hex colour and no CSS font name anywhere in a look: colours are role names resolved by `palette()` in
-`directions/colour.mjs`; families come from the font library manifest (cap/ascent/descent metrics and fallback
+`directions/colour.ts`; families come from the font library manifest (cap/ascent/descent metrics and fallback
 stacks live in `library.json`). A look names no asset path, vault id or brand id: it is portable and safe to copy.
 
 ### Composition
@@ -52,7 +52,7 @@ stacks live in `library.json`). A look names no asset path, vault id or brand id
   calm:{ maxShare .45–.8 }, fit:"margins"|"frame"|{pad,top,bottom},
   elements:[ … ≤ 40 nodes, depth ≤ 4 ] }
 ```
-Kinds: statement, figure, list, quote, photo, event, offer (see `lib/design/post-spec.mjs`). A composition's id is
+Kinds: statement, figure, list, quote, photo, event, offer (see `lib/design/post-spec.ts`). A composition's id is
 DERIVED as `<kind>/<index>` relative to its look, never stored free. `accepts` replaces any `accepts(spec)` function;
 when the chosen variant does not accept the content, the next variant of the kind is used.
 
@@ -90,7 +90,7 @@ when the chosen variant does not accept the content, the next variant of the kin
 | `wordmark-pattern`, `scrim`, `punch-hole` | kit builders | enums and bounded parameters |
 
 RULE FOR GROWTH: no expressions, no references between elements, no free strings. A new capability is a named
-primitive (`directions/primitives/<name>.mjs`: a parameter table, `render(c, params, children)`, its CSS and runtime
+primitive (`directions/primitives/<name>.ts`: a parameter table, `render(c, params, children)`, its CSS and runtime
 hook) with at most about eight validated parameters.
 
 ### Examples
@@ -128,13 +128,13 @@ Swiss `photo/0` Grid photo:
 
 ## 2. Renderer
 New engine files (under `packages/engine/lib/design/`):
-- `look.mjs` — PURE (no Chrome): the `ELEMENTS` table, `validateLook(look, where, {shipped})`, `validateLooks(list)`,
+- `look.ts` — PURE (no Chrome): the `ELEMENTS` table, `validateLook(look, where, {shipped})`, `validateLooks(list)`,
   `lookCatalogue()` (drives the editor), `lookBrief(look)` (kinds, fields, budgets, variant names for AI and editor).
-- `directions/interpret.mjs` — `renderComposition(look, comp, c)`: resolves each `place` to pixel numbers with the
+- `directions/interpret.ts` — `renderComposition(look, comp, c)`: resolves each `place` to pixel numbers with the
   grid helpers and tokens, then calls kit builders.
-- `directions/primitives/*.mjs` — one module per primitive.
+- `directions/primitives/*.ts` — one module per primitive.
 - `looks/retail.mjs`, `looks/swiss.mjs` — frozen shipped data.
-`directions/index.mjs`: the registry holds SHIPPED looks only (frozen at load); a brand's looks are resolved per call
+`directions/index.ts`: the registry holds SHIPPED looks only (frozen at load); a brand's looks are resolved per call
 from the `brand` object (`brand.looks`) — no module-level mutable per-brand state; any memo is keyed by content hash.
 
 Security properties the interpreter enforces:
@@ -157,9 +157,9 @@ because the markup comes from the same builders. Static checks in `validateLook`
 the kind bound exactly once per condition branch; at most three type levels countable; ink/fill pairs from an allowed
 table; at most three rotated elements; text rotation ≤ 8° outside shapes; text over a photo needs a filled parent or
 a scrim; node and depth limits.
-Hooks: `brand.mjs` adds `looks` + `validateLooks(b.looks)` beside the check of the brand's own layouts (since removed); `style.direction` must name a
-shipped look or one of the brand's looks; `post-spec.mjs`/`spec.mjs` take kinds and variant counts from the look.
-Hostile-input tests (`test-design-security.mjs` + a new file): table-driven fuzz over `lookCatalogue()` (string where
+Hooks: `brand.ts` adds `looks` + `validateLooks(b.looks)` beside the check of the brand's own layouts (since removed); `style.direction` must name a
+shipped look or one of the brand's looks; `post-spec.ts`/`spec.ts` take kinds and variant counts from the look.
+Hostile-input tests (`test-design-security.ts` + a new file): table-driven fuzz over `lookCatalogue()` (string where
 number expected, NaN/Infinity, out of range, `red;background:url(x)`, `</style>`, `javascript:`, `__proto__`,
 `constructor`, oversized arrays, nesting past the limit → refusal with a clipped message); rendered body of a valid
 look matches an allow-list grammar for `style=""` and has no `url(` except checked `data:` images and the grain;
@@ -172,7 +172,7 @@ hostile field text through every binding/transform; a brand look containing a `r
    via `postMetrics()` (Chrome suite); pixels against the prototype sheets (owner sign-off, not CI).
 Swiss has no code oracle: geometry + pixel levels against the prototype
 (`(the swiss prototype, not in the repo)`).
-Then delete the code compositions and per-direction `tokens.mjs`.
+Then delete the code compositions and per-direction `tokens.ts`.
 
 ## 4. Database and API (tenancy-ready)
 ```
@@ -230,7 +230,7 @@ Factory: brief → static prototype on fixed content sets + stress copy → owne
 → author `looks/<id>.mjs` → gate → sample sheets + docs row.
 
 ## 8. Order of work
-1 retail code tidy (S) · 2 `look.mjs` schema/validator/catalogue + hostile tests (M) · 3 `interpret.mjs` + base
+1 retail code tidy (S) · 2 `look.ts` schema/validator/catalogue + hostile tests (M) · 3 `interpret.ts` + base
 elements + runtime auto-size + `data-el` + kit.css consolidation (L) · 4 swiss as data (M) · 5 retail as data +
 equivalence, delete code (L) · 6 registry from data, `brand.looks`, hooks, AI brief (S–M) · 7 Prisma tables,
 `services/looks.ts`, routes, sync (M) · 8 panel v1 (M) · 9 gate CLI, distinctness, factory docs (M) · 10 panel v2:

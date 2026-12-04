@@ -88,7 +88,7 @@ It returns `{ analysis, brief, notes }`:
 
 The `proposal` (`PROPOSAL_SCHEMA` in `src/reference.mjs`) is what the reference changes in the pixels, once an admin accepts
 it. Every value is a `#rrggbb` colour, a number in range or a name from the engine's own lists
-(`packages/engine/lib/design/tokens.mjs`), which the schema given to the model carries:
+(`packages/engine/lib/design/tokens.ts`), which the schema given to the model carries:
 
 - `colours`: any of the grounds `light`, `soft`, `cool`, `warm`, `dark`, `deep`, the text colours `ink`, `body`, `muted`,
   `inverse`, and the accents `primary` (on light pages) and `accent` (on dark pages).
@@ -155,7 +155,7 @@ refuse. The rule is applied twice, in the library so every caller gets it (`unus
 `framing` (screens only) is `"phone"` for a pre-framed phone capture (transparent, the phone already drawn around the screen),
 `"phone-bare"` for a plain portrait screenshot of a phone (no transparency, 1.6 to 2.4 times as tall as it is wide: a look's `device`
 draws the phone round it) or `"desktop"` for any other plain screenshot; leave it out when unknown. The web app works it out from the stored file with the engine's own
-test (`hasAlpha` in `design/assets.mjs`, the one the renderer applies before it will put a picture in a phone layout) when the file
+test (`hasAlpha` in `design/assets.ts`, the one the renderer applies before it will put a picture in a phone layout) when the file
 is uploaded (the web app reads `phone-bare` from the stored width and height). The model sees it as `screenKind` (`phone screen,
 framed`, `phone screenshot, no frame` or `desktop screenshot`). Screens are offered only when one of the look's variants
 draws a `device` (the brief's variant says `device: "phone"` or `"tablet"`), and never a desktop screenshot: a screen goes only
@@ -167,12 +167,12 @@ takes the other kind of picture with the same fields.
 
 A brand has no layouts of its own: every image is drawn by the brand's look (see [design.md](design.md), "Looks"). The look is the
 one `style.direction` of the brand pack's `brand.json` names in `brand.looks` (how the web app writes the active look of Settings,
-Looks), or the shipped Clean look when the brand file names none (`lookOfBrand` in the engine's `lib/design/directions/index.mjs`).
+Looks), or the shipped Clean look when the brand file names none (`lookOfBrand` in the engine's `lib/design/directions/index.ts`).
 The model designs with ONE template, `post`: any other template is rejected (`templateProblems` in `postcheck.mjs`, with a reason
 that names the template and the look), and the model is offered no desktop screenshots. Carousels are offered only as carousels of
 post pages (`{ "template": "carousel", "pages": [post, ...] }`, see
 [design.md](design.md), "Carousels of post pages"): a cover page, body pages and a closing page, 3 pages at least and at most
-`design.carousel.pages.max`, which is 10, or 4 when X is among the channels (`MEDIA_LIMITS` in the engine's `networks.mjs`). A carousel
+`design.carousel.pages.max`, which is 10, or 4 when X is among the channels (`MEDIA_LIMITS` in the engine's `networks.ts`). A carousel
 counts as its own kind for "never three running". The design is `{ "template": "post", "kind": "<kind>", ...fields }`, `kind` being one of `statement`, `figure`,
 `list`, `quote`, `photo`, `event`, `offer`.
 
@@ -271,7 +271,7 @@ post or ask again (`pictureNote` in `web/src/lib/ai-draft-note.ts`).
 ### Named series
 
 `draftBatch` takes `recurring`: the brand's named series (the web app's Settings, Looks, Series), each `{ slug, name, kind, variants,
-mark?, markField?, cadence, weekday?, nextNumber }` (`lib/design/series.mjs` in the engine). Each is checked against the look in force
+mark?, markField?, cadence, weekday?, nextNumber }` (`lib/design/series.ts` in the engine). Each is checked against the look in force
 (`seriesBrief` in `src/direction.mjs`, `seriesProblems`); one the look cannot draw is left out with a note, and a brand without a
 look plans none. `planSeries` gives the slots of the period at each cadence (weekly or fortnightly from the chosen weekday, monthly on
 its first one), numbered from `nextNumber`, at most one per post of the batch. The request carries the open slots as `seriesPlan`
@@ -420,7 +420,7 @@ number absent from the pages, or duplicate a vault item or an earlier candidate.
 ## The AI designer (`src/design.mjs`)
 
 `designBatch(rt, { posts, check?, onProgress? })` composes each post's design in the look's own composition schema
-(`packages/engine/lib/design/look.mjs`), never HTML, CSS, canvas or a picture: data the engine validates, checks and draws like any composition
+(`packages/engine/lib/design/look.ts`), never HTML, CSS, canvas or a picture: data the engine validates, checks and draws like any composition
 of the look (see design.md, "A post's own design" and "The art layer"). The owner's reasons for this and not free code: quality, no brand drift,
 editable designs, and the same security model (AGENTS.md rule 11).
 

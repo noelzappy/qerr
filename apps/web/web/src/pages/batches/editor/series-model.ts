@@ -1,6 +1,6 @@
 // A post in one of the brand's named series (Settings, Looks, Series), as plain functions the post editor uses. The series is a link the
 // server keeps (post.series); what the reader sees is the mark ("Tip #12") the editor writes into the design's own label or tag, held to
-// that field's limits like any other words. The same rules as the engine's seriesMark and seriesVariant (lib/design/series.mjs).
+// that field's limits like any other words. The same rules as the engine's seriesMark and seriesVariant (lib/design/series.ts).
 import { switchKind, type PostKindInfo } from '../design-model';
 import type { Json } from './types';
 

@@ -470,7 +470,7 @@ model DesignReference {
   @@map("design_references")
 }
 
-// A brand's own look (Settings, Looks): a look as data (packages/engine/lib/design/look.mjs) without its compositions, which are
+// A brand's own look (Settings, Looks): a look as data (packages/engine/lib/design/look.ts) without its compositions, which are
 // BrandLookComposition rows. Always a copy of a shipped look or of another own look (never started blank). brandId is the owner:
 // 'brand' today (BrandProfile.id); a plain indexed column, not a relation, because the profile row does not exist until Settings,
 // Brand is first saved. Every query filters on it (services/looks.ts, the LookScope).
@@ -529,7 +529,7 @@ model BrandLookComposition {
 
 // A named recurring series of the brand (Settings, Looks, Series): a kind of post drawn by chosen designs of the active look, with an
 // optional mark ("Tip #{n}") written into the post's label or tag, at a cadence. Checked by the engine's seriesProblems
-// (packages/engine/lib/design/series.mjs) before it is stored. The next number is worked out from the posts, never stored.
+// (packages/engine/lib/design/series.ts) before it is stored. The next number is worked out from the posts, never stored.
 model BrandSeries {
   id          String   @id @default(uuid())
   brandId     String   @default("brand")

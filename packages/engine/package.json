@@ -10,10 +10,9 @@
   },
   "exports": {
     "./package.json": "./package.json",
-    "./countries": "./lib/countries.ts",
-    "./*": "./lib/*.mjs"
+    "./*": "./lib/*.ts"
   },
   "scripts": {
-    "test": "node --test --test-concurrency=1 \"test-*.mjs\" \"test-*.ts\""
+    "test": "node --test --test-concurrency=1 \"test.ts\" \"test-*.ts\""
   }
 }

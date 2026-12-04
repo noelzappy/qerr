@@ -1,5 +1,5 @@
 // Prompts live in src/prompts/*.md as versioned files (first line: <!-- version: name-N -->), read at run time. A brand pack
-// may replace any of them with its own prompts/<name>.md (see BRAND_DIR in the engine's core.mjs).
+// may replace any of them with its own prompts/<name>.md (see BRAND_DIR in the engine's core.ts).
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';

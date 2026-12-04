@@ -258,7 +258,7 @@ with the standard library only, no Chrome. It draws no pictures of its own: its 
 `brands/pennyhive/batches/example-posts.json` (seven `post` designs, one per kind), uses the demo pictures above;
 `batches/example-ledger.json` (eleven posts with a five-page how-it-works carousel, for the shipped Ledger look) uses them and
 three photos recorded in `packages/engine/design/assets/photos/CREDITS.md` (not committed: put them there before rendering). Use it
-with `BRAND_DIR=brands/pennyhive`; `test-brand-pennyhive.mjs` keeps the pack and both batches valid. The demo stays the
+with `BRAND_DIR=brands/pennyhive`; `test-brand-pennyhive.ts` keeps the pack and both batches valid. The demo stays the
 default and the pack every test and example uses.
 
 **The Tallyho pack** (`brands/tallyho`) is a third fictional brand, made to show off the loud look: Tallyho, a polls and
@@ -268,7 +268,7 @@ speech bubble with a tick and a heavy monoline "tallyho") drawn by `brands/tally
 only. Its `brand.json` names no direction: choose the Loud look in Settings, Brand and look. Its example batch,
 `brands/tallyho/batches/example-posts.json` (eleven `post` designs over every kind), uses photos of the engine's photo library
 (`packages/engine/design/assets/photos/`, recorded in its `CREDITS.md`): those files are git-ignored, so on a fresh clone the
-picture posts are refused until the photos are put there. `test-brand-tallyho.mjs` keeps the pack and its batch valid.
+picture posts are refused until the photos are put there. `test-brand-tallyho.ts` keeps the pack and its batch valid.
 
 **The Northbeam pack** (`brands/northbeam`) is a fourth fictional brand, made to show off the shipped studio look: Northbeam,
 a product and design studio (website `northbeam.example`, time zone `Europe/London`, money in pounds). A red primary, a
@@ -280,7 +280,7 @@ heavy lowercase wordmark with a red full stop). Its example batch, `brands/north
 every kind, a carousel of three pages), has invented, illustrative figures and points at photos in
 `packages/engine/design/assets/photos/` (the owner's and CC0 pictures, recorded in its `CREDITS.md`; the files are not
 committed, so put them there before rendering it);
-`test-brand-northbeam.mjs` keeps the pack valid and the batch within the studio look.
+`test-brand-northbeam.ts` keeps the pack valid and the batch within the studio look.
 
 **The Kettleworks pack** (`brands/kettleworks`) is a fictional café, made to show off the shipped roast look: Kettleworks
 Coffee, a neighbourhood roaster in the invented town of Brookmere (website `kettleworks.example`, time zone `Europe/Dublin`,
@@ -288,13 +288,13 @@ prices in euros). Espresso brown, cream and one bright accent, Fraunces for head
 `style.direction` set to `roast` with its own copy of the look. `brands/kettleworks/make-assets.mjs` draws its logos and three
 synthetic pictures (a latte from above, beans, a mug) in the engine's Chrome; they are committed with the pack. Its example
 batch, `brands/kettleworks/batches/example-posts.json` (twelve posts over every kind), uses credited photos in
-`packages/engine/design/assets/photos/` (not committed). `test-brand-kettleworks.mjs` keeps the pack and its batch valid.
+`packages/engine/design/assets/photos/` (not committed). `test-brand-kettleworks.ts` keeps the pack and its batch valid.
 
 **The Salt & Ember pack** (`brands/saltandember`) is a fictional grill restaurant, made to show off the shipped plate look:
 Salt & Ember, in the invented city of Cindervale (website `saltandember.example`, time zone `Europe/Dublin`, prices in
 euros), with `style.direction` set to `plate` and its own copy of the look. Its `make-assets.mjs` draws its logos and
 synthetic pictures the same way. Its example batch, `brands/saltandember/batches/example-posts.json` (ten posts), uses credited
-photos that are not committed. `test-brand-saltandember.mjs` keeps the pack and its batch valid.
+photos that are not committed. `test-brand-saltandember.ts` keeps the pack and its batch valid.
 
 **The Outabout pack** (`brands/outabout`) is a fictional brand, made to show off the shipped guide look: Outabout,
 a what's-on guide for Tallowmere, an invented city (website `outabout.example`, time zone `Europe/London`, prices in
@@ -303,7 +303,7 @@ with its own copy of the shipped guide look in `looks`. Its `vault.json` holds i
 figures. `brands/outabout/make-assets.mjs` draws its logos with the standard library only. Its example batch,
 `brands/outabout/batches/example-posts.json` (ten `post` designs, one for every composition of the guide look), uses CC0
 photos recorded in `packages/engine/design/assets/photos/CREDITS.md`; the photos themselves are not committed, so put
-them in that folder before rendering it. Use it with `BRAND_DIR=brands/outabout`; `test-brand-outabout.mjs` keeps the
+them in that folder before rendering it. Use it with `BRAND_DIR=brands/outabout`; `test-brand-outabout.ts` keeps the
 pack and its batch valid.
 
 **Starting your own pack.**
@@ -444,7 +444,7 @@ results.
 
 ```sh
 npm test                 # the engine tests, the AI tests, the script tests, then the web app's
-npm run test:engine      # node --test in packages/engine (every test*.mjs file, one at a time: one Chrome)
+npm run test:engine      # node --test in packages/engine (every test-*.ts file, one at a time: one Chrome)
 npm run test:ai          # node --test in packages/ai
 npm run test:scripts     # node --test for scripts/ (the public export)
 npm run test:web         # vitest in apps/web; needs Postgres, see apps/web/README.md
@@ -457,47 +457,47 @@ Chrome or Chromium (`CHROME_PATH`) and are skipped with a message without it; th
 
 The engine tests, in `packages/engine/`:
 
-- `test.mjs`: the push loop against a fake Buffer: time zones, the hash and the duplicate guard, request bodies, drafts
+- `test.ts`: the push loop against a fake Buffer: time zones, the hash and the duplicate guard, request bodies, drafts
   and live, a 429 and `Retry-After`, an unclear answer recorded as `unknown` and never retried, media checks, media that
   was not uploaded, past times, status reconciliation and the example launch batch.
-- `test-accounts.mjs`: account names, a post fanned out across two accounts, per-account rate limits, failure reporting,
+- `test-accounts.ts`: account names, a post fanned out across two accounts, per-account rate limits, failure reporting,
   the pinned hashes, records that carry no account, X, and status per account.
-- `test-storage.mjs`: the SigV4 signer against AWS's published examples, S3 settings, put and head against a fake bucket
+- `test-storage.ts`: the SigV4 signer against AWS's published examples, S3 settings, put and head against a fake bucket
   that verifies every signature, upload keys, idempotence, refusal outside the media folder, secret masking, and push
-  using the uploaded URLs. `test-presign.mjs`: query-string presigning (`lib/storage/presign.mjs`).
-- `test-buffer-delete.mjs`: `deletePost` (`lib/buffer-delete.mjs`, an unverified mutation) against a fake Buffer.
-- `test-design-render.mjs`: `renderDesignBlock` (`lib/design-render.mjs`, the render job's entry point).
-- `test-design.mjs`, `test-design-website.mjs`, `test-design-edge.mjs`: spec validation (one template, `post`), file names,
+  using the uploaded URLs. `test-presign.ts`: query-string presigning (`lib/storage/presign.ts`).
+- `test-buffer-delete.ts`: `deletePost` (`lib/buffer-delete.ts`, an unverified mutation) against a fake Buffer.
+- `test-design-render.ts`: `renderDesignBlock` (`lib/design-render.ts`, the render job's entry point).
+- `test-design.ts`, `test-design-website.ts`, `test-design-edge.ts`: spec validation (one template, `post`), file names,
   enlargement and contrast maths, brand lint, layout checks, the brand tokens, the picture edge, and real renders of
   posts.
-- `test-design-security.mjs`: hostile text in every field of every kind, in every shipped look, stays inert; the page's
+- `test-design-security.ts`: hostile text in every field of every kind, in every shipped look, stays inert; the page's
   Content-Security-Policy and request blocking.
-- `test-design-directions.mjs`, `test-design-look*.mjs`, `test-design-post-carousel.mjs`, `test-design-series.mjs`: the
+- `test-design-directions.ts`, `test-design-look*.ts`, `test-design-post-carousel.ts`, `test-design-series.ts`: the
   `post` template, looks as data (the schema, the renderer, every shipped look through every check,
   the hooks the web app and the AI library use), carousels of post pages and named series.
-- `test-design-find-chrome.mjs`: finding Chrome, then Chromium, and the message when neither is there.
-- `test-brand-pack.mjs`: `BRAND_DIR`, the demo pack and the brand file's optional fields.
-- `test-brand-pennyhive.mjs`: the Pennyhive pack loads, its spelling rules hold, and its example batch passes the post
+- `test-design-find-chrome.ts`: finding Chrome, then Chromium, and the message when neither is there.
+- `test-brand-pack.ts`: `BRAND_DIR`, the demo pack and the brand file's optional fields.
+- `test-brand-pennyhive.ts`: the Pennyhive pack loads, its spelling rules hold, and its example batch passes the post
   checks of its copy of the Retail look and its Ledger batch those of the shipped Ledger look.
-- `test-brand-tallyho.mjs`: the Tallyho pack loads, its spelling rules hold, its example batch passes the post checks in the
-  loud look, and its vault holds round, invented figures. `test-design-look-loud.mjs`: the loud look (pure, and with Chrome
-  every composition through every check). `test-design-look-paste.mjs`: the taped picture, paper texture, icon badges, bold
-  emphasis and badged icons, with hostile values. `test-design-look-surfaces.mjs`: text that crosses a shape's edge on purpose (only the named
+- `test-brand-tallyho.ts`: the Tallyho pack loads, its spelling rules hold, its example batch passes the post checks in the
+  loud look, and its vault holds round, invented figures. `test-design-look-loud.ts`: the loud look (pure, and with Chrome
+  every composition through every check). `test-design-look-paste.ts`: the taped picture, paper texture, icon badges, bold
+  emphasis and badged icons, with hostile values. `test-design-look-surfaces.ts`: text that crosses a shape's edge on purpose (only the named
   pairing skipped, each part of the words measured for contrast) and the pattern backgrounds (bounded, the same every time,
-  counted as cover only where their pixels show them), with hostile values and, with Chrome, through every check. `test-design-look-type.mjs`: swashes (validation, hostile values, the
-  collision check, and with Chrome bloom's Moon and four sizes of type on its Price card). `test-design-emoji.mjs`: emoji
+  counted as cover only where their pixels show them), with hostile values and, with Chrome, through every check. `test-design-look-type.ts`: swashes (validation, hostile values, the
+  collision check, and with Chrome bloom's Moon and four sizes of type on its Price card). `test-design-emoji.ts`: emoji
   off by default, at most three real ones when the brand turns them on, the bundled emoji font, and a render in Chrome.
-- `test-brand-northbeam.mjs`: the Northbeam pack loads, its colours carry the studio look, its spelling rules hold, and
+- `test-brand-northbeam.ts`: the Northbeam pack loads, its colours carry the studio look, its spelling rules hold, and
   its example batch passes the post checks of the studio look.
-- `test-brand-outabout.mjs`: the Outabout pack loads in its copy of the guide look, its spelling rules hold, and its example
-  batch covers every composition of the look within its budgets. `test-brand-kettleworks.mjs` and
-  `test-brand-saltandember.mjs` do the same for the café and the restaurant in their copies of the roast and plate looks.
-- `test-design-look-<name>.mjs` (one per shipped look): every composition of that look through every check.
-  `test-design-look-capabilities.mjs`: gradients, colour over a full picture, brand graphics and cut-outs.
-  `test-design-look-pictures.mjs`: the portrait quote and the device round a bare screenshot. `test-design-look-nopicture.mjs`: each design whose picture is optional, drawn without one.
-- `test-design-chart.mjs`, `test-design-chart-render.mjs`: chart and sparkline validation with hostile values, the brand's
+- `test-brand-outabout.ts`: the Outabout pack loads in its copy of the guide look, its spelling rules hold, and its example
+  batch covers every composition of the look within its budgets. `test-brand-kettleworks.ts` and
+  `test-brand-saltandember.ts` do the same for the café and the restaurant in their copies of the roast and plate looks.
+- `test-design-look-<name>.ts` (one per shipped look): every composition of that look through every check.
+  `test-design-look-capabilities.ts`: gradients, colour over a full picture, brand graphics and cut-outs.
+  `test-design-look-pictures.ts`: the portrait quote and the device round a bare screenshot. `test-design-look-nopicture.ts`: each design whose picture is optional, drawn without one.
+- `test-design-chart.ts`, `test-design-chart-render.ts`: chart and sparkline validation with hostile values, the brand's
   number format, and with Chrome the 3:1 rule for chart marks and every mark inside the chart's box.
-- `test-design-chrome-lock.mjs`: the machine-wide lock that keeps Chromes to `RENDER_CONCURRENCY` (one by default; `QERR_CHROME_LOCK`).
+- `test-design-chrome-lock.ts`: the machine-wide lock that keeps Chromes to `RENDER_CONCURRENCY` (one by default; `QERR_CHROME_LOCK`).
 
 The AI tests are in `packages/ai/test-ai.mjs` (fake fetch, no network), the export tests in
 `scripts/test-export-public.mjs`, and the web app's specs in `apps/web/src/**/*.spec.ts`.
@@ -509,7 +509,7 @@ An npm workspaces monorepo.
 | Path | What it is |
 | --- | --- |
 | `apps/web/` (`@qerr/web`) | The web app: a Hono server, Postgres through Prisma, pg-boss jobs, and a React client built into `dist/web` (see [apps/web/README.md](apps/web/README.md)). The only workspace with dependencies. |
-| `packages/engine/` (`@qerr/engine`) | The engine: `lib/` (batch validation, the Buffer client, the push loop, storage, the design renderer) and `design/` (the brand and kit stylesheets, fonts and the asset folders, including the committed demo pictures in `design/assets/demo/`), and its tests. No dependencies. The app imports its modules as `@qerr/engine/<module>`, for example `@qerr/engine/batch`. |
+| `packages/engine/` (`@qerr/engine`) | The engine: `lib/` (batch validation, the Buffer client, the push loop, storage, the design renderer) and `design/` (the brand and kit stylesheets, fonts and the asset folders, including the committed demo pictures in `design/assets/demo/`), and its tests. TypeScript that Node runs as it is (type stripping: no build step), no dependencies. The app imports its modules as `@qerr/engine/<module>` (`lib/<module>.ts`), for example `@qerr/engine/batch`. |
 | `packages/ai/` (`@qerr/ai`) | Drafting, research, rewriting and design-reference analysis (`src/`, with the versioned prompts) and its tests. No third-party dependencies; it uses the engine's validators. |
 | `brands/` | Brand packs, one folder each; `brands/demo` (the fictional Acme Savings) is the default, `brands/pennyhive` (the fictional Pennyhive, with its own example batch) a second test brand, `brands/tallyho` (the fictional Tallyho) the loud look's brand, `brands/northbeam` (the fictional Northbeam) the studio look's, `brands/kettleworks` (the fictional Kettleworks Coffee) the roast look's, `brands/saltandember` (the fictional Salt & Ember) the plate look's and `brands/outabout` (the fictional Outabout, a what's-on guide) the guide look's. |
 | `batches/` | Two example batch files for the demo brand, to import in the app (Create, New batch, the "Import a batch file" tab, marked Advanced) or to start from. |

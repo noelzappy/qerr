@@ -10,8 +10,8 @@
 // (packages/engine/design/assets/demo/, drawn by brands/demo/make-assets.mjs).
 import fs from 'node:fs';
 import path from 'node:path';
-import { ROOT } from '../../packages/engine/lib/core.mjs';
-import { pngBytes } from '../../packages/engine/testlib/png.mjs';
+import { ROOT } from '../../packages/engine/lib/core.ts';
+import { pngBytes } from '../../packages/engine/testlib/png.ts';
 
 // The brand's colours (brand.json): the deep green of the dark ground, the teal primary and the warm honey accent.
 const GREEN = '#0B3B34', TEAL = '#0F6E60', HONEY = '#F2A541';

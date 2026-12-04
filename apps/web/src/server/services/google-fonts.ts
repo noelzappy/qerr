@@ -112,7 +112,7 @@ export const MAX_GOOGLE_PICK_BYTES = 8 * 1024 * 1024;
 const TIMEOUT_MS = 20_000;
 export const GOOGLE_SUBSETS = ['latin', 'latin-ext'] as const;
 export type GoogleSubset = (typeof GOOGLE_SUBSETS)[number];
-// The engine's unicode-range check (lib/design/brand.mjs RANGE): the file is refused unless its range passes it too.
+// The engine's unicode-range check (lib/design/brand.ts RANGE): the file is refused unless its range passes it too.
 const RANGE = /^U\+[0-9A-Fa-f?]{1,6}(-[0-9A-Fa-f]{1,6})?(, ?U\+[0-9A-Fa-f?]{1,6}(-[0-9A-Fa-f]{1,6})?)*$/;
 
 export class GoogleFontError extends Error {

@@ -1,4 +1,4 @@
-// Engine warnings (lib/batch.mjs warningsFor) that mean a post cannot go out on that network. The rest are shown as warnings.
+// Engine warnings (lib/batch.ts warningsFor) that mean a post cannot go out on that network. The rest are shown as warnings.
 // Pure: no database, so the rule can be tested on its own.
 export const HARD_WARNINGS: readonly RegExp[] = [
   /^caption is \d+ characters/,

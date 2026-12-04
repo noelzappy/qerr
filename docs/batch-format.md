@@ -2,7 +2,7 @@
 
 A batch is a month (or any period) of posts: the words, the pictures and the dates. In the web app a batch is made in
 Create: drafted by the AI from the vault, built post by post, or imported from a JSON file in this format (Create, New
-batch, "Advanced: import a batch file"). The format is the engine's: everything here is taken from `packages/engine/lib/batch.mjs` (validation and
+batch, "Advanced: import a batch file"). The format is the engine's: everything here is taken from `packages/engine/lib/batch.ts` (validation and
 resolution) and `apps/web/src/server/services/batches.ts` (the import). If a batch is wrong, every problem is listed at
 once and nothing is saved; fix them all and import again.
 
@@ -170,7 +170,7 @@ duplicate-protection hash" below.
 
 Warnings appear on the post in review. Most never block a send, so read them; a caption over the limit, an Instagram
 post without media, and more images than a network takes in one post (Instagram 10 items, X 4 images: `MEDIA_LIMITS` in
-`packages/engine/lib/networks.mjs`) block approval. A carousel over a limit says so: remove pages or leave that network out.
+`packages/engine/lib/networks.ts`) block approval. A carousel over a limit says so: remove pages or leave that network out.
 LinkedIn and Facebook limits through Buffer are not known, so none is enforced for them. Lengths count characters (code points), not bytes.
 
 | Network | Characters | Other |

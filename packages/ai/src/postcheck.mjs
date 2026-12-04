@@ -145,7 +145,7 @@ function pictureProblems(design, ctx) {
 // The engine's own checks of a design block, against the look the brand draws with (its compositions, variants and budgets).
 const designProblems = (design, ctx) => validateDesign(design, 'design', { look: lookOfBrand(ctx.brand) ?? undefined, emoji: ctx.brand?.emoji === true });
 // The image text as the brand allows it: no emoji (the default), or, when the brand turns them on, whole standard emoji only and at most three
-// per text (engine emoji.mjs). A repair, not a refusal: the words stay.
+// per text (engine emoji.ts). A repair, not a refusal: the words stay.
 const emojiAsAllowed = (design, ctx) => mapStrings(design, (s) => limitEmoji(s, { on: ctx.brand?.emoji === true }));
 
 // A `post` design: the kind must be one the brand's look can draw, only fields that kind's

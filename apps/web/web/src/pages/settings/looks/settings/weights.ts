@@ -1,5 +1,5 @@
 // Which font weights a look needs, worked out from its type settings and its designs (a pure mirror of the engine's font usage:
-// packages/engine/lib/design/directions/interpret.mjs, fontUsage), so the form can write the weights instead of asking for nine
+// packages/engine/lib/design/directions/interpret.ts, fontUsage), so the form can write the weights instead of asking for nine
 // checkboxes. The manual list stays in each group's Fine-tune.
 import { getAt, setAt } from '../look-model';
 import type { FontFamilyInfo, Json } from '../look-types';

@@ -1,6 +1,6 @@
 // Typed access to the engine pieces batches, rendering and scheduling use: batch validation, item resolution, the push
 // loop, status reconciliation, uploads, the design renderer and Buffer deletes. Loaded once, lazily, because the engine
-// is plain .mjs outside this package. Nothing here is re-implemented: these are the engine's own functions.
+// is a package outside this one, loaded by name. Nothing here is re-implemented: these are the engine's own functions.
 import { engineImport } from './root.js';
 
 export interface EngineMedia {
@@ -100,7 +100,7 @@ export interface RenderResult {
   ownDesign?: { asked: boolean; used: boolean; reasons: string[] };
 }
 
-// What the AI designer is told about a picture (packages/engine lib/design/picture-probe.mjs): a small thumbnail and its edge colour.
+// What the AI designer is told about a picture (packages/engine lib/design/picture-probe.ts): a small thumbnail and its edge colour.
 export interface PictureProbe { w: number; h: number; thumb: { mediaType: string; data: string }; edge: { rgb: number[] | null; plain: boolean; auto: boolean; picture: boolean; share: number } }
 
 export interface PipelineEngine {

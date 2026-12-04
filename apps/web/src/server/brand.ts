@@ -1,4 +1,4 @@
-// The brand Qerr works for, read from the brand pack folder in force (BRAND_DIR, see packages/engine/lib/core.mjs, which
+// The brand Qerr works for, read from the brand pack folder in force (BRAND_DIR, see packages/engine/lib/core.ts, which
 // syncBrand points at the brand saved in Settings): the name, website and time zone the web app shows, and the file
 // of the logo mark. Colours and fonts stay with the design engine, which reads the same folder when it renders.
 import fs from 'node:fs';
