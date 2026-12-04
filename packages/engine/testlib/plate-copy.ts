@@ -1,7 +1,7 @@
 // The plate look's test copy (sample = normal pages, stress = the longest copy that holds, minimal = the least a post of each kind needs).
 // Fictional: Salt & Ember, a grill restaurant in an invented city (brands/saltandember). Prices are round, illustrative and in euros; the
 // chef quoted is an invented name. No real organisation, person, place or amount.
-// PICTURES: the pack's own drawn pictures (brands/saltandember/make-assets.mjs), by kind, for the pages that take one.
+// PICTURES: the pack's own drawn pictures (brands/saltandember/make-assets.ts), by kind, for the pages that take one.
 export const PICTURES = {
   photo: 'brands/saltandember/pictures/steak.jpg', 'photo/1': 'brands/saltandember/pictures/grill.jpg',
   event: 'brands/saltandember/pictures/embers.jpg', offer: 'brands/saltandember/pictures/plate.jpg',

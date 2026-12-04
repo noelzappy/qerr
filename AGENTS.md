@@ -32,8 +32,8 @@ These apply to anyone who changes or runs this repository or a Qerr deployment.
    photos (`packages/engine/design/assets/photos/*` except its `README.md` and `CREDITS.md`), app screenshots
    (`packages/engine/design/assets/screens/*` except its `README.md` and `SOURCES.md`) and database dumps: they can show
    real people, names and amounts. The one exception is synthetic pictures drawn by code, with no photograph, real person,
-   place, organisation or amount in them: `packages/engine/design/assets/demo/` (drawn by `brands/demo/make-assets.mjs`)
-   and the pictures a fictional brand pack's own `make-assets.mjs` draws inside that pack's folder (such as
+   place, organisation or amount in them: `packages/engine/design/assets/demo/` (drawn by `brands/demo/make-assets.ts`)
+   and the pictures a fictional brand pack's own `make-assets.ts` draws inside that pack's folder (such as
    `brands/kettleworks/pictures/`). Never commit a photograph into a pack.
 8. **Do not claim what you have not seen.** Qerr has never run against the real Buffer API or a real S3 bucket. Do not
    write that something works with Buffer or Hetzner, or mark a point confirmed in `docs/buffer-api-notes.md`, unless a
@@ -105,7 +105,7 @@ These apply to anyone who changes or runs this repository or a Qerr deployment.
     lives in its folder under `brands/`. Tests and examples use the fictional demo pack, `brands/demo`. The fictional
     packs, `brands/demo`, `brands/pennyhive` (for trying the app and its looks), `brands/tallyho` (the loud look),
     `brands/northbeam` (studio), `brands/kettleworks` (roast), `brands/saltandember` (plate) and `brands/outabout` (guide),
-    are invented, with no real organisation, person, place or amount, and are the only packs `scripts/export-public.mjs`
+    are invented, with no real organisation, person, place or amount, and are the only packs `scripts/export-public.ts`
     copies into a public repository. A private pack holds a company's own data and is never copied into a public repository.
 
 Commit messages: imperative, conventional, one logical change per commit, for example `fix(web): refuse live sends in

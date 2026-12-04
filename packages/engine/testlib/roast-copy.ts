@@ -1,7 +1,7 @@
 // The roast look's test copy (sample = normal pages, stress = the longest copy that holds, minimal = the least a post of each kind needs).
 // Fictional: Kettleworks Coffee, a neighbourhood roaster in an invented town (brands/kettleworks). Prices are round, illustrative and in euros;
 // the regular quoted is an invented name. No real organisation, person, place or amount.
-// PICTURES: the pack's own drawn pictures (brands/kettleworks/make-assets.mjs), by kind, for the pages that take one.
+// PICTURES: the pack's own drawn pictures (brands/kettleworks/make-assets.ts), by kind, for the pages that take one.
 export const PICTURES = {
   photo: 'brands/kettleworks/pictures/latte-top.jpg', 'photo/1': 'brands/kettleworks/pictures/beans.jpg', offer: 'brands/kettleworks/pictures/mug.jpg',
 };
