@@ -7,8 +7,8 @@
 import { ANGLE_NAMES, LIMITS, PAGE, POST_REQUIRED, PRIMITIVES } from './look-elements.ts';
 import { LEVELS } from './look-desc.ts';
 
-const isObj = (v: any) => !!v && typeof v === 'object' && !Array.isArray(v);
-const list = (xs: any) => xs.join(', ');
+const isObj = (v: unknown): v is Record<string, any> => !!v && typeof v === 'object' && !Array.isArray(v);
+const list = (xs: readonly unknown[]) => xs.join(', ');
 
 // ---- ink on fill ----
 // Which ink may stand on which fill: a light fill takes the dark inks, a dark fill the light ones, an accent fill its own on-colour.
@@ -38,8 +38,8 @@ export function gridOf(look: any) {
 }
 // The top and bottom y of grid rows `row` to `row + span - 1` (1-based; with a top row, row 1 is that row).
 export function rowSpanOf(grid: any, row: any, span: any) {
-  const top = (r: any) => (grid.head > 0 ? (r === 1 ? grid.m.top : grid.m.top + grid.head + grid.gutter + (r - 2) * (grid.rowH + grid.gutter)) : grid.m.top + (r - 1) * (grid.rowH + grid.gutter));
-  const bottom = (r: any) => (grid.head > 0 && r === 1 ? grid.m.top + grid.head : top(r) + grid.rowH);
+  const top = (r: number) => (grid.head > 0 ? (r === 1 ? grid.m.top : grid.m.top + grid.head + grid.gutter + (r - 2) * (grid.rowH + grid.gutter)) : grid.m.top + (r - 1) * (grid.rowH + grid.gutter));
+  const bottom = (r: number) => (grid.head > 0 && r === 1 ? grid.m.top + grid.head : top(r) + grid.rowH);
   return [top(row), bottom(row + span - 1)];
 }
 
@@ -55,7 +55,7 @@ function styleSize(style: any, look: any) {
 // ---- what an element shows ----
 // Each way of showing a field is a signature (field, part, split, format): the same signature twice is a field shown twice; different
 // ones (a date tile and the whole meta line) are different things to show.
-const sig = (f: any, ...rest: any[]) => [f, ...rest].join('|');
+const sig = (f: unknown, ...rest: unknown[]) => [f, ...rest].join('|');
 function bindingsOf(node: any, look: any) {
   const el = node.el;
   switch (node.type) {
@@ -90,13 +90,13 @@ function minHeight(el: any, look: any) {
     case 'rule': return typeof el.weight === 'number' ? el.weight : 1;
     case 'box': case 'band': {
       const hs = kids.map((k: any) => (typeof k.h === 'number' ? k.h : minHeight(k, look)));
-      const body = el.flow === 'row' ? Math.max(0, ...hs) : hs.reduce((a: any, b: any) => a + b, 0) + (el.gap ?? 0) * Math.max(0, hs.length - 1);
+      const body = el.flow === 'row' ? Math.max(0, ...hs) : hs.reduce((a: number, b: number) => a + b, 0) + (el.gap ?? 0) * Math.max(0, hs.length - 1);
       return padV + body;
     }
     default: return typeof el.h === 'number' ? el.h : 0;
   }
 }
-const lenPx = (v: any, side: any, look: any, g: any) => {
+const lenPx = (v: unknown, side: string, look: any, g: any) => {
   if (typeof v === 'number') return v;
   const f = look.devices?.frame ?? {};
   return v === 'margin' ? g.m[side] ?? g.m.left : v === 'gutter' ? g.gutter : v === 'col' ? g.colW : v === 'frame' ? f.t ?? 0 : v === 'frame+pad' ? (f.t ?? 0) + (f.pad ?? 0) : 0;
@@ -167,7 +167,7 @@ function rectOf(node: any, look: any, g: any, cache: any): Rect {
   return r;
 }
 const TOL = 0.5;
-const axisOverlap = (a0: any, a1: any, b0: any, b1: any) => (a1 - a0 < 1e-6 ? a0 >= b0 - TOL && a0 <= b1 + TOL : Math.min(a1, b1) - Math.max(a0, b0) > TOL);
+const axisOverlap = (a0: number, a1: number, b0: number, b1: number) => (a1 - a0 < 1e-6 ? a0 >= b0 - TOL && a0 <= b1 + TOL : Math.min(a1, b1) - Math.max(a0, b0) > TOL);
 const overlaps = (a: any, b: any) => axisOverlap(a.x0, a.x1, b.x0, b.x1) && axisOverlap(a.y0, a.y1, b.y0, b.y1);
 const contains = (b: any, t: any) => t.x0 >= b.x0 - 1 && t.x1 <= b.x1 + 1 && t.y0 >= b.y0 - 1 && t.y1 <= b.y1 + 1;
 const topOf = (n: any) => { while (n.parent) n = n.parent; return n; };
@@ -196,7 +196,7 @@ const TEXT_TYPES = ['text', 'fitted-stack', 'numeral', 'mantra-rows', 'rows', 'm
 // The type sizes a node sets (px) and whether it is a fitted headline.
 function sizesOf(node: any, look: any) {
   const el = node.el, out = { sizes: [] as number[], fitted: false, heads: [] as number[] };
-  const add = (s: any) => { if (Number.isFinite(s)) out.sizes.push(s); };
+  const add = (s: any) => { if (Number.isFinite(s)) out.sizes.push(s); }; // any: Number.isFinite does not narrow, and the sizes are checked numbers by then
   if (node.type === 'text') {
     const z = el.ladder ? el.ladder.steps[0][1] : el.size ?? styleSize(styleOf(el), look);
     add(z);
@@ -212,12 +212,12 @@ function sizesOf(node: any, look: any) {
   else if (typeof PRIMITIVES[node.type]?.sizes === 'function') for (const s of PRIMITIVES[node.type].sizes(el, look)) add(s);
   return out;
 }
-const levelGroups = (sizes: any) => {
+const levelGroups = (sizes: number[]) => {
   const s = [...sizes].sort((a, b) => a - b), groups = [];
   for (const z of s) { const g = groups[groups.length - 1]; if (!g || z - g[g.length - 1] > 2) groups.push([z]); else g.push(z); }
   return groups;
 };
-const levelCount = (sizes: any) => levelGroups(sizes).length;
+const levelCount = (sizes: number[]) => levelGroups(sizes).length;
 // The levels a composition allows: { max, ratio } (three and no ratio rule unless the design says more).
 export const levelsOf = (comp: any) => (isObj(comp?.levels) && Number.isInteger(comp.levels.max) ? { max: comp.levels.max, ratio: comp.levels.ratio ?? LEVELS.ratio } : { max: LIMITS.typeLevels, ratio: null });
 // The hierarchy of known sizes when a design allows more than three: each level at least `ratio` times the next smaller one, and the
@@ -270,8 +270,8 @@ function shapeFills(n: any, look: any) {
 
 export function compositionStaticChecks(comp: any, nodes: any, ctx: any, path: any, errs: any, push: any) {
   const look = ctx.look, g = gridOf(look);
-  const at = (node: any, text: any) => push(errs, ctx, node.path, text);
-  const whole = (text: any) => push(errs, ctx, path, text);
+  const at = (node: { path: string }, text: string) => push(errs, ctx, node.path, text);
+  const whole = (text: string) => push(errs, ctx, path, text);
   const declared = Object.keys(comp.fields);
   const required = new Set([...declared.filter((f) => comp.fields[f].required === true), ...POST_REQUIRED[comp.kind]]);
   const optional = declared.filter((f) => !required.has(f));
@@ -303,7 +303,7 @@ export function compositionStaticChecks(comp: any, nodes: any, ctx: any, path: a
   else {
     for (let mask = 0; mask < 1 << conditioned.length; mask++) {
       const present = new Set([...required, ...optional.filter((f) => !conditioned.includes(f)), ...conditioned.filter((f, i) => mask & (1 << i))]);
-      const holds = (w: any) => !w || ((w.present === undefined || present.has(w.present)) && (w.absent === undefined || !present.has(w.absent)));
+      const holds = (w: Record<string, any> | undefined) => !w || ((w.present === undefined || present.has(w.present)) && (w.absent === undefined || !present.has(w.absent)));
       const empty = conditioned.filter((f) => !present.has(f)), combo = empty.length ? ` when ${list(empty)} ${empty.length > 1 ? 'are' : 'is'} empty` : '';
       const active = nodes.filter((n: any) => { for (let a = n; a; a = a.parent) if (!holds(a.el.when)) return false; return true; });
       const seen = new Map();
@@ -323,14 +323,14 @@ export function compositionStaticChecks(comp: any, nodes: any, ctx: any, path: a
   for (const f of declared) if (!nodes.some((n: any) => bindingsOf(n, look).some((b: any) => b.field === f))) whole(`declares ${f} but no element shows it`);
 
   // -- ink on fill --
-  const pairProblem = (ink: any, fill: any) => (INK_ON[fill] && typeof ink === 'string' && !INK_ON[fill].includes(ink) ? `ink ${ink} does not read on fill ${fill} (use ${list(INK_ON[fill])})` : null);
+  const pairProblem = (ink: unknown, fill: string) => (INK_ON[fill] && typeof ink === 'string' && !INK_ON[fill].includes(ink) ? `ink ${ink} does not read on fill ${fill} (use ${list(INK_ON[fill])})` : null);
   for (const n of nodes) {
     const el = n.el;
     if (el.ink !== undefined) {
       const own = n.type === 'text' && el.tiltBar ? ['gold'] : backgrounds(n, comp, look);
       // (words with an outline, overlap.outline, may read by the outline: the outline on the colour, the ink on the outline)
       const ol = isObj(el.overlap) && isObj(el.overlap.outline) ? el.overlap.outline.colour : undefined;
-      const byOutline = (bg: any) => ol !== undefined && INK_ON[ol]?.includes(el.ink) && INK_ON[bg]?.includes(ol);
+      const byOutline = (bg: string) => ol !== undefined && INK_ON[ol]?.includes(el.ink) && INK_ON[bg]?.includes(ol);
       for (const bg of own) { const p = pairProblem(el.ink, bg); if (p && !byOutline(bg)) { at(n, `${p}`); break; } }
     }
     if (n.type === 'rows') {

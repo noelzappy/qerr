@@ -89,19 +89,19 @@ export interface Descriptor {
   [key: string]: any;
 }
 export const d = (o: { kind: string; [key: string]: any }, label: string, help: string, def?: unknown): Descriptor => ({ ...o, label, help, ...(def !== undefined ? { default: def } : {}) });
-export const num = (min: any, max: any, label: any, help: any, { int = false, step = int ? 1 : 0.01, def }: Record<string, any> = {}) => d({ kind: 'number', min, max, step, ...(int ? { int: true } : {}) }, label, help, def);
-export const int = (min: any, max: any, label: any, help: any, def?: any) => num(min, max, label, help, { int: true, def });
-export const en = (values: any, label: any, help: any, def?: any) => d({ kind: 'enum', values: [...values] }, label, help, def);
-export const bool = (label: any, help: any, def?: any) => d({ kind: 'bool' }, label, help, def);
-export const role = (label: any, help: any, def?: any) => d({ kind: 'role' }, label, help, def);
-export const length = (min: any, max: any, label: any, help: any, def?: any) => d({ kind: 'length', min, max }, label, help, def);
-export const angle = (label: any, help: any, def?: any) => d({ kind: 'angle' }, label, help, def);
-export const field = (of: any, label: any, help: any, def?: any) => d({ kind: 'field', of: [...of] }, label, help, def);
-export const text = (max: any, label: any, help: any) => d({ kind: 'text', max }, label, help);
-export const list = (of: any, max: any, label: any, help: any, o: Record<string, any> = {}) => d({ kind: 'list', of, max, ...(o.min ? { min: o.min } : {}), ...(o.unique ? { unique: true } : {}) }, label, help, o.def);
-export const tuple = (items: any, label: any, help: any) => d({ kind: 'tuple', items }, label, help);
-export const obj = (props: any, label: any, help: any, required: string[] = []) => d({ kind: 'object', props, ...(required.length ? { required } : {}) }, label, help);
-export const oneOf = (forms: any, label: any, help: any, def?: any) => d({ kind: 'oneOf', forms }, label, help, def);
+export const num = (min: number, max: number, label: string, help: string, { int = false, step = int ? 1 : 0.01, def }: Record<string, any> = {}) => d({ kind: 'number', min, max, step, ...(int ? { int: true } : {}) }, label, help, def);
+export const int = (min: number, max: number, label: string, help: string, def?: any) => num(min, max, label, help, { int: true, def });
+export const en = (values: readonly (string | number)[], label: string, help: string, def?: unknown) => d({ kind: 'enum', values: [...values] }, label, help, def);
+export const bool = (label: string, help: string, def?: unknown) => d({ kind: 'bool' }, label, help, def);
+export const role = (label: string, help: string, def?: unknown) => d({ kind: 'role' }, label, help, def);
+export const length = (min: number, max: number, label: string, help: string, def?: any) => d({ kind: 'length', min, max }, label, help, def);
+export const angle = (label: string, help: string, def?: unknown) => d({ kind: 'angle' }, label, help, def);
+export const field = (of: readonly string[], label: string, help: string, def?: unknown) => d({ kind: 'field', of: [...of] }, label, help, def);
+export const text = (max: number, label: string, help: string) => d({ kind: 'text', max }, label, help);
+export const list = (of: Descriptor, max: number, label: string, help: string, o: Record<string, any> = {}) => d({ kind: 'list', of, max, ...(o.min ? { min: o.min } : {}), ...(o.unique ? { unique: true } : {}) }, label, help, o.def);
+export const tuple = (items: Descriptor[], label: string, help: string) => d({ kind: 'tuple', items }, label, help);
+export const obj = (props: Record<string, Descriptor>, label: string, help: string, required: string[] = []) => d({ kind: 'object', props, ...(required.length ? { required } : {}) }, label, help);
+export const oneOf = (forms: { is: string; desc: Descriptor }[], label: string, help: string, def?: unknown) => d({ kind: 'oneOf', forms }, label, help, def);
 
 // ---- decorative swashes: a fixed flourish drawn against one word of the headline ----
 // The shapes are the engine's own (runtime.ts placeSwashes draws them from these names and the measured word); a look picks one, the word
@@ -142,7 +142,7 @@ export const GRAPHIC_SLOTS = ['top-left', 'top', 'top-right', 'left', 'center', 
 export const GRAPHIC_SIZES = Object.freeze({ s: 0.22, m: 0.34, l: 0.5, xl: 0.72 });
 // A vault item named by a look: its id (a UUID, lowercase), nothing else; the file is found by the app and checked when the page is made.
 export const VAULT_REF = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-export const ref = (label: any, help: any) => d({ kind: 'ref' }, label, help);
+export const ref = (label: string, help: string) => d({ kind: 'ref' }, label, help);
 
 // ---- text that crosses the edge of a shape on purpose (an explicit, opt-in pairing) ----
 // A shape a text may cross is named with one of a fixed list of keys (never a free string); the text names that key, or any-shape.

@@ -15,11 +15,11 @@ import { POST_CHART } from './chart.ts';
 import { PRIMITIVES } from './look-elements.ts';
 import { ART_LIMITS, pathProblems } from './directions/art-geom.ts';
 
-export const isObj = (v: any) => !!v && typeof v === 'object' && !Array.isArray(v);
+export const isObj = (v: unknown): v is Record<string, any> => !!v && typeof v === 'object' && !Array.isArray(v); // any: callers read nested untrusted fields they then check one by one
 const SAFE = /^[A-Za-z0-9 ._+-]{0,24}$/;
 const CONTROL = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/;
 // A value quoted back in a message: only a short plain token; anything else is described, never echoed.
-export function show(v: any) {
+export function show(v: unknown) {
   if (typeof v === 'string') return SAFE.test(v) ? JSON.stringify(v) : `a text of ${v.length} characters`;
   if (typeof v === 'number') return Number.isFinite(v) ? String(v).slice(0, 12) : 'not a finite number';
   if (v === null) return 'null';
@@ -27,14 +27,14 @@ export function show(v: any) {
   if (typeof v === 'object') return 'an object';
   return typeof v;
 }
-const safeKey = (k: any) => (SAFE.test(k) ? `"${k}"` : 'a setting with an odd name');
-const clipMsg = (m: any) => (m.length > 200 ? `${m.slice(0, 197)}...` : m);
-const push = (errs: any, ctx: any, path: any, text: any) => errs.push(`${ctx.W}: ${path ? `${path} ` : ''}${text}`);
-const hasOwn = (o: any, k: any) => Object.hasOwn(o, k);
-const list = (xs: any) => xs.join(', ');
+const safeKey = (k: string) => (SAFE.test(k) ? `"${k}"` : 'a setting with an odd name');
+const clipMsg = (m: string) => (m.length > 200 ? `${m.slice(0, 197)}...` : m);
+const push = (errs: string[], ctx: { W: string }, path: string | undefined, text: string) => errs.push(`${ctx.W}: ${path ? `${path} ` : ''}${text}`);
+const hasOwn = (o: object, k: string) => Object.hasOwn(o, k);
+const list = (xs: readonly unknown[]) => xs.join(', ');
 
 // ---- the guard pass: nothing but plain JSON, no forbidden key, bounded in depth, width and size ----
-function guard(v: any, path: any, depth: any, st: any, errs: any, W: any) {
+function guard(v: unknown, path: string, depth: number, st: { stop?: boolean; n: number }, errs: string[], W: string) {
   if (st.stop) return;
   const here = path || 'the look';
   if (depth > 14) { errs.push(`${W}: ${here} is nested far too deeply`); st.stop = true; return; }
@@ -49,23 +49,24 @@ function guard(v: any, path: any, depth: any, st: any, errs: any, W: any) {
   }
   const proto = Object.getPrototypeOf(v);
   if (proto !== Object.prototype && proto !== null) { errs.push(`${W}: ${here} is not a plain object`); return; }
-  const keys = Object.keys(v);
+  const rec = v as Record<string, unknown>;
+  const keys = Object.keys(rec);
   if (keys.length > 60) { errs.push(`${W}: ${here} has ${keys.length} settings; no object in a look has that many`); return; }
   for (const k of keys) {
     if (FORBIDDEN_KEYS.includes(k)) { errs.push(`${W}: ${here ? `${here}: ` : ''}a setting named ${k} is not allowed (a look is data, never code)`); continue; }
-    guard(v[k], path ? `${path}.${SAFE.test(k) ? k : '?'}` : SAFE.test(k) ? k : '?', depth + 1, st, errs, W);
+    guard(rec[k], path ? `${path}.${SAFE.test(k) ? k : '?'}` : SAFE.test(k) ? k : '?', depth + 1, st, errs, W);
   }
 }
 
 // ---- descriptor-driven checks ----
-const unknownKeys = (v: any, known: any, path: any, ctx: any, errs: any, what = 'here') => {
+const unknownKeys = (v: object, known: readonly string[], path: string, ctx: ValidateContext, errs: string[], what = 'here') => {
   for (const k of Object.keys(v)) if (!known.includes(k)) push(errs, ctx, path, `${safeKey(k)} is not a setting ${what} (known: ${list(known)})`);
 };
-const isLen = (v: any, lo: any, hi: any) => (typeof v === 'string' && LENGTH_TOKENS.includes(v)) || (typeof v === 'number' && Number.isFinite(v) && v >= lo && v <= hi);
+const isLen = (v: unknown, lo: number, hi: number) => (typeof v === 'string' && LENGTH_TOKENS.includes(v)) || (typeof v === 'number' && Number.isFinite(v) && v >= lo && v <= hi);
 
 // Checks one value against a descriptor. ctx: { W, declared (the fields a composition declares, or null), look }.
-export function check(desc: any, v: any, path: any, ctx: any, errs: any) {
-  const bad = (t: any) => push(errs, ctx, path, t);
+export function check(desc: any, v: unknown, path: string, ctx: ValidateContext, errs: string[]) {
+  const bad = (t: string) => push(errs, ctx, path, t);
   switch (desc.kind) {
     case 'number':
       if (typeof v !== 'number' || !Number.isFinite(v) || (desc.int && !Number.isInteger(v)) || v < desc.min || v > desc.max) bad(`must be ${desc.int ? 'a whole number' : 'a number'} from ${desc.min} to ${desc.max} (got ${show(v)})`);
@@ -134,7 +135,7 @@ export function check(desc: any, v: any, path: any, ctx: any, errs: any) {
   }
 }
 
-export function checkWhen(v: any, path: any, ctx: any, errs: any) {
+export function checkWhen(v: unknown, path: string, ctx: ValidateContext, errs: string[]) {
   if (!isObj(v) || !Object.keys(v).length) return push(errs, ctx, path, 'must be an object like { "present": "sub" } or { "absent": "image" }');
   unknownKeys(v, ['present', 'absent'], path, ctx, errs);
   for (const k of ['present', 'absent']) {
@@ -146,7 +147,7 @@ export function checkWhen(v: any, path: any, ctx: any, errs: any) {
 }
 
 // ---- place ----
-function checkPlace(v: any, path: any, ctx: any, errs: string[], { child }: { child: boolean }) {
+function checkPlace(v: unknown, path: string, ctx: ValidateContext, errs: string[], { child }: { child: boolean }) {
   if (!isObj(v)) return push(errs, ctx, path, 'must be an object with exactly one of grid, px, anchor or inset');
   const keys = Object.keys(v), forms = keys.filter((k) => hasOwn(PLACE_FORMS, k)), mods = keys.filter((k) => hasOwn(PLACE_MODIFIERS, k));
   for (const k of keys) if (!hasOwn(PLACE_FORMS, k) && !hasOwn(PLACE_MODIFIERS, k)) push(errs, ctx, path, `${safeKey(k)} is not part of a place (use one of ${list(Object.keys(PLACE_FORMS))}; w, h, dx, dy, square go with a grid place; minH goes with any)`);
@@ -182,7 +183,7 @@ function checkPlace(v: any, path: any, ctx: any, errs: string[], { child }: { ch
 }
 
 // ---- elements ----
-function ladderProblems(l: any, path: any, ctx: any, errs: any, style: any) {
+function ladderProblems(l: Record<string, any>, path: string, ctx: ValidateContext, errs: string[], style: string) {
   const steps = l.steps;
   if (!Array.isArray(steps) || steps.some((s) => !Array.isArray(s) || s.length !== 2 || !Number.isFinite(s[0]) || !Number.isFinite(s[1]))) return;
   for (let i = 1; i < steps.length; i++) {
@@ -198,17 +199,17 @@ function ladderProblems(l: any, path: any, ctx: any, errs: any, style: any) {
   }
 }
 
-const NEEDS_OWN = (type: any) => REQUIRED_OWN[type] ?? [];
+const NEEDS_OWN = (type: string) => REQUIRED_OWN[type] ?? [];
 
 // The font role a text is set in: its own font, else its style's (labels follow type.label.role; numerals use the display font).
-const textFontRole = (el: any, look: any) => {
+const textFontRole = (el: Record<string, any>, look: Record<string, any> | null | undefined) => {
   if (el.font !== undefined) return el.font;
   const style = styleOf(el);
   return style === 'display' || style === 'numeral' ? 'display' : style === 'label' ? (look?.type?.label?.role === 'mono' ? 'mono' : 'label') : 'text';
 };
 
-function typeRules(el: any, path: any, ctx: any, errs: any) {
-  const bad = (t: any, sub?: any) => push(errs, ctx, sub ? `${path}.${sub}` : path, t);
+function typeRules(el: Record<string, any>, path: string, ctx: ValidateContext, errs: string[]) {
+  const bad = (t: string, sub?: string) => push(errs, ctx, sub ? `${path}.${sub}` : path, t);
   const t = el.type;
   if (t === 'text') {
     if ([el.field, el.source, el.word].filter((v) => v !== undefined).length !== 1) bad('needs exactly one of field or source (or a fixed word)');
@@ -357,16 +358,16 @@ function typeRules(el: any, path: any, ctx: any, errs: any) {
 const FILL_ROLES_HELP = 'a colour a panel can be filled with';
 
 // ---- gradients, colour over a picture, brand graphics: the rules that need more than one property ----
-function gradientRules(g: any, path: any, ctx: any, errs: any) {
+function gradientRules(g: Record<string, any>, path: string, ctx: ValidateContext, errs: string[]) {
   if (!isObj(g)) return;
-  const bad = (t: any, sub: any) => push(errs, ctx, sub ? `${path}.${sub}` : path, t);
-  if (Array.isArray(g.stops)) g.stops.forEach((s: any, i: any) => { if (typeof s === 'string' && COLOUR_NAMES.includes(s) && !ctx.fillRoles.includes(s)) bad(`must be ${FILL_ROLES_HELP} (${list(ctx.fillRoles)})`, `stops[${i}]`); });
+  const bad = (t: string, sub?: string) => push(errs, ctx, sub ? `${path}.${sub}` : path, t);
+  if (Array.isArray(g.stops)) g.stops.forEach((s: unknown, i: number) => { if (typeof s === 'string' && COLOUR_NAMES.includes(s) && !ctx.fillRoles.includes(s)) bad(`must be ${FILL_ROLES_HELP} (${list(ctx.fillRoles)})`, `stops[${i}]`); });
   if (g.mid !== undefined && !(Array.isArray(g.stops) && g.stops.length === 3)) bad('places the middle colour, so the gradient needs three colours', 'mid');
   if (g.kind === 'radial' && g.angle !== undefined) bad('is the direction of a linear gradient; a radial one spreads from its point (at)', 'angle');
   if (g.kind === 'linear') for (const k of ['at', 'shape']) if (g[k] !== undefined) bad('is for a radial gradient', k);
 }
-function gradientCapabilityRules(el: any, path: any, ctx: any, errs: any) {
-  const bad = (t: any, sub: any) => push(errs, ctx, sub ? `${path}.${sub}` : path, t);
+function gradientCapabilityRules(el: Record<string, any>, path: string, ctx: ValidateContext, errs: string[]) {
+  const bad = (t: string, sub?: string) => push(errs, ctx, sub ? `${path}.${sub}` : path, t);
   if (el.gradient !== undefined) gradientRules(el.gradient, `${path}.gradient`, ctx, errs);
   if (el.type === 'box' && el.gradient !== undefined && el.fill !== undefined) bad('gives fill and a gradient fill; use one', 'gradient');
   if (el.type === 'overlay') {
@@ -378,8 +379,8 @@ function gradientCapabilityRules(el: any, path: any, ctx: any, errs: any) {
 }
 
 // One element of a composition as the validator walks it: the element as written, where it is, what holds it and how deep it is.
-interface ElementNode { el: any; path: string; parent: ElementNode | null; depth: number; order: number; type: string; slot: boolean }
-function element(el: any, path: any, ctx: any, errs: any, st: any, parent: any, depth: any, comp: any, slot = false) {
+interface ElementNode { el: Record<string, any>; path: string; parent: ElementNode | null; depth: number; order: number; type: string; slot: boolean }
+function element(el: unknown, path: string, ctx: ValidateContext, errs: string[], st: any, parent: any, depth: any, comp: any, slot = false) {
   if (!isObj(el)) return push(errs, ctx, path, 'must be an object like { "type": "text", ... }');
   if (typeof el.type !== 'string' || !hasOwn(ELEMENTS, el.type)) return push(errs, ctx, path, `type must be one of ${list(ELEMENT_TYPES)} (got ${show(el.type)})`);
   if (depth > LIMITS.depth) { if (!st.deep) push(errs, ctx, path, `is nested more than ${LIMITS.depth} levels deep`); st.deep = true; return; }
@@ -423,7 +424,7 @@ function element(el: any, path: any, ctx: any, errs: any, st: any, parent: any, 
     else if (!Array.isArray(el.children)) push(errs, ctx, `${path}.children`, 'must be a list of elements');
     else {
       const allowed = spec.container === 'text' ? ['text'] : ELEMENT_TYPES.filter((t) => !TOP_ONLY.includes(t));
-      el.children.forEach((c: any, i: any) => {
+      el.children.forEach((c: unknown, i: number) => {
         if (isObj(c) && typeof c.type === 'string' && hasOwn(ELEMENTS, c.type) && !allowed.includes(c.type)) return push(errs, ctx, `${path}.children[${i}]`, `a ${el.type} holds ${list(allowed)}, not a ${c.type}`);
         element(c, `${path}.children[${i}]`, ctx, errs, st, node, depth + 1, comp);
       });
@@ -440,7 +441,7 @@ function element(el: any, path: any, ctx: any, errs: any, st: any, parent: any, 
 }
 
 // ---- the composition ----
-function fieldSpecProblems(name: any, f: any, kind: any, path: any, ctx: any, errs: any) {
+function fieldSpecProblems(name: string, f: unknown, kind: string, path: string, ctx: ValidateContext, errs: string[]) {
   if (!isObj(f)) return push(errs, ctx, path, 'must be an object like { "required": true, "max": 60 }');
   if (hasOwn(POST_LISTS, name)) {
     const L = POST_LISTS[name];
@@ -462,7 +463,7 @@ function fieldSpecProblems(name: any, f: any, kind: any, path: any, ctx: any, er
   if (f.required !== undefined && typeof f.required !== 'boolean') push(errs, ctx, `${path}.required`, 'must be true or false');
 }
 
-function acceptsProblems(a: any, i: any, comp: any, path: any, ctx: any, errs: any) {
+function acceptsProblems(a: unknown, i: number, comp: any, path: string, ctx: ValidateContext, errs: string[]) {
   if (!isObj(a)) return push(errs, ctx, path, 'must be an object like { "field": "headline", "part": "pre", "maxChars": 22 }');
   if (typeof a.field !== 'string' || !FIELD_NAMES.includes(a.field)) return push(errs, ctx, `${path}.field`, `must be one of ${list(FIELD_NAMES)}`);
   if (isObj(comp.fields) && !hasOwn(comp.fields, a.field)) push(errs, ctx, `${path}.field`, `names ${show(a.field)}, which the composition does not declare`);
@@ -486,8 +487,8 @@ function acceptsProblems(a: any, i: any, comp: any, path: any, ctx: any, errs: a
 // ---- shape keys and words that cross a shape's edge on purpose (overlap) ----
 // A key names a filled shape (once per composition); an overlap names a key of the same composition (not a box the words sit in) or any-shape,
 // says allow: true, and at most OVERLAP_MAX texts of a composition carry one. Messages quote only the fixed key letters.
-function crossingRules(nodes: any, ctx: any, errs: any) {
-  const keyed = nodes.filter((n: any) => typeof n.el.key === 'string' && SHAPE_KEYS.includes(n.el.key));
+function crossingRules(nodes: ElementNode[], ctx: ValidateContext, errs: string[]) {
+  const keyed = nodes.filter((n) => typeof n.el.key === 'string' && SHAPE_KEYS.includes(n.el.key));
   const seen = new Set();
   for (const n of keyed) {
     if (seen.has(n.el.key)) push(errs, ctx, `${n.path}.key`, `names a shape ${n.el.key}, which another shape of the composition already is; give each shape its own key`);
@@ -496,13 +497,13 @@ function crossingRules(nodes: any, ctx: any, errs: any) {
     const filled = n.type === 'box' ? el.fill !== undefined || el.gradient !== undefined : n.type === 'sticker' ? (el.shape ?? 'circle') !== 'seal' : n.type === 'icon-badge' ? el.shape !== 'none' : true;
     if (!filled) push(errs, ctx, `${n.path}.key`, n.type === 'box' ? 'names a box with no fill; only a filled shape has an edge to cross' : 'names a shape the edge check does not judge (a seal, or an icon without its badge)');
   }
-  const crossing = nodes.filter((n: any) => n.el.overlap !== undefined && isObj(n.el.overlap));
+  const crossing = nodes.filter((n) => n.el.overlap !== undefined && isObj(n.el.overlap));
   if (crossing.length > OVERLAP_MAX) push(errs, ctx, `${crossing[OVERLAP_MAX].path}.overlap`, `at most ${OVERLAP_MAX} texts of a composition may cross a shape's edge`);
   for (const n of crossing) {
     const o = n.el.overlap;
     if (o.allow !== true) push(errs, ctx, `${n.path}.overlap.allow`, 'must be true; leave overlap out to keep the edge check');
     if (typeof o.with !== 'string' || o.with === 'any-shape' || !SHAPE_KEYS.includes(o.with)) continue;
-    const target = keyed.find((k: any) => k.el.key === o.with);
+    const target = keyed.find((k) => k.el.key === o.with);
     if (!target) { push(errs, ctx, `${n.path}.overlap.with`, `names shape ${o.with}, but no shape of the composition has key ${o.with}`); continue; }
     for (let a = n.parent; a; a = a.parent) if (a === target) { push(errs, ctx, `${n.path}.overlap.with`, `names shape ${o.with}, the box the words sit in; words inside a shape cannot cross its edge (place them on their own)`); break; }
   }
@@ -510,23 +511,23 @@ function crossingRules(nodes: any, ctx: any, errs: any) {
 
 const COMP_KEYS = ['kind', 'name', 'describe', 'ground', 'fields', 'accepts', 'calm', 'levels', 'fit', 'fromPicture', 'elements'];
 
-function compositionProblems(c: any, i: any, ctx: any, errs: any) {
+function compositionProblems(c: unknown, i: number, ctx: ValidateContext, errs: string[]) {
   const path = `compositions[${i}]`;
   if (!isObj(c)) return push(errs, ctx, path, 'must be an object');
   const before = errs.length;
   unknownKeys(c, COMP_KEYS, path, ctx, errs, 'of a composition');
   if (typeof c.kind !== 'string' || !KINDS.includes(c.kind)) { push(errs, ctx, `${path}.kind`, `must be one of ${list(KINDS)} (got ${show(c.kind)})`); return; }
-  const cctx = { ...ctx, comp: c, declared: null };
+  const cctx: ValidateContext = { ...ctx, comp: c, declared: null };
   check({ kind: 'text', max: LIMITS.name }, c.name, `${path}.name`, cctx, errs);
   check({ kind: 'text', max: LIMITS.description }, c.describe, `${path}.describe`, cctx, errs);
   // ground
   const grounds = ctx.look?.colour?.grounds;
-  const oneGround = (g: any, p: any) => {
+  const oneGround = (g: unknown, p: string) => {
     if (typeof g !== 'string' || !GROUNDS.includes(g)) return push(errs, ctx, p, `must be one of ${list(GROUNDS)} (got ${show(g)})`);
     if (Array.isArray(grounds) && !grounds.includes(g)) push(errs, ctx, p, `is a page colour (${g}) the look does not list in colour.grounds (${list(grounds)})`);
   };
   // fields
-  let declared = [];
+  const declared: string[] = [];
   if (!isObj(c.fields) || !Object.keys(c.fields).length) push(errs, ctx, `${path}.fields`, `must name the fields the composition shows, like { "headline": { "required": true } }`);
   else {
     for (const [name, f] of Object.entries(c.fields)) {
@@ -541,7 +542,7 @@ function compositionProblems(c: any, i: any, ctx: any, errs: any) {
   if (c.ground === undefined) push(errs, ctx, `${path}.ground`, 'is required');
   else if (typeof c.ground === 'string') oneGround(c.ground, `${path}.ground`);
   else if (!Array.isArray(c.ground) || !c.ground.length || c.ground.length > LIMITS.groundCases) push(errs, ctx, `${path}.ground`, `must be a page colour or a list of 1 to ${LIMITS.groundCases} cases like { "when": { "present": "image" }, "ground": "dark" }`);
-  else c.ground.forEach((g: any, gi: any) => {
+  else c.ground.forEach((g: unknown, gi: number) => {
     const gp = `${path}.ground[${gi}]`;
     if (!isObj(g)) return push(errs, ctx, gp, 'must be an object like { "when": { ... }, "ground": "paper" }');
     unknownKeys(g, ['when', 'ground'], gp, ctx, errs);
@@ -553,7 +554,7 @@ function compositionProblems(c: any, i: any, ctx: any, errs: any) {
   });
   if (c.accepts !== undefined) {
     if (!Array.isArray(c.accepts) || c.accepts.length > LIMITS.accepts) push(errs, ctx, `${path}.accepts`, `must be a list of up to ${LIMITS.accepts} rules`);
-    else c.accepts.forEach((a: any, ai: any) => acceptsProblems(a, ai, c, `${path}.accepts[${ai}]`, cctx, errs));
+    else c.accepts.forEach((a: unknown, ai: number) => acceptsProblems(a, ai, c, `${path}.accepts[${ai}]`, cctx, errs));
   }
   // the design's own choice of where its page takes its colour, over the look's colour.fromPicture
   if (c.fromPicture !== undefined && !FROM_PICTURE.includes(c.fromPicture)) push(errs, ctx, `${path}.fromPicture`, `must be one of ${list(FROM_PICTURE)} (got ${show(c.fromPicture)})`);
@@ -584,7 +585,7 @@ function compositionProblems(c: any, i: any, ctx: any, errs: any) {
   // elements
   if (!Array.isArray(c.elements) || !c.elements.length) { push(errs, ctx, `${path}.elements`, `must be a list of 1 to ${LIMITS.nodes} elements`); return; }
   const st: { nodes: ElementNode[]; over: boolean; deep: boolean } = { nodes: [], over: false, deep: false };
-  c.elements.forEach((el: any, ei: any) => element(el, `${path}.elements[${ei}]`, cctx, errs, st, null, 1, c));
+  c.elements.forEach((el: unknown, ei: number) => element(el, `${path}.elements[${ei}]`, cctx, errs, st, null, 1, c));
   // one of each (they own the page)
   for (const t of ['rows', 'frame', 'meta-row', 'seam']) {
     const n = st.nodes.filter((x) => x.type === t);
@@ -617,7 +618,7 @@ function compositionProblems(c: any, i: any, ctx: any, errs: any) {
     const shapes = arts.reduce((a, n) => a + (Array.isArray(n.el.shapes) ? n.el.shapes.length : 0), 0), points = arts.reduce((a, n) => a + PRIMITIVES.art.artPoints(n.el), 0);
     if (shapes > ART_LIMITS.shapes) push(errs, ctx, arts[0].path, `the composition's art has ${shapes} shapes; the most is ${ART_LIMITS.shapes}`);
     if (points > ART_LIMITS.points) push(errs, ctx, arts[0].path, `the composition's art has ${points} path points; the most is ${ART_LIMITS.points}`);
-    for (const n of arts) (Array.isArray(n.el.shapes) ? n.el.shapes : []).forEach((s: any, i: any) => {
+    for (const n of arts) (Array.isArray(n.el.shapes) ? n.el.shapes : []).forEach((s: any, i: number) => {
       if (!isObj(s)) return;
       if (typeof s.colour === 'string' && COLOUR_NAMES.includes(s.colour) && !ctx.fillRoles.includes(s.colour)) push(errs, ctx, `${n.path}.shapes[${i}].colour`, `must be ${FILL_ROLES_HELP} (${list(ctx.fillRoles)})`);
       if (s.gradient !== undefined) gradientRules(s.gradient, `${n.path}.shapes[${i}].gradient`, ctx, errs);
@@ -631,7 +632,7 @@ function compositionProblems(c: any, i: any, ctx: any, errs: any) {
 }
 
 // ---- the look-level rules that need more than a descriptor ----
-function fontRules(look: any, ctx: any, errs: any, lib: any) {
+function fontRules(look: any, ctx: ValidateContext, errs: string[], lib: any) {
   const roles = isObj(look.fonts) ? look.fonts : {};
   for (const [role, spec] of Object.entries<any>(roles)) {
     if (!isObj(spec) || spec.source !== 'library' || typeof spec.family !== 'string') continue;
@@ -664,7 +665,7 @@ function fontRules(look: any, ctx: any, errs: any, lib: any) {
   }
 }
 
-function canvasRules(look: any, ctx: any, errs: any) {
+function canvasRules(look: any, ctx: ValidateContext, errs: string[]) {
   const f = look.canvas?.feed;
   if (!isObj(f) || !isObj(f.grid) || !isObj(f.margin)) return;
   const g = gridOf(look);
@@ -677,7 +678,7 @@ function canvasRules(look: any, ctx: any, errs: any) {
   for (const k of ['left', 'right']) if (f.margin[k] + 16 > PAGE.w / 2) push(errs, ctx, `${p}.margin.${k}`, 'is too wide for the page');
   const m = look.devices?.metaRow;
   if (isObj(m) && Array.isArray(m.cells)) {
-    m.cells.forEach((c: any, i: any) => { if (isObj(c) && Number.isInteger(c.col) && Number.isInteger(c.span) && c.col + c.span - 1 > g.cols) push(errs, ctx, `devices.metaRow.cells[${i}]`, `runs past the grid's ${g.cols} columns`); });
+    m.cells.forEach((c: unknown, i: number) => { if (isObj(c) && Number.isInteger(c.col) && Number.isInteger(c.span) && c.col + c.span - 1 > g.cols) push(errs, ctx, `devices.metaRow.cells[${i}]`, `runs past the grid's ${g.cols} columns`); });
     if (g.head === 0) push(errs, ctx, 'devices.metaRow', 'needs a top row (canvas.feed.grid.head above 0) to sit in');
   }
 }
@@ -687,7 +688,7 @@ const REQUIRED_SECTIONS = ['canvas', 'fonts', 'type', 'colour'];
 
 // What the validator carries while it reads one look: the name it reports under, the look, its page grid, the composition it is in.
 interface ValidateContext { W: string; look: any; grid: ReturnType<typeof gridOf> | null; declared: any; comp: any; fillRoles: string[]; [key: string]: any }
-export function validateLook(look: any, where = 'look', opts: Record<string, any> = {}) {
+export function validateLook(look: unknown, where = 'look', opts: Record<string, any> = {}) {
   const { shipped = false } = opts;
   const errs: string[] = [];
   const W0 = String(where).replace(/[^A-Za-z0-9 ._:\-\[\]"]/g, '?').slice(0, 60);
@@ -733,7 +734,7 @@ export function validateLook(look: any, where = 'look', opts: Record<string, any
   }
   return finish(errs);
 }
-const finish = (errs: any) => errs.map(clipMsg);
+const finish = (errs: string[]) => errs.map(clipMsg);
 
 // A brand's list of looks: an array of up to MAX looks, ids unique, each valid.
 export function validateLooks(list_: any, where = 'looks', opts = {}) {
