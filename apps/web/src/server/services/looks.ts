@@ -88,25 +88,25 @@ export const SLUG = /^[a-z0-9][a-z0-9-]{0,39}$/;
 export const RESERVED_SLUGS = ['inspiration', 'series', 'add-design', 'new'];
 // The look a brand starts on (BrandProfile.activeLookRef's default), and the one a brand pack that names no look draws with.
 export const DEFAULT_LOOK_REF = 'shipped:clean';
-// The brand pack configured at start (BRAND_DIR, as brand-settings.ts reads it), which draws every post while no brand is saved.
-const CONFIGURED_PACK = process.env.BRAND_DIR;
+// The demo pack (brands/demo, as brand-settings.ts names it), which draws a company's posts while it has never saved a brand.
+const DEMO_PACK = 'brands/demo';
 // The look a pack draws with (the engine's lookOfBrand), as a reference, so the app reports the look the renderer and the AI use before
 // anyone saves a brand: `shipped:<id>` only when the pack's look IS that shipped look (the same definition, by lookHash; a pack holds it as
 // its copy "copy:shipped:<id>"), and the shipped Clean look for a pack that names none. A pack whose look is its own (an edited copy, or one
 // it wrote) is drawn by a look no reference names: null, never a shipped look its origin label claims. The pack is a file of the
 // repository, so it is read once per folder (a pack that cannot be read is logged, answers the default and is read again next time).
 const packRefs = new Map<string, Promise<string | null>>();
-export function packLookRef(dir: string | undefined = CONFIGURED_PACK): Promise<string | null> {
-  const key = dir ?? '';
+export function packLookRef(dir: string = DEMO_PACK): Promise<string | null> {
+  const key = dir;
   let ref = packRefs.get(key);
   if (!ref) packRefs.set(key, (ref = readPackLookRef(dir)));
   return ref;
 }
-async function readPackLookRef(dir: string | undefined): Promise<string | null> {
+async function readPackLookRef(dir: string): Promise<string | null> {
   try {
-    const core = await engineImport<{ brandDir(o: { env: Record<string, string | undefined> }): string }>('core');
+    const core = await engineImport<{ packPath(dir: string): string }>('core');
     const dirs = await engineImport<{ lookOfBrand(b: unknown): Json | null }>('design/directions/index');
-    const look = dirs.lookOfBrand(JSON.parse(await fs.promises.readFile(`${core.brandDir({ env: { BRAND_DIR: dir } })}/brand.json`, 'utf8')));
+    const look = dirs.lookOfBrand(JSON.parse(await fs.promises.readFile(`${core.packPath(dir)}/brand.json`, 'utf8')));
     if (!look) throw new Error('the pack\'s style.direction names none of its looks');
     const id = /^copy:shipped:([a-z0-9][a-z0-9-]{0,39})$/.exec(String(look.origin ?? ''))?.[1];
     const shippedLook = id ? (await shippedLooks()).find((l) => l.id === id) : undefined;
@@ -115,7 +115,7 @@ async function readPackLookRef(dir: string | undefined): Promise<string | null> 
     return eng.lookHash({ ...look, origin: shippedLook.origin }) === eng.lookHash(shippedLook) ? formatRef('shipped', String(shippedLook.id)) : null;
   } catch (e) {
     logger.warn('look.pack_unreadable', { error: e instanceof Error ? e.message.slice(0, 200) : String(e) });
-    packRefs.delete(dir ?? '');
+    packRefs.delete(dir);
     return DEFAULT_LOOK_REF;
   }
 }

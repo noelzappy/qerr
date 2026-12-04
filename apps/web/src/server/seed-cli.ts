@@ -1,7 +1,10 @@
-// Seeds one named company from a brand pack and the environment (see seed.ts): the pack's vault and brand, and SEED_SECRETS_B64.
+// Seeds one named company from a brand pack (see seed.ts): the pack's brand, vault and examples. With --secrets it also imports the
+// keys in SEED_SECRETS_B64 (and BRAVE_SEARCH_API_KEY, TAVILY_API_KEY or EXA_API_KEY) into that company, only if it holds no keys yet.
 // Started by hand on the server, after `npm run build`, through apps/web/scripts/seed-company.ts:
 //
-//   npm run seed --workspace @qerr/web -- --company <slug or id> --pack brands/<name>
+//   npm run seed --workspace @qerr/web -- --company <slug or id> --pack brands/<name> [--secrets]
+//
+// SEED_SECRETS_B64 is a one-off for one company: set it for that run and remove it from the environment straight after.
 //
 // It never runs on start-up: with many companies, which one a seed belongs to is a decision a person makes. Prints counts and field
 // names only, never a value.
@@ -19,6 +22,7 @@ const arg = (argv: string[], name: string): string | null => {
 };
 export const companyArg = (argv: string[]): string | null => arg(argv, '--company');
 export const packArg = (argv: string[]): string | null => arg(argv, '--pack');
+export const secretsArg = (argv: string[]): boolean => argv.includes('--secrets');
 
 export async function main(argv: string[]): Promise<void> {
   const wanted = companyArg(argv);
@@ -32,7 +36,7 @@ export async function main(argv: string[]): Promise<void> {
     const company = await prisma.company.findFirst({ where: { OR: [{ slug: wanted }, { id: wanted }] }, select: { id: true, slug: true } });
     if (!company) throw new Error('There is no company with that slug or id');
     const storage = await createStorage(config);
-    const counts = await seedCompany({ prisma, config, now: () => new Date(), storage }, scopeOf(company.id), pack, process.env, logger.info);
+    const counts = await seedCompany({ prisma, config, now: () => new Date(), storage }, scopeOf(company.id), pack, process.env, logger.info, { secrets: secretsArg(argv) });
     logger.info('seed.company', { company: company.slug, pack, ...(counts ?? { nothing: true }) });
   } finally {
     await prisma.$disconnect();

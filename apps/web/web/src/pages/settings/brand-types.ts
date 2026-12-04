@@ -93,7 +93,7 @@ export const WEIGHT_NAME: Record<number, string> = { 100: 'Thin', 200: 'Extra li
 export interface BrandView extends BrandLook {
   saved: boolean;
   // What draws the company's posts now: its own saved brand, or, until its first save, the example pack (read-only).
-  drawnWith: { source: 'database'; pack: null } | { source: 'pack'; pack: string };
+  drawnWith: { source: 'database'; pack: null } | { source: 'pack'; pack: string } | { source: 'unavailable'; pack: null; problem: string; details: string[] };
   settings: BrandSettings;
   logos: { full: string | null; mark: string | null; fullSize: [number, number] | null };
   font: { family: string } | null;

@@ -44,7 +44,7 @@ describe('the brand pack in the web app', () => {
       fs.writeFileSync(file, JSON.stringify({ name: 'Studio', website: 'studio.example', tagline: 'Hello.', timezone: 'Mars/Base', series: { b: { name: 'Bee' }, a: {} }, logos: { mark: '/etc/passwd.png' } }));
       expect(readBrandInfo(file)).toEqual({ name: 'Studio', website: 'studio.example', tagline: 'Hello.', timezone: 'UTC', country: null, logoMarkFile: null, money: null });
       fs.writeFileSync(file, '{nope');
-      expect(() => readBrandInfo(file)).toThrow(/could not be read .*Set BRAND_DIR/);
+      expect(() => readBrandInfo(file)).toThrow(/could not be read/);
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }

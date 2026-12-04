@@ -339,21 +339,40 @@ async function seedSecretsPart(scope: CompanyScope, deps: Pick<Deps, 'prisma' | 
 
 // ---- Entry point ----------------------------------------------------------------------------------------------
 
-// Seeds one company (the scope, an id the caller checked) from `pack` (brands/<name>) and the environment's secrets. -> the counts,
-// or null when every part is turned off.
+// Seeds one company (the scope, an id the caller checked) from `pack` (brands/<name>): its brand, vault and examples; and, only with
+// options.secrets (the command's --secrets), the keys in SEED_SECRETS_B64 and the search key variables, into a company that holds none
+// (refused before anything is written otherwise). -> the counts, or null when every part is turned off.
 export async function seedCompany(
   deps: Pick<Deps, 'prisma' | 'config' | 'now' | 'storage'>,
   scope: CompanyScope,
   pack: string,
   env: SeedEnv,
   log: LogFn,
-  options: { vaultFile?: string } = {},
+  options: { vaultFile?: string; secrets?: boolean } = {},
 ): Promise<SeedCounts | null> {
   const folder = await packFolder(pack);
   const wantVault = env.SEED_VAULT !== '0';
   const wantBrand = env.SEED_BRAND !== '0';
-  const secretsB64 = env.SEED_SECRETS_B64?.trim();
-  const envSearch = ([['brave', env.BRAVE_SEARCH_API_KEY], ['tavily', env.TAVILY_API_KEY], ['exa', env.EXA_API_KEY]] as const).find(([, k]) => k?.trim());
+  // Keys come in only when the person running the seed asks for them (--secrets), for this one company: a variable left in the
+  // environment after an earlier company's seed is never copied into the next one.
+  const offeredB64 = env.SEED_SECRETS_B64?.trim();
+  const offeredSearch = ([['brave', env.BRAVE_SEARCH_API_KEY], ['tavily', env.TAVILY_API_KEY], ['exa', env.EXA_API_KEY]] as const).find(([, k]) => k?.trim());
+  const secretsB64 = options.secrets ? offeredB64 : undefined;
+  const envSearch = options.secrets ? offeredSearch : undefined;
+  if (options.secrets) {
+    if (!secretsB64 && !envSearch) throw new Error('--secrets was given, but SEED_SECRETS_B64 and the search key variables are empty. Nothing was written.');
+    // Only into a company that holds no keys yet, checked before anything is written: never mixed with keys it already has.
+    const db = dbFor(deps, scope);
+    const held = [
+      (await db.bufferAccount.count()) > 0 && 'Buffer accounts',
+      (await db.channelRoute.count()) > 0 && 'channel routes',
+      (await db.aiProvider.count()) > 0 && 'AI providers',
+      !!(await db.searchSetting.findUnique({ where: { companyId: scope.companyId } })) && 'a search key',
+    ].filter((x): x is string => !!x);
+    if (held.length) throw new Error(`This company already holds ${held.join(', ')}; the seed adds keys only to a company that has none. Nothing was written. Change its keys in Settings instead.`);
+  } else if (offeredB64 || offeredSearch) {
+    log('seed.note', { message: 'Keys in the environment were not imported: pass --secrets to import them into this company (and only this one).' });
+  }
   if (!wantVault && !wantBrand && !secretsB64 && !envSearch) return null;
 
   const counts: SeedCounts = { brand: 0, vault: 0, researchTopics: 0, bufferAccounts: 0, routes: 0, aiProviders: 0, search: 0, budget: 0 };
@@ -385,6 +404,6 @@ export async function seedCompany(
   // A plain start with nothing to do stays silent.
   if (!secretsB64 && Object.values(counts).every((n) => n === 0)) return counts;
   log('seed.done', { ...counts });
-  if (secretsB64) log('seed.remove_env', { message: 'The seed has run. Remove SEED_SECRETS_B64 from the environment so the encoded keys do not stay there (a second start changes nothing).' });
+  if (secretsB64 || envSearch) log('seed.remove_env', { message: 'The seed has run. Remove SEED_SECRETS_B64 (and any search key variable) from the environment now: it was for this one company, and the keys must not stay there.' });
   return counts;
 }
