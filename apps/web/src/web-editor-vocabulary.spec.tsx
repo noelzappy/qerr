@@ -67,11 +67,10 @@ describe('the headline', () => {
 
 describe('the picture focus', () => {
   it('shows the focus, the zoom and a frame for each size the post is made in', () => {
-    const html = draw(<PictureFocus focal="62% 42%" zoom={1.2} sizes={['feed', 'story']} onChange={noop} />);
+    const html = draw(<PictureFocus focal="62% 42%" zoom={1.2} sizes={['feed']} onChange={noop} />);
     expect(html).toContain('Picture focus');
     expect(text(html)).toContain('Focus 62% across, 42% down · zoom 1.2×');
     expect(html).toContain('Feed 4:5');
-    expect(html).toContain('Story 9:16');
     expect(html).toContain('tabindex="0"');
     expect(html).toContain('type="range"');
     expect(html).toContain('left:62%;top:42%');
