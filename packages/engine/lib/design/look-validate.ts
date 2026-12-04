@@ -13,6 +13,7 @@ import { FROM_PICTURE, LEVELS, OVERLAP_MAX, ROTATE_GROUNDS, SHAPE_KEYS, VAULT_RE
 import { INLINE, POST_LISTS } from './post-spec.ts';
 import { POST_CHART } from './chart.ts';
 import { PRIMITIVES } from './look-elements.ts';
+import type { Descriptor } from './look-desc.ts';
 import { ART_LIMITS, pathProblems } from './directions/art-geom.ts';
 
 export const isObj = (v: unknown): v is Record<string, any> => !!v && typeof v === 'object' && !Array.isArray(v); // any: callers read nested untrusted fields they then check one by one
@@ -65,7 +66,7 @@ const unknownKeys = (v: object, known: readonly string[], path: string, ctx: Val
 const isLen = (v: unknown, lo: number, hi: number) => (typeof v === 'string' && LENGTH_TOKENS.includes(v)) || (typeof v === 'number' && Number.isFinite(v) && v >= lo && v <= hi);
 
 // Checks one value against a descriptor. ctx: { W, declared (the fields a composition declares, or null), look }.
-export function check(desc: any, v: unknown, path: string, ctx: ValidateContext, errs: string[]) {
+export function check(desc: Descriptor, v: unknown, path: string, ctx: ValidateContext, errs: string[]) {
   const bad = (t: string) => push(errs, ctx, path, t);
   switch (desc.kind) {
     case 'number':
@@ -106,15 +107,15 @@ export function check(desc: any, v: unknown, path: string, ctx: ValidateContext,
       return;
     case 'object': {
       if (!isObj(v)) return bad('must be an object');
-      unknownKeys(v, Object.keys(desc.props), path, ctx, errs);
+      unknownKeys(v, Object.keys(desc.props!), path, ctx, errs);
       for (const k of desc.required ?? []) if (v[k] === undefined) bad(`needs ${k}`);
-      for (const [k, sub] of Object.entries(desc.props)) if (v[k] !== undefined) check(sub, v[k], path ? `${path}.${k}` : k, ctx, errs);
+      for (const [k, sub] of Object.entries(desc.props!)) if (v[k] !== undefined) check(sub, v[k], path ? `${path}.${k}` : k, ctx, errs);
       return;
     }
     case 'oneOf': {
       const is = typeof v === 'number' ? 'number' : typeof v === 'string' ? 'string' : typeof v === 'boolean' ? 'boolean' : Array.isArray(v) ? 'array' : isObj(v) ? 'object' : null;
-      const form = desc.forms.find((f: any) => f.is === is);
-      if (!form) return bad(`must be ${desc.forms.map((f: any) => `${f.is === 'array' ? 'a list' : f.is === 'boolean' ? 'true or false' : `a ${f.is}`}`).join(' or ')}`);
+      const form = desc.forms.find((f: { is: string }) => f.is === is);
+      if (!form) return bad(`must be ${desc.forms.map((f: { is: string }) => `${f.is === 'array' ? 'a list' : f.is === 'boolean' ? 'true or false' : `a ${f.is}`}`).join(' or ')}`);
       check(form.desc, v, path, ctx, errs);
       return;
     }
@@ -380,7 +381,7 @@ function gradientCapabilityRules(el: Record<string, any>, path: string, ctx: Val
 
 // One element of a composition as the validator walks it: the element as written, where it is, what holds it and how deep it is.
 interface ElementNode { el: Record<string, any>; path: string; parent: ElementNode | null; depth: number; order: number; type: string; slot: boolean }
-function element(el: unknown, path: string, ctx: ValidateContext, errs: string[], st: any, parent: any, depth: any, comp: any, slot = false) {
+function element(el: unknown, path: string, ctx: ValidateContext, errs: string[], st: Record<string, any>, parent: ElementNode | null, depth: number, comp: Record<string, any>, slot = false) {
   if (!isObj(el)) return push(errs, ctx, path, 'must be an object like { "type": "text", ... }');
   if (typeof el.type !== 'string' || !hasOwn(ELEMENTS, el.type)) return push(errs, ctx, path, `type must be one of ${list(ELEMENT_TYPES)} (got ${show(el.type)})`);
   if (depth > LIMITS.depth) { if (!st.deep) push(errs, ctx, path, `is nested more than ${LIMITS.depth} levels deep`); st.deep = true; return; }
@@ -463,7 +464,7 @@ function fieldSpecProblems(name: string, f: unknown, kind: string, path: string,
   if (f.required !== undefined && typeof f.required !== 'boolean') push(errs, ctx, `${path}.required`, 'must be true or false');
 }
 
-function acceptsProblems(a: unknown, i: number, comp: any, path: string, ctx: ValidateContext, errs: string[]) {
+function acceptsProblems(a: unknown, i: number, comp: Record<string, any>, path: string, ctx: ValidateContext, errs: string[]) {
   if (!isObj(a)) return push(errs, ctx, path, 'must be an object like { "field": "headline", "part": "pre", "maxChars": 22 }');
   if (typeof a.field !== 'string' || !FIELD_NAMES.includes(a.field)) return push(errs, ctx, `${path}.field`, `must be one of ${list(FIELD_NAMES)}`);
   if (isObj(comp.fields) && !hasOwn(comp.fields, a.field)) push(errs, ctx, `${path}.field`, `names ${show(a.field)}, which the composition does not declare`);
@@ -607,7 +608,7 @@ function compositionProblems(c: unknown, i: number, ctx: ValidateContext, errs: 
   }
   const droppers = st.nodes.filter((x) => x.type === 'text' && x.el.dropWhenTight === true);
   if (droppers.length > 1) push(errs, ctx, `${droppers[1].path}.dropWhenTight`, 'at most one element of a composition may leave itself out when tight');
-  const measures = (x: any) => (x.type === 'fitted-stack' && (x.el.field ?? 'headline') === 'headline') || (x.type === 'text' && ['headline', 'quote'].includes(x.el.field) && x.el.dropWhenTight !== true);
+  const measures = (x: ElementNode) => (x.type === 'fitted-stack' && (x.el.field ?? 'headline') === 'headline') || (x.type === 'text' && ['headline', 'quote'].includes(x.el.field) && x.el.dropWhenTight !== true);
   if (st.nodes.some((x) => x.type === 'text' && x.el.follow === true) && !st.nodes.some(measures)) push(errs, ctx, `${st.nodes.find((x) => x.type === 'text' && x.el.follow === true)!.path}.follow`, 'needs a headline text or a fitted headline in the composition to follow');
   if (droppers.length && !st.nodes.some(measures)) push(errs, ctx, `${droppers[0].path}.dropWhenTight`, 'needs a headline text or a fitted headline in the composition to measure');
   crossingRules(st.nodes, ctx, errs);
@@ -618,7 +619,7 @@ function compositionProblems(c: unknown, i: number, ctx: ValidateContext, errs: 
     const shapes = arts.reduce((a, n) => a + (Array.isArray(n.el.shapes) ? n.el.shapes.length : 0), 0), points = arts.reduce((a, n) => a + PRIMITIVES.art.artPoints(n.el), 0);
     if (shapes > ART_LIMITS.shapes) push(errs, ctx, arts[0].path, `the composition's art has ${shapes} shapes; the most is ${ART_LIMITS.shapes}`);
     if (points > ART_LIMITS.points) push(errs, ctx, arts[0].path, `the composition's art has ${points} path points; the most is ${ART_LIMITS.points}`);
-    for (const n of arts) (Array.isArray(n.el.shapes) ? n.el.shapes : []).forEach((s: any, i: number) => {
+    for (const n of arts) (Array.isArray(n.el.shapes) ? n.el.shapes : []).forEach((s: unknown, i: number) => {
       if (!isObj(s)) return;
       if (typeof s.colour === 'string' && COLOUR_NAMES.includes(s.colour) && !ctx.fillRoles.includes(s.colour)) push(errs, ctx, `${n.path}.shapes[${i}].colour`, `must be ${FILL_ROLES_HELP} (${list(ctx.fillRoles)})`);
       if (s.gradient !== undefined) gradientRules(s.gradient, `${n.path}.shapes[${i}].gradient`, ctx, errs);
@@ -632,13 +633,13 @@ function compositionProblems(c: unknown, i: number, ctx: ValidateContext, errs: 
 }
 
 // ---- the look-level rules that need more than a descriptor ----
-function fontRules(look: any, ctx: ValidateContext, errs: string[], lib: any) {
+function fontRules(look: Record<string, any>, ctx: ValidateContext, errs: string[], lib: FontFamily[]) {
   const roles = isObj(look.fonts) ? look.fonts : {};
   for (const [role, spec] of Object.entries<any>(roles)) {
     if (!isObj(spec) || spec.source !== 'library' || typeof spec.family !== 'string') continue;
-    const p = `fonts.${role}`, fam = lib.find((f: any) => f.family === spec.family);
-    if (!fam) { push(errs, ctx, `${p}.family`, `${show(spec.family)} is not in the font library (${list(lib.map((f: any) => f.family))})`); continue; }
-    const bounds = (w: any) => { const [lo, hi = lo] = String(w).split(' ').map(Number); return [lo, hi]; };
+    const p = `fonts.${role}`, fam = lib.find((f) => f.family === spec.family);
+    if (!fam) { push(errs, ctx, `${p}.family`, `${show(spec.family)} is not in the font library (${list(lib.map((f) => f.family))})`); continue; }
+    const bounds = (w: unknown) => { const [lo, hi = lo] = String(w).split(' ').map(Number); return [lo, hi]; };
     const styles = spec.italic ? ['normal', 'italic'] : ['normal'];
     for (const style of styles) {
       const files = fam.files.filter((x: any) => x.style === style);
@@ -665,7 +666,7 @@ function fontRules(look: any, ctx: ValidateContext, errs: string[], lib: any) {
   }
 }
 
-function canvasRules(look: any, ctx: ValidateContext, errs: string[]) {
+function canvasRules(look: Record<string, any>, ctx: ValidateContext, errs: string[]) {
   const f = look.canvas?.feed;
   if (!isObj(f) || !isObj(f.grid) || !isObj(f.margin)) return;
   const g = gridOf(look);
@@ -687,6 +688,7 @@ const TOP_KEYS = ['schema', 'id', 'name', 'description', 'origin', 'canvas', 'fo
 const REQUIRED_SECTIONS = ['canvas', 'fonts', 'type', 'colour'];
 
 // What the validator carries while it reads one look: the name it reports under, the look, its page grid, the composition it is in.
+type FontFamily = { family: string; axes?: any; files: { style: string; weight?: unknown; stretch?: string }[] }; // the font library's shape as this file reads it
 interface ValidateContext { W: string; look: any; grid: ReturnType<typeof gridOf> | null; declared: any; comp: any; fillRoles: string[]; [key: string]: any }
 export function validateLook(look: unknown, where = 'look', opts: Record<string, any> = {}) {
   const { shipped = false } = opts;
@@ -726,9 +728,9 @@ export function validateLook(look: unknown, where = 'look', opts: Record<string,
     if (!Array.isArray(cs) || cs.length > LIMITS.compositions) push(errs, ctx, 'compositions', `must be a list of up to ${LIMITS.compositions} compositions`);
     else if (errs.length === 0) {
       ctx.grid = gridOf(look);
-      const perKind: Record<string, any> = {};
+      const perKind: Record<string, number> = {};
       cs.forEach((c) => { if (isObj(c) && KINDS.includes(c.kind)) perKind[c.kind] = (perKind[c.kind] ?? 0) + 1; });
-      for (const [k, n] of Object.entries<any>(perKind)) if (n > LIMITS.perKind) push(errs, ctx, 'compositions', `has ${n} ${k} compositions; the most is ${LIMITS.perKind} for each kind`);
+      for (const [k, n] of Object.entries(perKind)) if (n > LIMITS.perKind) push(errs, ctx, 'compositions', `has ${n} ${k} compositions; the most is ${LIMITS.perKind} for each kind`);
       cs.forEach((c, i) => compositionProblems(c, i, ctx, errs));
     }
   }
@@ -737,7 +739,7 @@ export function validateLook(look: unknown, where = 'look', opts: Record<string,
 const finish = (errs: string[]) => errs.map(clipMsg);
 
 // A brand's list of looks: an array of up to MAX looks, ids unique, each valid.
-export function validateLooks(list_: any, where = 'looks', opts = {}) {
+export function validateLooks(list_: unknown, where = 'looks', opts = {}) {
   if (list_ === undefined) return [];
   const W = String(where).replace(/[^A-Za-z0-9 ._:\-\[\]"]/g, '?').slice(0, 60);
   if (!Array.isArray(list_) || list_.length > LIMITS.looksPerBrand) return [clipMsg(`${W}: must be a list of up to ${LIMITS.looksPerBrand} looks`)];
