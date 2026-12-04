@@ -3,7 +3,7 @@
 //
 //   GET /  -> { direction, kinds: [{ kind, fields, required, variants: [{ variant, name, describe }] }], limits }
 //
-// `direction` is the id of the look the brand in force draws with (its active look; the shipped Clean look when its brand file names
+// `direction` is the id of the look the company's brand draws with (its active look; the shipped Clean look when its brand file names
 // none); null when the brand file cannot be read or names none of its looks. `variants` are its layouts for each kind. `fields` lists
 // every field some shipped look or the brand's own look draws for the kind, whatever look is in force.
 // `limits` are the engine's own: characters per field, and the list.
@@ -13,7 +13,7 @@ import { Hono } from 'hono';
 import type { AppEnv, Deps } from '../deps.js';
 import { engineImport } from '../engine/root.js';
 import { requireCompany } from '../middleware.js';
-import { brandState, syncBrand } from '../services/brand-settings.js';
+import { syncBrand } from '../services/brand-settings.js';
 import { companyScope } from '../scope.js';
 
 interface EngineCore { ROOT: string }
@@ -41,15 +41,15 @@ const chart = await engineImport<{ POST_CHART: { min: number; max: number; label
 const FIELD_ORDER = ['label', 'headline', 'sub', 'big', 'unit', 'items', 'quote', 'by', 'image', 'meta', 'tag', 'cta', 'info', 'gallery', 'chart'];
 const LIMITED = ['label', 'headline', 'sub', 'big', 'unit', 'quote', 'by', 'meta', 'tag', 'cta'];
 
-// The brand.json in force (the pack syncBrand wrote), as written, or null.
-function brandInForce(): Record<string, unknown> | null {
+// The company's brand.json (in the folder syncBrand wrote for it), as written, or null.
+function brandIn(dir: string): Record<string, unknown> | null {
   try {
-    return JSON.parse(fs.readFileSync(path.join(core.ROOT, brandState().dir, 'brand.json'), 'utf8')) as Record<string, unknown>;
+    return JSON.parse(fs.readFileSync(path.join(core.ROOT, dir, 'brand.json'), 'utf8')) as Record<string, unknown>;
   } catch {
     return null;
   }
 }
-// What the brand in force draws with: the id of its look (lookOfBrand: the one style.direction names, or the shipped Clean look when it
+// What the company's brand draws with: the id of its look (lookOfBrand: the one style.direction names, or the shipped Clean look when it
 // names none); else null.
 function directionOf(brand: Record<string, unknown> | null): string | null {
   const look = brand ? directions.lookOfBrand(brand) : null;
@@ -64,8 +64,7 @@ export function postKindsRoutes(deps: Deps): Hono<AppEnv> {
   app.use('*', ...requireCompany(deps));
 
   app.get('/', async (c) => {
-    await syncBrand(companyScope(c), deps);
-    const brand = brandInForce();
+    const brand = brandIn((await syncBrand(companyScope(c), deps)).dir);
     const direction = directionOf(brand);
     // the look answers from its own brief (postKinds)
     const own = direction ? directions.postKinds(brand) : null;
