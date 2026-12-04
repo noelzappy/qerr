@@ -151,7 +151,7 @@ describe('render-post jobs in this process', () => {
 });
 
 describe('render-post jobs taken from the database (pg-boss)', () => {
-  it("takes B's job while A's ten wait, draws it second, and draws B's preview after at most one more of A's", async () => {
+  it("takes B's job while A's ten wait, draws it first or second, and draws B's preview after at most one more of A's", async () => {
     const b = await t.makeCompany({ status: 'active' });
     const as = await postsOf(t.company.id, Array.from({ length: 10 }, (_, i) => `a${i + 1}`));
     const [bPost] = await postsOf(b.id, ['b1']);
@@ -177,9 +177,10 @@ describe('render-post jobs taken from the database (pg-boss)', () => {
     } finally {
       await jobs.stop();
     }
-    // B's one job is drawn first or second, never behind A's batch; A's own come first come first served.
-    expect([...order.slice(0, 2)].sort()).toEqual(['a1', 'b1']);
-    expect(order.filter((n) => n.startsWith('a')).slice(0, 2)).toEqual(['a1', 'a2']);
+    // B's one job is drawn first or second, next to one of A's, never behind A's batch. (Which of A's jobs the job runner takes first is
+    // pg-boss's to decide when its workers fetch at the same moment.)
+    expect(order.slice(0, 2)).toContain('b1');
+    expect(order.slice(0, 2).filter((n) => n.startsWith('a'))).toHaveLength(1);
     const drawnBeforePreview = order.slice(previewAt, order.indexOf('preview')).filter((n) => n.startsWith('a'));
     expect(drawnBeforePreview.length).toBeLessThanOrEqual(1);
     expect(await t.prisma.post.count({ where: { renderStatus: 'ok' } })).toBe(11);
