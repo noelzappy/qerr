@@ -23,12 +23,11 @@ const designsOf = (p) => (p.design?.template === 'carousel' ? (p.design.pages ??
 function checkBatch(file, brand) {
   const shown = SHOWS_LOOK[rel(file)];
   const look = shown ? { ...structuredClone(shippedLooks()[shown]), origin: `copy:shipped:${shown}` } : lookOfBrand(brand);
-  const direction = look ? undefined : brand.style?.direction;
   const batch = read(file);
   for (const p of batch.posts) {
     if (p.design === undefined) continue;
     for (const [where, d] of designsOf(p)) assert.equal(d?.template, 'post', `${rel(file)} ${where}: drawn by a look, so its template is "post"`);
-    assert.deepEqual(validateDesign(p.design, p.id, { series: Object.keys(brand.series ?? {}), look, direction, emoji: brand.emoji === true }), [], `${rel(file)} ${p.id}`);
+    assert.deepEqual(validateDesign(p.design, p.id, { series: Object.keys(brand.series ?? {}), look, emoji: brand.emoji === true }), [], `${rel(file)} ${p.id}`);
   }
 }
 
@@ -45,6 +44,8 @@ for (const pack of PACKS) {
   test(`brands/${pack}: the brand file is valid and every example post is drawn by its look`, () => {
     const brand = read(path.join(ROOT, 'brands', pack, 'brand.json'));
     assert.deepEqual(validateBrand(brand), []);
+    // no pack relies on the engine's code directions: it carries a look (or names none and draws with Clean)
+    assert.ok(lookOfBrand(brand), `brands/${pack} draws with a look`);
     for (const file of batchesIn(path.join(ROOT, 'brands', pack, 'batches'))) checkBatch(file, brand);
   });
 }

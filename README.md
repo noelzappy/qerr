@@ -94,8 +94,8 @@ Every post is drawn by a **look** (Settings, Looks): a post uses the `post` temp
 figure, list, quote, photo, event or offer) and the look decides how it is drawn, with its own fonts, grid, devices and checks.
 A look is data (`brand.looks`, named by `style.direction` in the pack the app writes); the engine ships several, and a brand
 may copy one and change it. **Clean** is the default: a newly saved brand starts on the shipped Clean look, there is always a
-look in use, and a pack whose `brand.json` names no look draws with Clean too. The engine also has three directions written
-as code (`editorial`, `swiss`, `retail`) that a pack can name in `style.direction` instead. A brand has no layouts of its own.
+look in use, and a pack whose `brand.json` carries no look draws with Clean too. Every fictional pack carries a copy of the
+shipped look it shows off, and until a brand is saved the app reports and draws that look. A brand has no layouts of its own.
 See "Design directions and the post template" and "Looks as data" in [docs/design.md](docs/design.md).
 
 ### Looks
@@ -252,8 +252,8 @@ helper; those files are committed, so the example batches render on a fresh inst
 
 **The Pennyhive pack** (`brands/pennyhive`) is a second fictional brand, for testing with a finance brand: Pennyhive, a
 savings-club app (website `pennyhive.example`, time zone `Europe/Dublin`, money in euros). Deep green and teal grounds
-with a honey accent, Hanken Grotesk with JetBrains Mono, and `style.direction` set to `retail`, so every `post` kind
-draws. Its `vault.json` holds invented facts with round, illustrative figures; its `map.json` is an invented coastline.
+with a honey accent, Hanken Grotesk with JetBrains Mono, drawn with its copy of the shipped Retail look (`looks`, named by `style.direction`), so
+every `post` kind draws. Its `vault.json` holds invented facts with round, illustrative figures; its `map.json` is an invented coastline.
 `brands/pennyhive/make-assets.mjs` draws its logos (`logos/*.svg` as the source and the `logos/*.png` the engine reads)
 and the map with the standard library only, no Chrome. It draws no pictures of its own: its example batch,
 `brands/pennyhive/batches/example-posts.json` (seven `post` designs, one per kind), uses the demo pictures above;
@@ -275,8 +275,7 @@ picture posts are refused until the photos are put there. `test-brand-tallyho.mj
 a product and design studio (website `northbeam.example`, time zone `Europe/London`, money in pounds). A red primary, a
 near-black dark ground, a cream light ground and a yellow accent, set in Inter with JetBrains Mono, with contrast targets
 (display 3.5, accent 3.5) under which the red is the field as it is and the red final word reads on both the dark page and
-cream. Its `style.direction` is `swiss` (a pack file can name only a code direction or a look it carries); choose the
-Studio look in Settings, Looks to draw its posts the way its example batch is meant to look.
+cream. It carries a copy of the shipped Studio look (`looks`, named by `style.direction`), which draws its example batch.
 `brands/northbeam/make-assets.mjs` draws its logos with the standard library only (a yellow tile crossed by a beam, and a
 heavy lowercase wordmark with a red full stop). Its example batch, `brands/northbeam/batches/example-posts.json` (twelve posts,
 every kind, a carousel of three pages), has invented, illustrative figures and points at photos in
@@ -476,12 +475,12 @@ The engine tests, in `packages/engine/`:
 - `test-design-security.mjs`: hostile text in every field of every template stays inert; the page's
   Content-Security-Policy and request blocking.
 - `test-design-directions.mjs`, `test-design-look*.mjs`, `test-design-post-carousel.mjs`, `test-design-series.mjs`: the
-  `post` template, the code directions, looks as data (the schema, the renderer, every shipped look through every check,
+  `post` template, looks as data (the schema, the renderer, every shipped look through every check,
   the hooks the web app and the AI library use), carousels of post pages and named series.
 - `test-design-find-chrome.mjs`: finding Chrome, then Chromium, and the message when neither is there.
 - `test-brand-pack.mjs`: `BRAND_DIR`, the demo pack and the brand file's optional fields.
 - `test-brand-pennyhive.mjs`: the Pennyhive pack loads, its spelling rules hold, and its example batch passes the post
-  checks in its direction and its Ledger batch those of the shipped Ledger look.
+  checks of its copy of the Retail look and its Ledger batch those of the shipped Ledger look.
 - `test-brand-tallyho.mjs`: the Tallyho pack loads, its spelling rules hold, its example batch passes the post checks in the
   loud look, and its vault holds round, invented figures. `test-design-look-loud.mjs`: the loud look (pure, and with Chrome
   every composition through every check). `test-design-look-paste.mjs`: the taped picture, paper texture, icon badges, bold

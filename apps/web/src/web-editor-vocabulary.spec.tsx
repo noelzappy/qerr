@@ -43,12 +43,6 @@ describe('the headline', () => {
     expect(html).toMatch(/aria-expanded="false"[^>]*>.*Fine-tune/);
     expect(html).not.toContain('<textarea');
   });
-  it('offers only Colour and Plain on a classic layout', () => {
-    const html = draw(<HeadlineField value="Every saving, *on record.*" onChange={noop} />);
-    expect(html).toContain('aria-label="Colour: set the selected words in the second colour"');
-    expect(html).not.toContain('Pill: set');
-    expect(html).not.toContain('Put an icon at the cursor');
-  });
   it('does not offer a mark no design of the kind draws, and names one the chosen design leaves plain', () => {
     const none = draw(<HeadlineField value="Plain words" onChange={noop} marks icons={['star']} offer={{ pills: false, icons: false }} />);
     expect(none).not.toContain('Pill: set');

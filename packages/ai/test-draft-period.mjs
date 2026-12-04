@@ -43,7 +43,7 @@ const post = (over = {}) => ({
   design: { template: 'post', kind: 'statement', label: 'Over Christmas', headline: 'Agents record *each deposit*', sub: 'On their phone, every day, holidays included.' },
   sources: ['fact-1'], occasion: 'Christmas Day', ...over,
 });
-const req = (over = {}) => ({ vault: VAULT, period: '2026-12', count: 1, channels: ['instagram', 'linkedin', 'facebook'], series: ['the-numbers', 'on-record', 'myth-vs-fact'], occasions: OCCASIONS, ...over });
+const req = (over = {}) => ({ vault: VAULT, period: '2026-12', count: 1, channels: ['instagram', 'linkedin', 'facebook'], occasions: OCCASIONS, ...over });
 const askedOf = (f, n = 0) => { const c = f.calls.filter((x) => x.url.includes('anthropic'))[n].body.messages[0].content; return JSON.parse(c.slice(c.indexOf('{'))); };
 
 test('period: the chosen occasions reach the model, a post may name one and its date, the notes list them', async () => {

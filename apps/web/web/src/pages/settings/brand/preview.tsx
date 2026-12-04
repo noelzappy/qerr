@@ -77,11 +77,11 @@ export function Readability({ checks }: { checks: ContrastCheck[] }) {
   );
 }
 
-interface SketchProps { s: BrandSettings; look: BrandLook | null; fallbackChecks: ContrastCheck[]; logo: string | null; artwork: string | null; font: string | null }
+interface SketchProps { s: BrandSettings; look: BrandLook | null; fallbackChecks: ContrastCheck[]; logo: string | null; font: string | null }
 
 // The sketch of the brand (the pictures of a look are on Settings, Looks).
-function Samples({ s, look, logo, artwork, font, className }: SketchProps & { className?: string }) {
-  return <StyleSketch s={s} palette={look?.palette ?? null} logo={logo} artwork={artwork} font={font} compact className={className} />;
+function Samples({ s, look, logo, font, className }: SketchProps & { className?: string }) {
+  return <StyleSketch s={s} palette={look?.palette ?? null} logo={logo} font={font} compact className={className} />;
 }
 
 // Wide screens: the four sample pages stay beside the form while it is scrolled.

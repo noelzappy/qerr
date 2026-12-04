@@ -97,8 +97,24 @@ export async function fontFamilies(): Promise<FontFamilyInfo[]> {
 export const SLUG = /^[a-z0-9][a-z0-9-]{0,39}$/;
 // Addresses of the panel's Looks pages (/settings/looks/<slug>) that a look must not take.
 export const RESERVED_SLUGS = ['inspiration', 'series', 'add-design', 'new'];
-// The look a brand starts on, and the one it draws with before it is saved (BrandProfile.activeLookRef's default).
+// The look a brand starts on (BrandProfile.activeLookRef's default), and the one a brand pack that names no look draws with.
 export const DEFAULT_LOOK_REF = 'shipped:clean';
+// The brand pack configured at start (BRAND_DIR, as brand-settings.ts reads it), which draws every post while no brand is saved.
+const CONFIGURED_PACK = process.env.BRAND_DIR;
+// The look that pack draws with (the engine's lookOfBrand), as a reference: its copy of a shipped look, or the shipped Clean look for a
+// pack that names none. So the app reports the look the renderer and the AI use before anyone saves a brand.
+export async function packLookRef(): Promise<string> {
+  try {
+    const core = await engineImport<{ brandDir(o: { env: Record<string, string | undefined> }): string }>('core');
+    const dirs = await engineImport<{ lookOfBrand(b: unknown): Json | null }>('design/directions/index');
+    const look = dirs.lookOfBrand(JSON.parse(fs.readFileSync(`${core.brandDir({ env: { BRAND_DIR: CONFIGURED_PACK } })}/brand.json`, 'utf8')));
+    const id = /^copy:shipped:([a-z0-9][a-z0-9-]{0,39})$/.exec(String(look?.origin ?? ''))?.[1];
+    if (id && (await shippedLooks()).some((l) => l.id === id)) return formatRef('shipped', id);
+  } catch (e) {
+    logger.warn('look.pack_unreadable', { error: e instanceof Error ? e.message.slice(0, 200) : String(e) });
+  }
+  return DEFAULT_LOOK_REF;
+}
 export interface LookRef { source: 'shipped' | 'own'; id: string }
 // 'shipped:retail' or 'own:my-look'. Anything else, an id with a ':' included, is not a reference.
 export function parseRef(ref: unknown): LookRef | null {
@@ -267,9 +283,9 @@ export function createLooks(deps: Pick<Deps, 'prisma'>, options: LookOptions = {
     return c;
   };
 
-  // The brand's look: the profile's pointer, or the shipped Clean look the profile starts on when the brand is not saved yet.
+  // The brand's look: the profile's pointer, or, while the brand is not saved, the look the configured pack draws with.
   const activeRefOf = async (scope: LookScope): Promise<string> =>
-    (await prisma.brandProfile.findUnique({ where: { id: scope.brandId }, select: { activeLookRef: true } }))?.activeLookRef ?? DEFAULT_LOOK_REF;
+    (await prisma.brandProfile.findUnique({ where: { id: scope.brandId }, select: { activeLookRef: true } }))?.activeLookRef ?? packLookRef();
   // The active look can be edited like any other (each change is validated whole before it is stored, and a design's edits still go
   // through its draft and the gate); only removing it is refused, since the brand would be left drawing nothing. What an edit
   // changes: posts drawn from then on use the look as it is. Images already made are stored files and stay as they were; a post is

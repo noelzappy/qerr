@@ -297,7 +297,6 @@ export const draftBriefSchema = z.strictObject({
   periodStart: z.string().regex(DATE, 'Use a date like 2026-12-01').optional(),
   periodEnd: z.string().regex(DATE, 'Use a date like 2026-12-31').optional(),
   count: z.number().int().min(1).max(30).optional(),
-  series: z.array(z.string().regex(/^[a-z0-9-]+$/).max(40)).min(1).max(12).optional(),
   channels: z.array(z.enum(NETWORK_NAMES)).min(1).max(4).optional(),
   timezone: z.string().min(1).max(64).optional(),
   // The team's own words for this batch (what to cover, how varied); the AI treats them as preferences, never as facts.
@@ -389,7 +388,6 @@ async function draftNow(deps: Deps, payload: z.infer<typeof draftPayload>, handl
       await ensureScreenFraming(deps, items);
       result = await ai.draftBatch({
         vault: vaultListForAi(items, deps.now()),
-        ...(brief.series ? { series: brief.series } : {}),
         period,
         count: brief.count ?? 10,
         ...(brief.channels ? { channels: brief.channels } : {}),
@@ -422,7 +420,7 @@ async function draftNow(deps: Deps, payload: z.infer<typeof draftPayload>, handl
     };
     const aiDraft = {
       ...(result.notes ?? {}), runId, draftedAt: deps.now().toISOString(), requestedById: actor.id,
-      brief: { count: brief.count ?? 10, series: brief.series ?? null, channels: brief.channels ?? null, period, timezone, design: brief.design ?? 'look' },
+      brief: { count: brief.count ?? 10, channels: brief.channels ?? null, period, timezone, design: brief.design ?? 'look' },
     };
     handle.progress({ step: 'Saving the batch', done: 0, total: posts.length });
     let imported;

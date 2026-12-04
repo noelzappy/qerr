@@ -132,7 +132,7 @@ const anthropicReply = (input: unknown, usage = { input_tokens: 1000, output_tok
 
 describe('draft-batch', () => {
   const MODEL = 'claude-test-1';
-  const BRIEF = { count: 1, periodStart: '2026-12-01', periodEnd: '2026-12-31', series: ['the-numbers'], channels: ['instagram', 'x'] as Array<'instagram' | 'x'> };
+  const BRIEF = { count: 1, periodStart: '2026-12-01', periodEnd: '2026-12-31', channels: ['instagram', 'x'] as Array<'instagram' | 'x'> };
 
   async function setup(options: { budget?: number; priced?: boolean } = {}) {
     const admin = t.api(await t.signIn(await t.createUser('admin')));
@@ -364,7 +364,7 @@ describe('activity of the AI jobs', () => {
     });
     const editor = await t.createUser('editor');
     const api = t.api(await t.signIn(editor));
-    const res = await api.post('/api/batches/ai-draft', { count: 1, periodStart: '2026-12-01', periodEnd: '2026-12-31', series: ['the-numbers'], channels: ['instagram', 'x'] });
+    const res = await api.post('/api/batches/ai-draft', { count: 1, periodStart: '2026-12-01', periodEnd: '2026-12-31', channels: ['instagram', 'x'] });
     expect(res.status).toBe(202);
     const queued = await t.prisma.activityRun.findUniqueOrThrow({ where: { id: res.body.activityId } });
     expect(queued).toMatchObject({ kind: 'draft-batch', status: 'queued', actorId: editor.id, title: 'AI draft for December 2026' });

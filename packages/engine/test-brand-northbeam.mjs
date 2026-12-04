@@ -30,6 +30,16 @@ test('the Northbeam pack loads as a complete brand, with its logos and fonts', (
   assert.deepEqual(brand.darkGrounds.sort(), ['dark', 'deep']);
 });
 
+test('the Northbeam pack is drawn with its copy of the shipped Studio look', () => {
+  const raw = JSON.parse(fs.readFileSync(file, 'utf8'));
+  assert.equal(raw.style.direction, 'studio');
+  assert.equal(raw.looks.length, 1);
+  const { origin, ...own } = raw.looks[0];
+  assert.equal(origin, 'copy:shipped:studio');
+  const { origin: _o, ...shipped } = structuredClone(studio);
+  assert.deepEqual(own, shipped, 'the pack carries the shipped look unchanged');
+});
+
 test('its colours carry the studio look: the red is the field as it is, and reads as type on the dark page and on cream', () => {
   const brand = loadBrand({ file }), pal = palette(brand, displayTarget(brand)), plan = accentPlan(brand, pal);
   assert.equal(pal.field, brand.accents.primary, 'the red field is not deepened');

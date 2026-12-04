@@ -76,27 +76,30 @@ export const rolesSchema = z.object({
 }).strict().prefault({});
 export type BrandRoles = z.infer<typeof rolesSchema>;
 
-const tracking = z.number().min(-0.1).max(0.3).nullable().default(null);
 const weight = z.number().int().min(100).max(900).nullable().default(null);
 // Where each type role's font comes from: headlines in the body font, the label font or a display font of their own; labels in
 // the built-in mono, the body font or a label font of their own. "own" needs its .woff2 uploaded (until then the default is used).
 export const DISPLAY_FONTS = ['body', 'label', 'own'] as const;
 export const LABEL_FONTS = ['mono', 'body', 'own'] as const;
-export const styleSettingsSchema = z.object({
+// The style keys only the classic layouts drew (each role's case and letter spacing, the headline size and its second half, cards
+// and panels, decoration and artwork, what goes beside the logo). A look sets these itself, so they are never stored or written:
+// a stored brand or a request that still carries them is read without them.
+function dropClassicStyle(v: unknown): unknown {
+  if (!isObj(v)) return v;
+  const { surface: _surface, decoration: _decoration, footer: _footer, ...rest } = v;
+  if (isObj(rest.type)) {
+    const { scale: _scale, accent: _accent, ...type } = rest.type;
+    rest.type = Object.fromEntries(Object.entries(type).map(([k, r]) => [k, isObj(r) ? (({ case: _case, tracking: _tracking, ...x }) => x)(r) : r]));
+  }
+  return rest;
+}
+// What a look reads from the brand's style besides its colours: each role's font and weight, the photo treatment, the logo's place,
+// and the look the brand draws with (written by the app from Settings, Looks).
+export const styleSettingsSchema = z.preprocess(dropClassicStyle, z.object({
   type: z.object({
-    display: z.object({ font: z.enum(DISPLAY_FONTS).default('body'), case: list(tokens.TYPE_CASES, 'the case').default('as-typed'), tracking, weight }).strict().prefault({}),
-    body: z.object({ case: list(tokens.TYPE_CASES, 'the case').default('as-typed'), tracking, weight }).strict().prefault({}),
-    label: z.object({ font: z.enum(LABEL_FONTS).default('mono'), case: list(tokens.TYPE_CASES, 'the case').default('upper'), tracking, weight }).strict().prefault({}),
-    scale: z.number().min(0.8).max(1.25).default(1),
-    accent: list(tokens.ACCENT_DEVICES, 'the accent').default('series'),
-  }).strict().prefault({}),
-  surface: list(tokens.SURFACES, 'the surfaces').default('shadow'),
-  decoration: z.object({
-    kind: list(tokens.DECORATIONS, 'the decoration').default('auto'),
-    on: list(tokens.DECORATION_ON, 'where it goes').default('dark'),
-    alpha: z.number().min(0.01).max(0.4).nullable().default(null),
-    fit: list(tokens.ARTWORK_FITS, 'the artwork').default('cover'),
-    opacity: z.number().min(0.05).max(1).default(1),
+    display: z.object({ font: z.enum(DISPLAY_FONTS).default('body'), weight }).strict().prefault({}),
+    body: z.object({ weight }).strict().prefault({}),
+    label: z.object({ font: z.enum(LABEL_FONTS).default('mono'), weight }).strict().prefault({}),
   }).strict().prefault({}),
   photo: z.object({
     treatment: list(tokens.PHOTO_TREATMENTS, 'the photo treatment').default('none'),
@@ -106,10 +109,9 @@ export const styleSettingsSchema = z.object({
     highlights: list(tokens.STYLE_COLOURS, 'the highlights').default('light'),
   }).strict().prefault({}),
   logo: list(tokens.LOGO_PLACES, 'the logo').default('auto'),
-  footer: list(tokens.FOOTERS, 'the footer').default('website'),
   // The design direction `post` designs are drawn in (brand.json style.direction); none until one is chosen.
   direction: list(tokens.DIRECTIONS, 'the design direction').nullable().default(null),
-}).strict().prefault({});
+}).strict()).prefault({});
 export type StyleSettings = z.infer<typeof styleSettingsSchema>;
 
 export const brandSettingsSchema = z.object({
@@ -272,19 +274,14 @@ export function expandBrand(s: BrandSettings, base: Json = baseBrand()): Json {
   return b;
 }
 
-// The settings' style as the engine's brand.json `style` block (only the fields the engine knows; nothing unset is written).
-// The font choices are the settings' own: applyAssets turns them into font families and files.
+// The settings' style as the engine's brand.json `style` block (only what a look reads; nothing unset is written, and none of the
+// classic-only keys). The font choices are the settings' own: applyAssets turns them into font families and files.
 export function engineStyle(st: StyleSettings): Json {
-  const role = (t: { case: string; tracking: number | null; weight: number | null }) => ({ case: t.case, ...(t.tracking !== null ? { tracking: t.tracking } : {}), ...(t.weight !== null ? { weight: t.weight } : {}) });
-  const d = st.decoration;
+  const role = (t: { weight: number | null }) => (t.weight !== null ? { weight: t.weight } : {});
   return {
-    type: { display: role(st.type.display), body: role(st.type.body), label: role(st.type.label), scale: st.type.scale, accent: st.type.accent },
-    surface: st.surface,
-    // Artwork needs its picture; applyAssets adds its path when one is uploaded, and leaves the page plain until then.
-    decoration: { kind: d.kind === 'artwork' ? 'none' : d.kind, on: d.on, fit: d.fit, opacity: d.opacity, ...(d.alpha !== null ? { alpha: d.alpha } : {}) },
+    type: { display: role(st.type.display), body: role(st.type.body), label: role(st.type.label) },
     photo: { ...st.photo },
     logo: st.logo,
-    footer: st.footer,
     // Written only when one is chosen, so a brand without one keeps its brand.json exactly as before.
     ...(st.direction ? { direction: st.direction } : {}),
   };
@@ -294,12 +291,10 @@ export function engineStyle(st: StyleSettings): Json {
 export function styleSettingsFrom(style: unknown): StyleSettings {
   const s = isObj(style) ? style : {};
   const t = isObj(s.type) ? s.type : {};
-  const role = (v: unknown) => (isObj(v) ? { case: v.case, tracking: v.tracking ?? null, weight: v.weight ?? null } : {});
-  const d = isObj(s.decoration) ? s.decoration : {};
+  const role = (v: unknown) => (isObj(v) ? { weight: v.weight ?? null } : {});
   const parsed = styleSettingsSchema.safeParse({
-    type: { display: role(t.display), body: role(t.body), label: role(t.label), scale: t.scale, accent: t.accent },
-    surface: s.surface, decoration: { kind: d.kind === 'artwork' ? 'none' : d.kind, on: d.on, fit: d.fit, opacity: d.opacity, alpha: d.alpha ?? null },
-    photo: s.photo, logo: s.logo, footer: s.footer,
+    type: { display: role(t.display), body: role(t.body), label: role(t.label) },
+    photo: s.photo, logo: s.logo,
     direction: typeof s.direction === 'string' && tokens.DIRECTIONS.includes(s.direction) ? s.direction : null,
   });
   return parsed.success ? parsed.data : styleSettingsSchema.parse({});
@@ -459,6 +454,7 @@ export const assetsSchema = z.object({
   body: assetFont.optional(),
   display: assetFont.optional(),
   label: assetFont.optional(),
+  // Artwork uploaded for the classic decoration, on a row saved before looks drew every post: read, never used or written.
   artwork: z.object({ key: z.string().min(1), type: z.enum(['image/png', 'image/jpeg', 'image/webp']) }).strict().optional(),
 }).strict();
 export type BrandAssets = z.infer<typeof assetsSchema>;
@@ -502,14 +498,13 @@ export const bodyFont = (p: AssetProfile): AssetFont | null => {
   const b = assetsOf(p.assets).body;
   return b && b.key === p.fontKey ? { ...b, family: p.fontFamily } : { key: p.fontKey, family: p.fontFamily };
 };
-const ARTWORK_EXT: Record<string, string> = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp' };
 const PACK = `${STATE_BRAND_DIR}/__PACK__`;
 
 type AssetProfile = Pick<BrandProfile, 'fontKey' | 'fontFamily'> & { assets?: unknown };
 
-// Points the brand at the uploaded files (the body font, the display and label fonts, the artwork), by their paths in the pack
+// Points the brand at the uploaded files (the body font, the display and label fonts), by their paths in the pack
 // folder, and lists what has to be copied there. A choice whose file is not uploaded yet falls back: headlines in the body
-// font, labels in the mono, no artwork.
+// font, labels in the mono.
 export function applyAssets(b: Json, s: BrandSettings, p: AssetProfile): Array<{ name: string; key: string }> {
   const files: Array<{ name: string; key: string }> = [];
   const font = b.font as Json;
@@ -537,12 +532,6 @@ export function applyAssets(b: Json, s: BrandSettings, p: AssetProfile): Array<{
   if (label) font.label = label; else delete font.label;
   const display = t.display.font === 'own' ? own('display') : t.display.font === 'label' ? (label ?? font.mono as string) : null;
   if (display) font.display = display; else delete font.display;
-  const style = (b.style ?? {}) as Json, deco = (style.decoration ?? {}) as Json;
-  if (s.style.decoration.kind === 'artwork' && A.artwork) {
-    const name = `artwork/artwork.${ARTWORK_EXT[A.artwork.type]}`;
-    files.push({ name, key: A.artwork.key });
-    style.decoration = { ...deco, kind: 'artwork', artwork: `${PACK}/${name}` };
-  }
   return files;
 }
 
@@ -576,9 +565,10 @@ const COLOUR_ROLE: Record<string, [RoleGroup, string]> = {
   ink: ['text', 'ink'], body: ['text', 'body'], muted: ['text', 'muted'], inverse: ['text', 'inverse'], primary: ['accents', 'primary'], accent: ['accents', 'gold'],
 };
 
-// The settings with a proposal applied: the colours it names become set roles (the others keep what they were), and the type,
-// accent device, surface, decoration and photo treatment it names replace the current ones. The result is parsed by the
-// settings schema again, so it can only hold what the form could.
+// The settings with a proposal applied: the colours it names become set roles (the others keep what they were), and the headline
+// weight, label font and photo treatment it names replace the current ones. What it says about case, letter spacing, the second
+// half of a headline, surfaces and decoration only the classic layouts drew, so it is not applied (a look sets those itself). The
+// result is parsed by the settings schema again, so it can only hold what the form could.
 export function applyProposal(s: BrandSettings, p: StyleProposal): BrandSettings {
   const roles = structuredClone(s.roles) as Record<RoleGroup, Record<string, string | undefined>>;
   for (const [k, v] of Object.entries(p.colours)) if (v && COLOUR_ROLE[k]) { const [g, key] = COLOUR_ROLE[k]; roles[g][key] = v; }
@@ -587,12 +577,9 @@ export function applyProposal(s: BrandSettings, p: StyleProposal): BrandSettings
     ...s.style,
     type: {
       ...t,
-      display: { ...t.display, case: p.display.case, tracking: p.display.tracking ?? t.display.tracking, weight: p.display.weight ?? t.display.weight },
-      label: { ...t.label, case: p.label.case, tracking: p.label.tracking ?? t.label.tracking, font: p.label.font ?? (t.label.font === 'own' ? 'own' : t.label.font) },
-      accent: p.accent,
+      display: { ...t.display, weight: p.display.weight ?? t.display.weight },
+      label: { ...t.label, font: p.label.font ?? (t.label.font === 'own' ? 'own' : t.label.font) },
     },
-    surface: p.surface,
-    decoration: { ...s.style.decoration, kind: p.decoration.kind, on: p.decoration.on ?? s.style.decoration.on },
     photo: { ...s.style.photo, treatment: p.photo.treatment, strength: p.photo.strength ?? s.style.photo.strength },
   };
   return brandSettingsSchema.parse({ ...s, roles, style });
@@ -625,7 +612,7 @@ export function currentSettings(profile: BrandProfile | null): BrandSettings {
 }
 
 // The brand.json a profile makes (before the logo and font paths are set), with the Advanced fragment merged in.
-// The uploaded fonts and artwork are pointed at by their paths in the pack folder (applyAssets), so the brand checked here is the
+// The uploaded fonts are pointed at by their paths in the pack folder (applyAssets), so the brand checked here is the
 // one that is written; `files` says what to copy into the folder.
 type ProfileFields = Pick<BrandProfile, 'settings' | 'advanced' | 'logoFullWidth' | 'logoFullHeight' | 'fontFamily'> & Partial<Pick<BrandProfile, 'fontKey' | 'assets'>>;
 export function brandAndFiles(profile: ProfileFields, settings: BrandSettings = brandSettingsSchema.parse(profile.settings)): { brand: Json; files: Array<{ name: string; key: string }> } {
@@ -752,7 +739,7 @@ async function materialise(deps: Deps, snap: BrandSnapshot, draft?: { settings: 
       // The demo logos keep the brand file valid for the AI and the checks; rendering refuses until real ones are uploaded.
       logosMissing = true;
     }
-    // The uploaded fonts (body, display, label) and the artwork, already named in the brand by applyAssets.
+    // The uploaded fonts (body, display, label), already named in the brand by applyAssets.
     for (const f of made.files) files.push({ name: f.name, body: await deps.storage.getObject(f.key) });
     if (p.map) files.push({ name: 'map.json', body: Buffer.from(JSON.stringify(p.map)) });
   }

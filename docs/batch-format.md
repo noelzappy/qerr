@@ -310,8 +310,8 @@ invented: they are format examples, not posts to send.
 The fictional Pennyhive pack has one of its own, `brands/pennyhive/batches/example-posts.json`: seven `post` designs, one
 of each kind (statement, figure, list, quote, photo, event, offer), with the same synthetic pictures and round,
 illustrative figures. Import it while the brand is Pennyhive (`BRAND_DIR=brands/pennyhive`): a `post` design is drawn by
-the brand's look or design direction (Pennyhive names `retail`), and the demo pack on its own has neither (a brand saved in
-Settings starts on the Clean look).
+the brand's look (Pennyhive carries a copy of the shipped Retail look; the demo pack carries none and draws with Clean, as a brand
+saved in Settings starts on).
 `brands/pennyhive/batches/example-ledger.json` is a second one, written for the shipped Ledger look (each design names its
 Ledger `variant`; pick the look in Settings, Brand and look first; its three photos are listed in
 `packages/engine/design/assets/photos/CREDITS.md` and are not committed): eleven posts, among them a five-page how-it-works carousel of

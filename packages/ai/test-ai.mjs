@@ -432,7 +432,7 @@ const draftWith = (posts, extra = {}) => {
   const ai = createAI({ providers: [anthropic], fetch: f, now: NOW, prices: PRICES, sleep: noSleep, ...extra });
   return { f, ai };
 };
-const req = (over = {}) => ({ vault: VAULT, period: '2026-12', count: 1, channels: ['instagram', 'linkedin', 'facebook', 'x'], series: ['the-numbers', 'on-record', 'myth-vs-fact'], ...over });
+const req = (over = {}) => ({ vault: VAULT, period: '2026-12', count: 1, channels: ['instagram', 'linkedin', 'facebook', 'x'], ...over });
 
 test('draftBatch: a good post passes, the vault photo is resolved by id, the batch is valid for the engine', async () => {
   const { f, ai } = draftWith([good()]);
@@ -444,7 +444,7 @@ test('draftBatch: a good post passes, the vault photo is resolved by id, the bat
   assert.deepEqual(p.warnings, []);
   assert.deepEqual(batch.defaultNetworks, ['instagram', 'linkedin', 'facebook', 'x']);
   assert.deepEqual(validateBatch(batch, { fallbackName: 'x' }).errors, []);
-  assert.equal(notes.promptVersion, 'draft-22');
+  assert.equal(notes.promptVersion, 'draft-23');
   assert.equal(notes.model, 'claude-sonnet-5-5');
   assert.equal(notes.usage.costUsd > 0, true);
   // the model got data, not a path: the vault block names ids and the system prompt is the versioned file
@@ -723,7 +723,7 @@ test('draftBatch: a post with a picture needs imageReason; it is reported per po
 
 test('draftBatch: bad input is refused before any call', async () => {
   const { f, ai } = draftWith([good()]);
-  for (const bad of [{ count: 0 }, { count: 99 }, { period: 'December' }, { channels: ['myspace'] }, { series: ['nope'] }, { vault: [] }, { timezone: 'Mars/Base' }]) {
+  for (const bad of [{ count: 0 }, { count: 99 }, { period: 'December' }, { channels: ['myspace'] }, { vault: [] }, { timezone: 'Mars/Base' }]) {
     await assert.rejects(ai.draftBatch(req(bad)), (e) => e instanceof AIError && e.code === 'config', JSON.stringify(bad));
   }
   assert.equal(f.calls.length, 0);
@@ -762,14 +762,14 @@ import { lookBrief, shippedLooks } from '@qerr/engine/design/directions/index';
 import { POST_KINDS } from '@qerr/engine/design/post-spec';
 
 // A throw-away repository root with a brand pack (the demo brand plus style.direction), and the env that points at it.
-async function withDirection(direction, fn) {
+async function withDirection(direction, fn, edit = (b) => b) {
   const os = await import('node:os'), path = await import('node:path');
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'qerr-dir-'));
   const prev = process.env.BRAND_DIR;
   try {
     const brand = JSON.parse(fs.readFileSync(brandFile('brand.json'), 'utf8'));
     fs.mkdirSync(path.join(root, 'brands', 'dir'), { recursive: true });
-    fs.writeFileSync(path.join(root, 'brands', 'dir', 'brand.json'), JSON.stringify({ ...brand, ...(direction ? { style: { direction } } : {}) }));
+    fs.writeFileSync(path.join(root, 'brands', 'dir', 'brand.json'), JSON.stringify(edit({ ...brand, ...(direction ? { style: { direction } } : {}) })));
     process.env.BRAND_DIR = 'brands/dir';
     return await fn(root);
   } finally {
@@ -801,6 +801,17 @@ test('a brand with no look of its own drafts with the shipped Clean look\'s brie
   });
 });
 
+test('a brand file without the classic post types (series) drafts, and the request carries none', async () => {
+  await withDirection(null, async (root) => {
+    const { f, ai } = draftIn(root, { posts: [dirPost()] }, { posts: [] });
+    const { series: _s, ...rest } = req();
+    const { batch, notes } = await ai.draftBatch(rest);
+    assert.equal(batch.posts.length, 1);
+    assert.equal('series' in askedOf(f), false);
+    assert.equal('seriesMix' in notes, false);
+  }, ({ series: _s, ...b }) => b);
+});
+
 test('postcheck: a design that is not a post is rejected with a reason that names the template', async () => {
   await withDirection(null, async (root) => {
     const { ai } = draftIn(root, { posts: [dirPost({}, { template: 'number', big: '14.8M' })] }, { posts: [] });
@@ -808,12 +819,12 @@ test('postcheck: a design that is not a post is rejected with a reason that name
   });
 });
 
-test('direction brand: gets draft-22 with the engine\'s kinds and budgets, and no layouts, screens or old templates', async () => {
+test('direction brand: gets draft-23 with the engine\'s kinds and budgets, and no layouts, screens or old templates', async () => {
   await withDirection('editorial', async (root) => {
     const vault = [...VAULT, { id: 'scr-1', kind: 'screen', title: 'Passbook', body: 'The passbook.', status: 'confirmed', file: 'design/assets/screens/p.png', framing: 'phone' }];
     const { f, ai } = draftIn(root, { posts: [dirPost()] }, { posts: [] });
     const { batch, notes } = await ai.draftBatch(req({ vault }));
-    assert.equal(notes.promptVersion, 'draft-22');
+    assert.equal(notes.promptVersion, 'draft-23');
     assert.equal(f.calls[0].body.system, loadPrompt('draft').text);
     assert.match(f.calls[0].body.system, /never use the same kind three posts running/);
     const asked = askedOf(f);
@@ -1032,9 +1043,9 @@ test('named series: numbers follow the date order with no gap, a wrong kind is r
   });
 });
 
-test('the prompts are one text for every brand: draft-22 and rewrite-8 design every post as a post of the look', () => {
+test('the prompts are one text for every brand: draft-23 and rewrite-8 design every post as a post of the look', () => {
   const draft = loadPrompt('draft'), rewrite = loadPrompt('rewrite');
-  assert.equal(draft.version, 'draft-22');
+  assert.equal(draft.version, 'draft-23');
   assert.equal(rewrite.version, 'rewrite-8');
   assert.match(draft.text, /Only confirmed, current items/);
   assert.match(draft.text, /Choose the KIND from the content/);
@@ -1429,7 +1440,7 @@ test('a look with pills, icons, an info block, a button and round pictures: the 
     const f = fakeFetch(anthropicOk({ posts: [offerPost()] }), anthropicOk({ posts: [] }));
     const ai = createAI({ providers: [anthropic], fetch: f, now: NOW, prices: PRICES, sleep: noSleep });
     const { batch, notes } = await ai.draftBatch(req());
-    assert.equal(notes.promptVersion, 'draft-22');
+    assert.equal(notes.promptVersion, 'draft-23');
     assert.match(f.calls[0].body.system, /\[\[words\]\]` sets one or two runs of 1 to 3 words in a pill/);
     const k = askedOf(f).design.kinds;
     assert.match(k.offer.fields.headline.pills, /\[\[words\]\]/);
@@ -1487,7 +1498,7 @@ test('a look that draws a chart: the model is told its kinds, counts and shape, 
     const f = fakeFetch(anthropicOk({ posts: [chartPost()] }), anthropicOk({ posts: [] }));
     const ai = createAI({ providers: [anthropic], fetch: f, now: NOW, prices: PRICES, sleep: noSleep });
     const { batch, notes } = await ai.draftBatch(req({ vault: [...VAULT, POTS] }));
-    assert.equal(notes.promptVersion, 'draft-22');
+    assert.equal(notes.promptVersion, 'draft-23');
     assert.match(f.calls[0].body.system, /`chart` \(when the kind lists it, mostly for a `figure`\)/);
     assert.match(f.calls[0].body.system, /When the cited items call their figures illustrative, say so on the image/);
     const k = askedOf(f).design.kinds;
@@ -1560,7 +1571,7 @@ test('a look with an avatar and a phone: the model is told the avatar\'s shape a
     const f = fakeFetch(anthropicOk({ posts: [quotePost(), phonePost({ date: '2026-12-04' })] }), anthropicOk({ posts: [] }));
     const ai = createAI({ providers: [anthropic], fetch: f, now: NOW, prices: PRICES, sleep: noSleep });
     const { batch, notes } = await ai.draftBatch(req({ vault: PICS_VAULT, count: 2 }));
-    assert.equal(notes.promptVersion, 'draft-22');
+    assert.equal(notes.promptVersion, 'draft-23');
     assert.match(f.calls[0].body.system, /`avatar` \(when the kind lists it\): ONE picture of the person quoted/);
     assert.match(f.calls[0].body.system, /Put a screen only in such a variant, named with `"variant"`/);
     const asked = askedOf(f), k = asked.design.kinds;
@@ -1677,7 +1688,7 @@ test('draftBatch with the Clean look: a figure that explains itself passes; a ba
     const f = fakeFetch(anthropicOk({ posts }), anthropicOk({ posts: [replacement] }), anthropicOk({ posts: [] }));
     const ai = createAI({ providers: [anthropic], fetch: f, now: NOW, prices: PRICES, sleep: noSleep });
     const { batch, notes } = await ai.draftBatch(req({ count: 2 }));
-    assert.equal(notes.promptVersion, 'draft-22');
+    assert.equal(notes.promptVersion, 'draft-23');
     assert.deepEqual(batch.posts.map((p) => p.id), ['ok', 'fixed']);
     const by = Object.fromEntries(notes.rejected.map((r) => [r.id, r.reasons.join(' ')]));
     assert.match(by.a, /a figure needs a sub/);

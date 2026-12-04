@@ -48,15 +48,12 @@ export interface BrandCtx {
   set: <K extends keyof BrandSettings>(k: K, v: BrandSettings[K]) => void;
   update: (fn: (cur: BrandSettings) => BrandSettings) => void;
   logoUrl: (u: string | null) => string | null;
-  artworkUrl: string | null;
   busy: string;
   uploadLogo: (which: 'full' | 'mark', file: Blob, name?: string) => void;
   drawSimple: () => void;
   uploadFont: (file: File, family: string, role: FontRole) => void;
   pickGoogleFont: (role: FontRole, family: string) => void;
   askRemoveFont: (role: FontRole) => void;
-  uploadArtwork: (file: File) => void;
-  askRemoveArtwork: () => void;
   applyView: (next: BrandView) => void;
 }
 

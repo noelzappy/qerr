@@ -169,10 +169,14 @@ test('a batch: a post\'s own design is held to the brand\'s look when the batch 
   assert.deepEqual(validateBatch(batch(withArt()), { root: ROOT }).errors, []);
   const bad = withArt(); bad.elements[0].shapes[0].colour = 'accent-type';
   assert.match(validateBatch(batch(bad), { root: ROOT }).errors.join(' '), /post p1: design: composition: elements\[0\]\.shapes\[0\]\.colour/);
-  const before = process.env.BRAND_DIR;
-  // a pack that draws with one of the engine's code directions has no look to hold the design to (the demo pack draws with Clean)
-  process.env.BRAND_DIR = 'brands/pennyhive';
-  try { assert.match(validateBatch(batch(withArt()), { root: ROOT }).errors.join(' '), /drawn with the brand's look/); } finally { process.env.BRAND_DIR = before; }
+  // a pack that draws with one of the engine's code directions has no look to hold the design to (the demo pack draws with Clean).
+  // No shipped pack does any more, so one is written for the test under out/ (render scratch space, git-ignored).
+  const before = process.env.BRAND_DIR, dir = path.join(ROOT, 'out', `test-own-code-direction-${process.pid}`);
+  const { looks: _l, ...brand } = JSON.parse(fs.readFileSync(path.join(ROOT, 'brands', 'pennyhive', 'brand.json'), 'utf8'));
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'brand.json'), JSON.stringify({ ...brand, style: { ...brand.style, direction: 'retail' } }));
+  process.env.BRAND_DIR = path.relative(ROOT, dir);
+  try { assert.match(validateBatch(batch(withArt()), { root: ROOT }).errors.join(' '), /drawn with the brand's look/); } finally { process.env.BRAND_DIR = before; fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
 // ---- the picture the AI designer looks at ----

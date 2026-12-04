@@ -51,7 +51,7 @@ const MAX_PROMPT_MEDIA = 150;
 export const DRAFT_CHUNK = 4;
 
 export async function draftBatch(rt, input = {}) {
-  const { vault, count, series, period, channels, brand: brandOverride, timezone, recurring } = input;
+  const { vault, count, period, channels, brand: brandOverride, timezone, recurring } = input;
   const guidance = typeof input.guidance === 'string' && input.guidance.trim() ? input.guidance.trim().slice(0, 600) : null;
   const progress = reporter(input.onProgress);
   const now = rt.now();
@@ -66,12 +66,8 @@ export async function draftBatch(rt, input = {}) {
   const tz = checkTimezone(timezone ?? brand.timezone);
   const n = Number(count);
   if (!Number.isInteger(n) || n < 1 || n > 30) throw new AIError('count must be a whole number from 1 to 30', { code: 'config' });
-  const known = Object.keys(brand.series ?? {});
-  const wanted = (series === undefined ? known : (Array.isArray(series) ? series : [series]).map((s) => (typeof s === 'string' ? s : s?.key)));
-  const unknownSeries = wanted.filter((s) => !known.includes(s));
-  if (!wanted.length || unknownSeries.length) throw new AIError(`series must be keys of brand.json (${known.join(', ')})${unknownSeries.length ? `; unknown: ${unknownSeries.join(', ')}` : ''}`, { code: 'config' });
 
-  const ctx = makeCtx({ vault, channels: chans, period: per, brand, now, seriesKeys: known });
+  const ctx = makeCtx({ vault, channels: chans, period: per, brand, now });
   if (!ctx.items.length) throw new AIError('The vault has no items to draft from', { code: 'config' });
   const opts = { now };
   // Only items a person has confirmed, that are current and (pictures) have a file and settled rights are offered. The rest
@@ -123,7 +119,6 @@ export async function draftBatch(rt, input = {}) {
     today: now.toISOString().slice(0, 10), period: per, postCount: n, channels: chans, timezone: tz, defaultTime: '09:00',
     brand: brandBrief(brand), tagline: brand.tagline, website: brand.website,
     ...(guidance ? { teamGuidance: guidance } : {}),
-    series: wanted.map((k) => ({ key: k, name: brand.series[k].name })),
     design: { ...directionBrief(direction, brand), carousel: { pages: { min: 3, max: maxPages } } },
     ...(brand.country ? { country: brand.country } : {}),
     ...(chosen.length ? { occasions: chosen } : {}),
@@ -270,8 +265,6 @@ export async function draftBatch(rt, input = {}) {
   const final = validateBatch(batch, { fallbackName: batch.name, root });
   if (final.errors.length) throw new AIError(`The drafted batch failed the engine's validation: ${final.errors.slice(0, 5).join('; ')}`, { code: 'rejected', details: final.errors });
 
-  const seriesMix = {};
-  for (const p of batch.posts) { const k = p.design.series ?? p.design.pages?.find((x) => x.series)?.series ?? 'none'; seriesMix[k] = (seriesMix[k] ?? 0) + 1; }
   const kindMix = {};
   for (const p of batch.posts) if (kindOfDesign(p.design)) kindMix[kindOfDesign(p.design)] = (kindMix[kindOfDesign(p.design)] ?? 0) + 1;
   const keptIds = new Set(batch.posts.map((p) => p.id));
@@ -285,7 +278,7 @@ export async function draftBatch(rt, input = {}) {
   const notes = {
     task: 'draft', promptVersion: prompt.version, model: first.model, usage: rt.summarise(meter),
     plan: first.data.plan ?? null, requested: n, delivered: batch.posts.length, period: per,
-    seriesMix, direction, kindMix, pictures: { posts: withPicture, of: batch.posts.length, usablePhotos },
+    direction, kindMix, pictures: { posts: withPicture, of: batch.posts.length, usablePhotos },
     ...(usable.length ? { namedSeries: Object.fromEntries(usable.map((s) => [s.slug, batch.posts.filter((p) => p.series?.slug === s.slug).map((p) => p.series.number)])) } : {}),
     rejected, repaired: repaired.filter((r) => keptIds.has(r.id)),
     imageSuggestions: suggestions.filter((s) => keptIds.has(s.postId)),

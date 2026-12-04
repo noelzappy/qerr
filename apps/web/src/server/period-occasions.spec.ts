@@ -38,7 +38,7 @@ async function setup({ search = false } = {}) {
   return { admin, editor, fact };
 }
 
-const BRIEF = { count: 1, periodStart: '2026-12-01', periodEnd: '2026-12-31', series: ['the-numbers'], channels: ['instagram'] as Array<'instagram'> };
+const BRIEF = { count: 1, periodStart: '2026-12-01', periodEnd: '2026-12-31', channels: ['instagram'] as Array<'instagram'> };
 const post = (sources: string[], caption: string) => ({
   id: '01-xmas', date: '2026-12-24', title: 'Christmas', caption, occasion: 'Christmas Day',
   design: { template: 'post', kind: 'statement', label: 'Over Christmas', headline: 'Agents record *each deposit*', sub: 'On their phone, every day, holidays included.' },

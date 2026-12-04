@@ -203,21 +203,23 @@ An admin sets the brand in **Settings, Brand and look** (`/api/settings/brand`, 
   colours, the page asks `POST /api/settings/brand/preview` (nothing is saved). The answer gives the colours posts will
   use, which colours were adjusted, and 32 contrast checks: headlines, sub lines, labels and accent words on every page
   colour and on both slabs of a myth-and-fact page, against the brand's contrast limits.
-- **Type:** case, letter spacing and weight per role (headlines, body, labels), and each role's font: built in (Inter for
+- **Type:** each role's font (headlines, body, labels): built in (Inter for
   the body; headlines in the body or label font; labels in IBM Plex Mono or the body font), a family from the curated
   Google Fonts list (in every weight the role is drawn at), or a woff2 file of your own. See "Google Fonts" below.
 - **Logo placement and photo look** (Surfaces and photos): where the logo sits (it moves on posters, editorial pages and photo posts, with what
   shares its edge; a layout's own logo block stays where the layout puts it) and the photo treatment, whose colour is judged on the
   photo as treated. See "The brand file" in [docs/design.md](../../docs/design.md).
 - **Post types** (the engine's `series`): each with its page colour (a row of swatches) and headline style.
-- Choices on this page are drawn as pictures (photo treatments, decorations, the logo's place, the second half of a headline, weights),
-  and numbers are presets with "Custom…" for the exact value. With a logo uploaded, Colours offers the logo's own colours (read in the
+- Choices on this page are drawn as pictures (photo treatments, the logo's place), and the photo strength is a preset with
+  "Custom…" for the exact value. The look sets case, letter spacing, headline size, cards and panels, decoration and what goes
+  beside the logo, so the brand stores none of them: a brand saved before, or a pack imported, that carries them is read without
+  them, and the brand file the app writes never holds them (the uploaded decoration artwork went with them). With a logo uploaded, Colours offers the logo's own colours (read in the
   browser; nothing is sent anywhere), and Fine-tune shows the 20 colour roles as swatches, each Automatic or Set by you, with its hex code
   one click away. The logo's offsets can be measured from the uploaded logo.
 - **Voice and visual direction:** in the team's own words, with names to spell exactly, and the switch for emoji in post images
   (off by default; on, each text on an image may carry up to three standard emoji, never the brand name).
 
-The page has eight sections, each with its own address: `/settings/brand/<identity|logos|colours|type|surfaces|post-types|voice|advanced>` (`/settings/brand#logos`, used by the setup checklist, still opens Logos; `/settings/brand/direction` and `#direction` go to Settings, Looks). Uploads (logos, fonts, artwork) and Advanced save the moment they are done; everything else is one form that waits for Save, and asks before it is left with changes. "Other currencies to flag" is a list of words; a stored pattern that the list cannot show is edited under Advanced. Type and Surfaces and photos open on one line, "Your look lays out the posts", pointing to Settings, Looks, and show what a look reads: each role's font and font file (a look such as Clean takes its fonts from the brand), the photo treatment and the logo's place.
+The page has eight sections, each with its own address: `/settings/brand/<identity|logos|colours|type|surfaces|post-types|voice|advanced>` (`/settings/brand#logos`, used by the setup checklist, still opens Logos; `/settings/brand/direction` and `#direction` go to Settings, Looks). Uploads (logos, fonts) and Advanced save the moment they are done; everything else is one form that waits for Save, and asks before it is left with changes. "Other currencies to flag" is a list of words; a stored pattern that the list cannot show is edited under Advanced. Type and Surfaces and photos open on one line, "Your look lays out the posts", pointing to Settings, Looks, and show what a look reads: each role's font and font file (a look such as Clean takes its fonts from the brand), the photo treatment and the logo's place.
 - **Advanced:** a `brand.json` fragment merged over the rest, a dot map, and "Import a brand pack", which moves a pack's
   `brand.json`, logos and map in at once and keeps its exact colours and rules.
 

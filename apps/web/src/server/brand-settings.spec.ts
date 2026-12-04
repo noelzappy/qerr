@@ -431,10 +431,13 @@ describe('design references', () => {
     // the preview: both sets of settings with their colours and checks; nothing is saved
     const view = await api.get(`/api/settings/brand/references/${ref.id}/proposal`);
     expect(view.status).toBe(200);
-    expect(view.body.current.settings.style.surface).toBe('shadow');
+    expect(view.body.current.settings.style.photo.treatment).toBe('none');
     expect(view.body.proposed.settings.roles.grounds).toMatchObject({ light: '#0B0B0F', dark: '#000000' });
     expect(view.body.proposed.settings.roles.accents).toMatchObject({ primary: '#39FF88', gold: '#39FF88' });
-    expect(view.body.proposed.settings.style).toMatchObject({ surface: 'outline', decoration: { kind: 'grid', on: 'all' }, photo: { treatment: 'duotone', strength: 0.8 }, type: { accent: 'colour', display: { case: 'upper', tracking: 0.01, weight: 700 }, label: { case: 'upper', font: 'mono' } } });
+    expect(view.body.proposed.settings.style).toMatchObject({ photo: { treatment: 'duotone', strength: 0.8 }, type: { display: { weight: 700 }, label: { font: 'mono' } } });
+    // what it says about case, spacing, surfaces and decoration only the classic layouts drew, and is not applied
+    expect(view.body.proposed.settings.style).not.toHaveProperty('surface');
+    expect(view.body.proposed.settings.style.type.display).not.toHaveProperty('case');
     expect(view.body.proposed.palette.grounds.light).toBe('#0B0B0F');
     expect(view.body.proposed.explicit).toContain('grounds.light');
     expect(view.body.proposed.settings.name).toBe('Acme Savings');
@@ -445,8 +448,9 @@ describe('design references', () => {
     // accepting: saved, audited, and the engine reads the new look
     const applied = await api.post(`/api/settings/brand/references/${ref.id}/apply`, {});
     expect(applied.status).toBe(200);
-    expect(applied.body.settings.style.surface).toBe('outline');
-    expect(activeBrand().style).toMatchObject({ surface: 'outline', decoration: { kind: 'grid', on: 'all' }, type: { display: { case: 'upper' } } });
+    expect(applied.body.settings.style.photo.treatment).toBe('duotone');
+    expect(activeBrand().style).toMatchObject({ photo: { treatment: 'duotone', strength: 0.8 }, type: { display: { weight: 700 } } });
+    expect(activeBrand().style).not.toHaveProperty('surface');
     expect(activeBrand().grounds.light).toBe('#0B0B0F');
     expect((await t.prisma.auditLog.findFirstOrThrow({ where: { action: 'brand.reference.apply' } })).detail).toMatchObject({ fileName: 'neon.png', firstSave: true });
   });

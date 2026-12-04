@@ -21,7 +21,7 @@ describe('brand sections', () => {
   it('gives sections their address and maps server paths', () => {
     expect(sectionPath('logos')).toBe('/settings/brand/logos');
     expect(sectionOfPath('style.type.display')).toBe('type');
-    expect(sectionOfPath('style.surface')).toBe('surfaces');
+    expect(sectionOfPath('style.photo.treatment')).toBe('surfaces');
     expect(sectionOfPath('contrastDisplay')).toBe('colours');
   });
 });

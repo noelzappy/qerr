@@ -1,19 +1,5 @@
-// Which image options a layout takes, and how a focal point is read. Pure, so it can be tested without the UI kit.
+// How a focal point is read. Pure, so it can be tested without the UI kit.
 import type { Json } from './types';
-
-// Which built-in layouts take what (spec.mjs).
-const FRAME = ['object', 'number', 'product', 'myth-fact', 'closing', 'cover', 'text', 'ledger', 'passbook', 'stats', 'screen', 'photo-story'];
-const WINDOW = ['object', 'number', 'cover', 'stats', 'photo-story'];
-const PICTURE_OPTIONAL = ['number', 'stats'];
-
-export interface Support { frame: boolean; focal: boolean; zoom: boolean; photo: boolean; screen: boolean; glow: boolean }
-
-export function imageOptionsSupport(d: Json): Support {
-  const t = typeof d.template === 'string' ? d.template : '';
-  const hasPicture = Boolean(d.image || d.vaultItemId);
-  const window = WINDOW.includes(t) && (!PICTURE_OPTIONAL.includes(t) || hasPicture);
-  return { frame: FRAME.includes(t), focal: window || t === 'photo', zoom: window, photo: t === 'photo', screen: t === 'screen', glow: t === 'product' };
-}
 
 const KEYWORD: Record<string, number> = { left: 0, right: 100, top: 0, bottom: 100, center: 50 };
 const clampPct = (n: number) => Math.min(100, Math.max(0, n));

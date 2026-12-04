@@ -1,29 +1,14 @@
-// What the post editor does to a design (converting one the look does not draw, carousels of post pages), as plain functions: the layout
-// a post or a carousel page is made with (a built-in layout), and a carousel's pages.
+// What the post editor does to a design (converting one the look does not draw, carousels of post pages), as plain functions.
 // The engine checks the result again when the post is saved (packages/engine/lib/design/spec.mjs validateDesign).
 import { CHART_LIMITS, type ChartLimits } from './editor/chart-model';
-import { LAYOUT_CATALOGUE, postKindName } from './editor/catalogue';
+import { postKindName } from './editor/catalogue';
 import type { Json as DesignBlock } from './editor/types';
+
+const isObj = (v: unknown): v is DesignBlock => !!v && typeof v === 'object' && !Array.isArray(v);
 
 // The most pages a carousel takes (the engine's MAX_PAGES), and the fewest.
 export const MAX_PAGES = 10;
 export const MIN_PAGES = 2;
-// The built-in layouts a carousel page may use (the engine's PAGE_TEMPLATES: every layout but the photo post and the carousel).
-const NOT_A_PAGE = ['photo', 'carousel'];
-export const PAGE_TEMPLATES = LAYOUT_CATALOGUE.filter((t) => !NOT_A_PAGE.includes(t.value));
-
-const text = (v: unknown) => (typeof v === 'string' ? v : '');
-const isObj = (v: unknown): v is DesignBlock => !!v && typeof v === 'object' && !Array.isArray(v);
-
-// A design block or page set to another layout. It drops "layout" (a template's own variant, such as the product's side or
-// center, which the next template may not take) and keeps its other fields as they were; a new carousel starts with two pages.
-export function chooseLayout(d: DesignBlock, value: string): DesignBlock {
-  const { layout: _l, ...rest } = d;
-  const next: DesignBlock = { ...rest, template: value };
-  if (value === 'carousel' && !Array.isArray(next.pages)) next.pages = [{ template: 'closing' }, { template: 'closing' }];
-  return next;
-}
-
 // One field of a design block or page set (an empty text or list removes it).
 export function withField(d: DesignBlock, key: string, value: unknown): DesignBlock {
   const next: DesignBlock = { ...d };
@@ -32,23 +17,6 @@ export function withField(d: DesignBlock, key: string, value: unknown): DesignBl
   return next;
 }
 
-// ---- a carousel's pages ----
-export const isCarousel = (d: DesignBlock) => d.template === 'carousel' || Array.isArray(d.pages);
-export const pagesOf = (d: DesignBlock): DesignBlock[] => (Array.isArray(d.pages) ? d.pages.map((p) => (isObj(p) ? p : {})) : []);
-export const withPage = (d: DesignBlock, i: number, page: DesignBlock): DesignBlock => ({ ...d, pages: pagesOf(d).map((p, j) => (j === i ? page : p)) });
-// A new last page: a closing page, which needs no words of its own.
-export const addPage = (d: DesignBlock): DesignBlock => (pagesOf(d).length >= MAX_PAGES ? d : { ...d, pages: [...pagesOf(d), { template: 'closing' }] });
-export const removePage = (d: DesignBlock, i: number): DesignBlock => (pagesOf(d).length <= MIN_PAGES ? d : { ...d, pages: pagesOf(d).filter((_, j) => j !== i) });
-export function movePage(d: DesignBlock, i: number, by: -1 | 1): DesignBlock {
-  const pages = pagesOf(d), j = i + by;
-  if (j < 0 || j >= pages.length) return d;
-  [pages[i], pages[j]] = [pages[j]!, pages[i]!];
-  return { ...d, pages };
-}
-
-// ---- the `post` design: a kind of post and only the fields that kind uses ----
-// The fallback for what GET /api/posts/post-kinds answers (the engine's post-spec.mjs and the kind's compositions); the server's
-// answer is used when it is there.
 export const POST_KINDS = ['statement', 'figure', 'list', 'quote', 'photo', 'event', 'offer'] as const;
 export type PostKind = (typeof POST_KINDS)[number];
 export type PostFieldName = 'label' | 'headline' | 'sub' | 'big' | 'unit' | 'items' | 'quote' | 'by' | 'image' | 'meta' | 'tag' | 'cta' | 'info' | 'gallery' | 'chart' | 'avatar';

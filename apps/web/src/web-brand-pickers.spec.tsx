@@ -1,5 +1,5 @@
-// Brand and look drawn as pictures (calmer forms, phase 2): photo treatments, decorations, the logo's place, the second half of a
-// headline and weights as pictures; the number fields as presets; the colour roles as a grid of swatches; colours read from the logo;
+// Brand and look drawn as pictures (calmer forms, phase 2): photo treatments and the logo's place as pictures; the photo strength
+// as presets; the colour roles as a grid of swatches; colours read from the logo;
 // fonts named in their own face. Drawn as static markup, with no browser.
 import { renderToString } from 'react-dom/server';
 import { MemoryRouter } from 'react-router-dom';
@@ -19,15 +19,14 @@ const chosenWords = (html: string) => [...html.matchAll(/<label[^>]*><input[^>]*
 const radioValues = (html: string) => inputs(html).filter((i) => i.type === 'radio').map((i) => i.value);
 
 const COLOURS = { primary: '#2F6B5A', accent: '#FFB300', dark: '#1D2026', light: '#F3F1EC' };
-const STYLE = {
+const STYLE: StyleSettings = {
   direction: null,
-  type: { display: { case: 'as-typed', tracking: null, weight: null, font: 'body' }, body: { case: 'as-typed', tracking: -0.02, weight: 600 }, label: { case: 'upper', tracking: 0.013, weight: null, font: 'mono' }, scale: 1.1, accent: 'colour' },
-  surface: 'shadow', decoration: { kind: 'grid', on: 'dark', alpha: 0.15, fit: 'cover', opacity: 1 },
-  photo: { treatment: 'tint', strength: 0.5, colour: 'primary', shadows: 'dark', highlights: 'light' }, logo: 'bottom-right', footer: 'website',
-} as unknown as StyleSettings;
+  type: { display: { weight: null, font: 'own' }, body: { weight: 600 }, label: { weight: null, font: 'mono' } },
+  photo: { treatment: 'tint', strength: 0.5, colour: 'primary', shadows: 'dark', highlights: 'light' }, logo: 'bottom-right',
+};
 
 describe('Surfaces and photos as pictures', () => {
-  const html = strip(renderToString(<MemoryRouter><LookFields style={STYLE} onChange={() => {}} artwork={null} busy={false} onArtwork={() => {}} onRemoveArtwork={() => {}} swatches={styleSwatches(COLOURS, null, groundColours(COLOURS))} /></MemoryRouter>));
+  const html = strip(renderToString(<MemoryRouter><LookFields style={STYLE} onChange={() => {}} swatches={styleSwatches(COLOURS, null, groundColours(COLOURS))} /></MemoryRouter>));
   it('has no dropdown and no bare number box left', () => {
     expect(html).not.toContain('role="combobox"');
     expect(html).not.toContain('inputmode="decimal"');
@@ -38,47 +37,26 @@ describe('Surfaces and photos as pictures', () => {
     // The tinted picture is drawn in the brand's primary colour, at the strength set.
     expect(html).toMatch(/mix-blend-multiply" style="background:#2F6B5A;opacity:0.5"/);
   });
-  it('offers the six decorations as pattern tiles and the five logo places as page diagrams', () => {
-    for (const v of ['auto', 'none', 'dots', 'grid', 'lines', 'artwork', 'top-left', 'top-right', 'bottom-left', 'bottom-right']) expect(radioValues(html)).toContain(v);
-    expect(checkedValues(html)).toEqual(expect.arrayContaining(['grid', 'bottom-right', 'tint']));
+  it('offers the five logo places as page diagrams, and only what a look reads', () => {
+    for (const v of ['auto', 'top-left', 'top-right', 'bottom-left', 'bottom-right']) expect(radioValues(html)).toContain(v);
+    expect(checkedValues(html)).toEqual(expect.arrayContaining(['bottom-right', 'tint']));
     expect(html).toContain('As laid out');
-    expect(html.match(/<pattern /g)!.length).toBeGreaterThanOrEqual(15);
+    // the classic layouts' cards and panels, decoration and footer are gone
+    for (const w of ['Cards and panels', 'Decoration', 'Beside the logo', 'artwork']) expect(html).not.toContain(w);
   });
-  it('gives the strengths as presets, each with its picture, and keeps a value between presets as Custom', () => {
-    expect(html).toContain('Decoration strength');
+  it('gives the photo strength as presets, each with its picture', () => {
     expect(chosenWords(html)).toEqual(expect.arrayContaining(['Medium', 'Tinted']));
-    expect(html).toContain('Brand&#x27;s own');
     // Photo strength 0.5 is the Medium preset, drawn in the chosen colour
     expect(html).toMatch(/background:#2F6B5A;opacity:0.5/);
-    const between = strip(renderToString(<MemoryRouter><LookFields style={{ ...STYLE, decoration: { ...STYLE.decoration, alpha: 0.2 } }} onChange={() => {}} artwork={null} busy={false} onArtwork={() => {}} onRemoveArtwork={() => {}} swatches={{}} /></MemoryRouter>));
-    expect(between).toMatch(/type="number"[^>]*min="0.01"[^>]*max="0.4"[^>]*value="0.2"/);
   });
 });
 
-describe('Type as pictures', () => {
-  const html = strip(renderToString(<TypeFields style={STYLE} headlineWeight={700} onChange={() => {}} fonts={{ body: null, display: null, label: null }} version="" busy="" onUpload={() => {}} onGoogle={() => {}} onRemove={() => {}}
-    sample={{ ink: '#111111', muted: '#999999', accent: '#2F6B5A', paper: '#ffffff' }} />));
-  it('has no dropdown left', () => expect(html).not.toContain('role="combobox"'));
-  it('draws every weight as "Ag" in that weight, and the brand\'s own as a first choice where it applies', () => {
-    for (const w of [100, 400, 900]) expect(html).toContain(`font-weight:${w}`);
-    expect(html).toContain('aria-label="600 Semi-bold"');
-    // a first choice for body text and labels (not headlines), and the label's weight is that choice now
-    expect(html.match(/>Brand&#x27;s own<\/label>/g)?.length).toBe(2);
-    expect(chosenWords(html)).toContain('Brand&#x27;s own');
-    // The headline weight falls back to the brand's 700; body text is set at 600.
-    expect(checkedValues(html)).toEqual(expect.arrayContaining(['700', '600']));
-  });
-  it('sets each letter-spacing preset in its own spacing, and a spacing between presets is Custom', () => {
-    expect(html).toContain('letter-spacing:-0.04em');
-    expect(html).toContain('letter-spacing:0.1em');
-    expect(html).toMatch(/type="number"[^>]*value="0.013"/);
-  });
-  it('shows headline sizes at their size and the second half of a headline as samples in the brand\'s colours', () => {
-    expect(chosenWords(html)).toContain('AaLarger');
-    expect(html).toContain('font-size:14px');
-    expect(html).toContain('every week.');
-    expect(html).toMatch(/<span style="color:#2F6B5A">every week\./);
-    for (const v of ['series', 'muted', 'colour', 'weight', 'none']) expect(radioValues(html)).toContain(v);
+describe('Type', () => {
+  const html = strip(renderToString(<TypeFields style={STYLE} onChange={() => {}} fonts={{ body: null, display: null, label: null }} version="" busy="" onUpload={() => {}} onGoogle={() => {}} onRemove={() => {}} />));
+  it('asks only where each role\'s font comes from: the look sets case, spacing, weight and size', () => {
+    expect(html).not.toContain('role="combobox"');
+    for (const w of ['Case', 'Letter spacing', 'Headline size', 'Second half', 'Ag']) expect(html).not.toContain(w);
+    expect(checkedValues(html)).toEqual(expect.arrayContaining(['own', 'mono']));
   });
 });
 

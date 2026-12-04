@@ -8,10 +8,9 @@ import { SegmentedField } from '@/components/kit/segmented-field';
 import { Input } from '@/components/ui/input';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Button } from '@/components/ui/button';
-import { ACCENT_LABEL, ACCENTS, GROUND_LABEL, GROUNDS, groundColours, type BrandLook, type BrandSettings } from '../brand-types';
+import { ACCENT_LABEL, ACCENTS, GROUND_LABEL, GROUNDS, groundColours, type BrandSettings } from '../brand-types';
 import { RolePicker } from '../looks/design-controls';
 import { LogoColours } from './logo-colours';
-import { NEUTRAL_SAMPLE, type SampleColours } from './pickers';
 import { Section } from '../section';
 import { ColourRoles, LookFields, TypeFields, styleSwatches } from '../style-fields';
 import { ColourField } from './fields';
@@ -67,13 +66,6 @@ function LookPointer() {
   );
 }
 
-// The colours a headline sample is drawn in, from the palette the server made (or neutral ones until it has answered).
-function sampleColours(s: BrandSettings, look: BrandLook | null): SampleColours {
-  const p = look?.palette;
-  if (!p) return { ...NEUTRAL_SAMPLE, ink: s.colours.dark, accent: s.colours.primary };
-  return { ink: p.text.ink ?? s.colours.dark, muted: p.text.muted ?? NEUTRAL_SAMPLE.muted, accent: p.accents.primary ?? s.colours.primary, paper: p.grounds.light ?? '#ffffff' };
-}
-
 export function TypeSection({ ctx }: { ctx: BrandCtx }) {
   const { s, view } = ctx;
   return (
@@ -81,8 +73,8 @@ export function TypeSection({ ctx }: { ctx: BrandCtx }) {
       <LookPointer />
       <p className="text-[13px] text-muted-foreground">Fonts you choose here are saved straight away, not with the Save bar.</p>
       <TypeFields
-        part="look" style={s.style} headlineWeight={s.headlineWeight} sample={sampleColours(s, ctx.look)} fonts={view.fontSources} version={view.updatedAt ?? ''} busy={ctx.busy}
-        onChange={(type, headline) => ctx.update((cur) => ({ ...cur, style: { ...cur.style, type }, ...(headline !== undefined ? { headlineWeight: headline } : {}) }))}
+        style={s.style} fonts={view.fontSources} version={view.updatedAt ?? ''} busy={ctx.busy}
+        onChange={(type) => ctx.update((cur) => ({ ...cur, style: { ...cur.style, type } }))}
         onUpload={(role, f, fam) => ctx.uploadFont(f, fam, role)} onGoogle={(role, fam) => ctx.pickGoogleFont(role, fam)} onRemove={(role) => ctx.askRemoveFont(role)}
       />
     </Section>
@@ -95,7 +87,7 @@ export function SurfacesSection({ ctx }: { ctx: BrandCtx }) {
   return (
     <Section id="surfaces" title="Surfaces and photos" description="What happens to photos, and where the logo goes.">
       <LookPointer />
-      <LookFields part="look" swatches={swatches} style={s.style} onChange={(style) => set('style', style)} artwork={ctx.artworkUrl} busy={ctx.busy === 'artwork'} onArtwork={ctx.uploadArtwork} onRemoveArtwork={ctx.askRemoveArtwork} />
+      <LookFields swatches={swatches} style={s.style} onChange={(style) => set('style', style)} />
     </Section>
   );
 }
@@ -121,7 +113,7 @@ export function PostTypesSection({ ctx }: { ctx: BrandCtx }) {
     <Section
       id="post-types"
       title="Post types"
-      description="The kinds of posts you make (tips, news, numbers...). Each has a page colour; the AI picks a post type for every post. Fonts and the second half of a headline are set under Type."
+      description="The kinds of posts you make (tips, news, numbers...). Each has a page colour."
       aside={<Button type="button" variant="outline" size="sm" disabled={s.series.length >= MAX_POST_TYPES} onClick={() => set('series', [...s.series, { key: `series-${s.series.length + 1}`, name: 'New post type', ground: 'light', accent: 'muted' }])}><Plus aria-hidden="true" /> Add a post type</Button>}
     >
       {fields.series && <p className="text-[13px] font-medium text-destructive" role="alert">{fields.series}</p>}

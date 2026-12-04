@@ -19,7 +19,7 @@ export interface CreateAiOptions {
 export type AiProgress = { step: string; done?: number; total?: number };
 // An occasion of the batch's period (packages/ai occasions.mjs): from the calendar, the team's own, or found on the web (source).
 export interface Occasion { name: string; date?: string; end?: string; observed?: string; kind: 'holiday' | 'observance' | 'season' | 'commerce'; note?: string; source?: string }
-export interface DraftBatchInput { vault: unknown[]; series: unknown; period: unknown; count: number; channels: string[]; brand: unknown; timezone: string; recurring?: unknown[]; occasions?: Occasion[]; onProgress?: (p: AiProgress) => void }
+export interface DraftBatchInput { vault: unknown[]; period: unknown; count: number; channels: string[]; brand: unknown; timezone: string; recurring?: unknown[]; occasions?: Occasion[]; onProgress?: (p: AiProgress) => void }
 // A fact the model took from a web search while drafting: the app saves it as an unconfirmed vault item and points the posts
 // that cite `id` at the new item.
 export interface FoundFact { id: string; kind: string; title: string; body: string; sourceUrls: string[]; citedBy?: string[] }

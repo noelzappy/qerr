@@ -1,4 +1,4 @@
-// Builds the context that post checks need: brand file, series keys, vault lookups.
+// Builds the context that post checks need: brand file, vault lookups.
 import { ROOT, brandFile, readJson, validTimeZone } from '@qerr/engine/core';
 import { AIError } from './errors.mjs';
 import { NETWORKS } from '@qerr/engine/networks';
@@ -26,11 +26,11 @@ export const brandBrief = (b) => ({
   emoji: b.emoji === true,
 });
 
-export function makeCtx({ vault, channels, period = null, brand, now, seriesKeys }) {
+export function makeCtx({ vault, channels, period = null, brand, now }) {
   const items = normaliseVault(vault);
   const byId = new Map(items.map((i) => [i.id, i]));
   const byFile = new Map(items.filter((i) => typeof i.file === 'string' && i.file).map((i) => [i.file, i]));
-  return { items, byId, byFile, channels, period, brand, now, seriesKeys: seriesKeys ?? Object.keys(brand.series ?? {}), direction: directionOf(brand), takenIds: new Set() };
+  return { items, byId, byFile, channels, period, brand, now, direction: directionOf(brand), takenIds: new Set() };
 }
 
 export function parseChannels(channels, fallback = ['instagram', 'linkedin', 'facebook']) {

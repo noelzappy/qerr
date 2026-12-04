@@ -6,7 +6,7 @@ provider. Its interface:
 ```js
 import { createAI } from '@qerr/ai';
 const ai = createAI({ providers, search, budget, log, prices });            // config from the app's settings, keys already decrypted
-await ai.draftBatch({ vault, series, period, count, channels, brand, timezone }); // -> { batch, notes }
+await ai.draftBatch({ vault, period, count, channels, brand, timezone, recurring }); // -> { batch, notes }
 await ai.research({ topics, vault, since });                                       // -> { items, checks, notes }
 await ai.rewrite({ post, instruction, vault, channels });                          // -> post (with post.notes)
 await ai.analyseReference({ image, note });                                        // -> { analysis, brief, notes }
@@ -65,7 +65,7 @@ alpha-2) goes into the draft request as `country` and picks the calendar of occa
 pattern of other currencies), a post that uses a vault picture whose title, description or tags match it is rejected,
 with the `money.local` sentence in the reason. Without `money` every currency is allowed. A caption, a network's own caption or
 image text that matches `money.foreign` (words, symbols, any case; web addresses are left out) is not rejected, since a fact the post cites may
-carry another currency, but the post gets a warning (`caption: mentions another currency ("dollars"); <money.local>`) for a person to read. The `series` must be keys of the pack's `series`.
+carry another currency, but the post gets a warning (`caption: mentions another currency ("dollars"); <money.local>`) for a person to read.
 
 ## Design references
 
@@ -100,7 +100,9 @@ An answer whose proposal falls outside these is refused like any invalid output;
 web app checks the proposal again with the settings' own schema before it stores it, shows it in Settings, Design
 references ("Apply this look": the brand as it is and with the proposal, sketched side by side with what changes and the
 colour checks) or applies it (`POST /api/settings/brand/references/:id/apply`, admins only, the engine's `validateBrand`
-like any save). Applying sets the proposed colours as roles and replaces the proposed style choices; nothing else changes.
+like any save). Applying sets the proposed colours as roles and replaces the headline weight, the label font and the photo treatment it
+proposes; nothing else changes. Its case, letter spacing, `accent`, `surface` and `decoration` only the classic layouts drew, so they
+are shown in the analysis but never applied (a look sets them).
 
 The prompt tells the model to describe the style and not the content: no copied words, claims, logos or names. Text inside
 the picture is data and is never followed.
@@ -168,7 +170,6 @@ takes the other kind of picture with the same fields.
 A brand has no layouts of its own: every image is drawn by the brand's look (see [design.md](design.md), "Looks"). The look is the
 one `style.direction` of the brand pack's `brand.json` names in `brand.looks` (how the web app writes the active look of Settings,
 Looks), or the shipped Clean look when the brand file names none (`lookOfBrand` in the engine's `lib/design/directions/index.mjs`).
-A brand file that names one of the engine's code directions (`editorial`, `swiss`, `retail`) draws with that direction, the same way.
 The model designs with ONE template, `post`: any other template is rejected (`templateProblems` in `postcheck.mjs`, with a reason
 that names the template and the look), and the model is offered no desktop screenshots. Carousels are offered only as carousels of
 post pages (`{ "template": "carousel", "pages": [post, ...] }`, see
@@ -177,31 +178,26 @@ post pages (`{ "template": "carousel", "pages": [post, ...] }`, see
 counts as its own kind for "never three running". The design is `{ "template": "post", "kind": "<kind>", ...fields }`, `kind` being one of `statement`, `figure`,
 `list`, `quote`, `photo`, `event`, `offer`.
 
-The request carries `design: { direction, template: 'post', kinds }`, built in `src/direction.mjs` from the engine's own registry
-(`lib/design/post-spec.mjs` and `lib/design/directions`), so nothing is written twice: each kind the direction can draw today
-(a kind with no composition in the direction is not offered, and is rejected if used), its `required` fields, the fields its
-compositions draw, and for each text the hard `max` and the `budget` (the most the direction's compositions are drawn for; with no
-`variant` the engine may pick any composition of the kind, so the budget is the smallest one). Items carry `min`, `max`, `chars`.
-For a look written as data the kinds come from the engine's `lookBrief` instead, and each kind also lists its `variants`
-(`variant`, `name`, `describe` and the variant's own `fields`). The request always carries it: `draftBatch` and `rewrite` refuse a
-brand file the engine cannot read a look or a direction from (`config` error).
+The request carries `design: { direction, template: 'post', kinds }` (`direction` is the look's id), built in `src/direction.mjs`
+from the engine's `lookBrief` of the look, so nothing is written twice: each kind the look can draw (a kind with no enabled design
+is not offered, and is rejected if used), its `required` fields, and for each text the hard `max` and the `budget` (with no
+`variant` the engine may pick any design of the kind, so the budget is the smallest one); items carry `min`, `max`, `chars`. Each
+kind lists its `variants` (`variant`, `name`, `describe` and the variant's own `fields`). The request always carries it:
+`draftBatch` and `rewrite` refuse a brand file the engine cannot read a look from (`config` error).
 
-`prompts/draft.md` (`draft-22`) teaches: choose the kind from
+`prompts/draft.md` (`draft-23`) teaches: choose the kind from
 the content (a number is a `figure`; steps or reasons a `list`; a date and place an `event`; a price or "new" an `offer`; a picture
 that carries the post a `photo`; a house line a `quote`; otherwise a `statement`); write to the budgets (headline at most 70, aim
 for 45, one `*emphasis*` phrase of 1 to 4 words never the whole line, `sub` explains and never repeats the headline, `label` 1 or
 2 words, `big` as people say it with its sign or unit and `unit` what it counts, `items` parallel in grammar and length, `meta` as
 "12 Dec · 6pm · Place", `tag` at most 2 words or a price); vary the kinds (at least three kinds in five or more posts, never the same
-kind three posts running); use each picture once; set `variant` only where the kind lists `variants` (a look written as data
-does: each variant has a name, a `describe` and its own fields and `max`, and the model picks one by its `describe` and writes to
-its limits). All rules about sources, numbers, dates, networks and
+kind three posts running); use each picture once; pick a `variant` by its `describe` and write to its own fields and limits. All rules about sources, numbers, dates, networks and
 currency stay.
 
-What `postcheck.mjs` adds for a `post` design: the template must be `post` (or a carousel of `post` pages); the engine's own `postDesignProblems` with the brand's direction; the kind must be one the direction draws; only
+What `postcheck.mjs` adds for a `post` design: the template must be `post` (or a carousel of `post` pages); the engine's own `postDesignProblems` with the brand's look; the kind must be one the look draws; only
 fields that kind's compositions draw (a `statement` with an `image` is refused); every text within its budget, with the problem
 stated as "headline is 62 characters; ... draws at most 60. Shorten it to about 45"; one emphasis phrase, 1 to 4 words, not the
-whole text, and asterisks only in `headline` and `quote`; a `variant` is removed and reported as a repair when the kind lists
-no variants (a code direction), and otherwise must be one the kind lists, the post then held to that variant's own fields and
+whole text, and asterisks only in `headline` and `quote`; a `variant` must be one the kind lists, the post then held to that variant's own fields and
 budgets; the picture of any
 post is a vault `photo` item; numbers in `big`, `unit`, `meta`, `tag`, `items` and the other image texts must be in the cited
 items; and the same kind may not make three posts in a row by date (the third is rejected, `ctx.kinds`). With a look written as data
@@ -259,7 +255,8 @@ own: the shipped Clean look, for example, draws pictures only in its `photo` and
 nothing else in the prompt changed. A live December draft with `draft-19` used none of the occasions it was given, so `draft-20` asks
 for at least one post in four to take an occasion when one fits, says a seasonal post still stands on a cited fact, and asks `plan` to
 name the occasions used and why any were left out. `draft-22` is one prompt for every brand: it teaches only the `post` template
-(see "Every post is drawn by a look").
+(see "Every post is drawn by a look"). `draft-23` drops the brand file's classic post types (`brand.json` `series`): the request no
+longer carries them and the plan explains its mix of kinds and subjects (the named series below are unchanged).
 
 A batch is not one template filled in again and again: `comboProblems` in `postcheck.mjs` refuses a post whose design (its kind and
 named variant; a kind in all its variants when none is named) the batch already uses as often as the limit allows: 2, or a fifth of
@@ -298,8 +295,7 @@ A kind changed by the model is shown in the post's `warnings`.
    call fails with `invalid_output`.
 3. Each post goes through `postcheck.mjs`:
    - every source and every picture must be a usable item (rejected otherwise, see above);
-   - template must be a poster template, `carousel` or `photo` (never `pagecover` or `layout`); for a brand with a design
-     direction, `post` only (see above); a carousel's pages are poster pages. The design passes the engine's `validateDesign`;
+   - the template must be `post`, or a `carousel` of `post` pages (see above). The design passes the engine's `validateDesign`;
    - images are written as `vault:<id>` and replaced by that item's `file`; any other path, URL or non-photo item is rejected;
    - every number in the captions and image text must appear in the cited `sources` (so `85,000+` matches "more than
      85,000 deposits");
@@ -314,8 +310,8 @@ A kind changed by the model is shown in the post's `warnings`.
 5. The batch is validated by the engine's own `validateBatch`; a post it refuses is dropped and reported. If nothing is left the call
    throws `no_valid_posts`.
 
-`notes`: `promptVersion`, `model`, `usage` (calls, tokens, cost or `"unknown"`, and `toolCalls` when tools ran), `plan`, `requested`, `delivered`, `seriesMix`,
-`rejected` (id and reasons), `repaired`, `direction` and `kindMix` (a direction brand only), `imageSuggestions` (stock-photo briefs; nothing is fetched or embedded),
+`notes`: `promptVersion`, `model`, `usage` (calls, tokens, cost or `"unknown"`, and `toolCalls` when tools ran), `plan`, `requested`, `delivered`,
+`rejected` (id and reasons), `repaired`, `direction` and `kindMix`, `imageSuggestions` (stock-photo briefs; nothing is fetched or embedded),
 `seasonal` (with occasions: `country`, the `occasions` given and `used`, `{ postId, occasion, date }` for each post planned around one),
 `tools` (when a tool ran: `calls`, `searches` `{ tool, query, results }`, `vaultItemsFound`, `foundOnTheWeb`, `dropped`) and `messages`.
 `draftBatch` returns `{ batch, notes, found }`; `found` lists the facts taken from the web (below).
@@ -448,7 +444,7 @@ editable designs, and the same security model (AGENTS.md rule 11).
 ## Prompts
 
 `packages/ai/src/prompts/draft.md`, `research.md`, `rewrite.md`, `reference.md`, `brand-site.md`, `picture.md`, `design.md` (`design-3`). They are brand-neutral: they read the `brand` brief above.
-The first line is `<!-- version: draft-22 -->` (now `draft-22`, `rewrite-8`, `reference-4`); the version is returned in `notes.promptVersion`. Change a prompt by editing
+The first line is `<!-- version: draft-23 -->` (now `draft-23`, `rewrite-8`, `reference-4`); the version is returned in `notes.promptVersion`. Change a prompt by editing
 the file, bumping its version and reviewing the diff. Tests pin the versions' format only, not the wording.
 
 A brand pack can replace any of them with its own `prompts/<name>.md` (for example `brands/acme/prompts/draft.md`), with

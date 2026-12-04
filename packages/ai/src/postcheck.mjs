@@ -143,7 +143,7 @@ function pictureProblems(design, ctx) {
 }
 
 // The engine's own checks of a design block, against the look the brand draws with (its compositions, variants and budgets).
-const designProblems = (design, ctx) => validateDesign(design, 'design', { series: ctx.seriesKeys, direction: ctx.direction ?? null, look: lookOfBrand(ctx.brand) ?? undefined, emoji: ctx.brand?.emoji === true });
+const designProblems = (design, ctx) => validateDesign(design, 'design', { series: [], direction: ctx.direction ?? null, look: lookOfBrand(ctx.brand) ?? undefined, emoji: ctx.brand?.emoji === true });
 // The image text as the brand allows it: no emoji (the default), or, when the brand turns them on, whole standard emoji only and at most three
 // per text (engine emoji.mjs). A repair, not a refusal: the words stay.
 const emojiAsAllowed = (design, ctx) => mapStrings(design, (s) => limitEmoji(s, { on: ctx.brand?.emoji === true }));
@@ -284,7 +284,7 @@ function seriesOfPost(raw, design, date, ctx) {
 }
 
 // checkPost(raw, ctx) ->{ ok, post, reasons, repairs, imageSuggestion }
-// ctx: { byId: Map, byFile: Map, channels, period: {from,to}|null, seriesKeys, brand, now, takenIds: Set, tagline,
+// ctx: { byId: Map, byFile: Map, channels, period: {from,to}|null, brand, now, takenIds: Set, tagline,
 //        usedImages?: Map<imageId, postId> (a batch draft: pictures other posts already use), requireImageReason?: boolean }
 export function checkPost(raw, ctx) {
   const reasons = [], repairs = [], warnings = [];

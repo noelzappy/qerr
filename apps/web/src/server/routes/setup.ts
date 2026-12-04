@@ -13,7 +13,7 @@ import type { AppEnv, Deps } from '../deps.js';
 import { readJson } from '../http.js';
 import { requireRole, requireUser } from '../middleware.js';
 import { aiReadiness, getSetting, setSetting } from '../services/ai-config.js';
-import { DEFAULT_LOOK_REF } from '../services/looks.js';
+import { packLookRef } from '../services/looks.js';
 
 export const SETUP_STEPS = ['brand', 'logo', 'look', 'channels', 'ai', 'batch'] as const;
 export type SetupStepKey = (typeof SETUP_STEPS)[number];
@@ -66,7 +66,7 @@ export function setupRoutes(deps: Deps): Hono<AppEnv> {
         brand: { done: !!brand },
         logo: { done: !!brand?.logoFullKey && !!brand.logoMarkKey },
         // Every saved brand starts on a look, so the step counts once a person chose (or kept) one here.
-        look: { done: progress.done.includes('look'), activeRef: brand?.activeLookRef ?? DEFAULT_LOOK_REF },
+        look: { done: progress.done.includes('look'), activeRef: brand?.activeLookRef ?? await packLookRef() },
         channels: { done: accounts > 0 && routes > 0, accounts, routes },
         ai: { done: ai.ready, missing: ai.missing, providers },
         batch: { done: batches > 0 },
