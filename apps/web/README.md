@@ -469,6 +469,14 @@ accounts; AI and search), and they are stored encrypted with `APP_ENCRYPTION_KEY
 with the key version). The pages show only their last four characters; keys are never returned to the browser, logged or
 put in a job payload. A new deployment can be seeded with them once (see "Seeding a new deployment").
 
+Settings, Channels and AI and search are per company. Buffer accounts (a name is unique within a company: two companies may both
+have "Main"), channel routes (one per network per company), AI providers, the search key, the monthly budget
+(`monthlyBudgetUsd`) and the research topics (`researchTopics`) belong to the active company; the last two are `CompanySetting`
+keys. Month-to-date spend is the sum of that month's `ai_calls` rows of the company (every call written records its
+`companyId`), so one company's spend never counts against another's budget. A company with no AI provider cannot draft, research
+or rewrite, whatever other companies have; the message says to add one and names nothing of another company's. Another
+company's account, route or provider by id answers 404 with the missing-id body. Pinned by `src/server/keys-isolation.spec.ts`.
+
 ### Client address and rate limits
 
 The client address is worked out in one place (`clientIp` in `src/server/middleware.ts`). A middleware that runs first
