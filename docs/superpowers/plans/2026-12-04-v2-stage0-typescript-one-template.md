@@ -263,3 +263,23 @@ Callers stop using classic templates; the engine code for them still exists, unu
 - [ ] **Step 2: Type the listed modules** until it passes; behaviour does not change (no test changes needed).
 - [ ] **Step 3: Run** `npm test` and `npm run typecheck`. Expected: pass.
 - [ ] **Step 4: Commit** `refactor: type the look, spec, vault and post-check modules strictly`
+
+### Task 4b: Remove the classic brand fields
+
+Added during execution (controller ruling after Task 4's review): the classic templates' brand-level fields have no reader left on the
+look path. Run before Task 5 so dead code is not converted.
+
+**Files:** `packages/engine/lib/design/brand.mjs` (`validateBrand` required fields), `lib/design/tokens.mjs` / `brandCssVars`, every
+`brands/*/brand.json`, `apps/web/src/server/services/brand-settings.ts` (`baseBrand`, `expandBrand`), `packages/ai/src/reference.mjs` and
+`prompts/reference.md` (proposal vocabulary), docs.
+
+- [ ] **Step 1: Confirm each field is unused on the look path.** For each of `poster`, `dots`, `glow`, `phone`, `window`, `gradient`,
+  `figure`, and the proposal's `case`, `tracking`, `surface`, `decoration`: grep its readers under `lib/design/directions/`, `look*.mjs`,
+  `checks.mjs`, `render.mjs`, `page.mjs`. A field a look reads stays; list the result in the report.
+- [ ] **Step 2: Write the failing tests**: `validateBrand` refuses a brand carrying each removed field (one assertion per field); the
+  reference proposal schema refuses each removed vocabulary key.
+- [ ] **Step 3: Remove** the unused fields from the validator, CSS variables, packs, web brand building, AI proposal schema and prompt
+  (bump its version) and docs.
+- [ ] **Step 4: Run** the focused engine, AI and web tests for the changed modules and `npm run typecheck`; render one post per shipped
+  look and `cmp` against Task 4's after renders (identical).
+- [ ] **Step 5: Commit** `refactor!: remove the classic templates' brand fields`
