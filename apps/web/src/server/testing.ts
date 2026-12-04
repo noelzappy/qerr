@@ -18,6 +18,7 @@
 //
 // The database: TEST_DB_NAME (default qerr_test) on TEST_DATABASE_ADMIN_URL (default the qerr-test-pg
 // container on 127.0.0.1:55440). Use your own name when several agents run at once. Run vitest with file parallelism off.
+import crypto from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -61,11 +62,14 @@ async function ensureTestDatabase(): Promise<string> {
   await db.connect();
   let applied: string[] = [];
   try {
-    const r = await db.query('SELECT migration_name FROM "_prisma_migrations" WHERE finished_at IS NOT NULL').catch(() => null);
-    applied = (r?.rows ?? []).map((x: { migration_name: string }) => x.migration_name);
-    // A test database migrated by other migrations (from before they were squashed into a baseline, or from another branch)
-    // is emptied and built again from these: it only ever holds test data.
-    if (applied.some((m) => !dirs.includes(m))) {
+    const r = await db.query('SELECT migration_name, checksum FROM "_prisma_migrations" WHERE finished_at IS NOT NULL').catch(() => null);
+    const rows: { migration_name: string; checksum: string }[] = r?.rows ?? [];
+    applied = rows.map((x) => x.migration_name);
+    // A test database migrated by other migrations (from before they were squashed into a baseline, or from another branch),
+    // or by an earlier text of one of these (the baseline is edited in place), is emptied and built again from these:
+    // it only ever holds test data.
+    const edited = rows.some((x) => dirs.includes(x.migration_name) && x.checksum !== migrationChecksum(root, x.migration_name));
+    if (edited || applied.some((m) => !dirs.includes(m))) {
       await db.query('DROP SCHEMA public CASCADE');
       await db.query('CREATE SCHEMA public');
       applied = [];
@@ -81,6 +85,11 @@ async function ensureTestDatabase(): Promise<string> {
     });
   }
   return testDatabaseUrl();
+}
+
+/** Prisma's checksum of a migration: the SHA-256, in hex, of its migration.sql. */
+export function migrationChecksum(root: string, name: string): string {
+  return crypto.createHash('sha256').update(fs.readFileSync(path.join(root, 'prisma', 'migrations', name, 'migration.sql'))).digest('hex');
 }
 
 async function truncateAll(): Promise<void> {
