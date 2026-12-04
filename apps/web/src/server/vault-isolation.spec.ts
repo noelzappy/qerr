@@ -1,8 +1,10 @@
 // The vault and the pictures stay inside their company: another company's member gets 404 on every vault route, its list never shows
 // them, and a post design that names another company's vault id (a picture, a gallery picture, a look's graphic) is refused like a
 // missing id. Settings such as staleFigureDays are per company.
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { engineImport } from './engine/root.js';
 import { designProblems } from './services/design-images.js';
+import { approvalProblems } from './services/approval.js';
 import { graphicUsage } from './services/graphics.js';
 import { renderPost } from './services/render.js';
 import { setSetting } from './services/ai-config.js';
@@ -51,6 +53,7 @@ describe('vault routes: another company answers 404', () => {
       ['restore', () => bApi.post(`/api/vault/${item.id}/restore`)],
       ['file upload', () => bApi.post(`/api/vault/${item.id}/file`, form())],
       ['file url', () => bApi.get(`/api/vault/${item.id}/file-url`)],
+      ['picture probe', () => bApi.post('/api/suggest/picture-description', { vaultItemId: item.id })],
     ];
     for (const [name, p] of attempts) {
       const res = await p();
@@ -110,14 +113,17 @@ describe('a design naming another company\'s vault id', () => {
     expect(JSON.stringify(res.body.details)).toMatch(/not found/i);
   });
 
-  it('is refused at render, and no file of the other company is copied', async () => {
+  it('is refused at render before any file is read', async () => {
     const { b } = await twoCompanies();
     const item = await itemOfA();
     t.storage.objects.set(item.fileKey!, { body: PNG, contentType: 'image/png' } as never);
     const owner = await t.prisma.user.findUniqueOrThrow({ where: { email: b.owner!.email } });
     const batch = await t.prisma.batch.create({ data: { companyId: b.id, name: 'bb', title: 'bb', timezone: 'UTC', defaultTime: '09:00', ownerId: owner.id, defaultNetworks: [], periodStart: '2027-03-01', periodEnd: '2027-03-01' } as never });
     const post = await t.prisma.post.create({ data: { companyId: b.id, batchId: batch.id, postKey: 'p1', title: 'p', date: '2027-03-01', time: '09:00', caption: 'c', networks: {}, design: photo(item.id), position: 0, renderStatus: 'queued', status: 'draft', sources: [], warnings: [], media: [] } as never });
+    const reads = vi.spyOn(t.storage, 'getObject');
     await renderPost(t.deps, { companyId: b.id, postId: post.id });
+    expect(reads).not.toHaveBeenCalled();
+    reads.mockRestore();
     const after = await t.prisma.post.findUniqueOrThrow({ where: { id: post.id } });
     expect(after.renderStatus).toBe('failed');
     expect(after.renderError).toMatch(/not (found|in the vault)/i);
@@ -131,6 +137,40 @@ describe('a design naming another company\'s vault id', () => {
     expect(out.problems.length).toBe(1);
     expect(out.problems[0]).toMatch(/not in Pictures/);
     expect(await graphicUsage(bScope, t.deps, g.id)).toEqual([]);
+  });
+});
+
+describe('a post\'s own composition placing another company\'s graphic', () => {
+  it('is refused at save as not found, like a missing graphic id', async () => {
+    const { bScope } = await twoCompanies();
+    const g = await itemOfA({ role: 'graphic' });
+    const looks = await engineImport<{ shippedLooks(): Record<string, any> }>('design/directions/index');
+    const comp = JSON.parse(JSON.stringify(looks.shippedLooks().clean.compositions.find((x: any) => x.kind === 'statement')));
+    const withRef = (ref: string) => ({ template: 'post', kind: 'statement', headline: 'Save a little *every day*', sub: 'One line that says why it matters.', composition: { ...comp, elements: [...comp.elements, { type: 'graphic', ref, at: 'top-right', size: 's', z: 1 }] } });
+    const foreign = await designProblems(withRef(g.id), t.deps, bScope);
+    const missing = await designProblems(withRef(MISSING), t.deps, bScope);
+    expect(foreign.length).toBeGreaterThan(0);
+    expect(foreign.join('|')).toMatch(/not in Pictures/);
+    expect(foreign.join('|').replaceAll(g.id, 'ID')).toBe(missing.join('|').replaceAll(MISSING, 'ID'));
+    expect(await designProblems(withRef(g.id), t.deps, t.scope)).toEqual([]);
+  });
+});
+
+describe('approval with another company\'s vault id', () => {
+  it('gives one blocker for the cause, the same as a missing id', async () => {
+    const { b } = await twoCompanies();
+    const item = await itemOfA();
+    const owner = await t.prisma.user.findUniqueOrThrow({ where: { email: b.owner!.email } });
+    const blockersFor = async (id: string) => {
+      const batch = await t.prisma.batch.create({ data: { companyId: b.id, name: `bb-${id.slice(0, 4)}-${Math.random()}`, title: 'bb', timezone: 'UTC', defaultTime: '09:00', ownerId: owner.id, defaultNetworks: [], periodStart: '2027-03-01', periodEnd: '2027-03-01' } as never });
+      await t.prisma.post.create({ data: { companyId: b.id, batchId: batch.id, postKey: 'p1', title: 'p', date: '2027-03-01', time: '09:00', caption: 'c', networks: {}, design: { template: 'post', kind: 'photo', headline: 'Every euro, *on record*', image: 'design/assets/photos/vault-x.jpg', vaultItemId: id }, position: 0, renderStatus: 'none', status: 'draft', sources: [], warnings: [], media: [] } as never });
+      const post = await t.prisma.post.findFirstOrThrow({ where: { batchId: batch.id }, include: { batch: true } });
+      return (await approvalProblems({ companyId: b.id }, t.deps, post as never)).filter((x) => /vault photo|not found|not in the vault/i.test(x));
+    };
+    const foreign = await blockersFor(item.id);
+    const missing = await blockersFor(MISSING);
+    expect(foreign).toHaveLength(1);
+    expect(foreign[0]!.replaceAll(item.id, 'ID')).toBe(missing[0]!.replaceAll(MISSING, 'ID'));
   });
 });
 

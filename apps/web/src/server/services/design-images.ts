@@ -72,13 +72,13 @@ const insideAssets = (file: string): boolean => {
 // A post drawn by the brand's look: the composition that will draw it may draw a phone (or a tablet) round its picture (designScreenNeeds); then
 // the picture is a screen, a bare phone screenshot or a framed capture, never a desktop screenshot and never a photo. A portrait picture
 // (avatar) and the pictures of a row are photos.
-async function screenProblems(scope: CompanyScope, deps: Pick<Deps, 'prisma' | 'storage'>, design: unknown): Promise<string[]> {
+async function screenProblems(scope: CompanyScope, deps: Pick<Deps, 'prisma' | 'storage'>, design: unknown, photos?: DesignPhoto[]): Promise<string[]> {
   const engine = await pipelineEngine();
   const devices = engine.designScreenNeeds(withoutVaultIds(design), { root: engine.root });
   const pages = isObj(design) ? pagesOf(design) : [];
   const deviceOf = (node: Json): string | null => devices.find((d) => (d.page === null ? node === design : node === pages[d.page]))?.device ?? null;
   const out: string[] = [];
-  for (const { node, item } of await photosOfDesign(scope, deps, design)) {
+  for (const { node, item } of photos ?? (await photosOfDesign(scope, deps, design))) {
     if (!item) continue;
     const where = nodeName(design, node);
     if (node !== design && !pages.includes(node)) {
@@ -122,11 +122,19 @@ export async function designProblems(design: unknown, deps?: Pick<Deps, 'prisma'
   });
   // A vault id is looked up in this company only: another company's id is "not found", exactly like one that never existed.
   if (deps && scope && !problems.length) {
-    for (const { node, item, vaultItemId } of await photosOfDesign(scope, deps, design)) {
+    const photos = await photosOfDesign(scope, deps, design);
+    for (const { node, item, vaultItemId } of photos) {
       if (vaultItemId && !item) problems.push(`${nodeName(design, node)}: the design uses a vault photo (${vaultItemId}) that is not in the vault (not found)`);
     }
+    // The same for a brand graphic the post's own composition places (a `graphic` element names a vault id).
+    // (Only a composition the post carries itself: a graphic its look places is the look's to keep, and render says so.)
+    const ownComposition = designNodes(design).some((n) => 'composition' in n);
+    for (const need of ownComposition ? engine.designGraphicNeeds(withoutVaultIds(design), { root: engine.root }) : []) {
+      const found = new Set((await dbFor(deps, scope).vaultItem.findMany({ where: { id: { in: need.refs.filter((r) => /^[0-9a-f-]{36}$/i.test(r)) } }, select: { id: true } })).map((i) => i.id));
+      for (const ref of need.refs) if (!found.has(ref)) problems.push(need.page === null ? graphicProblem(need.name, ref, undefined, scope.companyId)! : `Page ${need.page + 1}: ${graphicProblem(need.name, ref, undefined, scope.companyId)!}`);
+    }
+    if (!problems.length) problems.push(...(await screenProblems(scope, deps, design, photos)));
   }
-  if (deps && scope && !problems.length) problems.push(...(await screenProblems(scope, deps, design)));
   return problems;
 }
 
