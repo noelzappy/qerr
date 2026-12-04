@@ -5,18 +5,18 @@ Status: design, agreed in conversation on 4 Dec 2026. Not built.
 ## Intent and why
 
 Qerr today is a self-hosted design-and-scheduling tool for one brand per server, with a deep design toolkit (looks, compositions,
-art layers, type levels, overlap allowances) exposed to the person using it. v2 turns it into a product **startups use**:
+art layers, type levels, overlap allowances) exposed to the person using it. v2 turns it into a product **startups sign up for**:
 companies that cannot yet afford a designer or a social media manager. A company sets its brand up once as **rules** (its layouts,
 facts, pictures and occasions, each saying how and when it may be used) and the AI and the engine produce consistent, on-brand posts
 from those rules. The person using it is a founder or a small team, not a designer.
 
-Success: a startup accepts its invite, connects its AI key and Buffer, lets the AI draft its brand and layouts from its website, tweaks them,
+Success: a startup signs up, is approved, connects its AI key and Buffer, lets the AI draft its brand and layouts from its website, tweaks them,
 adds facts and pictures with simple usage rules, and gets weekly batches that respect every rule, without touching expert controls.
 
 ## Goals
 
-- Many companies on one deployment; Qerr staff create a company and invite its owner (invite-only for now), the owner invites
-  teammates; one person may belong to several companies
+- Many companies on one deployment; people sign up and create a company, which waits on a waitlist until Qerr staff approve it;
+  the owner invites teammates; one person may belong to several companies
   and switches between them.
 - Each company brings its own AI keys and its own Buffer accounts.
 - One template format. Templates come from three places: AI-drafted from the company's website, layout packs the Qerr team
@@ -99,16 +99,19 @@ request for a company the user is not a member of is refused, 404 not 403). Ever
 the existing `LookScope` in `services/looks.ts` is the pattern. Jobs (render, send, AI) carry `companyId` and re-check it. Tests:
 for each route family, a test that a second company's ids are invisible and unchangeable.
 
-**Invite-only companies and switching.** There is no open sign-up. Staff create a company in the staff portal and invite its owner
-by email; accepting the invite creates the user (or adds the membership to an existing user) as owner. Owners and admins invite
-teammates from the app. A user in several companies picks one at login and switches with a company switcher; the active company is
-per session. Open sign-up or a waitlist can be added later; nothing in the schema assumes invite-only.
+**Sign-up, the waitlist and switching.** Anyone can sign up (email verification) and create a company; they become its owner.
+`Company.status` is `waiting | active | declined | disabled`; a new company starts `waiting`. While waiting, the owner can sign in
+and sees only a "you're on the waitlist" page: no settings, no keys, no AI, no renders, no invites, no sending. Every company-scoped
+route and job refuses a company that is not `active`, on the server. Staff approve or decline in the staff portal; the owner is
+emailed either way. Owners and admins of an active company invite teammates; accepting an invite adds a membership to a new or
+existing user. A user in several companies picks one at login and switches with a company switcher; the active company is per
+session. Turning the waitlist off later is a platform setting that makes new companies start `active`.
 
 **Staff portal.** A separate web app (`apps/staff`) in the monorepo, served on its own origin and port, sharing the database,
 storage and engine but nothing else: its own `StaffUser` accounts and sessions (separate tables, separate cookie), its own routes,
 its own build. A company user's session can never reach it, and a staff session grants nothing in the company app. v2 scope: staff
-sign-in (staff accounts created by a CLI script, no self-registration), create and disable companies, invite or re-invite a
-company's owner, and publish packs. Staff do not browse company data; anything that needs it later is a separate decision.
+sign-in (staff accounts created by a CLI script, no self-registration), the waitlist (approve or decline a company, seeing only what
+the owner entered at sign-up: company name, website, owner name and email), disable or re-enable a company, and publish packs. Staff do not browse company data; anything that needs it later is a separate decision.
 
 **The brand per company.** The brand's source of truth is the company's `BrandProfile` and its uploads in storage. For rendering,
 the app materialises the company's pack into a cache directory `state/brands/<companyId>/<hash>/` (the hash of the profile and
@@ -185,7 +188,7 @@ item is created and can be changed on it.
 
 ### Stage 3: the startup experience and the template library
 
-**Setup flow.** Accept the invite → paste website: the AI suggests brand name, colours, voice (existing
+**Setup flow.** Sign up → create company → wait for approval → paste website: the AI suggests brand name, colours, voice (existing
 `suggestBrandFromSite`) and drafts a template set from the site: the AI picks the shipped or pack look that fits the site best, then adapts it (palette roles
 from the suggested colours, type choice from the font library, and one composition per post kind written by the AI designer starting
 from that look's own compositions); every composition must pass every check or it keeps the look's original. Writing a whole look
@@ -209,7 +212,8 @@ The public contribution flow (anyone submits, staff review, then it is listed) i
 
 ## Decided in conversation
 
-- Invite-only: staff create companies and invite their owners; the staff portal is a separate app from the company app.
+- Waitlist: anyone signs up and creates a company; it is inactive until staff approve it. The staff portal is a separate app
+  from the company app.
 - No backwards compatibility: the platform is not live, so v2 starts clean.
 - Evolve in place, staged (A). No Go. Whole project in TypeScript.
 - Several companies per person, with a switcher.
