@@ -315,13 +315,13 @@ export const TOP_ONLY = ELEMENT_TYPES.filter((t) => ELEMENTS[t].placement === 'n
 export const FLOWING = ELEMENT_TYPES.filter((t) => ELEMENTS[t].flow);
 export const CONTAINERS = ELEMENT_TYPES.filter((t) => ELEMENTS[t].container);
 // Every property name an element of a type takes (the validator's allow-list and the catalogue's property list).
-export const keysOf = (type: any) => ['type', ...Object.keys(ELEMENTS[type].own), ...ELEMENTS[type].common, ...(ELEMENTS[type].container ? ['children'] : []), ...(ELEMENTS[type].sticker ? ['sticker'] : [])];
+export const keysOf = (type: string) => ['type', ...Object.keys(ELEMENTS[type].own), ...ELEMENTS[type].common, ...(ELEMENTS[type].container ? ['children'] : []), ...(ELEMENTS[type].sticker ? ['sticker'] : [])];
 // The descriptor of a property of an element type.
-export const descriptorOf = (type: any, name: any) => (Object.hasOwn(ELEMENTS[type].own, name) ? ELEMENTS[type].own[name] : COMMON[name]);
+export const descriptorOf = (type: string, name: string) => (Object.hasOwn(ELEMENTS[type].own, name) ? ELEMENTS[type].own[name] : COMMON[name]);
 
 // ---- the look-level sections ----
-const marginSide = (l: any) => int(0, 300, l, 'Pixels.');
-const weight = (label: any) => int(100, 900, label, 'Font weight, 100 to 900.');
+const marginSide = (l: string) => int(0, 300, l, 'Pixels.');
+const weight = (label: string) => int(100, 900, label, 'Font weight, 100 to 900.');
 const FONT_PROPS = {
   library: obj({
     source: en(['library'], 'Source', 'A font of the engine\'s library.'), family: text(40, 'Family', 'A family of the font library.'),

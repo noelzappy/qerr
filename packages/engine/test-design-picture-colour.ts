@@ -126,7 +126,7 @@ test('the setting: brand, auto or picture on the look (Colour) and on a design; 
   for (const bad of ['sepia', '__proto__', 'red;background:url(x)', '</style>', 7, null, ['picture']]) {
     const a = validateLook(copyOf('clean', (l) => { l.colour.fromPicture = bad; }), 'look', {});
     const b = validateLook(copyOf('clean', (l) => { l.compositions[3].fromPicture = bad; }), 'look', {});
-    for (const [errs, where] of [[a, 'colour.fromPicture'], [b, 'fromPicture']]) {
+    for (const [errs, where] of [[a, 'colour.fromPicture'], [b, 'fromPicture']] as [string[], string][]) {
       assert.ok(errs.some((e) => e.includes(where)), `${String(bad)}: ${errs.join(' | ')}`);
       for (const e of errs) assert.ok(!/<\/style>|background:url/.test(e), e);
     }

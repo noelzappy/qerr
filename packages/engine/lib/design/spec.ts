@@ -21,15 +21,16 @@ export const MAX_PAGES = 10;
 const KEYWORD: Readonly<Record<string, string>> = { left: '0%', right: '100%', top: '0%', bottom: '100%', center: '50%' };
 // A focal point as the owner writes it -> a CSS object-position. null when it is not understood.
 //   "60% 40%", "center", "left top", {x:.6,y:.4} or [60, 40] (percent)
-export function focalToCss(f: any) {
+export function focalToCss(f: unknown) {
   if (f === undefined || f === null) return '50% 50%';
   if (Array.isArray(f) && f.length === 2 && f.every((n) => typeof n === 'number' && n >= 0 && n <= 100)) return `${f[0]}% ${f[1]}%`;
-  if (typeof f === 'object' && !Array.isArray(f) && typeof f.x === 'number' && typeof f.y === 'number') {
-    return f.x >= 0 && f.x <= 1 && f.y >= 0 && f.y <= 1 ? `${+(f.x * 100).toFixed(2)}% ${+(f.y * 100).toFixed(2)}%` : null;
+  if (typeof f === 'object' && !Array.isArray(f) && typeof (f as { x?: unknown }).x === 'number' && typeof (f as { y?: unknown }).y === 'number') {
+    const { x, y } = f as { x: number; y: number };
+    return x >= 0 && x <= 1 && y >= 0 && y <= 1 ? `${+(x * 100).toFixed(2)}% ${+(y * 100).toFixed(2)}%` : null;
   }
   if (typeof f !== 'string') return null;
   const parts = f.trim().split(/\s+/);
-  const conv = (p: any, axis: any) => {
+  const conv = (p: string, axis: 'x' | 'y') => {
     if (/^\d{1,3}(\.\d+)?%$/.test(p) && parseFloat(p) <= 100) return p;
     if (p === 'center') return '50%';
     if (axis === 'x' && (p === 'left' || p === 'right')) return KEYWORD[p];
@@ -45,8 +46,8 @@ export function focalToCss(f: any) {
   return x && y ? `${x} ${y}` : null;
 }
 
-const perSize = (v: any) => (v && typeof v === 'object' && !Array.isArray(v) ? v : null);
-const pick = (v: any, size: any, fallback: any) => (perSize(v) ? v[size] ?? v.feed ?? fallback : v ?? fallback);
+const perSize = (v: unknown): Record<string, any> | null => (v && typeof v === 'object' && !Array.isArray(v) ? v : null);
+const pick = (v: any, size: string, fallback: unknown) => (perSize(v) ? v[size] ?? v.feed ?? fallback : v ?? fallback);
 
 export function parseSizes(v: any, { errors, where }: Record<string, any> = {}) {
   const list = v === undefined ? [...DEFAULT_SIZES] : Array.isArray(v) ? v : String(v).split(',').map((s) => s.trim()).filter(Boolean);
@@ -57,7 +58,7 @@ export function parseSizes(v: any, { errors, where }: Record<string, any> = {}) 
 
 // A post's own design (its `composition`) is held to the brand's look as one of the look's compositions would be (look.ts postCompositionProblems).
 // opts.ownLook: the brand's look for this only (a batch's validation, which does not hold the post's words to the look's budgets).
-const ownDesignOf = (look: any) => (look ? (comp: any, kind: any) => postCompositionProblems(comp, look, kind) : undefined);
+const ownDesignOf = (look: any) => (look ? (comp: unknown, kind: string) => postCompositionProblems(comp, look, kind) : undefined);
 
 // Validates one design block (a post, or a carousel of post pages). Returns a list of problems, empty when fine.
 // opts.look: the brand's look (its brief holds kind, variant and word budgets); opts.direction: the brand's style.direction when it names no look
@@ -108,7 +109,7 @@ export function forSize(spec: any, size: any) {
   };
 }
 
-const slug = (s: any) => String(s).toLowerCase().normalize('NFKD').replace(/[^\p{ASCII}]/gu, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'post';
+const slug = (s: unknown) => String(s).toLowerCase().normalize('NFKD').replace(/[^\p{ASCII}]/gu, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'post';
 export const slugify = slug;
 
 // File names a design produces, in order. A carousel has one image per page (and a PDF of them, see pdfFile).
@@ -117,12 +118,12 @@ export function outputFiles(spec: NormalisedDesign, { stem, ext = '.jpg' }: { st
   const out: OutputFile[] = [];
   for (const size of spec.sizes) {
     if (spec.template === 'carousel') {
-      spec.pages!.forEach((_: any, i: any) => out.push({ size, slide: i, file: spec.sizes.length > 1 ? `${stem}-${size}-${i + 1}${ext}` : `${stem}-${i + 1}${ext}` }));
+      spec.pages!.forEach((_: unknown, i: number) => out.push({ size, slide: i, file: spec.sizes.length > 1 ? `${stem}-${size}-${i + 1}${ext}` : `${stem}-${i + 1}${ext}` }));
     } else out.push({ size, slide: null, file: `${stem}-${size}${ext}` });
   }
   return out;
 }
 // The PDF written next to a carousel's images, for LinkedIn documents.
-export const pdfFile = (stem: any) => `${stem}.pdf`;
+export const pdfFile = (stem: string) => `${stem}.pdf`;
 
 export const stemFor = (spec: any, fallback: any) => spec.name ?? slug(fallback);
