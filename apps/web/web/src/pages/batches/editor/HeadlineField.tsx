@@ -23,7 +23,7 @@ import { IconGlyph, IconGrid, iconWords } from './IconGrid';
 // Which marks the chosen design draws (lookBrief marks): a mark it does not draw is kept and named under the box, never removed.
 export interface Draws { pills: boolean; icons: boolean }
 
-export function HeadlineField({ value, onChange, label = 'Headline', required, error, disabled, maxLength, hint, marks, icons = [], limits = INLINE_LIMITS, draws, offer, counter }: {
+export function HeadlineField({ value, onChange, label = 'Headline', required, error, disabled, maxLength, hint, icons = [], limits = INLINE_LIMITS, draws, offer, counter }: {
   value: string;
   onChange: (next: string) => void;
   label?: string;
@@ -33,8 +33,6 @@ export function HeadlineField({ value, onChange, label = 'Headline', required, e
   maxLength?: number;
   // Replaces the default hint.
   hint?: string;
-  // Offers Pill and the icons (a post designed by a look).
-  marks?: boolean;
   icons?: string[];
   limits?: MarkLimits;
   // the marks the chosen design draws (notes under the box) and the ones any design of the kind draws (which buttons are offered)
@@ -54,10 +52,10 @@ export function HeadlineField({ value, onChange, label = 'Headline', required, e
   const runs = parsed.ok ? parsed.runs : [];
   const editor = useRef<RichHandle | null>(null);
 
-  const problems = parsed.ok ? markProblems(runs, limits, marks ? icons : undefined) : [];
+  const problems = parsed.ok ? markProblems(runs, limits, icons) : [];
   const hasPill = runs.some((r) => r.t === 'pill'), hasIcon = runs.some((r) => r.t === 'icon');
   // a mark no design of this kind draws is not offered (a headline that has one keeps the button, to take it off)
-  const offerPill = !!marks && (offer?.pills !== false || hasPill), offerIcon = !!marks && icons.length > 0 && (offer?.icons !== false || hasIcon);
+  const offerPill = offer?.pills !== false || hasPill, offerIcon = icons.length > 0 && (offer?.icons !== false || hasIcon);
   const plainNotes = [
     draws && hasPill && !draws.pills ? 'The chosen design shows pill words as plain words.' : '',
     draws && hasIcon && !draws.icons ? 'The chosen design leaves icons out.' : '',

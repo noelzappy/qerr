@@ -101,7 +101,7 @@ export function PostFields({ design, onChange, direction, kinds, limits, offered
         return short(f, true);
       case 'headline':
         return (
-          <HeadlineField key={f} label="Headline" required={needs('headline')} value={text(d.headline)} disabled={disabled} onChange={(v) => set('headline', v)} marks icons={lim.icons}
+          <HeadlineField key={f} label="Headline" required={needs('headline')} value={text(d.headline)} disabled={disabled} onChange={(v) => set('headline', v)} icons={lim.icons}
             draws={drawsFor(kindInfo, variant)} offer={drawsFor(kindInfo, undefined)} counter={<Counter value={text(d.headline)} max={lim.headline} />} />
         );
       case 'items':

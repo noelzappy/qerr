@@ -23,7 +23,7 @@ export function StepLook({ status, mark, next }: StepProps) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const d = data.data;
-  useEffect(() => { if (d && chosen === null) setChosen(initialLook(d.activeRef, d.shipped)); }, [d, chosen, status.steps.look.activeRef]);
+  useEffect(() => { if (d && chosen === null) setChosen(initialLook(d.activeRef, d.shipped)); }, [d, chosen]);
   const samples = useLookSamples(chosen ? { ref: chosen } : null);
 
   if (data.error) return <ErrorBlock message={data.error} onRetry={() => void data.reload()} />;
