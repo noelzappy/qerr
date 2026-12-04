@@ -8,11 +8,19 @@ beforeEach(() => t.reset());
 
 const tokenOf = (link: string) => new URL(link).searchParams.get('token')!;
 
+// A revoked, expired or used token, or one for a company that is not active, answers exactly as an unknown one.
+async function expectSameAsUnknown(res: { status: number; body: any }) {
+  const unknown = await t.api().get(`/api/invites/${'u'.repeat(43)}`);
+  expect(unknown.status).toBe(404);
+  expect(res.status).toBe(404);
+  expect(res.body.error).toBe(unknown.body.error);
+}
+
 async function invite(email = 'new@example.test', role: 'admin' | 'editor' = 'editor') {
-  const admin = await t.createUser('admin');
-  const cookies = await t.signIn(admin);
-  const res = await t.api(cookies).post('/api/users/invites', { email, role });
-  return { admin, cookies, res, token: tokenOf(res.body.link) };
+  const owner = await t.createUser('owner', { name: 'Olu Owner' });
+  const cookies = await t.signIn(owner);
+  const res = await t.api(cookies).post('/api/team/invites', { email, role });
+  return { owner, cookies, res, token: tokenOf(res.body.link) };
 }
 
 describe('invite flow', () => {
@@ -26,7 +34,7 @@ describe('invite flow', () => {
 
     const info = await t.api().get(`/api/invites/${token}`);
     expect(info.status).toBe(200);
-    expect(info.body).toMatchObject({ email: 'new@example.test', role: 'editor' });
+    expect(info.body).toMatchObject({ email: 'new@example.test', role: 'editor', companyName: t.company.name, inviterName: 'Olu Owner', hasAccount: false });
 
     const accepted = await t.api().post('/api/invites/accept', { token, name: 'Ama Mensah', password: 'a long enough password' });
     expect(accepted.status).toBe(201);
@@ -50,7 +58,7 @@ describe('invite flow', () => {
     const row = await t.prisma.invite.findFirstOrThrow();
     expect(row.tokenHash).not.toContain(token);
     expect(row.tokenHash).toMatch(/^[0-9a-f]{64}$/);
-    const list = await t.api(cookies).get('/api/users/invites');
+    const list = await t.api(cookies).get('/api/team/invites');
     expect(JSON.stringify(list.body)).not.toContain(token);
     expect(JSON.stringify(list.body)).not.toContain(row.tokenHash);
     expect(list.body.invites[0].state).toBe('open');
@@ -66,9 +74,8 @@ describe('invite flow', () => {
     const { token } = await invite();
     await t.api().post('/api/invites/accept', { token, name: 'A', password: 'a long enough password' });
     const again = await t.api().post('/api/invites/accept', { token, name: 'B', password: 'another long password' });
-    expect(again.status).toBe(410);
-    expect(again.body.error).toMatch(/already been used/);
-    expect((await t.api().get(`/api/invites/${token}`)).status).toBe(410);
+    await expectSameAsUnknown(again);
+    await expectSameAsUnknown(await t.api().get(`/api/invites/${token}`));
     expect(await t.prisma.user.count({ where: { email: 'new@example.test' } })).toBe(1);
   });
 
@@ -76,24 +83,24 @@ describe('invite flow', () => {
     const { token } = await invite();
     await t.prisma.invite.updateMany({ data: { expiresAt: new Date(Date.now() - 1000) } });
     const res = await t.api().post('/api/invites/accept', { token, name: 'A', password: 'a long enough password' });
-    expect(res.status).toBe(410);
-    expect(res.body.error).toMatch(/expired/);
+    await expectSameAsUnknown(res);
+    await expectSameAsUnknown(await t.api().get(`/api/invites/${token}`));
     expect(await t.prisma.user.count({ where: { email: 'new@example.test' } })).toBe(0);
   });
 
   it('refuses a revoked token', async () => {
     const { cookies, token } = await invite();
     const row = await t.prisma.invite.findFirstOrThrow();
-    expect((await t.api(cookies).delete(`/api/users/invites/${row.id}`)).status).toBe(200);
+    expect((await t.api(cookies).delete(`/api/team/invites/${row.id}`)).status).toBe(200);
     const res = await t.api().post('/api/invites/accept', { token, name: 'A', password: 'a long enough password' });
-    expect(res.status).toBe(410);
-    expect(res.body.error).toMatch(/withdrawn/);
+    await expectSameAsUnknown(res);
+    await expectSameAsUnknown(await t.api().get(`/api/invites/${token}`));
   });
 
   it('withdraws an older open invite when the same email is invited again', async () => {
     const { cookies, token } = await invite();
-    const second = await t.api(cookies).post('/api/users/invites', { email: 'new@example.test', role: 'editor' });
-    expect((await t.api().get(`/api/invites/${token}`)).status).toBe(410);
+    const second = await t.api(cookies).post('/api/team/invites', { email: 'new@example.test', role: 'editor' });
+    await expectSameAsUnknown(await t.api().get(`/api/invites/${token}`));
     expect((await t.api().get(`/api/invites/${tokenOf(second.body.link)}`)).status).toBe(200);
   });
 
@@ -108,13 +115,6 @@ describe('invite flow', () => {
     // a rejected attempt leaves the invite usable
     const ok = await t.api().post('/api/invites/accept', { token, name: 'A', password: '1234567890' });
     expect(ok.status).toBe(201);
-  });
-
-  it('will not invite an email that already has an account', async () => {
-    const { cookies } = await invite();
-    const existing = await t.createUser('editor', { email: 'taken@example.test' });
-    const res = await t.api(cookies).post('/api/users/invites', { email: existing.email, role: 'editor' });
-    expect(res.status).toBe(409);
   });
 
   it('returns the link even when no mail is set up', async () => {
@@ -138,5 +138,63 @@ describe('invite flow', () => {
     expect(res.status).toBeGreaterThanOrEqual(400);
     expect(cookieHeader(res)).toBe('');
     expect(await t.prisma.user.count({ where: { email: 'sneaky@example.test' } })).toBe(0);
+  });
+});
+
+describe('accepting as someone who already has an account', () => {
+  async function existingWithInvite() {
+    const other = await t.makeCompany();
+    const person = await t.createUser('editor', { company: other, email: 'known@example.test' });
+    const { token } = await invite('known@example.test', 'admin');
+    return { other, person, token };
+  }
+
+  it('says the email has an account, and asks them to sign in rather than make a second one', async () => {
+    const { person, token } = await existingWithInvite();
+    expect((await t.api().get(`/api/invites/${token}`)).body.hasAccount).toBe(true);
+    const res = await t.api().post('/api/invites/accept', { token, name: 'X', password: 'a long enough password' });
+    expect(res.status).toBe(401);
+    expect(await t.db.membership.count({ where: { userId: person.id } })).toBe(0);
+    expect((await t.db.invite.findFirstOrThrow()).acceptedAt).toBeNull();
+  });
+
+  it('adds the membership, keeps their other companies and works in the new one', async () => {
+    const { other, person, token } = await existingWithInvite();
+    const cookies = await t.signIn(person, '203.0.113.1', { company: other });
+    const res = await t.api(cookies).post('/api/invites/accept', { token });
+    expect(res.status).toBe(200);
+    const me = await t.api(cookies).get('/api/me');
+    expect(me.body.companies.map((c: { id: string }) => c.id).sort()).toEqual([t.company.id, other.id].sort());
+    expect(me.body.active).toMatchObject({ id: t.company.id, role: 'admin' });
+    expect((await t.db.invite.findFirstOrThrow()).acceptedAt).not.toBeNull();
+    await expectSameAsUnknown(await t.api(cookies).post('/api/invites/accept', { token }));
+  });
+
+  it('refuses someone signed in as a different email, including another company\'s owner', async () => {
+    const { token } = await existingWithInvite();
+    const b = await t.makeCompany({ ownerEmail: 'owner-b@example.test' });
+    const cookies = await t.asMember(b.owner!, b);
+    const res = await t.api(cookies).post('/api/invites/accept', { token });
+    expect(res.status).toBe(403);
+    expect(await t.db.membership.count({ where: { userId: b.owner!.id } })).toBe(0);
+    expect((await t.db.invite.findFirstOrThrow({ where: { email: 'known@example.test' } })).acceptedAt).toBeNull();
+  });
+
+  it('refuses a new account for an invite while signed in as someone else', async () => {
+    const { token } = await invite('fresh@example.test');
+    const stranger = await t.createUser('editor', { company: null });
+    const res = await t.api(await t.signIn(stranger, '203.0.113.1', { company: null })).post('/api/invites/accept', { token, name: 'F', password: 'a long enough password' });
+    expect(res.status).toBe(403);
+    expect(await t.prisma.user.count({ where: { email: 'fresh@example.test' } })).toBe(0);
+  });
+});
+
+describe('the company behind an invite', () => {
+  it('cannot be joined once it is no longer active', async () => {
+    const { token } = await invite();
+    await t.prisma.company.update({ where: { id: t.company.id }, data: { status: 'disabled' } });
+    await expectSameAsUnknown(await t.api().get(`/api/invites/${token}`));
+    await expectSameAsUnknown(await t.api().post('/api/invites/accept', { token, name: 'A', password: 'a long enough password' }));
+    expect(await t.prisma.user.count({ where: { email: 'new@example.test' } })).toBe(0);
   });
 });

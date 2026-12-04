@@ -106,7 +106,7 @@ describe('invites and resets when the send fails', () => {
       const admin = await t.createUser('admin');
       const editor = await t.createUser('editor', { name: '<script>alert(1)</script>' });
       const a = t.api(await t.signIn(admin));
-      const inv = await a.post('/api/users/invites', { email: 'new@example.test', role: 'editor' });
+      const inv = await a.post('/api/team/invites', { email: 'new@example.test', role: 'editor' });
       expect(inv.status).toBe(201);
       expect(inv.body).toMatchObject({ emailed: false, emailFailed: true });
       expect(inv.body.link).toContain('token=');
@@ -121,15 +121,17 @@ describe('invites and resets when the send fails', () => {
   });
 
   it('puts escaped HTML in the invite and reset emails', async () => {
-    const admin = await t.createUser('admin');
+    const admin = await t.createUser('admin', { name: '<img src=x onerror=alert(1)>' });
     const editor = await t.createUser('editor', { name: '<script>alert(1)</script>' });
     const a = t.api(await t.signIn(admin));
-    await a.post('/api/users/invites', { email: 'new@example.test', role: 'editor' });
+    await a.post('/api/team/invites', { email: 'new@example.test', role: 'editor' });
     await t.api().post('/api/auth/request-password-reset', { email: editor.email });
     await new Promise((r) => setTimeout(r, 100));
     expect(t.mailer.sent).toHaveLength(2);
     for (const m of t.mailer.sent) expect(m.html).toBeTruthy();
     expect(t.mailer.sent[1]!.html).toContain('&lt;script&gt;');
     expect(t.mailer.sent[1]!.html).not.toContain('<script>');
+    expect(t.mailer.sent[0]!.html).toContain('&lt;img src=x');
+    expect(t.mailer.sent[0]!.html).not.toContain('<img');
   });
 });

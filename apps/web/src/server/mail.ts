@@ -30,6 +30,27 @@ export function linkEmail(parts: { greeting?: string; intro: string; link: strin
   return { text, html };
 }
 
+// The invitation to join a company: names the company and the role, and carries the one-time link (never a key or secret).
+export function inviteEmail(
+  company: { name: string },
+  role: 'admin' | 'editor',
+  link: string,
+  inviter?: { name?: string | null } | null,
+): { subject: string; text: string; html: string } {
+  const oneLine = (s: string) => s.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim();
+  const name = oneLine(company.name);
+  const as = role === 'admin' ? 'an admin' : 'an editor';
+  const by = inviter?.name ? `${oneLine(inviter.name)} has invited you` : 'You have been invited';
+  return {
+    subject: `Join ${name} as ${as}`,
+    ...linkEmail({
+      intro: `${by} to join ${name} as ${as}. The link works once, within 7 days. If you already have an account, sign in with this email address to accept.`,
+      link,
+      linkLabel: `Join ${name}`,
+    }),
+  };
+}
+
 const ZEPTO_URL = 'https://api.zeptomail.com/v1.1/email';
 
 function createZeptoMailer(zepto: NonNullable<AppConfig['zepto']>, fetchImpl: typeof fetch): Mailer {
