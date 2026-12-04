@@ -503,7 +503,7 @@ Sign-up confirmation, waitlist, invite and password-reset emails go through the 
 
 1. **ZeptoMail** (primary): set `ZEPTOMAIL_API_KEY` and `MAIL_FROM`.
 2. **SMTP** (optional alternative): set `SMTP_HOST` (and `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`).
-3. **Neither:** nothing is sent; sign-up is refused (503), the team page shows the invite link to copy, and a password reset cannot be sent.
+3. **Neither:** nothing is sent; sign-up is refused (503), and the team page shows the invite link, or a member's reset link, to copy.
 
 If both are set, ZeptoMail is used.
 
@@ -600,14 +600,47 @@ outside `scope.ts` and raw SQL outside a short allowlist. Routes take the scope 
 
 | Role | Can do |
 |---|---|
-| `owner` | Everything an admin can. An owner's role is not changed from the team page. |
-| `admin` | Everything in the company: members and invites, Buffer accounts, channel routing, AI and search settings, audit log, plus all editor work. Can schedule live and delete from Buffer on any batch. |
+| `owner` | Everything an admin can, plus granting and removing `admin` and `owner` and inviting admins. |
+| `admin` | Everything in the company: the team (inviting editors, removing editors), Buffer accounts, channel routing, AI and search settings, audit log, plus all editor work. Can schedule live and delete from Buffer on any batch. |
 | `editor` | The vault, batches, posts, review and approval, the plan, sending drafts, refreshing status, reading routing. Schedules live and deletes from Buffer only on batches they own. |
 
-Roles are per company, set on the invite (admin or editor) and changeable by an owner or admin. Every route checks the role on
-the server; the web app only hides what a role cannot do. An account's own state (its password, `disabled`) is not any one
-company's, so no company page resets or disables an account; a password reset is audited as an account event (`companyId`
-null), which no company's audit log shows.
+Roles are per company. Every route checks the role on the server; the web app only hides what a role cannot do.
+
+### The team and invites
+
+Settings, Team (`/settings/team`, owners and admins) lists the members and the open invitations. The routes
+(`src/server/routes/team.ts`, all behind `requireCompany`):
+
+| Route | Who | Does |
+|---|---|---|
+| `GET /api/team` | owner, admin | `{ members: [{ id, name, email, role, joined }] }` of the active company |
+| `GET /api/team/invites` | owner, admin | the company's invites (never the token or its hash) |
+| `POST /api/team/invites { email, role: 'admin'\|'editor' }` | owner; admin for `editor` only | makes a 7-day, one-use link, emails it when mail is set up (`inviteEmail` in `mail.ts`: the company, the role and the link), withdraws an older open invite for the same email; 409 for someone already in the company |
+| `DELETE /api/team/invites/:id` | owner, admin | withdraws an invite |
+| `PATCH /api/team/members/:userId { role }` | owner; admin only editor to editor | changes a role |
+| `DELETE /api/team/members/:userId` | owner; admin for editors; anyone for themself (leaving) | removes the membership and takes the company off every session of theirs that works in it |
+| `POST /api/team/members/:userId/reset-link { send? }` | owner for admins and editors; admin for editors | a 24-hour, one-use password reset link (emailed with `send: true`), only for someone who belongs to no other company, never for oneself or an owner |
+
+The rules: nobody changes their own role; only an owner grants or removes `admin` or `owner`; a company always keeps at least
+one owner (demoting or removing the last owner, or the last owner leaving, is refused with 409). Every change to the members
+runs in one transaction that locks the company's owner rows, so two owners demoting each other at once leave one owner.
+Ownership passes by an owner promoting another member to owner; the new owner can then change the first one's role, or the
+first one leaves. There is no company deletion. Someone of another company asking for a member or invite gets 404.
+
+An invite is bound to the company that made it and works only while that company is `active`. The public routes
+(`src/server/routes/invites.ts`):
+
+- `GET /api/invites/:token` answers `{ email, role, expiresAt, companyName, inviterName, hasAccount }`.
+- `POST /api/invites/accept { token, name?, password? }`: for an email with no account, `name` and `password` make one
+  (the email counts as verified) and add the membership; for an email that has one, the person must be signed in as that
+  email (401 otherwise), and accepting adds the membership, keeps their other companies and makes the new one the session's
+  active company. Signed in as any other email: 403.
+
+An unknown, used, withdrawn or expired token, or one for a company that is not active, all answer the same 404.
+
+An account's own state (its password, `disabled`) belongs to its person: a reset link from the team page is refused for someone
+who is also in another company, and a self-service password reset is audited as an account event (`companyId` null), which no
+company's audit log shows. Accounts come from sign-up (below) or from an invite to a company.
 
 ### Sign-up, companies and the waitlist
 
@@ -737,8 +770,9 @@ characters are ever shown.
 - Posts are published to a network only through Buffer; the app does not talk to Instagram, LinkedIn, Facebook or X.
 - Chrome or Chromium is needed on the machine that runs the server, and rendering is one post at a time (a batch of seven takes
   about a minute on a laptop).
-- Without ZeptoMail or SMTP, invite links are shown to the owner or admin to copy rather than emailed, and nobody can reset a
-  password (an account belongs to its person, so no company admin makes reset links).
+- Without ZeptoMail or SMTP, invite links are shown to the owner or admin to copy rather than emailed, and a forgotten password
+  is reset only with a link an owner or admin makes on the team page, which is refused for someone who also belongs to another
+  company.
 - Deleting a post from Buffer removes it there and marks the delivery deleted; a live send after a delete asks for the
   drafts to be sent again first.
 

@@ -31,7 +31,7 @@ import { routingRoutes } from './routes/routing.js';
 import { scheduleRoutes } from './routes/schedule.js';
 import { setupRoutes } from './routes/setup.js';
 import { suggestRoutes } from './routes/suggest.js';
-import { userRoutes } from './routes/users.js';
+import { teamRoutes } from './routes/team.js';
 import { vaultRoutes } from './routes/vault.js';
 import { spaHandler } from './static.js';
 import { brandInfo, readBrandInfo } from './brand.js';
@@ -168,7 +168,7 @@ export function createAppAndDeps(input: AppDeps | Deps, options: { webDir?: stri
   app.route('/api/waitlist', waitlistRoutes(deps));
   // Every family below is a company route: each router starts with requireCompany (requireMember, requireActiveCompany and, where
   // it needs one, requireRole), so a request with no company selected is 404 and one for a company that is not active is 403.
-  app.route('/api/users', userRoutes(deps));
+  app.route('/api/team', teamRoutes(deps));
   app.route('/api/invites', inviteRoutes(deps));
   app.route('/api/audit', auditRoutes(deps));
   app.route('/api/activity', activityRoutes(deps));
