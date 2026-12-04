@@ -209,7 +209,6 @@ An admin sets the brand in **Settings, Brand and look** (`/api/settings/brand`, 
 - **Logo placement and photo look** (Surfaces and photos): where the logo sits (it moves on posters, editorial pages and photo posts, with what
   shares its edge; a layout's own logo block stays where the layout puts it) and the photo treatment, whose colour is judged on the
   photo as treated. See "The brand file" in [docs/design.md](../../docs/design.md).
-- **Post types** (the engine's `series`): each with its page colour (a row of swatches) and headline style.
 - Choices on this page are drawn as pictures (photo treatments, the logo's place), and the photo strength is a preset with
   "Custom…" for the exact value. The look sets case, letter spacing, headline size, cards and panels, decoration and what goes
   beside the logo, so the brand stores none of them: a brand saved before, or a pack imported, that carries them is read without
@@ -219,7 +218,7 @@ An admin sets the brand in **Settings, Brand and look** (`/api/settings/brand`, 
 - **Voice and visual direction:** in the team's own words, with names to spell exactly, and the switch for emoji in post images
   (off by default; on, each text on an image may carry up to three standard emoji, never the brand name).
 
-The page has eight sections, each with its own address: `/settings/brand/<identity|logos|colours|type|surfaces|post-types|voice|advanced>` (`/settings/brand#logos`, used by the setup checklist, still opens Logos; `/settings/brand/direction` and `#direction` go to Settings, Looks). Uploads (logos, fonts) and Advanced save the moment they are done; everything else is one form that waits for Save, and asks before it is left with changes. "Other currencies to flag" is a list of words; a stored pattern that the list cannot show is edited under Advanced. Type and Surfaces and photos open on one line, "Your look lays out the posts", pointing to Settings, Looks, and show what a look reads: each role's font and font file (a look such as Clean takes its fonts from the brand), the photo treatment and the logo's place.
+The page has seven sections, each with its own address: `/settings/brand/<identity|logos|colours|type|surfaces|voice|advanced>` (`/settings/brand#logos`, used by the setup checklist, still opens Logos; `#series` and `#post-types`, the classic post types' former section, open Colours: the brand no longer edits the engine's `series`, which the server keeps (a default one when none is given) only because the engine's brand check still asks for it; `/settings/brand/direction` and `#direction` go to Settings, Looks). Uploads (logos, fonts) and Advanced save the moment they are done; everything else is one form that waits for Save, and asks before it is left with changes. "Other currencies to flag" is a list of words; a stored pattern that the list cannot show is edited under Advanced. Type and Surfaces and photos open on one line, "Your look lays out the posts", pointing to Settings, Looks, and show what a look reads: each role's font and font file (a look such as Clean takes its fonts from the brand), the photo treatment and the logo's place.
 - **Advanced:** a `brand.json` fragment merged over the rest, a dot map, and "Import a brand pack", which moves a pack's
   `brand.json`, logos and map in at once and keeps its exact colours and rules.
 

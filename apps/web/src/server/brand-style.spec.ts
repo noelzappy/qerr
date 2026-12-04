@@ -84,6 +84,18 @@ describe('the style settings', () => {
     expect(await t.prisma.brandProfile.count()).toBe(0);
   });
 
+  it('save a brand sent without the classic post types (series): the pack gets the default one and passes the engine', async () => {
+    const { series: _series, ...noSeries } = BEFORE;
+    expect(brandSettingsSchema.parse(noSeries).series).toEqual([{ key: 'posts', name: 'Posts', ground: 'light', accent: 'muted' }]);
+    const api = await admin();
+    const put = await api.put('/api/settings/brand', noSeries);
+    expect(put.status).toBe(200);
+    expect(activeBrand().series).toEqual({ posts: { name: 'Posts', ground: 'light', accent: 'muted' } });
+    expect(engine.validateBrand(activeBrand())).toEqual([]);
+    // a list it is given is still checked
+    expect((await api.put('/api/settings/brand', { ...noSeries, series: [] })).status).toBe(400);
+  });
+
   it('never store or write the keys only the classic layouts drew, from a request or a row saved before', async () => {
     // read without them, whether a form sends them or a row was saved with them
     const s = S({ style: CLASSIC });

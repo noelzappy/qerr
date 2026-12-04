@@ -71,8 +71,8 @@ describe('the colour roles as a grid of swatches', () => {
   });
 });
 
-describe('the page colour of a post type', () => {
-  it('is a group of swatches named for the post type, the chosen one named beside it', () => {
+describe('a colour role picker', () => {
+  it('is a group of swatches named by its label, the chosen one named beside it', () => {
     const html = renderToString(<RolePicker hideLabel label="Page colour of Tips" value="cool" roles={[...GROUNDS]} swatches={groundColours(COLOURS)} wordOf={(g) => GROUND_LABEL[g] ?? g} onChange={() => ''} />);
     expect(html).toContain('role="radiogroup" aria-label="Page colour of Tips"');
     expect(html).toMatch(/class="sr-only">Page colour of Tips/);

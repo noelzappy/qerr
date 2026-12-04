@@ -78,8 +78,8 @@ export function ColourRoles({ roles, palette, onChange }: { roles: BrandRoles; p
 
 // ---- type ----
 
-// One type role: its font (built in, or a file of its own) and the font file. These are what a look reads; the look sets case,
-// spacing, weight and size itself.
+// One type role: its font (built in, or a file of its own) and the font file. The look sets case, spacing and size itself; a
+// role's weight is kept in the brand (written to the pack when a brand file or import sets it) but not asked for here.
 function TypeRoleFields({ title, hint, font, fontFile }: { title: string; hint: string; font?: ReactNode; fontFile?: ReactNode }) {
   if (!font && !fontFile) return null;
   return (

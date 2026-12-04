@@ -5,6 +5,7 @@ import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 // Read when the modules load (brand-settings.ts and looks.ts take the configured pack then), so it is set before they are imported.
+const before = process.env.BRAND_DIR;
 process.env.BRAND_DIR = 'brands/pennyhive';
 const { createTestApp } = await import('./testing.js');
 const { resetBrandState } = await import('./services/brand-settings.js');
@@ -12,7 +13,7 @@ const { pipelineEngine } = await import('./engine/pipeline.js');
 
 let t: Awaited<ReturnType<typeof createTestApp>>;
 beforeAll(async () => { t = await createTestApp(); await t.reset(); resetBrandState(); });
-afterAll(() => { resetBrandState(); return t.close(); });
+afterAll(() => { resetBrandState(); process.env.BRAND_DIR = before; return t.close(); });
 
 describe('a brand not saved yet', () => {
   it('reports the look its configured pack draws with, the same the renderer reads', async () => {

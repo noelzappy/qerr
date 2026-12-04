@@ -145,6 +145,8 @@ export const brandSettingsSchema = z.object({
   // to the pack as contrast.display only when set.
   contrastDisplay: z.number().min(3, 'Choose a ratio from 3 to 7').max(7, 'Choose a ratio from 3 to 7').nullable().default(null),
   style: styleSettingsSchema,
+  // The classic layouts' post types (brand.json `series`). No form edits them any more and no look reads them, but the engine's
+  // validateBrand still asks for at least one, so a request without them keeps what it is given or gets the one default.
   series: z.array(z.object({
     key: z.string().regex(tokens.SERIES_KEY, 'Use lowercase letters, digits and -'),
     name: line(40).pipe(z.string().min(1)),
@@ -152,7 +154,8 @@ export const brandSettingsSchema = z.object({
     ground: z.string().refine((g) => !!tokens.groundName(g), `Choose one of ${tokens.GROUND_NAMES.join(', ')}`).transform((g) => tokens.groundName(g)!),
     accent: z.string().refine((a) => tokens.ACCENT_STYLES.includes(a), `Choose one of ${tokens.ACCENT_STYLES.join(', ')}`),
   }).strict()).min(1, 'Keep at least one series').max(16)
-    .refine((list) => new Set(list.map((s) => s.key)).size === list.length, 'Two series have the same key'),
+    .refine((list) => new Set(list.map((s) => s.key)).size === list.length, 'Two series have the same key')
+    .default(() => [{ key: 'posts', name: 'Posts', ground: 'light', accent: 'muted' }]),
   spellings: z.array(z.object({ wrong: line(80).pipe(z.string().min(1)), right: line(80).pipe(z.string().min(1)) }).strict()).max(30).default([]),
   voice: z.string().trim().max(4000).default(''),
   visualDirection: z.string().trim().max(4000).default(''),
@@ -320,7 +323,7 @@ export function settingsFromBrand(b: Json): BrandSettings {
     contrastDisplay: isObj(b.contrast) && typeof b.contrast.display === 'number' && b.contrast.display >= 3 && b.contrast.display <= 7 ? b.contrast.display : null,
     roles: {},
     style: styleSettingsFrom(b.style),
-    series: series.length ? series : [{ key: 'posts', name: 'Posts', ground: 'light', accent: 'muted' }],
+    series: series.length ? series : undefined,
     spellings: [],
     voice: typeof b.voice === 'string' ? b.voice : '',
     visualDirection: typeof b.visualDirection === 'string' ? b.visualDirection : '',

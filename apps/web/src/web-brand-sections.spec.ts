@@ -1,6 +1,6 @@
 // The sections of Brand and look: their order and addresses (web/src/pages/settings/brand/model.ts).
 import { describe, expect, it } from 'vitest';
-import { SECTIONS, isSection, sectionOfPath, sectionPath } from '../web/src/pages/settings/brand/model';
+import { SECTIONS, isSection, sectionFromHash, sectionOfPath, sectionPath } from '../web/src/pages/settings/brand/model';
 import { engineImport } from './server/engine/root.js';
 
 describe('the settings a look reads', () => {
@@ -13,10 +13,13 @@ describe('the settings a look reads', () => {
 });
 
 describe('brand sections', () => {
-  it('no longer has a Design direction tab (its job moved to Settings, Looks)', () => {
+  it('no longer has a Design direction tab (its job moved to Settings, Looks) or the classic Post types', () => {
     const ids = SECTIONS.map((s) => s.id) as string[];
-    expect(ids).toEqual(['identity', 'logos', 'colours', 'type', 'surfaces', 'post-types', 'voice', 'advanced']);
+    expect(ids).toEqual(['identity', 'logos', 'colours', 'type', 'surfaces', 'voice', 'advanced']);
     expect(isSection('direction')).toBe(false);
+    expect(isSection('post-types')).toBe(false);
+    expect(sectionFromHash('#post-types')).toBe('colours');
+    expect(sectionFromHash('#series')).toBe('colours');
   });
   it('gives sections their address and maps server paths', () => {
     expect(sectionPath('logos')).toBe('/settings/brand/logos');

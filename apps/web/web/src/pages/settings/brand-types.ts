@@ -4,7 +4,6 @@
 // the server checks them again with the engine's own validateBrand.
 export const GROUNDS = ['light', 'soft', 'cool', 'warm', 'dark', 'deep'] as const;
 export type GroundName = (typeof GROUNDS)[number];
-export const ACCENTS = ['muted', 'colour', 'weight', 'none'] as const;
 export const PHOTO_TREATMENTS = ['none', 'tint', 'duotone', 'overlay'] as const;
 export const STYLE_COLOURS = ['primary', 'accent', 'ink', 'inverse', ...GROUNDS] as const;
 export const LOGO_PLACES = ['auto', 'top-left', 'top-right', 'bottom-left', 'bottom-right'] as const;

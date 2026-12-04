@@ -21,7 +21,7 @@ Qerr is a web app (`apps/web`). Home, Create, Facts, Pictures, Publish, Activity
 - **Publish** shows every planned post on a calendar or a list, per channel, and sends approved posts to Buffer.
 - **Settings** covers:
   - Brand and look: identity, logos (or a simple logo drawn from the name), colours with a live preview and contrast
-    checks, post types, voice, visual direction, and the import of an existing brand pack.
+    checks, fonts, photo treatment and logo place, voice, visual direction, and the import of an existing brand pack.
   - Looks: how every kind of post is drawn (the eleven shipped looks listed under "Looks" below, or the brand's own
     copies, each design edited in a visual design editor), with two more tabs: Series, the brand's
     named recurring formats ("Tip of the week": a kind of post, the look's designs, a numbered mark, how often), which AI drafts

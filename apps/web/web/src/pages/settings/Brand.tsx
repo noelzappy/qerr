@@ -5,7 +5,6 @@
 //   Colours             four colours to start from, then each colour set one by one; corners; the readability checks
 //   Type                headlines, body and labels: font (built in, Google Fonts or a .woff2)
 //   Surfaces and photos photo treatment and logo place
-//   Post types          the kinds of posts, each with its page colour and how the second half of a headline is set
 //   Voice and spelling  how the brand sounds and how its images should look (the AI follows both), names to spell exactly
 //   Advanced            a brand.json fragment, the dot map, importing a brand pack
 // The settings are ONE form state across all sections, saved with the Save bar. Uploads (logos, fonts) and the Advanced
@@ -29,7 +28,7 @@ import { SECTIONS, isSection, sectionFromHash, sectionOfPath, sectionPath, type 
 import { PreviewBar, PreviewRail, useLook } from './brand/preview';
 import { IdentitySection, LogosSection } from './brand/sections-identity';
 import { withCountryFromZone } from '../../lib/countries';
-import { ColoursSection, PostTypesSection, SurfacesSection, TypeSection } from './brand/sections-look';
+import { ColoursSection, SurfacesSection, TypeSection } from './brand/sections-look';
 import { AdvancedSection, VoiceSection } from './brand/sections-words';
 import { FieldProblemsProvider, UploadStatusProvider, useFieldProblemsState, useUploadStatusState } from './brand/status';
 
@@ -231,7 +230,6 @@ export function BrandSettingsPage() {
                     {section === 'colours' && <ColoursSection ctx={ctx} />}
                     {section === 'type' && <TypeSection ctx={ctx} />}
                     {section === 'surfaces' && <SurfacesSection ctx={ctx} />}
-                    {section === 'post-types' && <PostTypesSection ctx={ctx} />}
                     {section === 'voice' && <VoiceSection ctx={ctx} />}
                   </form>
                 )}

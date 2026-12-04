@@ -1,15 +1,9 @@
-// Brand and look, Colours, Type, Surfaces and photos, Post types.
+// Brand and look, Colours, Type, Surfaces and photos.
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { Plus, Trash2 } from 'lucide-react';
-import { toast } from 'sonner';
 import { Hint, Notice } from '@/components/kit';
 import { SegmentedField } from '@/components/kit/segmented-field';
-import { Input } from '@/components/ui/input';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { Button } from '@/components/ui/button';
-import { ACCENT_LABEL, ACCENTS, GROUND_LABEL, GROUNDS, groundColours, type BrandSettings } from '../brand-types';
-import { RolePicker } from '../looks/design-controls';
+import { groundColours, type BrandSettings } from '../brand-types';
 import { LogoColours } from './logo-colours';
 import { Section } from '../section';
 import { ColourRoles, LookFields, TypeFields, styleSwatches } from '../style-fields';
@@ -92,63 +86,3 @@ export function SurfacesSection({ ctx }: { ctx: BrandCtx }) {
   );
 }
 
-// The headline styles in a word each; the full sentence is the segment's tooltip and is explained above the table.
-const ACCENT_WORDS: Record<string, string> = { muted: 'Grey', colour: 'Accent', weight: 'Lighter', none: 'None' };
-const slug = (v: string) => v.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 30) || 'series';
-const MAX_POST_TYPES = 16;
-
-export function PostTypesSection({ ctx }: { ctx: BrandCtx }) {
-  const { s, set, fields } = ctx;
-  const grounds = { ...groundColours(s.colours, s.roles), ...(ctx.look?.palette.grounds ?? {}) };
-  const change = (i: number, patch: Partial<BrandSettings['series'][number]>) => ctx.update((cur) => ({ ...cur, series: cur.series.map((y, j) => (j === i ? { ...y, ...patch } : y)) }));
-  function remove(i: number) {
-    const gone = s.series[i]!;
-    ctx.update((cur) => ({ ...cur, series: cur.series.filter((_, j) => j !== i) }));
-    toast(`Removed the post type "${gone.name}".`, {
-      duration: 10000,
-      action: { label: 'Undo', onClick: () => ctx.update((cur) => (cur.series.some((y) => y.key === gone.key) ? cur : { ...cur, series: [...cur.series.slice(0, i), gone, ...cur.series.slice(i)] })) },
-    });
-  }
-  return (
-    <Section
-      id="post-types"
-      title="Post types"
-      description="The kinds of posts you make (tips, news, numbers...). Each has a page colour."
-      aside={<Button type="button" variant="outline" size="sm" disabled={s.series.length >= MAX_POST_TYPES} onClick={() => set('series', [...s.series, { key: `series-${s.series.length + 1}`, name: 'New post type', ground: 'light', accent: 'muted' }])}><Plus aria-hidden="true" /> Add a post type</Button>}
-    >
-      {fields.series && <p className="text-[13px] font-medium text-destructive" role="alert">{fields.series}</p>}
-      <div className="overflow-x-auto">
-        <Table className="min-w-[36rem]">
-          <TableHeader>
-            <TableRow>
-              <TableHead>Name</TableHead>
-              <TableHead>Page colour</TableHead>
-              <TableHead><span className="inline-flex items-center gap-1">Headline style<Hint about="Headline style">How the second half of a headline stands out: in grey, in the accent colour, in a lighter weight, or not at all.</Hint></span></TableHead>
-              <TableHead className="w-10"><span className="sr-only">Remove</span></TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {s.series.map((x, i) => (
-              <TableRow key={i}>
-                <TableCell className="whitespace-normal">
-                  <Input aria-label={`Name of post type ${i + 1}`} value={x.name} maxLength={40} onChange={(e) => { const name = e.target.value; const keyFollows = x.key === slug(x.name) || x.key.startsWith('series-'); change(i, { name, key: keyFollows ? slug(name) : x.key }); }} />
-                </TableCell>
-                <TableCell className="min-w-[12.5rem] whitespace-normal">
-                  <RolePicker hideLabel label={`Page colour of ${x.name}`} value={x.ground} roles={[...GROUNDS]} swatches={grounds} wordOf={(g) => GROUND_LABEL[g] ?? g}
-                    onChange={(v) => { if (v) change(i, { ground: v }); return ''; }} />
-                </TableCell>
-                <TableCell className="whitespace-normal">
-                  <SegmentedField hideLabel label={`Headline style of ${x.name}`} value={x.accent} onValueChange={(v) => change(i, { accent: v })}
-                    options={ACCENTS.map((a) => ({ value: a, label: ACCENT_WORDS[a] ?? a, title: ACCENT_LABEL[a] }))} />
-                </TableCell>
-                <TableCell>
-                  <Button type="button" variant="ghost" size="icon" aria-label={`Remove the post type ${x.name}`} disabled={s.series.length <= 1} onClick={() => remove(i)}><Trash2 aria-hidden="true" /></Button>
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      </div>
-    </Section>
-  );
-}

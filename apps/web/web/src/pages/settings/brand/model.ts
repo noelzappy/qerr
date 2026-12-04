@@ -7,7 +7,6 @@ export const SECTIONS = [
   { id: 'colours', title: 'Colours', look: true },
   { id: 'type', title: 'Type', look: true },
   { id: 'surfaces', title: 'Surfaces and photos', look: true },
-  { id: 'post-types', title: 'Post types', look: true },
   { id: 'voice', title: 'Voice and spelling', look: false },
   { id: 'advanced', title: 'Advanced', look: false },
 ] as const;
@@ -19,7 +18,8 @@ export const sectionPath = (id: SectionId) => (id === 'identity' ? '/settings/br
 // Addresses that older links and the setup checklist use: `/settings/brand#logos` and the former section names.
 export function sectionFromHash(hash: string): SectionId | null {
   const h = hash.replace(/^#/, '');
-  const legacy: Record<string, SectionId> = { look: 'colours', series: 'post-types' };
+  // Post types (the classic layouts' series) are gone: their address opens Colours.
+  const legacy: Record<string, SectionId> = { look: 'colours', series: 'colours', 'post-types': 'colours' };
   if (isSection(h)) return h;
   return legacy[h] ?? null;
 }
@@ -33,7 +33,6 @@ export function sectionOfPath(path: string): SectionId {
     const second = path.split('.')[1];
     return second === 'type' ? 'type' : 'surfaces';
   }
-  if (head === 'series') return 'post-types';
   if (head === 'voice' || head === 'visualDirection' || head === 'spellings') return 'voice';
   if (head === 'money' || head === 'numbers') return 'identity';
   return 'identity';
