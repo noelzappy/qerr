@@ -20,9 +20,9 @@ These apply to anyone who changes or runs this repository or a Qerr deployment.
    an `unknown`, refresh the status and look in Buffer before anything else; resolve it in the app only once you have
    seen what Buffer holds. Never delete deliveries, edit the database or change the duplicate-protection hash to make a
    post send again. Nothing that may already have reached Buffer is ever retried automatically.
-5. **Run the tests.** Each change runs the focused tests that cover it and `npm run typecheck` (the engine, the AI library and
-   the web app) before it is committed. The full `npm test` (the engine and AI tests with `node --test`, the script tests,
-   then the web app's vitest, which needs Postgres) runs once per batch of related changes (two to four tasks or commits),
+5. **Run the tests.** Each change runs the focused tests that cover it and `npm run typecheck` (the engine, the AI library,
+   the web app and the staff app) before it is committed. The full `npm test` (the engine and AI tests with `node --test`, the script tests,
+   then the web app's vitest, which needs Postgres, and the staff app's tests) runs once per batch of related changes (two to four tasks or commits),
    on the integrated branch, before anything is pushed. A change in behaviour needs a test that fails without it. Do not
    skip, delete or loosen a test to get green.
 6. **No AI attribution in commits or pull requests.** No `Co-Authored-By`, no `Generated with ...`, no mention of an AI
