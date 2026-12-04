@@ -18,6 +18,9 @@ const REQUIRED = ['name', 'website', 'tagline', 'grounds', 'text', 'accents', 's
 // The keys only the classic templates drew with (the poster pages, the dot and grid textures, the glow behind phones, the phone and window
 // slots, the gradient stops, the drawn figures). No look reads them, so a brand file that still carries one is refused, never read.
 const CLASSIC_KEYS = ['poster', 'dots', 'glow', 'phone', 'window', 'gradient', 'figure'];
+// Fields inside shadows, radius and font that nothing draws with (the window and phone shadows, the device and button radii, the
+// headline tracking and leading: a look sets its own). A brand file that still carries one is refused, never read.
+const UNREAD_FIELDS = [['shadows', 'window'], ['shadows', 'phone'], ['radius', 'device'], ['radius', 'button'], ['font', 'tracking'], ['font', 'leading']];
 // lint: the length guidance for the words of a post (lint.ts), by size; feed is the only size.
 const LINT_KEYS = ['headlineMaxChars', 'subMaxChars'];
 const RANGE = /^U\+[0-9A-Fa-f?]{1,6}(-[0-9A-Fa-f]{1,6})?(, ?U\+[0-9A-Fa-f?]{1,6}(-[0-9A-Fa-f]{1,6})?)*$/;
@@ -183,13 +186,13 @@ export function validateBrand(b) {
   if (b.surfaces?.outline !== undefined) hexes(b.surfaces, 'surfaces', ['outline']);
   errors.push(...styleProblems(b.style, undefined, { looks: b.looks }));
   if (!isNum(b.scale, 1, 4)) errors.push('brand.json: scale must be a number from 1 to 4 (post pixels per website pixel)');
-  for (const k of ['card', 'device', 'button']) if (!isNum(b.radius?.[k], 0, 64)) errors.push(`brand.json: radius.${k} must be a number from 0 to 64`);
+  for (const [o, k] of UNREAD_FIELDS) if (isObj(b[o]) && b[o][k] !== undefined) errors.push(`brand.json: "${o}.${k}" is no longer read (no look draws with it), so remove "${o}.${k}"`);
+  if (!isNum(b.radius?.card, 0, 64)) errors.push('brand.json: radius.card must be a number from 0 to 64');
   for (const name of SHADOW_NAMES) {
     const list = b.shadows?.[name];
     if (!Array.isArray(list) || list.length < 1 || list.length > 8) { errors.push(`brand.json: shadows.${name} must be a list of 1 to 8 layers`); continue; }
     list.forEach((s, i) => errors.push(...shadowProblems(s, `brand.json: shadows.${name}[${i}]`)));
   }
-  (b.shadows?.phone ?? []).forEach((s, i) => { if (s?.spread !== 0 || s?.inset) errors.push(`brand.json: shadows.phone[${i}] is a drop shadow: spread must be 0 and it cannot be inset`); });
   if (b.art !== undefined) errors.push('brand.json: art is no longer used (it was dropped); remove it');
   const f = b.font ?? {};
   for (const k of ['family', 'mono']) if (!FAMILY.test(f[k] ?? '')) errors.push(`brand.json: font.${k} may only use letters, digits, space, _ and -`);
@@ -201,8 +204,6 @@ export function validateBrand(b) {
     if (f[k] !== f.family && f[k] !== f.mono && !(Array.isArray(f.files) && f.files.some((x) => x?.role === k))) errors.push(`brand.json: font.${k} names "${f[k]}", which has no font files: add font.files with role "${k}", or name font.family or font.mono`);
   }
   for (const k of ['headlineWeight', 'accentWeight']) if (!Number.isInteger(f[k]) || f[k] < 100 || f[k] > 900) errors.push(`brand.json: font.${k} must be a whole number from 100 to 900`);
-  if (!isNum(f.tracking, -0.1, 0.1)) errors.push('brand.json: font.tracking must be a number of em from -0.1 to 0.1');
-  if (!isNum(f.leading, 0.9, 1.6)) errors.push('brand.json: font.leading must be a line height from 0.9 to 1.6');
   if (!Array.isArray(f.files) || !f.files.length || f.files.length > MAX_FONT_FILES) errors.push(`brand.json: font.files must be a list of 1 to ${MAX_FONT_FILES} font files`);
   else {
     f.files.forEach((x, i) => {
@@ -310,8 +311,6 @@ const rgba = (hex, a) => `rgba(${parseInt(hex.slice(1, 3), 16)},${parseInt(hex.s
 // "x y blur spread colour" for each validated layer, joined into one box-shadow value. k scales the offsets, blur and spread
 // (the website's values are in its CSS pixels; a post is drawn at `scale` post pixels per website pixel).
 export const shadowCss = (layers, k = 1) => layers.map((s) => `${s.inset ? 'inset ' : ''}${num(s.x * k)}px ${num(s.y * k)}px ${num(s.blur * k)}px ${num(s.spread * k)}px ${rgba(s.color, s.alpha)}`).join(',');
-// The same layers as a CSS filter of drop-shadow()s (for a transparent phone capture, whose shadow follows the phone's outline).
-export const dropShadowCss = (layers, k = 1) => layers.map((s) => `drop-shadow(${num(s.x * k)}px ${num(s.y * k)}px ${num(s.blur * k)}px ${rgba(s.color, s.alpha)})`).join(' ');
 export const rgbaOf = (o) => rgba(o.color, o.alpha);
 
 // The brand colours a photo treatment may name (STYLE_COLOURS), as the variables that hold them.
@@ -410,11 +409,11 @@ export function brandCssVars(input) {
     `--panel:${s.panel};--card:${s.card};--line:${rgba(s.line.color, s.line.alpha)};--outline:${s.outline};--ow:${num(Math.max(1, 1.5 * k))}px`,
     // the light backing of the full colour logo (the logo pill): the light ground, or the inverse text colour when that ground is dark
     `--pill:${isDarkColour(brand.grounds.light) ? t.inverse : brand.grounds.light}`,
-    `--r-card:${num(brand.radius.card * k)}px;--r-btn:${num(brand.radius.button * k)}px`,
+    `--r-card:${num(brand.radius.card * k)}px`,
     `--shadow-card:${shadowCss(brand.shadows.card, k)}`,
     `--logo-full:url("${brand.logoFullSrc}")`,
     `--font:'${brand.font.family}';--mono:'${brand.font.mono}';--display:'${brand.font.display}';--label:'${brand.font.label}'`,
-    `--hw:${hw};--aw:${aw};--h-track:${num(brand.font.tracking)}em;--h-lead:${num(brand.font.leading)};--h-scale:1;--d-case:none`,
+    `--hw:${hw};--aw:${aw};--h-scale:1;--d-case:none`,
     `--b-w:${bw};--b-track:${num(-0.006)}em;--b-case:none`,
     `--l-w:${lw};--l-track:${num(lt)}em;--l-track-n:${num(Math.min(lt, 0.01))}em;--l-case:uppercase`,
     `--ph-k:${num(isNum(ph.strength, 0, 1) ? ph.strength : 0.5)};--ph-c:${pickOf(STYLE_COLOUR_VAR, ph.colour, 'var(--primary)')};--ph-lo:${pickOf(STYLE_COLOUR_VAR, ph.shadows, 'var(--g-dark)')};--ph-hi:${pickOf(STYLE_COLOUR_VAR, ph.highlights, 'var(--g-light)')}`,

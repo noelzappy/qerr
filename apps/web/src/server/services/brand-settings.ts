@@ -163,11 +163,8 @@ export function fitContrast(c: string, against: string[], min: number, towards: 
   }
   return towards;
 }
-const RADII: Record<(typeof CORNERS)[number], { card: number; device: number; button: number }> = {
-  square: { card: 2, device: 6, button: 2 },
-  soft: { card: 8, device: 12, button: 4 },
-  round: { card: 20, device: 24, button: 12 },
-};
+// The card radius each corners choice writes (brand.json radius.card, the one radius a brand holds).
+const RADII: Record<(typeof CORNERS)[number], number> = { square: 2, soft: 8, round: 20 };
 
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -229,8 +226,7 @@ export function expandBrand(s: BrandSettings, base: Json = baseBrand()): Json {
   b.surfaces = { panel: R.surfaces.panel ?? light, card: R.surfaces.card ?? WHITE, line: { color: textInk, alpha: 0.08 }, ...(R.surfaces.outline ? { outline: R.surfaces.outline } : {}) };
   const shadows = (isObj(base.shadows) ? base.shadows : {}) as Record<string, Array<Json>>;
   b.shadows = Object.fromEntries(Object.entries(shadows).map(([k, layers]) => [k, layers.map((l) => ({ ...l, color: textInk }))]));
-  const r = RADII[s.corners];
-  b.radius = { card: r.card, device: r.device, button: r.button };
+  b.radius = { card: RADII[s.corners] };
   const font = { ...(base.font as Json) };
   font.headlineWeight = s.headlineWeight;
   font.accentWeight = Math.max(100, s.headlineWeight - 100);

@@ -194,11 +194,13 @@ Warnings, never blockers (they come from the brand pack's `brand.json`, so you c
 
 The brand file is `brand.json` in the brand pack that `BRAND_DIR` names (default `brands/demo/brand.json`; see "Brand
 packs" in the README). It holds the name, website, tagline, descriptor, grounds, text colours, accents, surfaces, scale,
-radii, shadows, fonts, logo paths, spelling rules, length guidance, the contrast targets
+radii (`radius.card`), shadows (`shadows.card`), fonts, logo paths, spelling rules, length guidance, the contrast targets
 and the photo thresholds, the brand's `style` and its `looks`. A look takes its colours from these (`directions/colour.ts`
 works its palette roles out of the grounds, text colours and accents), its logos and the brand's own fonts; a few older values the
-classic templates drew with (`shadows`, the photo thresholds) are still required and checked but drawn by nothing. The keys only
-the classic templates read (`poster`, `dots`, `glow`, `phone`, `window`, `gradient`, `figure`) are refused, as are a `layouts` list and a
+classic templates drew with (`radius.card`, `shadows.card`, the photo thresholds) are still required and checked but drawn by nothing. The keys only
+the classic templates read (`poster`, `dots`, `glow`, `phone`, `window`, `gradient`, `figure`) are refused, as are the fields inside
+`shadows`, `radius` and `font` that nothing draws with (`shadows.window`, `shadows.phone`, `radius.device`, `radius.button`,
+`font.tracking`, `font.leading`: a look sets its own tracking and leading), a `layouts` list and a
 `series` block (the named recurring series of the web
 app are another thing; see [apps/web/README.md](../apps/web/README.md)). Every value is checked when the file is loaded (`validateBrand` in `packages/engine/lib/design/brand.ts`), and a
 wrong one is refused with a list of every problem. A brand saved in Settings, Brand and look is written out as this file
