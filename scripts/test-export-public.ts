@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { exportPublic, scanText, isPrivatePack, trackedFiles } from './export-public.ts';
+import { exportPublic, scanText, isPrivatePack } from './export-public.ts';
 
 function repo(files) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ss-export-'));
@@ -101,10 +101,9 @@ test('test fixtures\' fake keys are not reported, real-looking ones are', () => 
 });
 
 test('the public tree of this repository carries the AI library as TypeScript and no .mjs file under packages/', () => {
-  // The staged tree (git write-tree) stands for the commit about to be made, so the check holds before and after committing.
+  // The files git tracks in the index (git ls-files) stand for the commit about to be made; unlike git write-tree this also works mid-merge.
   const root = execFileSync('git', ['rev-parse', '--show-toplevel'], { cwd: import.meta.dirname }).toString('utf8').trim();
-  const tree = execFileSync('git', ['write-tree'], { cwd: root }).toString('utf8').trim();
-  const files = trackedFiles(root, tree).filter((f) => !isPrivatePack(f));
+  const files = execFileSync('git', ['ls-files', '-z'], { cwd: root }).toString('utf8').split('\0').filter(Boolean).filter((f) => !isPrivatePack(f));
   assert.ok(files.includes('packages/ai/src/index.ts'), 'packages/ai/src/index.ts is in the public tree');
   assert.deepEqual(files.filter((f) => f.startsWith('packages/') && f.endsWith('.mjs')), []);
 });
