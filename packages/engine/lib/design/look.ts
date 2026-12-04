@@ -29,6 +29,7 @@ import {
   SPLIT_SEPARATORS, FORBIDDEN_KEYS, REQUIRED_OWN, descriptorOf, keysOf,
 } from './look-elements.ts';
 import { FROM_PICTURE, LEVELS, VAULT_REF } from './look-desc.ts';
+import type { Descriptor } from './look-desc.ts';
 import { INK_ON } from './look-static.ts';
 import { ICONS, ICON_NAMES } from './icons.ts';
 import { INFO_KEYS, INLINE, POST_GALLERY, POST_INFO, POST_LISTS } from './post-spec.ts';
@@ -289,16 +290,16 @@ export function postCompositionProblems(comp: unknown, look: unknown, kind?: str
 }
 
 // ---- normalise and hash ----
-const hasDefaults = (desc: any) => desc.default !== undefined || (desc.kind === 'object' && Object.values(desc.props).some(hasDefaults));
-function fill(desc: any, v: any) {
+const hasDefaults = (desc: Descriptor): boolean => desc.default !== undefined || (desc.kind === 'object' && Object.values(desc.props!).some(hasDefaults));
+function fill(desc: Descriptor, v: unknown): unknown {
   if (!isObj(v) || desc.kind !== 'object') return v;
-  for (const [k, sub] of Object.entries<any>(desc.props)) {
+  for (const [k, sub] of Object.entries<Descriptor>(desc.props!)) {
     if (v[k] === undefined) { if (sub.default !== undefined) v[k] = clone(sub.default); else if (sub.kind === 'object' && !sub.required && hasDefaults(sub)) v[k] = fill(sub, {}); }
     else v[k] = fill(sub, v[k]);
   }
   return v;
 }
-function fillElement(el: any, top = true) {
+function fillElement(el: Record<string, any>, top = true): Record<string, any> {
   const out = { ...el };
   for (const k of keysOf(el.type)) {
     if (k === 'type' || k === 'children' || k === 'sticker' || k === 'place' || (k === 'z' && !top)) continue;
@@ -306,11 +307,12 @@ function fillElement(el: any, top = true) {
     if (out[k] === undefined && desc.default !== undefined) out[k] = clone(desc.default);
     else if (out[k] !== undefined) out[k] = fill(desc, out[k]);
   }
-  if (Array.isArray(el.children)) out.children = el.children.map((c: any) => fillElement(c, false));
+  if (Array.isArray(el.children)) out.children = el.children.map((c: Record<string, any>) => fillElement(c, false));
   if (isObj(el.sticker)) out.sticker = fillElement(el.sticker, false);
   return out;
 }
-const deepFreeze = (o: any) => { if (o && typeof o === 'object' && !Object.isFrozen(o)) { Object.freeze(o); for (const v of Object.values(o)) deepFreeze(v); } return o; };
+const deepFreeze = (o: any) => // any: returns its argument as it came
+  { if (o && typeof o === 'object' && !Object.isFrozen(o)) { Object.freeze(o); for (const v of Object.values(o)) deepFreeze(v); } return o; };
 
 export function normaliseLook(look: unknown): Look {
   if (!isObj(look)) throw new TypeError('normaliseLook: a look must be an object');
