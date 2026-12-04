@@ -45,7 +45,7 @@ These apply to anyone who changes or runs this repository or a Qerr deployment.
    runtime dependencies. Keep
    `README.md`, `apps/web/README.md` and the `docs/` folder consistent with the code when you change a page, a route, an
    environment variable, a batch field or a design option.
-10. **Design rules.** Images are made by the engine's renderer (`packages/engine/lib/design-render.mjs`, run by the web
+10. **Design rules.** Images are made by the engine's renderer (`packages/engine/lib/design-render.ts`, run by the web
     app's `render-post` job) from the brand and the templates. The brand is the one saved in Settings, Brand and look,
     which the app writes out as a pack under `state/brand/`; until one is saved, it is the pack `BRAND_DIR` names (default
     `brands/demo`: `brand.json`, logos). Change a brand in Settings or in its pack, never as literals
@@ -90,8 +90,8 @@ These apply to anyone who changes or runs this repository or a Qerr deployment.
     and brand values reach the render page only through `esc()`/`fmt()` (text, attributes), `ctx.image()` (pictures:
     checked files embedded as `data:` URIs) or validated numbers and fixed lists. Never write a raw `${spec.x}` into HTML,
     a style, a URL or script, never add a template that does, never loosen the validation in
-    `packages/engine/lib/design/spec.mjs`, the page's Content-Security-Policy or the request blocking in
-    `packages/engine/lib/design/chrome.mjs`, and keep `packages/engine/test-design-security.mjs` green. A post's own design and its art
+    `packages/engine/lib/design/spec.ts`, the page's Content-Security-Policy or the request blocking in
+    `packages/engine/lib/design/chrome.ts`, and keep `packages/engine/test-design-security.ts` green. A post's own design and its art
     are data too: they reach the page only through the interpreter, after validation, as numbers, palette roles and fixed lists; the AI
     designer never writes HTML, CSS, script or a picture.
 12. **Keep paths relative to the repository.** No absolute paths, no references to other projects or folders on one

@@ -1,9 +1,10 @@
 // The small script that runs inside every rendered page. The driver (render.ts) calls window.__ds.* through the DevTools
 // protocol to size devices, read pictures' colours, measure text and read the pixels behind it. No network, no libraries.
-import { EDGE_LIMITS, PICTURE_LIMITS, classifyEdge, pictureColours, pictureEdge } from './edge.ts';
+import { EDGE_LIMITS, PAGE_NAME_SHIM, PICTURE_LIMITS, classifyEdge, pictureColours, pictureEdge } from './edge.ts';
 import { TREATED, treatPixels } from './treatment.ts';
 
 export const RUNTIME = String.raw`
+${PAGE_NAME_SHIM}
 const EDGE_LIMITS = ${JSON.stringify(EDGE_LIMITS)};
 const TREATED = ${JSON.stringify(TREATED)};
 ${classifyEdge.toString()}

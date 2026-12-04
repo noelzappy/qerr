@@ -5,13 +5,18 @@
 // inside the repository, a real image of an allowed type) and reaches the page only as a data: URI; the page loads nothing else.
 import { Browser, findChrome, NO_CHROME } from './chrome.ts';
 import { readImageBytes } from './assets.ts';
-import { PICTURE_LIMITS, pictureEdge } from './edge.ts';
+import { PAGE_NAME_SHIM, PICTURE_LIMITS, pictureEdge } from './edge.ts';
 import { DesignError } from './errors.ts';
 import { ROOT } from '../core.ts';
 
 export const PROBE = Object.freeze({ size: 384, min: 96, max: 768, quality: 0.8 });
 
 // -> { w, h, thumb: { mediaType: 'image/jpeg', data: base64 }, edge: { rgb, plain, auto, picture, share } }
+// The engine's own code the probe page runs, as text: the limits and the edge reader (test-design-page-script.ts runs it).
+export const PROBE_FUNCTIONS = `${PAGE_NAME_SHIM}
+        const PICTURE_LIMITS = ${JSON.stringify(PICTURE_LIMITS)};
+        const pictureEdge = ${pictureEdge.toString()};`;
+
 export async function probePicture({ root = ROOT, file, size = PROBE.size, browser }: Record<string, any> = {}) {
   if (!Number.isInteger(size) || size < PROBE.min || size > PROBE.max) throw new DesignError(`a probe is ${PROBE.min} to ${PROBE.max} px`);
   const { type, buf } = readImageBytes(file, { root });
@@ -22,8 +27,7 @@ export async function probePicture({ root = ROOT, file, size = PROBE.size, brows
     try {
       await page.setContent(`<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:"><img id="p" alt="" src="data:${type};base64,${buf.toString('base64')}">`);
       return await page.evaluate(`(async () => {
-        const PICTURE_LIMITS = ${JSON.stringify(PICTURE_LIMITS)};
-        const pictureEdge = ${pictureEdge.toString()};
+        ${PROBE_FUNCTIONS}
         const i = document.getElementById('p'); await i.decode();
         const nw = i.naturalWidth, nh = i.naturalHeight, k = Math.min(1, ${size} / Math.max(nw, nh));
         const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(nw * k)); c.height = Math.max(1, Math.round(nh * k));

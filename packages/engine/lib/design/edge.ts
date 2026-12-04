@@ -10,6 +10,11 @@
 
 // Calibrated on design/assets/photos (see test-design-edge.ts): the studio object shots are under every limit, the scenes
 // (market, street, people, food and cloth close-ups) are over at least one, most of them by a wide margin.
+// The functions here run in the page as their source text (fn.toString()). A loader that compiles TypeScript with esbuild's
+// keepNames (tsx, the web app's dev server) wraps functions in __name(fn, "name"), which the page lacks: every page script that
+// carries them starts with this no-op stand-in (it returns the function, as esbuild's own __name does).
+export const PAGE_NAME_SHIM = 'var __name = (f) => f;';
+
 export const EDGE_LIMITS = { grain: 3.5, drift: 8, shift: 8 };
 
 // regions: { top, topWidth, left, right }, each strip the RGBA bytes (Uint8ClampedArray or array) of one strip; topWidth is the
