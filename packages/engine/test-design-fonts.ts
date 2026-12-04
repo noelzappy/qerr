@@ -14,7 +14,8 @@ import { SIZES } from './lib/design/sizes.ts';
 import { forSize, normaliseDesign } from './lib/design/spec.ts';
 
 const RAW = JSON.parse(fs.readFileSync(brandFile('brand.json'), 'utf8'));
-const WEIGHT_VARS = ['--hw', '--aw', '--b-w', '--l-w'];
+// the page carries no weight variables (a look writes its own weights), so a font-weight read from one is refused
+const WEIGHT_VARS: string[] = [];
 const PLEX = (w) => `design/fonts/ibm-plex-mono-v23-${w}-latin.woff2`;
 const LATIN = 'U+0000-00FF';
 

@@ -49,7 +49,6 @@ const line = (max: number) => z.string().trim().max(max).refine((s) => !/[\r\n]/
 const validZone = (tz: string) => { try { new Intl.DateTimeFormat('en', { timeZone: tz }); return true; } catch { return false; } };
 const validPattern = (p: string) => { try { new RegExp(p, 'i'); return true; } catch { return false; } };
 
-export const CORNERS = ['square', 'soft', 'round'] as const;
 export const HEADLINE_WEIGHTS = [300, 400, 500, 600, 700] as const;
 
 // ---- the style layer in the form ----
@@ -121,7 +120,6 @@ export const brandSettingsSchema = z.object({
   colours: z.object({ primary: hex, accent: hex, dark: hex, light: hex }).strict(),
   roles: rolesSchema,
   headlineWeight: z.number().int().refine((n) => (HEADLINE_WEIGHTS as readonly number[]).includes(n), 'Choose a weight from 300 to 700'),
-  corners: z.enum(CORNERS),
   // How strongly large headlines must stand out from what is behind them (a ratio, 3 to 7). null: the engine's own (4.5). Written
   // to the pack as contrast.display only when set.
   contrastDisplay: z.number().min(3, 'Choose a ratio from 3 to 7').max(7, 'Choose a ratio from 3 to 7').nullable().default(null),
@@ -163,12 +161,10 @@ export function fitContrast(c: string, against: string[], min: number, towards: 
   }
   return towards;
 }
-// The card radius each corners choice writes (brand.json radius.card, the one radius a brand holds).
-const RADII: Record<(typeof CORNERS)[number], number> = { square: 2, soft: 8, round: 20 };
 
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-// The demo pack's brand.json: the values (shadows, fonts, lint and contrast limits, photo rules) every brand
+// The demo pack's brand.json: the values (fonts, lint and contrast limits, photo rules) every brand
 // starts from. Read fresh each time so a change to the pack is picked up.
 export function baseBrand(): Json {
   return JSON.parse(fs.readFileSync(path.join(core.ROOT, core.DEFAULT_BRAND_DIR, 'brand.json'), 'utf8')) as Json;
@@ -215,7 +211,6 @@ export function expandBrand(s: BrandSettings, base: Json = baseBrand()): Json {
     muted: R.text.muted ?? fitContrast(mix(textInk, WHITE, 0.7), lights, need('label'), BLACK),
     mutedInv: R.text.mutedInv ?? fitContrast(mix(WHITE, textInk, 0.62), darks, need('label'), WHITE),
     invBody: R.text.invBody ?? fitContrast(mix(WHITE, textInk, 0.82), darks, need('sub'), WHITE),
-    hair: { color: textInk, alpha: 0.12 },
     ...(R.text.inverse ? { inverse: R.text.inverse } : {}),
   };
   b.accents = {
@@ -223,10 +218,7 @@ export function expandBrand(s: BrandSettings, base: Json = baseBrand()): Json {
     goldDeep: R.accents.goldDeep ?? fitContrast(mix(accent, dark, 0.55), lights, need('accent'), BLACK),
     primary: textPrimary,
   };
-  b.surfaces = { panel: R.surfaces.panel ?? light, card: R.surfaces.card ?? WHITE, line: { color: textInk, alpha: 0.08 }, ...(R.surfaces.outline ? { outline: R.surfaces.outline } : {}) };
-  const shadows = (isObj(base.shadows) ? base.shadows : {}) as Record<string, Array<Json>>;
-  b.shadows = Object.fromEntries(Object.entries(shadows).map(([k, layers]) => [k, layers.map((l) => ({ ...l, color: textInk }))]));
-  b.radius = { card: RADII[s.corners] };
+  b.surfaces = { panel: R.surfaces.panel ?? light, card: R.surfaces.card ?? WHITE, ...(R.surfaces.outline ? { outline: R.surfaces.outline } : {}) };
   const font = { ...(base.font as Json) };
   font.headlineWeight = s.headlineWeight;
   font.accentWeight = Math.max(100, s.headlineWeight - 100);
@@ -266,7 +258,6 @@ export function settingsFromBrand(b: Json): BrandSettings {
   const g = (o: unknown, k: string, d = '') => (isObj(o) && typeof o[k] === 'string' ? o[k] as string : d);
   const grounds = engineBrand.canonicalGrounds(b.grounds);
   const weight = isObj(b.font) && typeof b.font.headlineWeight === 'number' ? b.font.headlineWeight : 400;
-  const radius = isObj(b.radius) && typeof b.radius.card === 'number' ? b.radius.card : 8;
   return brandSettingsSchema.parse({
     name: b.name, website: b.website, tagline: b.tagline, descriptor: typeof b.descriptor === 'string' ? b.descriptor : '',
     timezone: typeof b.timezone === 'string' && validZone(b.timezone) ? b.timezone : 'UTC',
@@ -276,7 +267,6 @@ export function settingsFromBrand(b: Json): BrandSettings {
     numbers: isObj(b.numbers) ? { decimal: '.', group: ',', currency: '', currencyAt: 'before', currencySpace: false, percentSpace: false, ...b.numbers } : null,
     colours: { primary: g(b.accents, 'primary', '#2F5BB7'), accent: g(b.accents, 'gold', '#F0805F'), dark: g(b.text, 'ink', '#14213D'), light: g(grounds, 'soft', '#F5F7FB') },
     headlineWeight: (HEADLINE_WEIGHTS as readonly number[]).reduce((best, w) => (Math.abs(w - weight) < Math.abs(best - weight) ? w : best), 400),
-    corners: radius <= 4 ? 'square' : radius >= 16 ? 'round' : 'soft',
     contrastDisplay: isObj(b.contrast) && typeof b.contrast.display === 'number' && b.contrast.display >= 3 && b.contrast.display <= 7 ? b.contrast.display : null,
     roles: {},
     style: styleSettingsFrom(b.style),
@@ -315,7 +305,7 @@ export const advancedSchema = z.object({
 }).strict();
 
 // A whole brand.json (a brand pack's) split for the database: the settings the form can show, and the rest kept as the
-// Advanced fragment so the pack's exact colours, shadows, type and rules survive. Logo and font file paths are dropped.
+// Advanced fragment so the pack's exact colours, type and rules survive. Logo and font file paths are dropped.
 // The pack's style block becomes the form's style settings (so it can be edited there), not part of the fragment.
 const IDENTITY_KEYS = ['name', 'website', 'tagline', 'descriptor', 'timezone', 'country', 'language', 'money', 'numbers', 'voice', 'visualDirection', 'emoji', 'references', 'logos', 'style'];
 export function splitPackBrand(b: Json): { settings: BrandSettings; advanced: Json } {

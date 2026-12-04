@@ -97,7 +97,7 @@ describe('what the brand step saves', () => {
   const example = {
     name: 'Acme Savings', website: 'acmesavings.example', tagline: 'Save together', descriptor: 'A fictional brand', timezone: 'Europe/London', language: 'British English',
     money: { local: 'Euros only', foreign: '\\$' }, colours: { primary: '#2F6B5A', accent: '#FFB300', dark: '#14213D', light: '#F5F7FB' },
-    roles: { grounds: { soft: '#EEEEEE' }, text: {}, accents: {}, surfaces: {} }, headlineWeight: 600, corners: 'soft', contrastDisplay: null,
+    roles: { grounds: { soft: '#EEEEEE' }, text: {}, accents: {}, surfaces: {} }, headlineWeight: 600, contrastDisplay: null,
     style: {} as unknown as BrandSettings['style'],
     spellings: [{ wrong: 'acme', right: 'Acme' }],
     voice: 'Warm and plain', visualDirection: 'Green fields', logo: { wordmarkFrom: 0, markGap: 0 },
@@ -108,9 +108,9 @@ describe('what the brand step saves', () => {
     const s = brandSettingsFor(example, typed, true);
     expect(s).toMatchObject({ name: 'Fernhill Bakery', website: 'fernhill.example', tagline: 'Bread every morning', descriptor: '', voice: '', visualDirection: '', timezone: 'Europe/Dublin', money: null, spellings: [] });
     expect(s.roles.grounds).toEqual({});
-    // the neutral start: colours, type and shapes stay until the logo and look steps change them
+    // the neutral start: colours and type stay until the logo and look steps change them
     expect(s.colours).toEqual(example.colours);
-    expect(s.corners).toBe('soft');
+    expect(s.headlineWeight).toBe(600);
   });
   it('on a later visit changes only the fields of the step', () => {
     const s = brandSettingsFor(example, { ...typed, voice: 'Friendly' }, false);

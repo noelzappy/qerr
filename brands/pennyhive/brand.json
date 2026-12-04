@@ -26,11 +26,7 @@
     "body": "#2E4A45",
     "muted": "#4F6964",
     "mutedInv": "#9CC4B9",
-    "invBody": "#CFE5DE",
-    "hair": {
-      "color": "#0B2E29",
-      "alpha": 0.12
-    }
+    "invBody": "#CFE5DE"
   },
   "accents": {
     "gold": "#F2A541",
@@ -39,35 +35,7 @@
   },
   "surfaces": {
     "panel": "#F4F8F6",
-    "card": "#FFFFFF",
-    "line": {
-      "color": "#0B2E29",
-      "alpha": 0.08
-    }
-  },
-  "scale": 2,
-  "radius": {
-    "card": 8
-  },
-  "shadows": {
-    "card": [
-      {
-        "x": 0,
-        "y": 13,
-        "blur": 27,
-        "spread": -5,
-        "color": "#0B2E29",
-        "alpha": 0.18
-      },
-      {
-        "x": 0,
-        "y": 8,
-        "blur": 16,
-        "spread": -8,
-        "color": "#0B2E29",
-        "alpha": 0.22
-      }
-    ]
+    "card": "#FFFFFF"
   },
   "font": {
     "family": "Hanken Grotesk",

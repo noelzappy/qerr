@@ -16,7 +16,7 @@ export function StyleSketch({ s, palette, logo, font, className }: Props) {
   const primary = palette?.accents.primary ?? s.colours.primary;
   const gold = palette?.accents.gold ?? s.colours.accent;
   const colourOf = (role: string): string => ({ primary, accent: gold, ink, inverse } as Record<string, string>)[role] ?? grounds[role] ?? primary;
-  const radius = s.corners === 'square' ? 1 : s.corners === 'round' ? 8 : 4;
+  const radius = 4;
   const family = font ? `'${font}', Inter, sans-serif` : undefined;
   const display: CSSProperties = {
     fontFamily: family, fontWeight: st.type.display.weight ?? Math.min(900, s.headlineWeight + 200), letterSpacing: '-0.03em', lineHeight: 1.05,

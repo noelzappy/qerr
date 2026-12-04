@@ -196,7 +196,7 @@ An admin sets the brand in **Settings, Brand and look** (`/api/settings/brand`, 
   or a carousel of post pages) is named as such, with **Convert** when it can be converted, and stays editable under Advanced.
 - **Logos:** the full logo and the mark, as PNGs. The page measures where the wordmark starts. "Draw a simple logo from the
   name" makes a plain pair in the browser.
-- **Colours:** four colours (primary, accent, dark, light), the headline weight, the corners and **contrast for large headlines**
+- **Colours:** four colours (primary, accent, dark, light), the headline weight and **contrast for large headlines**
   (`contrastDisplay`: null = the engine's standard 4.5; 3 to 7, anything else is refused with a 400; written to the pack as
   `contrast.display` only when set, and only when the engine's `validateBrand` knows the key (`withoutUnreadContrast` drops it, and logs
   `brand.contrast_display_unsupported` once, for an engine that does not); read back from a pack's `contrast.display`). While people pick
