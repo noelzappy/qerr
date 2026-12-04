@@ -5,8 +5,13 @@
   "license": "MIT",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=22.12" },
-  "workspaces": ["packages/*", "apps/*"],
+  "engines": {
+    "node": ">=22.18"
+  },
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
   "scripts": {
     "test": "npm run test:engine && npm run test:ai && npm run test:scripts && npm run test:web",
     "test:engine": "npm test --workspace @qerr/engine",
@@ -14,6 +19,11 @@
     "test:web": "npm test --workspace @qerr/web",
     "test:scripts": "node --test scripts/test-*.mjs",
     "export-public": "node scripts/export-public.mjs",
-    "build": "npm run build --workspace @qerr/web"
+    "build": "npm run build --workspace @qerr/web",
+    "typecheck": "tsc -p packages/engine && tsc -p packages/ai && npm run typecheck --workspace @qerr/web"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.6",
+    "typescript": "7.0.2"
   }
 }

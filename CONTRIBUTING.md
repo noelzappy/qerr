@@ -8,7 +8,7 @@ alike.
 
 You need:
 
-- Node.js 22.12 or newer.
+- Node.js 22.18 or newer.
 - Google Chrome or Chromium, for the design engine (set `CHROME_PATH` if it is not found).
 - Postgres 16 for the web app's tests. The quickest way is a throwaway container:
 
@@ -40,7 +40,7 @@ To run the web app locally, see [apps/web/README.md](apps/web/README.md).
   AGENTS.md, rules 1 and 7).
 - Brand-specific things (names, colours, logos, prompts, facts) belong in the brand (Settings in the web app, or a brand pack under `brands/`), never in the
   engine, the AI library or the web app. Use the demo pack, `brands/demo`, in examples and tests.
-- Before you open a pull request, run `npm test` and `npm run typecheck --workspace @qerr/web`.
+- A pull request is a batch: before you open one, run the full `npm test` and `npm run typecheck`. For each commit, run the focused tests that cover it and `npm run typecheck`.
 
 ## Pull requests
 

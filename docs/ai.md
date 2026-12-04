@@ -353,7 +353,7 @@ A draft can be planned around the period: its public holidays, observances, seas
 `occasionsFor({ country, from, to })` returns the occasions that touch the window (at most 400 days), sorted by date, each
 `{ id, name, date, end?, kind, note, observed?, country }`, `kind` one of `holiday`, `observance`, `season`, `commerce`. No AI, no network.
 `country` is the brand's (brand.json `country`, an ISO 3166-1 alpha-2 code the engine's `validateBrand` checks against
-`packages/engine/lib/countries.mjs`). Covered: GH, NG, KE, ZA, GB, IE, US, CA, IN, AU, DE, FR, NL, ES, IT (`OCCASION_COUNTRIES`). Any other
+`packages/engine/lib/countries.ts`). Covered: GH, NG, KE, ZA, GB, IE, US, CA, IN, AU, DE, FR, NL, ES, IT (`OCCASION_COUNTRIES`). Any other
 country, or none, gets the global occasions only: New Year's Day, Valentine's Day, International Women's Day, Easter Sunday, the start of
 Ramadan, Eid al-Fitr, Eid al-Adha, Black Friday, Cyber Monday, Christmas Eve, Christmas Day, New Year's Eve and the month-end payday (the
 last working day of each month). A country's own entry of the same id replaces a global one (Christmas Day becomes a `holiday`).

@@ -1,6 +1,6 @@
 // The countries a brand may name (brand.json "country"), as the panel offers them, and the country a time zone most likely means, so
 // the country can be filled in for the person from the time zone they already chose. Pure, so it is specced without a browser
-// (src/web-countries.spec.ts, which also checks the list against the engine's own, packages/engine/lib/countries.mjs).
+// (src/web-countries.spec.ts, which also checks the list against the engine's own, packages/engine/lib/countries.ts).
 
 // ISO 3166-1 alpha-2, the codes officially assigned (the same 249 as the engine).
 export const COUNTRY_CODES: readonly string[] = (
