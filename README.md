@@ -444,7 +444,7 @@ results.
 
 ```sh
 npm test                 # the engine tests, the AI tests, the script tests, then the web app's
-npm run test:engine      # node --test in packages/engine (every test-*.ts file, one at a time: one Chrome)
+npm run test:engine      # node --test in packages/engine (test.ts and every test-*.ts file, one at a time: one Chrome)
 npm run test:ai          # node --test in packages/ai
 npm run test:scripts     # node --test for scripts/ (the public export)
 npm run test:web         # vitest in apps/web; needs Postgres, see apps/web/README.md

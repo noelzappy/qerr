@@ -61,7 +61,7 @@ const ALLOWED_CLASSES = new Set([
 const NO_RULE = new Set(['cv', 'k-multiply', 'k-grain', 'k-em-n', 'k-shape-circle', 'k-shape-pill', 'k-shape-tile', 'k-numeral-n', 'k-numeral-u', 'logo-inv', 'ly-logo', 'k-avatar', 'k-dev-phone', 'k-dev-tablet', 'k-dev-notch']);
 
 // ---- the grammar of every inline style: a fixed set of properties, each with a value of a fixed shape ----
-// Copied from test-design-retail-markup.mjs (GRAMMAR) and extended with what the data path adds: the stretch alignments, a hard text shadow, the echo
+// Copied from test-design-retail-markup.mjs (since removed; GRAMMAR) and extended with what the data path adds: the stretch alignments, a hard text shadow, the echo
 // box's --k-ol, the page's hugging and trimmed text (margin in em), the seam's slanted edge, the wordmark fade mask, the arch and circle pictures.
 const NUM = '-?\\d+(?:\\.\\d+)?', PXV = `${NUM}px`, NAME = `(?:${COLOUR_NAMES.join('|')})`, VAR = `var\\(--c-${NAME}\\)`;
 // the two soft presets of the kit (SOFT in kit.ts: soft and lift), written as they are, never from a number of a look
