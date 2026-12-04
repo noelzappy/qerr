@@ -46,9 +46,9 @@ function png(width: number, height: number): Buffer {
 const MARK = png(400, 600);
 
 async function graphicItem(over: Record<string, unknown> = {}) {
-  await t.storage.putObject(`vault/${GRAPHIC_ID}.png`, MARK, 'image/png');
+  await t.storage.putObject(`${t.company.id}/vault/${GRAPHIC_ID}.png`, MARK, 'image/png');
   return t.db.vaultItem.create({
-    data: { companyId: t.company.id, id: GRAPHIC_ID, kind: 'photo', role: 'graphic', tintable: true, title: 'Leaf mark', body: '', status: 'unconfirmed', fileKey: `vault/${GRAPHIC_ID}.png`, fileName: 'leaf mark.png', contentType: 'image/png', size: MARK.length, width: 400, height: 600, licence: 'own', ...over },
+    data: { companyId: t.company.id, id: GRAPHIC_ID, kind: 'photo', role: 'graphic', tintable: true, title: 'Leaf mark', body: '', status: 'unconfirmed', fileKey: `${t.company.id}/vault/${GRAPHIC_ID}.png`, fileName: 'leaf mark.png', contentType: 'image/png', size: MARK.length, width: 400, height: 600, licence: 'own', ...over },
   });
 }
 
@@ -186,7 +186,7 @@ describe('the post preview', () => {
     await t.prisma.vaultItem.update({ where: { id: item.id }, data: { role: 'graphic', fileKey: null } });
     expect((await preview()).error).toContain('"Leaf mark", which has no file yet');
 
-    await t.prisma.vaultItem.update({ where: { id: item.id }, data: { fileKey: `vault/${GRAPHIC_ID}.png`, contentType: 'image/jpeg' } });
+    await t.prisma.vaultItem.update({ where: { id: item.id }, data: { fileKey: `${t.company.id}/vault/${GRAPHIC_ID}.png`, contentType: 'image/jpeg' } });
     expect((await preview()).error).toContain('whose file is not a PNG or WebP picture');
 
     await t.prisma.vaultItem.update({ where: { id: item.id }, data: { contentType: 'image/png', companyId: (await t.makeCompany()).id } });

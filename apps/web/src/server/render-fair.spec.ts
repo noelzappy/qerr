@@ -157,9 +157,10 @@ describe('render-post jobs taken from the database (pg-boss)', () => {
     const [bPost] = await postsOf(b.id, ['b1']);
     const order: string[] = [];
     let previewAt = -1;
-    engine.renderDesignBlock = fakeDrawer(order, async (name) => {
-      if (name !== 'a1') return;
-      // a1 is drawing: B's job must reach this process while A's other nine wait in the database.
+    engine.renderDesignBlock = fakeDrawer(order, async () => {
+      if (order.length !== 1) return;
+      // The first job taken (a1 or b1, whichever the job runner handed over first) is drawing: the other must reach this process while
+      // A's other nine wait in the database.
       await waitFor(() => pendingRenders() >= 1, 15_000);
     });
     const jobs = createBossJobs({ databaseUrl: testDatabaseUrl(), schema: 'pgboss_render_fair_test', renderConcurrency: 1 });
@@ -176,7 +177,9 @@ describe('render-post jobs taken from the database (pg-boss)', () => {
     } finally {
       await jobs.stop();
     }
-    expect(order.slice(0, 2)).toEqual(['a1', 'b1']);
+    // B's one job is drawn first or second, never behind A's batch; A's own come first come first served.
+    expect([...order.slice(0, 2)].sort()).toEqual(['a1', 'b1']);
+    expect(order.filter((n) => n.startsWith('a')).slice(0, 2)).toEqual(['a1', 'a2']);
     const drawnBeforePreview = order.slice(previewAt, order.indexOf('preview')).filter((n) => n.startsWith('a'));
     expect(drawnBeforePreview.length).toBeLessThanOrEqual(1);
     expect(await t.prisma.post.count({ where: { renderStatus: 'ok' } })).toBe(11);
