@@ -39,7 +39,7 @@ import { badRequest, HttpError, notFound, readJson } from '../http.js';
 import { requireCompany } from '../middleware.js';
 import { enqueueTracked } from '../services/activity.js';
 import {
-  advancedSchema, applyProposal, assetsOf, baseBrand, bodyFont, brandFromProfile, fontFileKeys, proposalOf, brandProblems, brandSettingsSchema, contrastChecks, explicitRoles, paletteChanges, currentSettings, splitPackBrand, brandDirFor, BrandUnavailable, DEMO_BRAND_DIR,
+  advancedSchema, applyProposal, assetsOf, baseBrand, bodyFont, brandFromProfile, fontFileKeys, proposalOf, brandProblems, brandSettingsSchema, contrastChecks, explicitRoles, paletteChanges, currentSettings, splitPackBrand, brandDirFor, BrandUnavailable, DEMO_BRAND_DIR, refreshBrandDir,
   familyWeightsOf, nearestWeights, storedWeights, type AssetFont, type BrandAssets,
 } from '../services/brand-settings.js';
 import { fetchGoogleFont, findGoogleFont, GOOGLE_FONT_CATEGORIES, GOOGLE_FONTS, GoogleFontError } from '../services/google-fonts.js';
@@ -456,7 +456,7 @@ export function brandRoutes(deps: Deps): Hono<AppEnv> {
     const body = await readJson(c, referencePatch);
     const row = await dbFor(deps, companyScope(c)).designReference.update({ where: { id: r.id }, data: body });
     await audit(companyScope(c), deps, actor, 'design_reference.update', 'design_reference', r.id, { changed: Object.keys(body) });
-    await refreshBrand(deps, companyScope(c));
+    await refreshBrandDir(deps, companyScope(c));
     return c.json({ reference: await publicReference(companyScope(c), row) });
   });
 
@@ -505,7 +505,7 @@ export function brandRoutes(deps: Deps): Hono<AppEnv> {
     await dbFor(deps, companyScope(c)).designReference.delete({ where: { id: r.id } });
     await storageOf(deps, companyScope(c)).deleteObject(r.fileKey).catch(() => undefined);
     await audit(companyScope(c), deps, actor, 'design_reference.delete', 'design_reference', r.id, { fileName: r.fileName });
-    await refreshBrand(deps, companyScope(c));
+    await refreshBrandDir(deps, companyScope(c));
     return c.json({ ok: true });
   });
 
@@ -581,12 +581,6 @@ export async function importBrandPack(
 
 // The company's brand for the web app's frame (any member of an active company). Another company's brand is never reachable: the
 // folder is the session's active company's, so B asking for the logo gets B's or 404.
-// Writes the company's folder again after a change of its references. The change itself is saved; a brand that cannot be written
-// out now is logged by brandDirFor and refused where it is used (render, AI, approval), so it does not fail this request.
-async function refreshBrand(deps: Deps, scope: CompanyScope): Promise<void> {
-  await brandDirFor(deps, scope).catch((e: unknown) => { if (!(e instanceof BrandUnavailable)) throw e; });
-}
-
 export function companyBrandRoutes(deps: Deps): Hono<AppEnv> {
   const app = new Hono<AppEnv>();
   app.use('*', ...requireCompany(deps));

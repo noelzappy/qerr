@@ -15,7 +15,7 @@ import { ensureScreenFraming } from './screen-framing.js';
 import { importEngineBatch, NETWORK_NAMES } from './batches.js';
 import { createVaultItemFromSystem, VAULT_KINDS } from './vault.js';
 import { brandInfoFor } from '../brand.js';
-import { brandDirFor, proposalOf } from './brand-settings.js';
+import { brandDirFor, proposalOf, refreshBrandDir } from './brand-settings.js';
 import { loadPost, patchPost, patchPostInput } from './posts.js';
 import { splitNetworks, joinNetworks, type NetworkOverride } from './post-model.js';
 import { seriesFor } from './series.js';
@@ -271,8 +271,9 @@ async function analyseNow(scope: CompanyScope, deps: Deps, payload: { referenceI
     const analysis = { ...rest, ...(proposal ? { proposal } : {}) };
     await dbFor(deps, scope).designReference.update({ where: { id: ref.id }, data: { status: 'ready', analysis: analysis as Prisma.InputJsonValue, brief: out.brief.slice(0, 2000), error: null } });
     await audit(scope, deps, payload.actorId ? { id: payload.actorId } : null, 'design_reference.analysed', 'design_reference', ref.id, { promptVersion: out.notes?.promptVersion ?? null, model: out.notes?.model ?? null, proposal: !!proposal });
-    // The new brief changes the company's brand folder: write it now, so the next render and draft use it.
-    await brandDirFor(deps, scope);
+    // The new brief changes the company's brand folder: write it now, so the next render and draft use it. The brief is saved
+    // whatever happens; a brand that cannot be written out is refused where it is used, not by failing this reference.
+    await refreshBrandDir(deps, scope);
     handle.result({ referenceId: ref.id });
   } catch (err) {
     const message = readableError(err, [deps.config.authSecret]);

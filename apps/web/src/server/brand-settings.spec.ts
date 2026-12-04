@@ -425,6 +425,34 @@ describe('design references', () => {
     expect(await t.prisma.designReference.count()).toBe(0);
   });
 
+  it('keeps the brief when the brand cannot be written out after it', async () => {
+    const api = await withProvider();
+    // a saved brand with its logos in storage, so the job starts with the company's own folder
+    const full = `${t.company.id}/brand/full.png`, mark = `${t.company.id}/brand/mark.png`;
+    await t.storage.putObject(full, DEMO('logo-full.png'), 'image/png');
+    await t.storage.putObject(mark, DEMO('logo-mark.png'), 'image/png');
+    await t.db.brandProfile.create({ data: { companyId: t.company.id, settings: settingsFromBrand(baseBrand()) as object, logoFullKey: full, logoFullWidth: 720, logoFullHeight: 160, logoMarkKey: mark } });
+    let spy: { mockRestore(): void } | null = null;
+    fake.fetch = async () => {
+      // while the AI answers, the company's stored files stop answering and its folder in force is forgotten (a restart)
+      const real = t.storage.getObject.bind(t.storage);
+      spy = vi.spyOn(t.storage, 'getObject').mockImplementation(async (key: string) => { if (key.startsWith(`${t.company.id}/brand/`)) throw new Error('storage is down'); return real(key); });
+      resetBrandState();
+      return new Response(JSON.stringify({ content: [{ type: 'tool_use', name: 'respond', input: STYLE }], usage: { input_tokens: 10, output_tokens: 10 }, stop_reason: 'tool_use' }), { status: 200, headers: { 'content-type': 'application/json' } });
+    };
+    try {
+      await upload(api, '/api/settings/brand/references', 'ref.png', DEMO('logo-mark.png'));
+      await t.jobs.drain(t.deps);
+      const ref = await t.db.designReference.findFirstOrThrow();
+      expect(ref).toMatchObject({ status: 'ready', error: null });
+      expect(ref.brief).toMatch(/^Calm pages with one big headline/);
+      // and the brand itself is refused, not drawn with the demo pack
+      await expect(brandDirFor(t.deps, t.scope)).rejects.toThrow(/saved brand could not be read or written out/);
+    } finally {
+      (spy as { mockRestore(): void } | null)?.mockRestore();
+    }
+  });
+
   it('keeps the failure on the reference when the AI cannot describe it', async () => {
     const api = await withProvider();
     fake.fetch = async () => new Response(JSON.stringify({ error: { message: 'model cannot read images' } }), { status: 400, headers: { 'content-type': 'application/json' } });
