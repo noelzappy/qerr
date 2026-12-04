@@ -1,4 +1,4 @@
-// What a post can say: the kinds, their fields, what they need and the brand direction's layouts, from the engine's own registry.
+// What a post can say: the kinds, their fields, what they need and the layouts of the look the brand draws with, from the engine.
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { brandSettingsSchema, resetBrandState } from './services/brand-settings.js';
 import { createTestApp, type TestApp } from './testing.js';
@@ -6,6 +6,8 @@ import { createTestApp, type TestApp } from './testing.js';
 const tokens = await import('@qerr/engine/design/tokens' as string) as { DIRECTIONS: string[]; POST_KINDS: string[] };
 const postSpec = await import('@qerr/engine/design/post-spec' as string) as { POST_FIELDS: Record<string, { max: number }>; POST_ITEMS: Record<string, number>; POST_REQUIRED: Record<string, string[]> };
 const registry = await import('@qerr/engine/design/directions/index' as string) as { compositionsFor(d: string, k: string): Array<{ name: string; describe: string; fields: string[] }> };
+type Variants = Record<string, { variants: Array<{ variant: number; name: string; describe: string }> }>;
+const directions = registry as unknown as { shippedLooks(): Record<string, unknown>; postKinds(brand: unknown): Variants };
 
 let t: TestApp;
 beforeAll(async () => { t = await createTestApp(); });
@@ -26,15 +28,17 @@ describe('GET /api/posts/post-kinds', () => {
     expect((await t.api(await t.signIn(await t.createUser('admin'))).get('/api/posts/post-kinds')).status).toBe(200);
   });
 
-  it('lists every kind in the engine\'s order with its fields, what it needs and the limits; no variants without a direction', async () => {
+  it('lists every kind in the engine\'s order with its fields, what it needs and the limits, with the variants of the look in force', async () => {
     const res = await t.api(await t.signIn(await t.createUser('editor'))).get('/api/posts/post-kinds');
-    expect(res.body.direction).toBeNull();
+    // the demo pack names no look, so it draws with the shipped Clean look
+    expect(res.body.direction).toBe('clean');
+    const clean = directions.postKinds({ style: { direction: 'clean' }, looks: [directions.shippedLooks().clean] });
     expect(res.body.kinds.map((k: { kind: string }) => k.kind)).toEqual(tokens.POST_KINDS);
     for (const k of res.body.kinds) {
       const used = new Set(tokens.DIRECTIONS.flatMap((d) => registry.compositionsFor(d, k.kind).flatMap((c) => c.fields)));
       expect(k.fields).toEqual(ORDER.filter((f) => used.has(f)));
       expect(k.required).toEqual(postSpec.POST_REQUIRED[k.kind]);
-      expect(k.variants).toEqual([]);
+      expect(k.variants).toEqual((clean[k.kind]?.variants ?? []).map((v) => ({ variant: v.variant, name: v.name, describe: v.describe })));
     }
     const spec = postSpec as unknown as { POST_INFO: { min: number; max: number; value: number }; POST_GALLERY: { min: number; max: number; caption: number }; INFO_KEYS: string[] };
     const icons = await import('@qerr/engine/design/icons' as string) as { ICON_NAMES: string[] };
@@ -47,19 +51,17 @@ describe('GET /api/posts/post-kinds', () => {
     });
   });
 
-  it('reports the saved brand\'s direction and its layouts of each kind', async () => {
+  it('reports the look the saved brand draws with and its layouts of each kind, whatever its direction setting', async () => {
     const admin = t.api(await t.signIn(await t.createUser('admin')));
     expect((await admin.put('/api/settings/brand', brandSettingsSchema.parse({ ...BRAND, style: { direction: 'swiss' } }))).status).toBe(200);
-    // Classic layouts: the saved direction applies (a new brand otherwise starts on the Clean look).
-    expect((await admin.put('/api/settings/looks/active', { ref: null })).status).toBe(200);
+    expect((await admin.get('/api/posts/post-kinds')).body.direction).toBe('clean');
+    expect((await admin.put('/api/settings/looks/active', { ref: 'shipped:soft' })).status).toBe(200);
     const res = await admin.get('/api/posts/post-kinds');
-    expect(res.body.direction).toBe('swiss');
+    expect(res.body.direction).toBe('soft');
+    const soft = directions.postKinds({ style: { direction: 'soft' }, looks: [directions.shippedLooks().soft] });
     for (const k of res.body.kinds) {
-      expect(k.variants).toEqual(registry.compositionsFor('swiss', k.kind).map((c, variant) => ({ variant, name: c.name, describe: c.describe })));
+      expect(k.variants).toEqual((soft[k.kind]?.variants ?? []).map((v) => ({ variant: v.variant, name: v.name, describe: v.describe })));
     }
     expect(res.body.kinds.find((k: { kind: string }) => k.kind === 'statement').variants.length).toBeGreaterThan(0);
-    // back to none
-    await admin.put('/api/settings/brand', brandSettingsSchema.parse(BRAND));
-    expect((await admin.get('/api/posts/post-kinds')).body.direction).toBeNull();
   });
 });

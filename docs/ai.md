@@ -157,28 +157,21 @@ refuse. The rule is applied twice, in the library so every caller gets it (`unus
 draws the phone round it) or `"desktop"` for any other plain screenshot; leave it out when unknown. The web app works it out from the stored file with the engine's own
 test (`hasAlpha` in `design/assets.mjs`, the one the renderer applies before it will put a picture in a phone layout) when the file
 is uploaded (the web app reads `phone-bare` from the stored width and height). The model sees it as `screenKind` (`phone screen,
-framed`, `phone screenshot, no frame` or `desktop screenshot`), and `postcheck.mjs` rejects a post that puts a plain screenshot (a
-bare phone one included) in a phone layout (`product`, or `screen` on a phone) or a phone capture in a desktop `screen`, with the
-reason fed back to the model. With a look, screens are offered only when one of its variants
+framed`, `phone screenshot, no frame` or `desktop screenshot`). Screens are offered only when one of the look's variants
 draws a `device` (the brief's variant says `device: "phone"` or `"tablet"`), and never a desktop screenshot: a screen goes only
 in a variant that draws a device, named with `variant`; a photo never goes in one, and a photo post of a kind that has one names
 its variant (else the look might choose the device). There is no repair: no template the drafter may use
 takes the other kind of picture with the same fields.
 
-## No layouts of its own
+## Every post is drawn by a look
 
-A brand has no layouts of its own any more (its designs are looks; see [design.md](design.md), "The layout format (the classic
-templates)"). The draft request has no `layouts`, even when an old `brand.json` still lists some, and from `draft-21` the draft
-prompt no longer explains `{ "template": "layout" }`, layout carousel pages or the layout-variety notes; the AI's checks refuse
-the `layout` template like any template the brand may not use.
-
-## A brand with a design direction
-
-When the brand pack's `brand.json` has `style.direction` (`editorial`, `swiss` or `retail`, or the id of a look in `brand.looks`,
-which is how the web app writes the active look of Settings, Looks; see [design.md](design.md), "Design directions and the post
-template"), the model designs with ONE template, `post`, instead of naming templates. Such a
-brand is offered no screens and no old templates (`object`, `number`, `product`, `myth-fact`, `closing`, `photo`,
-`layout`). Carousels are offered only as carousels of post pages (`{ "template": "carousel", "pages": [post, ...] }`, see
+A brand has no layouts of its own: every image is drawn by the brand's look (see [design.md](design.md), "Looks"). The look is the
+one `style.direction` of the brand pack's `brand.json` names in `brand.looks` (how the web app writes the active look of Settings,
+Looks), or the shipped Clean look when the brand file names none (`lookOfBrand` in the engine's `lib/design/directions/index.mjs`).
+A brand file that names one of the engine's code directions (`editorial`, `swiss`, `retail`) draws with that direction, the same way.
+The model designs with ONE template, `post`: any other template is rejected (`templateProblems` in `postcheck.mjs`, with a reason
+that names the template and the look), and the model is offered no desktop screenshots. Carousels are offered only as carousels of
+post pages (`{ "template": "carousel", "pages": [post, ...] }`, see
 [design.md](design.md), "Carousels of post pages"): a cover page, body pages and a closing page, 3 pages at least and at most
 `design.carousel.pages.max`, which is 10, or 4 when X is among the channels (`MEDIA_LIMITS` in the engine's `networks.mjs`). A carousel
 counts as its own kind for "never three running". The design is `{ "template": "post", "kind": "<kind>", ...fields }`, `kind` being one of `statement`, `figure`,
@@ -190,11 +183,10 @@ The request carries `design: { direction, template: 'post', kinds }`, built in `
 compositions draw, and for each text the hard `max` and the `budget` (the most the direction's compositions are drawn for; with no
 `variant` the engine may pick any composition of the kind, so the budget is the smallest one). Items carry `min`, `max`, `chars`.
 For a look written as data the kinds come from the engine's `lookBrief` instead, and each kind also lists its `variants`
-(`variant`, `name`, `describe` and the variant's own `fields`).
+(`variant`, `name`, `describe` and the variant's own `fields`). The request always carries it: `draftBatch` and `rewrite` refuse a
+brand file the engine cannot read a look or a direction from (`config` error).
 
-`prompts/draft.md` is one file; the parts that differ are between `<!-- if direction -->`, `<!-- else -->` and `<!-- end -->`
-lines (`forDirection` in `src/prompts.mjs`), so the same version, `draft-21`, serves both kinds of brand and a brand without a
-direction gets what it got under `draft-11`, except for the confirmed-only rule. The direction part teaches: choose the kind from
+`prompts/draft.md` (`draft-22`) teaches: choose the kind from
 the content (a number is a `figure`; steps or reasons a `list`; a date and place an `event`; a price or "new" an `offer`; a picture
 that carries the post a `photo`; a house line a `quote`; otherwise a `statement`); write to the budgets (headline at most 70, aim
 for 45, one `*emphasis*` phrase of 1 to 4 words never the whole line, `sub` explains and never repeats the headline, `label` 1 or
@@ -205,8 +197,7 @@ does: each variant has a name, a `describe` and its own fields and `max`, and th
 its limits). All rules about sources, numbers, dates, networks and
 currency stay.
 
-What `postcheck.mjs` adds for a `post` design: the template must be `post` (a direction-less brand refuses `post` and keeps
-the old behaviour); the engine's own `postDesignProblems` with the brand's direction; the kind must be one the direction draws; only
+What `postcheck.mjs` adds for a `post` design: the template must be `post` (or a carousel of `post` pages); the engine's own `postDesignProblems` with the brand's direction; the kind must be one the direction draws; only
 fields that kind's compositions draw (a `statement` with an `image` is refused); every text within its budget, with the problem
 stated as "headline is 62 characters; ... draws at most 60. Shorten it to about 45"; one emphasis phrase, 1 to 4 words, not the
 whole text, and asterisks only in `headline` and `quote`; a `variant` is removed and reported as a repair when the kind lists
@@ -267,8 +258,8 @@ own: the shipped Clean look, for example, draws pictures only in its `photo` and
 `draft-19` adds two sections of its own at the end, `# Occasions` and `# Tools` (see "Occasions" and "Tools while drafting" below);
 nothing else in the prompt changed. A live December draft with `draft-19` used none of the occasions it was given, so `draft-20` asks
 for at least one post in four to take an occasion when one fits, says a seasonal post still stands on a cited fact, and asks `plan` to
-name the occasions used and why any were left out. `draft-21` drops what it said about the brand's own layouts (see "No layouts
-of its own").
+name the occasions used and why any were left out. `draft-22` is one prompt for every brand: it teaches only the `post` template
+(see "Every post is drawn by a look").
 
 A batch is not one template filled in again and again: `comboProblems` in `postcheck.mjs` refuses a post whose design (its kind and
 named variant; a kind in all its variants when none is named) the batch already uses as often as the limit allows: 2, or a fifth of
@@ -296,9 +287,8 @@ repairs; the series number is not taken for an unsourced number. After drafting,
 from `nextNumber`, so a slot left unfilled leaves no gap. Each post carries `series: { slug, number }`; `notes.namedSeries` lists the
 numbers drafted per series and `notes.messages` the slots left out.
 
-`rewrite` uses the same file (`rewrite-7`): a direction brand's rewrite is told the kinds and budgets, to keep the post's `kind`
-and edit the words within the same budgets, and to redesign an old-template post as a `post`. A kind changed by the model is
-shown in the post's `warnings`.
+`rewrite` (`rewrite-8`) is told the look's kinds and budgets, to keep the post's `kind` and edit the words within the same budgets.
+A kind changed by the model is shown in the post's `warnings`.
 
 ## How drafting works
 
@@ -458,7 +448,7 @@ editable designs, and the same security model (AGENTS.md rule 11).
 ## Prompts
 
 `packages/ai/src/prompts/draft.md`, `research.md`, `rewrite.md`, `reference.md`, `brand-site.md`, `picture.md`, `design.md` (`design-3`). They are brand-neutral: they read the `brand` brief above.
-The first line is `<!-- version: draft-21 -->` (now `draft-21`, `rewrite-7`, `reference-4`); the version is returned in `notes.promptVersion`. Change a prompt by editing
+The first line is `<!-- version: draft-22 -->` (now `draft-22`, `rewrite-8`, `reference-4`); the version is returned in `notes.promptVersion`. Change a prompt by editing
 the file, bumping its version and reviewing the diff. Tests pin the versions' format only, not the wording.
 
 A brand pack can replace any of them with its own `prompts/<name>.md` (for example `brands/acme/prompts/draft.md`), with

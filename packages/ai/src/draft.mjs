@@ -57,9 +57,10 @@ export async function draftBatch(rt, input = {}) {
   const now = rt.now();
   const root = rt.root ?? ROOT;
   const brand = readBrand({ root, override: brandOverride });
-  // A brand with a design direction designs with the `post` template and a kind, not with templates.
+  // Every post is designed with the `post` template and a kind, drawn by the brand's look (the shipped Clean look when it names none).
   const direction = directionOf(brand);
-  const prompt = loadPrompt('draft', { root, direction: Boolean(direction) });
+  if (!direction) throw new AIError('The brand file names a design direction the engine does not know (style.direction)', { code: 'config' });
+  const prompt = loadPrompt('draft', { root });
   const per = parsePeriod(period);
   const chans = parseChannels(channels);
   const tz = checkTimezone(timezone ?? brand.timezone);
@@ -79,9 +80,9 @@ export async function draftBatch(rt, input = {}) {
   const offered = usableItems(ctx.items, opts);
   if (!offered.length) throw new AIError(`The vault has no usable items to draft from: none of its ${ctx.items.length} item(s) is confirmed, current and (for pictures) cleared for use`, { code: 'config' });
   const ranked = rank(offered, opts);
-  // a brand with a look takes photos and, when one of its designs draws a phone round a screenshot, the phone screens (never a desktop one)
-  const devices = direction ? lookDrawsDevice(direction, brand) : false;
-  const media = usableMedia(ranked).filter((i) => !direction || i.kind === 'photo' || (devices && i.kind === 'screen' && i.framing !== 'desktop'));
+  // the look takes photos and, when one of its designs draws a phone round a screenshot, the phone screens (never a desktop one)
+  const devices = lookDrawsDevice(direction, brand);
+  const media = usableMedia(ranked).filter((i) => i.kind === 'photo' || (devices && i.kind === 'screen' && i.framing !== 'desktop'));
   const pictures = [...media.filter((i) => i.kind === 'screen'), ...media.filter((i) => i.kind !== 'screen')].slice(0, MAX_PROMPT_MEDIA);
   // The occasions the team chose for this period (holidays, observances, their own, ones found on the web): context the posts may
   // be planned around and may name with their dates, never vault facts. Facts that mention one come first in the request.
@@ -94,13 +95,12 @@ export async function draftBatch(rt, input = {}) {
   // The brand's named series (the app's list, Settings, Looks, Series): their slots in this period, numbered, at most one per post. A series the
   // look in force cannot draw (the look changed since it was saved) is left out with a note, never drafted wrongly.
   const notesSeries = [];
-  const sBrief = direction ? seriesBrief(brand) : null;
+  const sBrief = seriesBrief(brand);
   const usable = [];
   if (recurring !== undefined && !Array.isArray(recurring)) throw new AIError('recurring must be a list of series', { code: 'config' });
   for (const s of recurring ?? []) {
     const problems = seriesProblems(s, `series ${String(s?.slug ?? '?').slice(0, 40)}`, { brief: sBrief ?? undefined });
-    if (!direction) notesSeries.push(`series ${String(s?.slug ?? '?').slice(0, 40)} was not planned: named series need a look`);
-    else if (problems.length) notesSeries.push(`series ${String(s?.slug ?? '?').slice(0, 40)} was not planned: ${problems[0]}`);
+    if (problems.length) notesSeries.push(`series ${String(s?.slug ?? '?').slice(0, 40)} was not planned: ${problems[0]}`);
     else usable.push(s);
   }
   const plan = planSeries(usable, { period: per, count: n, brief: sBrief ?? undefined });
@@ -124,7 +124,7 @@ export async function draftBatch(rt, input = {}) {
     brand: brandBrief(brand), tagline: brand.tagline, website: brand.website,
     ...(guidance ? { teamGuidance: guidance } : {}),
     series: wanted.map((k) => ({ key: k, name: brand.series[k].name })),
-    ...(direction ? { design: { ...directionBrief(direction, brand), carousel: { pages: { min: 3, max: maxPages } } } } : {}),
+    design: { ...directionBrief(direction, brand), carousel: { pages: { min: 3, max: maxPages } } },
     ...(brand.country ? { country: brand.country } : {}),
     ...(chosen.length ? { occasions: chosen } : {}),
     tools: { searchFacts: true, searchWeb: rt.hasSearch, ...(allFacts.length > facts.length ? { factsNotListed: allFacts.length - facts.length } : {}) },
@@ -285,7 +285,7 @@ export async function draftBatch(rt, input = {}) {
   const notes = {
     task: 'draft', promptVersion: prompt.version, model: first.model, usage: rt.summarise(meter),
     plan: first.data.plan ?? null, requested: n, delivered: batch.posts.length, period: per,
-    seriesMix, ...(direction ? { direction, kindMix } : {}), pictures: { posts: withPicture, of: batch.posts.length, usablePhotos },
+    seriesMix, direction, kindMix, pictures: { posts: withPicture, of: batch.posts.length, usablePhotos },
     ...(usable.length ? { namedSeries: Object.fromEntries(usable.map((s) => [s.slug, batch.posts.filter((p) => p.series?.slug === s.slug).map((p) => p.series.number)])) } : {}),
     rejected, repaired: repaired.filter((r) => keptIds.has(r.id)),
     imageSuggestions: suggestions.filter((s) => keptIds.has(s.postId)),

@@ -20,198 +20,62 @@
       ],
       "design": {
         "template": "carousel",
-        "series": "explainers",
         "pages": [
           {
-            "template": "cover",
+            "template": "post",
+            "kind": "photo",
+            "variant": 0,
+            "label": "Savings sense",
             "headline": "Why the paper book *lets you down.*",
             "sub": "Four ways a paper record fails, and what replaces it.",
             "image": "design/assets/demo/object-jar.jpg",
-            "focal": "50% 70%",
-            "zoom": 1.0
+            "focal": "50% 70%"
           },
           {
-            "template": "passbook",
+            "template": "post",
+            "kind": "statement",
+            "variant": 0,
             "headline": "A page gets lost, and *so does the proof.*",
-            "sub": "The group book is the only copy. If it is lost, soaked or torn, the group is left with its memories.",
-            "days": 31,
-            "ticked": 17,
-            "register": {
-              "title": "Where this record exists",
-              "rows": [
-                [
-                  "Group book",
-                  "1"
-                ],
-                [
-                  "Treasurer’s copy",
-                  "–"
-                ],
-                [
-                  "Members’ copies",
-                  "–"
-                ],
-                [
-                  "Backup",
-                  "–"
-                ]
-              ],
-              "mark": 0
-            }
+            "sub": "The group book is the only copy. Lost, soaked or torn, the group is left with its memories."
           },
           {
-            "template": "ledger",
+            "template": "post",
+            "kind": "list",
             "headline": "Totals are *added by hand.*",
-            "sub": "Every page is summed by a person at the end of a long day. One slip carries forward into every page after it.",
-            "columns": [
-              {
-                "label": "Week"
-              },
-              {
-                "label": "Deposit",
-                "align": "end"
-              },
-              {
-                "label": "Total, by hand",
-                "align": "end"
-              },
-              {
-                "label": "Off by",
-                "align": "end"
-              }
-            ],
-            "rows": [
-              [
-                "01",
-                "10.00",
-                "10.00",
-                "–"
-              ],
-              [
-                "02",
-                "10.00",
-                "20.00",
-                "–"
-              ],
-              [
-                "03",
-                "20.00",
-                "40.00",
-                "–"
-              ],
-              [
-                "04",
-                "10.00",
-                "40.00",
-                "10.00"
-              ],
-              [
-                "05",
-                "15.00",
-                "55.00",
-                "–"
-              ],
-              [
-                "06",
-                "10.00",
-                "65.00",
-                "–"
-              ],
-              [
-                "07",
-                "10.00",
-                "75.00",
-                "–"
-              ]
-            ],
-            "mark": [
-              {
-                "row": 3,
-                "col": 2
-              }
-            ],
-            "notes": [
-              "Week 4: 40.00 + 10.00 written as 40.00",
-              "Amounts in €, an example"
+            "items": [
+              "Every page is summed at the end of the day",
+              "One slip carries into every page after it",
+              "Nobody checks the sum until it is too late"
             ]
           },
           {
-            "template": "text",
+            "template": "post",
+            "kind": "statement",
+            "variant": 0,
             "headline": "Nobody else *can see it.*",
             "sub": "Members only learn what the group holds when the book comes round. Until then, it lives in one bag."
           },
           {
-            "template": "ledger",
+            "template": "post",
+            "kind": "statement",
+            "variant": 0,
             "headline": "Disputes come down to *whose word.*",
-            "sub": "When a member and the treasurer remember different amounts, a handwritten line settles very little.",
-            "columns": [
-              {
-                "label": "Week"
-              },
-              {
-                "label": "Member recalls",
-                "align": "end"
-              },
-              {
-                "label": "Treasurer wrote",
-                "align": "end"
-              }
-            ],
-            "rows": [
-              [
-                "01",
-                "10.00",
-                "10.00"
-              ],
-              [
-                "02",
-                "10.00",
-                "10.00"
-              ],
-              [
-                "03",
-                "20.00",
-                "10.00"
-              ],
-              [
-                "04",
-                "10.00",
-                "10.00"
-              ],
-              [
-                "05",
-                "10.00",
-                "10.00"
-              ]
-            ],
-            "mark": [
-              {
-                "row": 2,
-                "col": 1
-              },
-              {
-                "row": 2,
-                "col": 2
-              }
-            ],
-            "notes": [
-              "Week 3: two memories, one line",
-              "Amounts in €, an example"
-            ]
+            "sub": "When a member and the treasurer remember different amounts, a handwritten line settles very little."
           },
           {
-            "template": "screen",
-            "device": "desktop",
-            "ground": "white",
+            "template": "post",
+            "kind": "statement",
+            "variant": 0,
             "headline": "The same book, *on record.*",
-            "sub": "Acme Savings records each deposit, adds the totals itself and shows every member their own record.",
-            "image": "design/assets/demo/screen-desk.png",
-            "title": "Acme Savings"
+            "sub": "Acme Savings records each deposit, adds the totals itself and shows every member their own record."
           },
           {
-            "template": "closing",
+            "template": "post",
+            "kind": "statement",
+            "variant": 0,
+            "label": "Acme Savings",
             "headline": "Save together, *see every step.*",
-            "map": true
+            "sub": "See how it works at acmesavings.example."
           }
         ]
       },
@@ -230,11 +94,12 @@
         "02-myth-vs-fact-feed.jpg"
       ],
       "design": {
-        "template": "myth-fact",
-        "series": "myth-vs-fact",
-        "myth": "Going digital means every member needs a smartphone.",
-        "factLead": "Members keep saving *exactly as they do today.*",
-        "fact": "The treasurer records each deposit; a member’s own phone page is optional."
+        "template": "post",
+        "kind": "statement",
+        "variant": 1,
+        "label": "Myth vs fact",
+        "headline": "Members keep saving *as they do today.*",
+        "sub": "Myth: every member needs a smartphone. Fact: the treasurer records each deposit."
       },
       "networks": {
         "instagram": {
@@ -251,14 +116,13 @@
         "03-the-numbers-feed.jpg"
       ],
       "design": {
-        "template": "stats",
-        "series": "the-numbers",
+        "template": "post",
+        "kind": "figure",
+        "variant": 1,
+        "label": "The numbers",
         "big": "1,200+",
-        "line": "savings groups on Acme Savings",
-        "stats": [
-          "9,400+|members saving weekly",
-          "85,000+|deposits recorded last year"
-        ],
+        "unit": "savings groups",
+        "sub": "9,400+ members save every week on Acme Savings. Demo figures.",
         "image": "design/assets/demo/scene-market.jpg",
         "focal": "50% 60%"
       },
@@ -277,14 +141,15 @@
         "04-every-step-feed.jpg"
       ],
       "design": {
-        "template": "passbook",
-        "label": "Acme Savings",
-        "headRight": "Weekly group book, 31 weeks",
-        "headline": "Save together, *see every step.*",
-        "days": 31,
-        "ticked": 24,
-        "today": 25,
-        "tick": "gold"
+        "template": "post",
+        "kind": "list",
+        "label": "Every step",
+        "headline": "Every deposit, *on record.*",
+        "items": [
+          "The treasurer enters the deposit",
+          "Acme Savings adds the totals",
+          "Every member sees the record"
+        ]
       },
       "networks": {
         "instagram": {
@@ -301,13 +166,12 @@
         "05-on-record-feed.jpg"
       ],
       "design": {
-        "template": "screen",
-        "series": "on-record",
-        "headline": "A deposit, recorded *the day it is made.*",
-        "sub": "The treasurer enters each deposit; every member sees the group’s record.",
-        "image": "design/assets/demo/screen-desk.png",
-        "device": "desktop",
-        "title": "Acme Savings"
+        "template": "post",
+        "kind": "statement",
+        "variant": 0,
+        "label": "On record",
+        "headline": "A deposit is recorded *the same day.*",
+        "sub": "The treasurer enters each deposit; every member sees the group’s record."
       },
       "networks": {
         "instagram": {
@@ -324,9 +188,10 @@
         "06-company-news-feed.jpg"
       ],
       "design": {
-        "template": "photo-story",
-        "series": "news",
-        "layout": "print",
+        "template": "post",
+        "kind": "photo",
+        "variant": 0,
+        "label": "News",
         "headline": "Harbour Street Savers *join the record.*",
         "sub": "A weekly group of 24 members moves from a paper book to Acme Savings.",
         "image": "design/assets/demo/scene-market.jpg"
@@ -346,13 +211,13 @@
         "07-community-feed.jpg"
       ],
       "design": {
-        "template": "photo-story",
-        "series": "community",
-        "layout": "panel",
+        "template": "post",
+        "kind": "photo",
+        "variant": 1,
+        "label": "Community",
         "headline": "Saving together has *always worked.*",
         "sub": "Acme Savings keeps the record, so the group keeps the trust.",
-        "image": "design/assets/demo/scene-market.jpg",
-        "focal": "50% 50%"
+        "image": "design/assets/demo/object-jar.jpg"
       },
       "networks": {
         "instagram": {

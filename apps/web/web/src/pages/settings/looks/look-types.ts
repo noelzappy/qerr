@@ -51,7 +51,7 @@ export interface OwnSummary {
   ref: string; source: 'own'; id: string; slug: string; name: string; description: string; origin: string; status: 'draft' | 'ready' | string;
   gate: GateSummary | null; kinds: Record<string, number>; compositionCount: number; needsAttention: boolean; problems?: string[]; createdAt: string; updatedAt: string;
 }
-export interface LooksAnswer { activeRef: string | null; shipped: ShippedSummary[]; own: OwnSummary[]; catalogue: LookCatalogue; limits: LookLimits; fonts: FontFamilyInfo[] }
+export interface LooksAnswer { activeRef: string; shipped: ShippedSummary[]; own: OwnSummary[]; catalogue: LookCatalogue; limits: LookLimits; fonts: FontFamilyInfo[] }
 
 export interface GateCheck { name: string; passed: boolean; message?: string }
 export interface GateRecord { engineVersion?: string; definitionHash?: string; at?: string; passed: boolean; checks: GateCheck[] }
@@ -81,4 +81,4 @@ export interface AddDesignPlan {
   full: boolean; perKind: number; candidate: Json | null; candidateIndex: number | null; replace: number | null;
   typefaces: { travel: boolean; note: string };
 }
-export interface AddDesignResult { look: OwnDetail; activeRef: string | null; copied: boolean; used: boolean; published: boolean; publishProblems?: Problem[] }
+export interface AddDesignResult { look: OwnDetail; activeRef: string; copied: boolean; used: boolean; published: boolean; publishProblems?: Problem[] }

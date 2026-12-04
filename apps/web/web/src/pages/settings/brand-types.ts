@@ -18,7 +18,7 @@ export const FOOTERS = ['website', 'pill', 'none'] as const;
 export const DISPLAY_FONTS = ['body', 'label', 'own'] as const;
 export const LABEL_FONTS = ['mono', 'body', 'own'] as const;
 
-// The design directions: a whole look for posts made as a kind of post (null: the classic layouts).
+// The engine's code directions a brand file may name (null: none; the brand's look in Settings, Looks draws every post).
 export const DIRECTIONS = ['editorial', 'swiss', 'retail'] as const;
 export type Direction = (typeof DIRECTIONS)[number];
 

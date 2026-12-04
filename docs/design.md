@@ -8,19 +8,20 @@ says so (see "What is weak or unverified" at the end).
 
 ## The short version
 
-Each post can carry a `design` block: the template, the words and the picture. The AI writes one for every post it
+Each post can carry a `design` block: what kind of post it is, the words and the picture. The AI writes one for every post it
 drafts, a batch file can carry them (see "Design blocks in a batch" below and [batch-format.md](batch-format.md)), and
 people change them in review. Whenever a post's design is imported or changes, the web app's `render-post` job renders it
 with the engine (`renderDesignBlock` in `packages/engine/lib/design-render.mjs`) and keeps the images in private storage;
 review shows them with every warning, and "Re-render" makes them anew.
 
+**Looks are the design system.** Every post is drawn by a look (see "Looks as data: the schema"): a design is
+`{ "template": "post", "kind": ... }` or a carousel of such pages, and the brand's look decides how it is drawn. A brand starts
+on the shipped **Clean** look: the web app stores the active look as `BrandProfile.activeLookRef` (never empty, `shipped:clean`
+by default) and writes it into the brand pack, and a pack whose `brand.json` names no look draws with Clean too
+(`lookOfBrand` in `lib/design/directions/index.mjs`).
+
 ```json
-{
-  "template": "photo",
-  "image": "design/assets/demo/scene-market.jpg",
-  "headline": "Save together,\n*see every step.*",
-  "sub": "Group savings, goals and records in one place."
-}
+{ "template": "post", "kind": "photo", "variant": 1, "headline": "Save together, *see every step.*", "sub": "Group savings, goals and records in one place.", "image": "design/assets/demo/object-jar.jpg" }
 ```
 
 ## Untrusted text
@@ -224,7 +225,9 @@ and `label` (the myth-fact mark). Unknown combinations are refused with the fiel
 
 ## Templates
 
-The sections below describe the earlier editorial templates; the poster templates are above.
+The poster templates above and the editorial templates below are the engine's earlier, classic templates. Nothing uses them: the
+app and the AI design every post as a `post` drawn by a look, and the example batches and packs are written that way. The engine
+code is still in place and is described here until it is removed.
 
 Text rules that apply everywhere: a newline (`\n` in JSON) is a line break; `*words in
 asterisks*` are the headline's continuation (muted grey on the editorial pages, muted light grey on ink, gold on `photo` posts);
@@ -603,14 +606,12 @@ A batch carries one `design` block per post (see [batch-format.md](batch-format.
   "date": "2026-12-01",
   "caption": "Save together, see every step. ...",
   "design": {
-    "template": "photo",
+    "template": "post",
+    "kind": "photo",
     "image": "design/assets/demo/scene-market.jpg",
-    "headline": "Save together,\n*see every step.*",
+    "headline": "Save together, *see every step.*",
     "sub": "Group savings, goals and records in one place.",
-    "focal": "60% 50%",
-    "textAt": "top",
-    "sizes": ["feed", "wide"],
-    "networkSizes": { "linkedin": "wide", "facebook": "wide" }
+    "focal": "60% 50%"
   }
 }
 ```
@@ -793,9 +794,7 @@ template does not name a layout. A post says **what it is**, and the brand's dir
 - **The direction** is `style.direction` in `brand.json`: one of the code directions (`editorial`, `swiss` or `retail`) or the
   `id` of one of the brand's looks in `brand.looks` (see "Looks as data: the schema"). In the web app it is set by the active look
   (Settings, Looks), which the app writes into the pack with `style.direction` naming it; a newly saved brand starts on the shipped
-  Clean look, and choosing classic layouts there leaves the look out of the pack. It is optional. When it is absent the brand behaves
-  exactly as before, and a `post` design is refused with a message that names the way out (set `style.direction`). Every other
-  template ignores it.
+  Clean look, and there is always a look in use. When `style.direction` is absent the brand draws with the shipped Clean look.
 - **`variant`** (a whole number from 0 to 9) picks one of the direction's compositions of that kind. Leave it out and the
   engine chooses one from a hash of the post's name and words (`chooseVariant`), so a batch varies but a re-render never
   changes. A variant the direction does not have is refused with the number it does have.
@@ -1100,8 +1099,8 @@ a time, and writes only under the repository; `out/` is ignored by git. Look at 
   crop; a plain photo's page colour can fall outside the brand palette (the engine notes it).
 - The poster templates were tuned on one launch set only (ten images); other photos may need `photoTop`, `focal` or `zoom`.
 - The example batches (`batches/example-launch.json`, `batches/example-editorial.json`) are format examples for the demo brand,
-  with synthetic pictures and invented figures, not sets to post. The editorial one still uses the earlier templates with
-  drawn artefacts.
+  with synthetic pictures and invented figures, not sets to post. Every post in them is a `post` drawn by the Clean look, the demo
+  pack's (`test-shipped-data.mjs` checks them and every pack's example batches against their look).
 - Contrast is measured, but a pass does not mean the picture is pleasant: busy backgrounds can pass at the scrim cap and
   still be hard to read. Look at every image.
 - The automatic lines avoid the text but not the subject of the photo; they can cross a boat or a face. Use `lines` or
@@ -1132,7 +1131,7 @@ A design direction (editorial, swiss, retail) is engine code today. A **look** i
 shown in the panel, copied, edited and checked without a developer: the tables, the validator, the catalogue the panel draws its controls
 from, the brief the AI and the post editor read, and the renderer that draws a look (`directions/interpret.mjs`, the primitives). The
 engine's own retail, swiss, soft, bloom, clean, loud, ledger, studio, roast, plate and guide looks are shipped in this format (`lib/design/looks/*.look.json`), and the classic layouts (`layout.mjs`) are
-untouched. All of it is pure (no Chrome) and lives in `packages/engine/lib/design/`:
+engine code no post uses. All of it is pure (no Chrome) and lives in `packages/engine/lib/design/`:
 
 | File | What it holds |
 |---|---|

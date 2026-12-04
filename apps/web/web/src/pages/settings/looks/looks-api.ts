@@ -19,7 +19,7 @@ export const lookApi = {
   addToActive: (input: { source: string; kind: string; index: number; replace?: number | null; copy?: boolean; use?: boolean }) =>
     api.post<AddDesignResult>(`${B}/add-design`, { source: input.source, kind: input.kind, index: input.index, ...(input.replace !== undefined && input.replace !== null ? { replace: input.replace } : {}), ...(input.copy ? { copy: true } : {}), ...(input.use ? { use: true } : {}) }),
   remove: (slug: string) => api.delete<{ ok: true }>(`${B}/${slug}`),
-  use: (ref: string | null) => api.put<{ activeRef: string | null }>(`${B}/active`, { ref }),
+  use: (ref: string) => api.put<{ activeRef: string }>(`${B}/active`, { ref }),
   // What the engine says about a whole definition, nothing stored (Fine-tune checks a number before it writes it).
   validate: (definition: Json, signal?: AbortSignal) => api.post<{ problems: Problem[] }>(`${B}/validate`, { definition }, signal),
   saveSettings: (slug: string, definition: Json) => body(api.put<{ look: OwnDetail }>(`${B}/${slug}/settings`, { definition })),
@@ -37,7 +37,7 @@ export const lookApi = {
   gate: (slug: string) => api.post<{ record?: GateRecord }>(`${B}/${slug}/gate`),
 };
 
-// What changes when the brand's look does: the menu entry for Classic layouts, and the post editor's kinds and budgets.
+// What changes when the brand's look does: the post editor's kinds and budgets, and the look the app shows as in use.
 export function afterLookChange(): void {
   resetPostKindsCache();
   refreshActiveLook();

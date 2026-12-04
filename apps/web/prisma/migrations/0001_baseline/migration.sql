@@ -322,7 +322,7 @@ CREATE TABLE "brand_profiles" (
     "fontKey" TEXT,
     "fontFamily" TEXT,
     "assets" JSONB NOT NULL DEFAULT '{}',
-    "activeLookRef" TEXT DEFAULT 'shipped:clean',
+    "activeLookRef" TEXT NOT NULL DEFAULT 'shipped:clean',
     "updatedById" TEXT,
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,

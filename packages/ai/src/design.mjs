@@ -166,7 +166,7 @@ export async function designBatch(rt, input = {}) {
   const progress = reporter(input.onProgress);
   const raw = readBrand({ root });
   const look = lookOfBrand(raw);
-  if (!look) throw new AIError('The AI designs posts in the brand\'s look, and this brand has no look in use (Settings, Looks)', { code: 'config' });
+  if (!look) throw new AIError('The AI designs posts in a look written as data, and this brand draws with one of the engine\'s code directions', { code: 'config' });
   const posts = Array.isArray(input.posts) ? input.posts : [];
   if (!posts.length || posts.length > 40) throw new AIError('posts must be a list of 1 to 40 posts', { code: 'config' });
   const prompt = loadPrompt('design', { root });

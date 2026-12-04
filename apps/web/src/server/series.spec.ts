@@ -27,11 +27,8 @@ describe('series settings', () => {
     expect((await editor.get('/api/series')).status).toBe(200);
   });
 
-  it('need a look in use, and are checked by the engine against it', async () => {
+  it('are checked by the engine against the look in use', async () => {
     const { api } = await admin();
-    const none = await api.post(S, tip);
-    expect(none.status).toBe(400);
-    expect(none.body.error).toMatch(/Series are drawn by a look/);
     await withLook(api);
     expect((await api.post(S, { ...tip, mark: 'Tip {n} of {n}' })).body.error).toMatch(/number once/);
     expect((await api.post(S, { ...tip, variants: [7] })).body.error).toMatch(/design 8 is not one of them/);

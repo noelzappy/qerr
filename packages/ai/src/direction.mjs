@@ -1,7 +1,8 @@
-// A brand with a design direction (brand.json style.direction) designs its images with ONE template, `post`, and says what each
-// post is (its kind); the direction decides how it is drawn. This file reads the kinds, fields and word budgets from the
-// engine's own registry (lib/design/directions, lib/design/post-spec.mjs), so the model is told exactly what the renderer will
-// accept and nothing is written twice. The compositions' budgets are the most characters per field they are designed for.
+// Every brand designs its images with ONE template, `post`, and says what each post is (its kind); the brand's look decides how it is
+// drawn: the look its brand file names (brand.json style.direction naming an entry of brand.looks), the shipped Clean look when it names
+// none, or one of the engine's code directions. This file reads the kinds, fields and word budgets from the engine (the look's brief,
+// lib/design/look.mjs, or the directions registry, lib/design/directions, and lib/design/post-spec.mjs), so the model is told exactly what
+// the renderer will accept and nothing is written twice. The compositions' budgets are the most characters per field they are designed for.
 import { DIRECTIONS } from '@qerr/engine/design/tokens';
 import { INFO_KEYS, INLINE, POST_FIELDS, POST_ITEMS, POST_KINDS, POST_LISTS, POST_REQUIRED } from '@qerr/engine/design/post-spec';
 import { ICON_NAMES } from '@qerr/engine/design/icons';
@@ -26,21 +27,20 @@ function inlineOf(look, kind) {
 }
 import { compositionsFor, lookBrief, lookOfBrand } from '@qerr/engine/design/directions/index';
 
-// The brand's direction, or null (no direction, or one the engine does not know).
-// A look written as data (brand.looks) that style.direction names is a direction too: its id is returned.
-export const directionOf = (brand) => (DIRECTIONS.includes(brand?.style?.direction) || lookOfBrand(brand) ? brand.style.direction : null);
+// What the brand's posts are drawn with: the id of its look (lookOfBrand: the look style.direction names, or the shipped Clean look for a
+// brand that names none), or a code direction; null only for a direction the engine does not know.
+export const directionOf = (brand) => lookOfBrand(brand)?.id ?? (DIRECTIONS.includes(brand?.style?.direction) ? brand.style.direction : null);
 
 // The fields that take the `*emphasis*` marker.
 export const EMPHASIS_FIELDS = Object.entries(POST_FIELDS).filter(([, f]) => f.emphasis).map(([k]) => k).concat('quote');
 
-// THE ADAPTER: the one place that reads the engine for what a direction can draw. Today it reads the directions registry
-// (lib/design/directions + post-spec.mjs); to read it from the looks instead, point this one function at `lookBrief` in
-// lib/design/look.mjs and return the same shape: { [kind]: { required: [fields], fields: { field: { max, budget? } | { min, max, chars } | {} } } },
-// leaving out every kind with nothing to draw it. Nothing below knows where the description comes from.
+// THE ADAPTER: the one place that reads the engine for what a brand's look can draw: the look's brief (describeLook) or a code direction's
+// registry (lib/design/directions + post-spec.mjs), in one shape: { [kind]: { required: [fields], fields: { field: { max, budget? } | { min, max,
+// chars } | {} } } }, leaving out every kind with nothing to draw it. Nothing below knows where the description comes from.
 // With no `variant` the engine may pick any composition of a kind, so a field's budget is the smallest any composition draws it with.
 function describeKinds(direction, brand) {
   const own = lookOfBrand(brand);
-  if (own && brand?.style?.direction === direction) return describeLook(own);
+  if (own && own.id === direction) return describeLook(own);
   const out = {};
   for (const kind of POST_KINDS) {
     const comps = compositionsFor(direction, kind);
@@ -118,7 +118,7 @@ export const directionKinds = (direction, brand) => Object.keys(describeKinds(di
 export const directionBrief = (direction, brand) => ({ direction, template: 'post', kinds: describeKinds(direction, brand) });
 
 // The brand's look in the shape of the engine's lookBrief ({ name, kinds: { kind: { variants: [{ index, name, fields: { f: { max } } }] } } }), for
-// planning named series against it: the look written as data when the brand has one, else the direction's own compositions. null: no direction.
+// planning named series against it: the look written as data (its own, or the shipped Clean look), else a code direction's compositions.
 export function seriesBrief(brand) {
   const direction = directionOf(brand), own = lookOfBrand(brand);
   if (own) return lookBrief(own);

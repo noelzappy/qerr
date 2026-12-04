@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { ROOT, brandFile, repoPath } from '../core.mjs';
 import { validateLooks } from './look.mjs';
+import { lookOfBrand } from './directions/index.mjs';
 import { readBrandAsset, readBrandImage } from './assets.mjs';
 import { numbersProblems } from './chart.mjs';
 import { emojiIn } from './emoji.mjs';
@@ -287,13 +288,12 @@ export function loadEmoji({ root = ROOT, file = brandFile('brand.json', { root }
   try { return JSON.parse(fs.readFileSync(file, 'utf8')).emoji === true; } catch { return false; }
 }
 
-// The look the brand's direction names (style.direction is the id of an entry of brand.looks), as written in the file, or null (a code
-// direction, none, or no file). Not validated here: loadBrand validates the whole file, and the interpreter validates the look again.
+// The look the brand draws with (directions/index.mjs lookOfBrand): the entry of brand.looks style.direction names, as written in the file,
+// or the shipped Clean look for a brand file that names no direction; null for a code direction or no file. Not validated here: loadBrand
+// validates the whole file, and the interpreter validates the look again.
 export function loadLook({ root = ROOT, file = brandFile('brand.json', { root }) } = {}) {
   try {
-    const b = JSON.parse(fs.readFileSync(file, 'utf8'));
-    const id = b.style?.direction;
-    return Array.isArray(b.looks) && typeof id === 'string' ? b.looks.find((l) => l && typeof l === 'object' && l.id === id) ?? null : null;
+    return lookOfBrand(JSON.parse(fs.readFileSync(file, 'utf8')));
   } catch { return null; }
 }
 

@@ -1,7 +1,7 @@
 // Brand and look, Colours, Type, Surfaces and photos, Post types.
-import { useState, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { ChevronDown, Plus, Trash2 } from 'lucide-react';
+import { Plus, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Hint, Notice } from '@/components/kit';
 import { SegmentedField } from '@/components/kit/segmented-field';
@@ -13,10 +13,9 @@ import { RolePicker } from '../looks/design-controls';
 import { LogoColours } from './logo-colours';
 import { NEUTRAL_SAMPLE, type SampleColours } from './pickers';
 import { Section } from '../section';
-import { ColourRoles, LookFields, TypeFields, styleSwatches, type TypePart } from '../style-fields';
+import { ColourRoles, LookFields, TypeFields, styleSwatches } from '../style-fields';
 import { ColourField } from './fields';
-import { useActiveLook } from '@/hooks/use-active-look';
-import { LOOK_HINT, classicProblem, lookInForce, type BrandCtx } from './model';
+import { LOOK_HINT, type BrandCtx } from './model';
 import { Changes, Readability } from './preview';
 import { ContrastDisplay } from './contrast-display';
 
@@ -57,31 +56,14 @@ export function ColoursSection({ ctx }: { ctx: BrandCtx }) {
   );
 }
 
-// While a look draws the posts: one line pointing to Settings, Looks, then the settings the look reads too (`look`), then the settings
-// only the classic layouts draw (`classic`), folded one click away; they open by themselves when the server names a problem among
-// them. With classic layouts in use, `all` shows as usual.
-function ClassicSplit({ id, inForce, problem, look, classic, all }: { id: string; inForce: boolean; problem: boolean; look: ReactNode; classic: ReactNode; all: ReactNode }) {
-  const [shown, setShown] = useState(false);
-  if (!inForce) return <>{all}</>;
-  const open = shown || problem;
+// One line pointing to Settings, Looks, which lays out every post; the settings below it are the ones the look reads too.
+function LookPointer() {
   return (
-    <>
-      <p className="flex min-w-0 flex-wrap items-center gap-x-1.5 text-[13px] text-muted-foreground">
-        <span>A look is in use.</span>
-        <Hint about="the look in use">{LOOK_HINT}</Hint>
-        <Link to="/settings/looks" className="rounded-sm font-medium text-foreground underline-offset-4 outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50 max-sm:inline-flex max-sm:min-h-11 max-sm:items-center">Settings, Looks</Link>
-      </p>
-      {look}
-      <div>
-        <button
-          type="button" aria-expanded={open} aria-controls={`${id}-classic`} onClick={() => setShown(!shown)}
-          className="-ml-1 inline-flex min-h-8 items-center gap-1 rounded-md px-1 text-[13px] font-medium outline-none hover:text-primary focus-visible:ring-[3px] focus-visible:ring-ring/50 max-sm:min-h-11"
-        >
-          Settings for classic layouts only <ChevronDown className={`size-3.5 transition-transform ${open ? 'rotate-180' : ''}`} aria-hidden="true" />
-        </button>
-      </div>
-      <div id={`${id}-classic`} hidden={!open} className="flex flex-col gap-3">{open && classic}</div>
-    </>
+    <p className="flex min-w-0 flex-wrap items-center gap-x-1.5 text-[13px] text-muted-foreground">
+      <span>Your look lays out the posts.</span>
+      <Hint about="the look in use">{LOOK_HINT}</Hint>
+      <Link to="/settings/looks" className="rounded-sm font-medium text-foreground underline-offset-4 outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50 max-sm:inline-flex max-sm:min-h-11 max-sm:items-center">Settings, Looks</Link>
+    </p>
   );
 }
 
@@ -94,20 +76,14 @@ function sampleColours(s: BrandSettings, look: BrandLook | null): SampleColours 
 
 export function TypeSection({ ctx }: { ctx: BrandCtx }) {
   const { s, view } = ctx;
-  const inForce = lookInForce(s.style.direction, useActiveLook().active);
-  const fields = (part?: TypePart) => (
-    <TypeFields
-      part={part} style={s.style} headlineWeight={s.headlineWeight} sample={sampleColours(s, ctx.look)} fonts={view.fontSources} version={view.updatedAt ?? ''} busy={ctx.busy}
-      onChange={(type, headline) => ctx.update((cur) => ({ ...cur, style: { ...cur.style, type }, ...(headline !== undefined ? { headlineWeight: headline } : {}) }))}
-      onUpload={(role, f, fam) => ctx.uploadFont(f, fam, role)} onGoogle={(role, fam) => ctx.pickGoogleFont(role, fam)} onRemove={(role) => ctx.askRemoveFont(role)}
-    />
-  );
-  const saved = <p className="text-[13px] text-muted-foreground">Fonts you choose here are saved straight away, not with the Save bar.</p>;
   return (
     <Section id="type" title="Type" description="How headlines, body text and labels are set. Leave a value empty to keep the brand's own.">
-      <ClassicSplit
-        id="type" inForce={inForce} problem={classicProblem(ctx.fields, 'type')}
-        look={<>{saved}{fields('look')}</>} classic={fields('classic')} all={<>{saved}{fields()}</>}
+      <LookPointer />
+      <p className="text-[13px] text-muted-foreground">Fonts you choose here are saved straight away, not with the Save bar.</p>
+      <TypeFields
+        part="look" style={s.style} headlineWeight={s.headlineWeight} sample={sampleColours(s, ctx.look)} fonts={view.fontSources} version={view.updatedAt ?? ''} busy={ctx.busy}
+        onChange={(type, headline) => ctx.update((cur) => ({ ...cur, style: { ...cur.style, type }, ...(headline !== undefined ? { headlineWeight: headline } : {}) }))}
+        onUpload={(role, f, fam) => ctx.uploadFont(f, fam, role)} onGoogle={(role, fam) => ctx.pickGoogleFont(role, fam)} onRemove={(role) => ctx.askRemoveFont(role)}
       />
     </Section>
   );
@@ -115,14 +91,11 @@ export function TypeSection({ ctx }: { ctx: BrandCtx }) {
 
 export function SurfacesSection({ ctx }: { ctx: BrandCtx }) {
   const { s, set } = ctx;
-  const inForce = lookInForce(s.style.direction, useActiveLook().active);
   const swatches = styleSwatches(s.colours, ctx.look?.palette ?? null, groundColours(s.colours, s.roles));
-  const fields = (part?: 'look' | 'classic') => (
-    <LookFields part={part} swatches={swatches} style={s.style} onChange={(style) => set('style', style)} artwork={ctx.artworkUrl} busy={ctx.busy === 'artwork'} onArtwork={ctx.uploadArtwork} onRemoveArtwork={ctx.askRemoveArtwork} />
-  );
   return (
-    <Section id="surfaces" title="Surfaces and photos" description="How cards and panels stand off the page, the texture behind pages, what happens to photos, and where the logo goes.">
-      <ClassicSplit id="surfaces" inForce={inForce} problem={classicProblem(ctx.fields, 'surfaces')} look={fields('look')} classic={fields('classic')} all={fields()} />
+    <Section id="surfaces" title="Surfaces and photos" description="What happens to photos, and where the logo goes.">
+      <LookPointer />
+      <LookFields part="look" swatches={swatches} style={s.style} onChange={(style) => set('style', style)} artwork={ctx.artworkUrl} busy={ctx.busy === 'artwork'} onArtwork={ctx.uploadArtwork} onRemoveArtwork={ctx.askRemoveArtwork} />
     </Section>
   );
 }

@@ -170,6 +170,19 @@ describe('Settings, Brand', () => {
     expect((await t.prisma.auditLog.findFirstOrThrow({ where: { action: 'brand.update' } })).detail).toMatchObject({ name: 'Globex Garden', firstSave: true });
   });
 
+  it('always draws with a look: a new profile starts on shipped:clean, and no look at all is refused', async () => {
+    const api = await admin();
+    expect((await api.put('/api/settings/brand', SETTINGS)).status).toBe(200);
+    const stored = () => t.prisma.brandProfile.findUniqueOrThrow({ where: { id: 'brand' } });
+    expect((await stored()).activeLookRef).toBe('shipped:clean');
+    expect(activeBrand().style.direction).toBe('clean');
+    const none = await api.put('/api/settings/looks/active', { ref: null });
+    expect(none.status).toBe(400);
+    expect((await stored()).activeLookRef).toBe('shipped:clean');
+    // the database holds it too: the column is NOT NULL
+    await expect(t.prisma.$executeRawUnsafe(`UPDATE "brand_profiles" SET "activeLookRef" = NULL WHERE "id" = 'brand'`)).rejects.toThrow(/null/i);
+  });
+
   it('previews unsaved colours: the checks, the colours posts will use and which ones were moved, without saving', async () => {
     const api = await admin();
     const res = await api.post('/api/settings/brand/preview', { ...SETTINGS, colours: { primary: '#B4532A', accent: '#E9B949', dark: '#2B1D14', light: '#FAF4EC' } });

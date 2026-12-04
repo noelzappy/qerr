@@ -1,4 +1,4 @@
-// What the post editor does to a design (the form in PageFields.tsx and PagesEditor.tsx draws them), as plain functions: the layout
+// What the post editor does to a design (converting one the look does not draw, carousels of post pages), as plain functions: the layout
 // a post or a carousel page is made with (a built-in layout), and a carousel's pages.
 // The engine checks the result again when the post is saved (packages/engine/lib/design/spec.mjs validateDesign).
 import { CHART_LIMITS, type ChartLimits } from './editor/chart-model';

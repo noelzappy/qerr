@@ -1,6 +1,6 @@
 // The post editor's phase 3 controls, drawn as static markup (no browser): the headline shows styled words and never its markup (that is
 // one switch away under Fine-tune), the picture is shown with its focus and the frame of each size, and the design of a post is chosen as
-// "Kind of post" (a series is one) and "Design", with the classic Layout and Post type under the same two names. How they behave under the
+// "Kind of post" (a series is one) and "Design". How they behave under the
 // pointer and the keyboard was tried in a browser; see the screenshots of phase 3.
 import { renderToString } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
@@ -8,7 +8,6 @@ import { TooltipProvider } from '@/components/ui/tooltip';
 import { DesignChooser } from '../web/src/pages/batches/editor/DesignChooser';
 import { HeadlineField } from '../web/src/pages/batches/editor/HeadlineField';
 import { KindChooser, type SeriesSlot } from '../web/src/pages/batches/editor/KindChooser';
-import { PageFields } from '../web/src/pages/batches/editor/PageFields';
 import { PictureFocus } from '../web/src/pages/batches/editor/PictureFocus';
 import { PostFields } from '../web/src/pages/batches/editor/PostFields';
 import type { SeriesInfo } from '../web/src/pages/batches/editor/series-model';
@@ -123,11 +122,5 @@ describe('Kind of post and Design', () => {
     expect(radios(html, 'Kind of post').checked).toBe('Statement');
     expect(radios(html, 'Design').labels).toEqual(['Automatic', 'Shout', 'Letter']);
     expect(text(html)).not.toMatch(/\bLook\b|\bSeries\b/);
-  });
-  it('names the classic post type and layout Kind of post and Design', () => {
-    const html = draw(<PageFields design={{ template: 'text', headline: 'Hi' }} onChange={noop} series={[{ key: 'tip', name: 'Tip' }] as never} />);
-    expect(html).toContain('>Kind of post<');
-    expect(html).toContain('>Design<');
-    expect(text(html)).not.toMatch(/Post type|\bLayout\b/);
   });
 });

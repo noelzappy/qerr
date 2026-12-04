@@ -105,10 +105,10 @@ const wordsOfPage = (spec, brand, folioText) => [brand.name, folioText, ...['lab
 // ctx: { size, brand, counter?, folio?, date?, image(path), imageSize(path) } as for every page (render.mjs preparePage).
 export function renderPost(spec, ctx) {
   const brand = ctx.brand, direction = brand.style?.direction;
-  // a look the brand carries (brand.looks, written as data) named by style.direction is drawn by the interpreter, after validation
-  const own = Array.isArray(brand.looks) && typeof direction === 'string' ? brand.looks.find((l) => l && typeof l === 'object' && l.id === direction) : null;
+  // the brand's look (brand.looks, written as data, named by style.direction; the shipped Clean look for a brand that names none) is drawn by
+  // the interpreter, after validation
+  const own = lookOfBrand(brand);
   if (own) return renderPostWithLook(own, spec, ctx, { shipped: false });
-  if (!direction) throw new DesignError('a post is drawn in the brand\'s design direction, and this brand has none: set style.direction in brand.json to one of ' + DIRECTIONS.join(', '));
   if (!DIRECTIONS.includes(direction) || !Object.hasOwn(REGISTRY, direction)) throw new DesignError(`the brand's design direction "${String(direction).slice(0, 30)}" is not one of ${DIRECTIONS.join(', ')}`);
   const list = compositionsFor(direction, spec.kind);
   if (!list.length) throw new DesignError(`the ${direction} direction has no ${spec.kind} composition yet`);
@@ -383,8 +383,20 @@ export function shippedLooks() {
   return (shipped = Object.freeze(out));
 }
 
-// The brand's own look the direction names (an entry of brand.looks with that id), or null (a code direction, or none).
-export const lookOfBrand = (brand) => (Array.isArray(brand?.looks) && typeof brand?.style?.direction === 'string' ? brand.looks.find((l) => l && typeof l === 'object' && l.id === brand.style.direction) ?? null : null);
+// The look a brand draws with when its brand file names none (no style.direction): the shipped Clean look.
+export const DEFAULT_LOOK = 'clean';
+let defaultCopy = null;
+// The default look as a brand carries a shipped look, a copy of it (origin "copy:shipped:clean"; packWithLook in the web app writes the same).
+export const defaultLook = () => (defaultCopy ??= deepFreeze({ ...structuredClone(shippedLooks()[DEFAULT_LOOK]), origin: `copy:shipped:${DEFAULT_LOOK}` }));
+
+// The look a brand draws with: its own look the direction names (an entry of brand.looks with that id); for a brand that names no direction,
+// the shipped Clean look (defaultLook). null: a code direction (editorial, swiss, retail), or a direction that names no look of the brand.
+export function lookOfBrand(brand) {
+  if (!brand || typeof brand !== 'object') return null;
+  const direction = brand.style?.direction;
+  if (direction === undefined || direction === null) return defaultLook();
+  return Array.isArray(brand.looks) && typeof direction === 'string' ? brand.looks.find((l) => l && typeof l === 'object' && l.id === direction) ?? null : null;
+}
 
 // What a brand's direction draws, in the shape the AI library and the post editor read for any direction:
 // { [kind]: { required: [fields], fields: { field: { max, budget? } | { min, max, chars } | {} }, variants: [{ variant, name, describe }] } }, only the kinds

@@ -1,5 +1,4 @@
-// The brand's look in force, for the places that depend on it: whether Classic layouts shows in the settings menu and the post
-// editor's kinds and budgets. One request to GET /api/looks/brief (any signed-in person may read it) is shared by every user of
+// The brand's look in force, for the places that depend on it: the post editor's kinds and budgets. One request to GET /api/looks/brief (any signed-in person may read it) is shared by every user of
 // the hook and kept for a short while; refreshActiveLook() forgets it, and every user of the hook asks again. A failed request
 // reads as "no look" for the editor and as "not known" here, so a menu never hides something on a guess.
 import { useEffect, useState } from 'react';
@@ -18,7 +17,7 @@ export function loadActiveBrief(): Promise<ActiveBrief | undefined> {
   return promise;
 }
 
-// Call after anything that changes which look is in force (Use this look, Back to classic layouts, deleting the look).
+// Call after anything that changes which look is in force (Use this look, adding a design to the look in use).
 export function refreshActiveLook(): void {
   cached = null;
   listeners.forEach((l) => l());

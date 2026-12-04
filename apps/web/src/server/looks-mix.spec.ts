@@ -121,12 +121,8 @@ describe('adding a design to the look in use', () => {
     expect(p.candidate.compositions.filter((c: { kind: string }) => c.kind === 'photo')[2].name).toBe(p.source.name);
     expect((await api.post(`${BASE}/validate`, { definition: p.candidate })).body.problems).toEqual([]);
     expect(await t.prisma.brandLook.count()).toBe(0);
-    // without a look in use there is nothing to add to
-    await api.put(`${BASE}/active`, { ref: null });
-    expect((await api.post(`${BASE}/add-design/plan`, { source: 'shipped:soft', kind: 'photo', index: 0 })).body).toMatchObject({ target: null, candidate: null });
-    const none = await api.post(`${BASE}/add-design`, { source: 'shipped:soft', kind: 'photo', index: 0, copy: true });
-    expect(none.status).toBe(409);
-    expect(none.body.error).toMatch(/No look is in use/);
+    // there is always a look in use: no look at all is refused
+    expect((await api.put(`${BASE}/active`, { ref: null })).status).toBe(400);
   });
 
   it('copies a shipped look in use only when the person agrees, and switches to the copy only when asked', async () => {
@@ -237,12 +233,15 @@ describe('adding a design to the look in use', () => {
 
   it('stays in the brand\'s scope: another brand\'s look in use and its own looks are invisible', async () => {
     const api = await admin();
-    // another brand uses its own look; this brand has no profile, so no look in use
+    // another brand uses its own look; this brand has no profile, so it draws with the shipped Clean look and cannot add to it yet
     await t.prisma.brandProfile.create({ data: { id: 'someone-else', settings: currentSettings(null) as object, activeLookRef: 'own:theirs' } });
     await api.post(`${BASE}/blank`, { name: 'Theirs' });
     await t.prisma.brandLook.updateMany({ where: { slug: 'theirs' }, data: { brandId: 'someone-else' } });
     await t.prisma.brandLookComposition.updateMany({ where: { look: { slug: 'theirs' } }, data: { brandId: 'someone-else' } });
-    expect((await api.post(`${BASE}/add-design/plan`, { source: 'shipped:soft', kind: 'photo', index: 0 })).body.target).toBeNull();
+    expect((await api.post(`${BASE}/add-design/plan`, { source: 'shipped:soft', kind: 'photo', index: 0 })).body.target.ref).toBe('shipped:clean');
+    const unsaved = await api.post(`${BASE}/add-design`, { source: 'shipped:soft', kind: 'photo', index: 0, copy: true });
+    expect(unsaved.status).toBe(409);
+    expect(unsaved.body.error).toMatch(/Save the brand/);
     await saveBrand();
     // their look is no source for this brand, by slug
     expect((await api.post(`${BASE}/add-design/plan`, { source: 'own:theirs', kind: 'photo', index: 0 })).status).toBe(404);

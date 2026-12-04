@@ -90,13 +90,13 @@ It is not:
 - A WhatsApp tool (WhatsApp is not a Buffer channel), and not wired to TikTok (Buffer supports it; Qerr knows Instagram,
   LinkedIn, Facebook and X).
 
-There are two ways to draw a post. With a **look** (Settings, Looks), a post uses the `post` template: it says what it is
-(`kind`: statement, figure, list, quote, photo, event or offer) and the look decides how it is drawn, with its own fonts,
-grid, devices and checks. A look is data (`brand.looks`, named by `style.direction` in the pack the app writes); the
-engine ships several, and a brand may copy one and change it. A newly saved brand starts on the shipped Clean look. The
-engine also has three directions written as code (`editorial`, `swiss`, `retail`) that a pack, or a brand saved with an
-older choice, can name in `style.direction` instead. With neither, the **classic layouts** draw the post: the fixed
-built-in templates, and a `post` design is refused with a message. A brand has no layouts of its own. See "Design directions and the post template" and "Looks as data" in [docs/design.md](docs/design.md).
+Every post is drawn by a **look** (Settings, Looks): a post uses the `post` template, says what it is (`kind`: statement,
+figure, list, quote, photo, event or offer) and the look decides how it is drawn, with its own fonts, grid, devices and checks.
+A look is data (`brand.looks`, named by `style.direction` in the pack the app writes); the engine ships several, and a brand
+may copy one and change it. **Clean** is the default: a newly saved brand starts on the shipped Clean look, there is always a
+look in use, and a pack whose `brand.json` names no look draws with Clean too. The engine also has three directions written
+as code (`editorial`, `swiss`, `retail`) that a pack can name in `style.direction` instead. A brand has no layouts of its own.
+See "Design directions and the post template" and "Looks as data" in [docs/design.md](docs/design.md).
 
 ### Looks
 

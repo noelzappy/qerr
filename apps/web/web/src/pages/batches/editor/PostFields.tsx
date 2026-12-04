@@ -148,7 +148,7 @@ export function PostFields({ design, onChange, direction, kinds, limits, offered
     <div className="flex min-w-0 flex-col gap-3">
       {direction === null && (
         <Notice tone="warn" actions={<Link to="/settings/looks" className="text-sm font-medium underline underline-offset-2">Open Looks</Link>}>
-          This brand has no look yet, so this post cannot be made. Choose one in Settings, Looks.
+          The look this brand draws with could not be read, so this post cannot be made. Check Settings, Looks.
         </Notice>
       )}
       <KindChooser value={kind} offered={offered} disabled={disabled} series={series} onChange={(k) => onChange(switchKind(d, k, kinds))} />

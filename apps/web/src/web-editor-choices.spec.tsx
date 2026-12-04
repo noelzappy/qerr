@@ -9,7 +9,6 @@ import { ArtefactEditor } from '../web/src/pages/batches/editor/ArtefactEditor';
 import { HeadlineField } from '../web/src/pages/batches/editor/HeadlineField';
 import { ImageOptions } from '../web/src/pages/batches/editor/ImageOptions';
 import { InfoEditor } from '../web/src/pages/batches/editor/InfoEditor';
-import { TemplateChooser } from '../web/src/pages/batches/editor/TemplateChooser';
 
 const noop = () => {};
 const draw = (node: React.ReactNode) => renderToString(<TooltipProvider>{node}</TooltipProvider>).replace(/<!-- -->/g, '');
@@ -79,14 +78,6 @@ describe('the headline', () => {
     expect(nativeSelects(html)).toBe(0);
     expect(html).toContain('aria-label="Put an icon at the cursor"');
     expect(html).toContain('aria-haspopup="dialog"');
-  });
-});
-
-describe('the template chooser', () => {
-  it('is the kit select, not a native one', () => {
-    const html = draw(<TemplateChooser value="text" onChange={noop} />);
-    expect(nativeSelects(html)).toBe(0);
-    expect(html).toContain('role="combobox"');
   });
 });
 

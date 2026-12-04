@@ -152,7 +152,7 @@ describe('draft-batch', () => {
   const goodPost = (figureId: string, photoId: string) => ({
     id: '01-numbers', date: '2026-12-02', title: 'The numbers',
     caption: 'Trusted with real money, every day.\n\nOver € 14.8 million processed through Acme Savings.\n\n#AcmeSavings #Savings #the region',
-    design: { template: 'photo', series: 'the-numbers', image: `vault:${photoId}`, headline: 'Trusted with *real money*' },
+    design: { template: 'post', kind: 'photo', image: `vault:${photoId}`, headline: 'Trusted with *real money*' },
     sources: [figureId], imageReason: 'Hands counting notes, matching the message about real money moving daily.', imageSuggestion: 'Hands counting notes, no faces',
   });
 
@@ -360,7 +360,7 @@ describe('activity of the AI jobs', () => {
     const photo = await t.prisma.vaultItem.create({ data: { kind: 'photo', title: 'Market', body: 'A street market.', status: 'confirmed', licence: 'own', fileKey: 'vault/market.jpg', fileName: 'market.jpg', contentType: 'image/jpeg', size: 10 } });
     fake.fetch = async () => anthropicReply({
       plan: 'p',
-      posts: [{ id: '01-numbers', date: '2026-12-02', title: 'The numbers', caption: 'Trusted with real money, every day.\n\nOver € 14.8 million processed through Acme Savings.\n\n#AcmeSavings #Savings #the region', design: { template: 'photo', series: 'the-numbers', image: `vault:${photo.id}`, headline: 'Trusted with *real money*' }, imageReason: 'A photo of real money, matching the message.', sources: [figure.id] }],
+      posts: [{ id: '01-numbers', date: '2026-12-02', title: 'The numbers', caption: 'Trusted with real money, every day.\n\nOver € 14.8 million processed through Acme Savings.\n\n#AcmeSavings #Savings #the region', design: { template: 'post', kind: 'photo', image: `vault:${photo.id}`, headline: 'Trusted with *real money*' }, imageReason: 'A photo of real money, matching the message.', sources: [figure.id] }],
     });
     const editor = await t.createUser('editor');
     const api = t.api(await t.signIn(editor));
