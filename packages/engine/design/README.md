@@ -1,8 +1,9 @@
 # packages/engine/design/
 
 What the design engine draws from (see [docs/design.md](../../../docs/design.md)), apart from the brand itself. The brand
-(`brand.json` and the logos) is the one saved in the web app's Settings, written out as a pack under
-`state/brand/`, or until then a **brand pack** under `brands/` chosen with `BRAND_DIR` (default `brands/demo`); see "The
+(`brand.json` and the logos) is the one a company saved in the web app's Settings, written out as a pack under
+`state/brands/<companyId>/` and passed to every call as `brandDir`, or until then a **brand pack** under `brands/` chosen with
+`BRAND_DIR` (default `brands/demo`, read-only); see "The
 brand and the design references" in the [README](../../../README.md).
 
 | Path | What it is | In git? |

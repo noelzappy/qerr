@@ -13,6 +13,7 @@ import { pipelineEngine, type RenderResult } from '../engine/pipeline.js';
 import { describeError, logger } from '../log.js';
 import { HttpError } from '../http.js';
 import { problemsOf, type StagedPost } from './batches.js';
+import { brandDirFor } from './brand-settings.js';
 import { attachGraphics, copyVaultFile, photosOfDesign, withoutVaultIds } from './design-images.js';
 import { assertInside } from './post-model.js';
 import { dbFor, type CompanyScope } from '../scope.js';
@@ -50,14 +51,17 @@ export async function previewDesign(
   scope: CompanyScope,
   deps: Deps,
   design: Json,
-  // `brandDir`: the company's brand pack folder (what syncBrand gave the route), so the picture is drawn with this company's brand and look.
+  // `brandDir`: the company's brand folder (what brandDirFor gave the route), so the picture is drawn with this company's brand and look;
+  // without it the company's folder is asked for here.
   // `render` replaces the engine's renderer (tests only; the route never passes it).
-  opts: { size?: string; brandDir?: string; lock: <T>(fn: () => Promise<T>) => Promise<T>; render?: (options: Record<string, unknown>) => Promise<RenderResult> },
+  opts: { size?: string; brandDir?: string; lock: <T>(fn: () => Promise<T>) => Promise<T>; render?: (options: Record<string, unknown> & { brandDir: string }) => Promise<RenderResult> },
 ): Promise<DesignPreviewResult> {
   const problems = await designPreviewProblems(design, deps, scope);
   if (problems.length) throw new HttpError(422, 'The post is not valid', problems);
 
   const engine = await pipelineEngine();
+  // The company's own brand folder: the preview is drawn with it, never with another's.
+  const brandDir = opts.brandDir ?? (await brandDirFor(deps, scope)).dir;
   const size = sizeFor(design, opts.size ?? 'feed');
   const runDir = path.join(engine.root, 'out', 'design-preview', randomUUID());
   return opts.lock(async (): Promise<DesignPreviewResult> => {
@@ -73,12 +77,12 @@ export async function previewDesign(
         photo.node.image = await copyVaultFile(deps, photo.item, runDir, ++n);
       }
       // The brand graphics and cut-outs the active look's chosen composition places, from the vault (never from the request).
-      const graphicIssues = await attachGraphics(scope, deps, spec, { runDir });
+      const graphicIssues = await attachGraphics(scope, deps, spec, { runDir, brandDir });
       if (graphicIssues.length) return { ok: false, size, error: graphicIssues.join('; '), warnings: [], notes: [] };
-      const render = opts.render ?? ((o: Record<string, unknown>) => engine.renderDesignBlock(o));
+      const render = opts.render ?? ((o: Record<string, unknown> & { brandDir: string }) => engine.renderDesignBlock(o));
       const r = await render({
         root: engine.root,
-        ...(opts.brandDir ? { brandDir: opts.brandDir } : {}),
+        brandDir,
         design: withoutVaultIds(spec),
         postId: 'preview',
         stem: 'preview',

@@ -3,7 +3,7 @@
 // own picture: the same path rule, the same vault copy, and the same rights rule (a face needs its consent recorded) before approval.
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { vaultForAi } from './services/ai-vault.js';
-import { currentSettings, resetBrandState, syncBrand } from './services/brand-settings.js';
+import { currentSettings, resetBrandState, brandDirFor } from './services/brand-settings.js';
 import { designNodes, designProblems, withoutVaultIds } from './services/design-images.js';
 import { framingOfItem, PHONE_SCREEN_RATIO } from './services/screen-framing.js';
 import { seedBatch } from './testing-batches.js';
@@ -27,7 +27,7 @@ const phonePost = (id: string, extra: Record<string, unknown> = {}) => ({ templa
 async function useLedger(api: Api) {
   await t.db.brandProfile.create({ data: { companyId: t.company.id, settings: currentSettings(null) as object } });
   expect((await api.put('/api/settings/looks/active', { ref: 'shipped:ledger' })).status).toBe(200);
-  await syncBrand(t.scope, t.deps);
+  await brandDirFor(t.deps, t.scope);
 }
 const quote = (avatar: Record<string, unknown>) => ({ template: 'post', kind: 'quote', quote: 'We stopped arguing about who paid.', by: 'Ama', avatar });
 
@@ -78,9 +78,9 @@ describe('a post\'s portrait picture (avatar)', () => {
     const d = quote({ image: 'design/assets/photos/vault-1.jpg', vaultItemId: 'v1', focal: '50% 30%' });
     expect(designNodes(d)).toContainEqual({ image: 'design/assets/photos/vault-1.jpg', vaultItemId: 'v1', focal: '50% 30%' });
     expect((withoutVaultIds(d) as { avatar: unknown }).avatar).toEqual({ image: 'design/assets/photos/vault-1.jpg', focal: '50% 30%' });
-    const bad = await designProblems(quote({ image: '../../etc/secret.jpg' }));
+    const bad = await designProblems(quote({ image: '../../etc/secret.jpg' }), undefined, undefined, 'brands/demo');
     expect(bad.some((p) => /design avatar: image "\.\.\/\.\.\/etc\/secret\.jpg" must be a file under design\/assets\//.test(p))).toBe(true);
-    const page = await designProblems({ template: 'carousel', pages: [{ template: 'post', kind: 'statement', headline: 'Hello' }, quote({ image: '/etc/x.jpg' })] });
+    const page = await designProblems({ template: 'carousel', pages: [{ template: 'post', kind: 'statement', headline: 'Hello' }, quote({ image: '/etc/x.jpg' })] }, undefined, undefined, 'brands/demo');
     expect(page.join(' ')).toMatch(/design page 2 avatar: image "\/etc\/x\.jpg" must be a file under design\/assets\//);
   });
 

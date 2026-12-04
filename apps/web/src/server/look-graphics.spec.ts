@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { pipelineEngine, type PipelineEngine, type RenderResult } from './engine/pipeline.js';
-import { currentSettings, resetBrandState, syncBrand } from './services/brand-settings.js';
+import { currentSettings, resetBrandState, brandDirFor } from './services/brand-settings.js';
 import { previewDesign } from './services/design-preview.js';
 import { clearSampleCache, connectLookRenderer } from './services/look-render.js';
 import { setLookRenderer } from './services/looks.js';
@@ -83,7 +83,7 @@ async function activeLookWithGraphic(api: Api, { ref = GRAPHIC_ID }: { ref?: str
   expect((await api.post(`${BASE}/mine/compositions/${stack.id}/publish`)).status).toBe(200);
   expect((await api.post(`${BASE}/mine/publish`)).status).toBe(200);
   expect((await api.put(`${BASE}/active`, { ref: 'own:mine' })).status).toBe(200);
-  await syncBrand(t.scope, t.deps);
+  await brandDirFor(t.deps, t.scope);
   setLookRenderer(null);
   return (await api.get(`${BASE}/own:mine`)).body.look;
 }
@@ -114,11 +114,11 @@ const leftovers = (dir: string) => { const d = path.join(root, 'out', dir); retu
 describe('which graphics a post needs', () => {
   it('are those of the composition the active look draws it with, and nothing for another design', async () => {
     const api = await admin();
-    expect(engine.designGraphicNeeds(STATEMENT, { root })).toEqual([]);
+    expect(engine.designGraphicNeeds(STATEMENT, { root, brandDir: (await brandDirFor(t.deps, t.scope)).dir })).toEqual([]);
     await activeLookWithGraphic(api);
-    expect(engine.designGraphicNeeds(STATEMENT, { root })).toEqual([{ page: null, kind: 'statement', variant: 0, name: 'Stack', refs: [GRAPHIC_ID] }]);
-    expect(engine.designGraphicNeeds(OTHER_DESIGN, { root })).toEqual([]);
-    expect(engine.designGraphicNeeds({ template: 'carousel', pages: [OTHER_DESIGN, STATEMENT] }, { root })).toEqual([{ page: 1, kind: 'statement', variant: 0, name: 'Stack', refs: [GRAPHIC_ID] }]);
+    expect(engine.designGraphicNeeds(STATEMENT, { root, brandDir: (await brandDirFor(t.deps, t.scope)).dir })).toEqual([{ page: null, kind: 'statement', variant: 0, name: 'Stack', refs: [GRAPHIC_ID] }]);
+    expect(engine.designGraphicNeeds(OTHER_DESIGN, { root, brandDir: (await brandDirFor(t.deps, t.scope)).dir })).toEqual([]);
+    expect(engine.designGraphicNeeds({ template: 'carousel', pages: [OTHER_DESIGN, STATEMENT] }, { root, brandDir: (await brandDirFor(t.deps, t.scope)).dir })).toEqual([{ page: 1, kind: 'statement', variant: 0, name: 'Stack', refs: [GRAPHIC_ID] }]);
   });
 });
 

@@ -10,17 +10,17 @@ const post = (graphics: unknown[]) => ({ template: 'post', kind: 'statement', he
 describe('brand graphics named by a design', () => {
   it('refuses a graphic file outside design/assets, naming the graphic', async () => {
     for (const image of ['/etc/secret.png', '../../etc/secret.png', 'apps/web/.data/vault/other.png', 'design/assets/../../secret.webp']) {
-      const problems = await designProblems(post([{ ref: REF, image }]));
+      const problems = await designProblems(post([{ ref: REF, image }]), undefined, undefined, 'brands/demo');
       expect(problems.some((p) => /design graphic 1: image ".*" must be a file under design\/assets\//.test(p)), `${image}: ${problems.join(' | ')}`).toBe(true);
     }
   });
   it('refuses one on a carousel post page too, naming the page', async () => {
     const carousel = { template: 'carousel', pages: [post([]), post([{ ref: REF, image: '/var/lib/qerr/other-brand.png' }])] };
-    const problems = await designProblems(carousel);
+    const problems = await designProblems(carousel, undefined, undefined, 'brands/demo');
     expect(problems.some((p) => /design page 2 graphic 1: image ".*" must be a file under design\/assets\//.test(p)), problems.join(' | ')).toBe(true);
   });
   it('lets a graphic under design/assets through this rule', async () => {
-    const problems = await designProblems(post([{ ref: REF, image: 'design/assets/demo/graphic.png' }]));
+    const problems = await designProblems(post([{ ref: REF, image: 'design/assets/demo/graphic.png' }]), undefined, undefined, 'brands/demo');
     expect(problems.filter((p) => /graphic 1: image/.test(p))).toEqual([]);
   });
 });

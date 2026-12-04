@@ -20,6 +20,7 @@ import { describeError, logger } from '../log.js';
 import { type RunHandle, enqueueTracked, trackRun } from './activity.js';
 import { approvalProblems, itemsForPosts } from './approval.js';
 import { clientsFor, loadAccountsConfig, type AccountsConfig } from './buffer-accounts.js';
+import { brandDirFor } from './brand-settings.js';
 import { createPersister, stateFromDeliveries, type DeliveryWithPostKey } from './delivery-state.js';
 import { assertInside, engineRel, mediaFor, rawBatchForEngine, targetNetworks } from './post-model.js';
 import { dbFor, isCompanyAdmin, type CompanyScope, scopeOf } from '../scope.js';
@@ -105,7 +106,7 @@ export async function buildPlan(scope: CompanyScope, deps: Deps, batchId: string
   const emptyPlan: Plan = { batchId, mode, rows: [], count: 0, willSend: 0, approvedPosts: approved.length, notApproved: batch.posts.filter((p) => p.status === 'draft').length, token: '', allowDirectLive };
   if (!approved.length) return { batch, approved, cfg, engine, state: { batch: batch.name, posts: {} }, engineRows: [], items: [], plan: emptyPlan };
 
-  const { errors, items } = await itemsForPosts(scope, { prisma: deps.prisma }, batch, approved);
+  const { errors, items } = await itemsForPosts(scope, { prisma: deps.prisma, storage: deps.storage }, batch, approved);
   if (errors.length) throw new HttpError(409, 'An approved post is no longer valid. Open it in review to fix it', errors);
   const flat: DeliveryWithPostKey[] = batch.posts.flatMap((p) => p.deliveries.map((d) => ({ ...d, post: { postKey: p.postKey } })));
   const state = stateFromDeliveries(batch.name, flat);
@@ -280,7 +281,7 @@ async function sendNow(scope: CompanyScope, deps: Deps, payload: { batchId: stri
     }
 
     const raw = rawBatchForEngine(ctx.batch, ctx.approved, { mediaRoot: tmp, withDesign: false, withMedia: true, networks: engine.networks });
-    const { errors, batch: valid } = engine.validateBatch(raw, { fallbackName: ctx.batch.name, root: engine.root });
+    const { errors, batch: valid } = engine.validateBatch(raw, { fallbackName: ctx.batch.name, root: engine.root, brandDir: (await brandDirFor(deps, scope)).dir });
     if (errors.length || !valid) throw new Error(`The approved posts are not valid: ${errors.join('; ')}`);
     const { routing } = ctx.cfg;
     const publicConfig = deps.storage.publicConfig;

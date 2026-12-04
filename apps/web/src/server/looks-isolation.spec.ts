@@ -7,7 +7,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import type { CreateAiOptions } from './ai.js';
 import { pipelineEngine } from './engine/pipeline.js';
 import { forCompany, scopeOf } from './scope.js';
-import { currentSettings, resetBrandState, syncBrand } from './services/brand-settings.js';
+import { brandDirFor, currentSettings, resetBrandState } from './services/brand-settings.js';
 import { runRedesign } from './services/ai-design.js';
 import { resetLookLogs, setLookRenderer } from './services/looks.js';
 import { seedBatch } from './testing-batches.js';
@@ -189,7 +189,7 @@ describe('the AI for B', () => {
     expect((await aApi.put(`${BASE}/active`, { ref: 'own:house' })).status).toBe(200);
     expect((await aApi.get('/api/looks/brief')).body.look).toMatchObject({ ref: 'own:house' });
     // A's brand is written again while B's AI call is being set up
-    fake.meanwhile = () => syncBrand(scopeOf(a.id), t.deps);
+    fake.meanwhile = () => brandDirFor(t.deps, scopeOf(a.id));
     return { bAdmin, bApi };
   }
   const notA = (dir: string) => {

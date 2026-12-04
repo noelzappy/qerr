@@ -5,8 +5,8 @@ import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
 // ENGINE_DIR is this package (it holds design/: the brand CSS, templates, fonts and stock assets). ROOT is the repository
-// root, two levels up: it holds brands/ (the brand packs), state/ (the web app writes its saved brand there as a pack, under
-// state/brand/) and out/ (the render lock and temporary renders), which are not part of any package.
+// root, two levels up: it holds brands/ (the brand packs), state/ (the web app writes each company's saved brand there as a pack,
+// under state/brands/<companyId>/) and out/ (the render lock and temporary renders), which are not part of any package.
 export const ENGINE_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const ROOT = path.resolve(ENGINE_DIR, '..', '..');
 

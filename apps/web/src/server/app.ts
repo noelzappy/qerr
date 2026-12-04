@@ -1,15 +1,13 @@
 // createAppAndDeps(deps): the whole HTTP surface. Every outside dependency comes in through deps, so tests build an app
 // with a fake Buffer (fetchImpl), a memory or local storage, a fake job queue and a fake mailer.
-import fs from 'node:fs';
-import path from 'node:path';
 import { Hono, type Context } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { buildDeps } from './build-deps.js';
-import type { AppDeps, AppEnv, Deps, Member } from './deps.js';
+import type { AppDeps, AppEnv, Deps } from './deps.js';
 import { describeError, logger, redactPath } from './log.js';
 import { HttpError } from './http.js';
 import { noStore, originCheck, requestBodyLimit, requestId, requireActiveCompany, requireMember, requireUser, securityHeaders, trustedClientIp } from './middleware.js';
-import { companyScope, membershipsOf } from './scope.js';
+import { membershipsOf } from './scope.js';
 import { activeOf, companyRoutes, sessionCompanyRoutes, waitlistRoutes } from './routes/companies.js';
 import { signupRoutes } from './routes/signup.js';
 import { refundAll, reserveAll, type RateLimiter } from './rate-limit.js';
@@ -17,7 +15,7 @@ import { activityRoutes } from './routes/activity.js';
 import { aiSettingsRoutes } from './routes/ai-settings.js';
 import { auditRoutes } from './routes/audit.js';
 import { batchesRoutes } from './routes/batches.js';
-import { brandRoutes } from './routes/brand.js';
+import { brandRoutes, companyBrandRoutes } from './routes/brand.js';
 import { overviewRoutes } from './routes/overview.js';
 import { bufferAccountsRoutes } from './routes/buffer-accounts.js';
 import { inviteRoutes } from './routes/invites.js';
@@ -34,8 +32,6 @@ import { suggestRoutes } from './routes/suggest.js';
 import { teamRoutes } from './routes/team.js';
 import { vaultRoutes } from './routes/vault.js';
 import { spaHandler } from './static.js';
-import { brandInfo, readBrandInfo } from './brand.js';
-import { brandState, syncBrand } from './services/brand-settings.js';
 import { companyResetGuard } from './member-reset.js';
 
 export function createAppAndDeps(input: AppDeps | Deps, options: { webDir?: string } = {}): { app: Hono<AppEnv>; deps: Deps } {
@@ -55,45 +51,14 @@ export function createAppAndDeps(input: AppDeps | Deps, options: { webDir?: stri
     }
   });
 
-  // What the web app shows: the app's name and the brand. Before sign-in, or without an active company, the configured pack's
-  // name (it holds nothing that is not on the demo's own posts); with one, that company's brand (Settings, Brand, or the pack).
-  app.get('/api/app', async (c) => {
-    const member = await optionalMember(c);
-    if (!member || member.status !== 'active') {
-      const b = readBrandInfo();
-      return c.json({ appName: deps.config.appName, brand: { name: b.name, website: b.website, timezone: b.timezone, logo: null } });
-    }
-    const state = await syncBrand({ companyId: member.companyId }, deps);
-    const b = brandInfo();
-    const logo = b.logoMarkFile && !state.logosMissing ? `/brand/logo-mark.png?v=${encodeURIComponent(path.basename(state.dir))}` : null;
-    return c.json({ appName: deps.config.appName, brand: { name: b.name, website: b.website, timezone: b.timezone, logo } });
-  });
-
-  // The active company's logo mark for the web app's header. The address changes with the brand (?v=), so it may be cached
-  // privately.
-  app.get('/brand/logo-mark.png', requireMember(deps), requireActiveCompany, async (c) => {
-    await syncBrand(companyScope(c), deps);
-    const file = brandInfo().logoMarkFile;
-    if (!file || brandState().logosMissing) return c.notFound();
-    return c.body(new Uint8Array(fs.readFileSync(file)), 200, { 'content-type': 'image/png', 'cache-control': 'private, max-age=3600' });
-  });
+  // The app's name. It holds no company's brand: that is GET /api/brand, for a member of an active company.
+  app.get('/api/app', (c) => c.json({ appName: deps.config.appName }));
 
   app.get('/api/me', requireUser(deps), async (c) => {
     const { id, email, name } = c.get('user');
     const companies = await membershipsOf(deps.prisma, id);
     return c.json({ user: { id, email, name }, companies, active: activeOf(companies, c.get('session').activeCompanyId) });
   });
-
-  // The member of a request that may or may not be signed in (/api/app).
-  async function optionalMember(c: Context<AppEnv>) {
-    let member: Member | undefined;
-    try {
-      await requireMember(deps)(c, async () => { member = c.get('member'); });
-    } catch {
-      return undefined;
-    }
-    return member;
-  }
 
   // Rate limits (RATE_LIMIT, on in production). The address is the trusted one from trustedClientIp, never a raw header.
   const tooMany = (c: Context<AppEnv>, wait: number, what: string) =>
@@ -178,6 +143,7 @@ export function createAppAndDeps(input: AppDeps | Deps, options: { webDir?: stri
   app.route('/api/buffer-accounts', bufferAccountsRoutes(deps));
   app.route('/api/routing', routingRoutes(deps));
   app.route('/api/settings/brand', brandRoutes(deps));
+  app.route('/api/brand', companyBrandRoutes(deps));
   app.route('/api/settings/looks', lookRoutes(deps));
   app.route('/api/looks', looksBriefRoute(deps));
   app.route('/api/settings/series', seriesSettingsRoutes(deps));

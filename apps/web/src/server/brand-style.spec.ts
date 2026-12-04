@@ -4,9 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { pipelineEngine } from './engine/pipeline.js';
-import {
-  applyProposal, brandSettingsSchema, contrast, contrastChecks, currentSettings, engineStyle, explicitRoles, expandBrand, paletteChanges, resetBrandState, settingsFromBrand, splitPackBrand, type BrandSettings,
-} from './services/brand-settings.js';
+import { brandStateFor, applyProposal, brandSettingsSchema, contrast, contrastChecks, currentSettings, engineStyle, explicitRoles, expandBrand, paletteChanges, resetBrandState, settingsFromBrand, splitPackBrand, type BrandSettings } from './services/brand-settings.js';
 import { createTestApp, type TestApp } from './testing.js';
 
 let t: TestApp;
@@ -21,7 +19,7 @@ beforeEach(async () => { await t.reset(); resetBrandState(); });
 const engine = await import('@qerr/engine/design/brand' as string) as { validateBrand(b: unknown): string[] };
 const DEMO = (f: string) => fs.readFileSync(path.join(root, 'brands', 'demo', f));
 const INTER = () => fs.readFileSync(path.join(root, 'packages', 'engine', 'design', 'fonts', 'inter-v20-latin.woff2'));
-const activeBrand = () => JSON.parse(fs.readFileSync(path.join(root, process.env.BRAND_DIR!, 'brand.json'), 'utf8'));
+const activeBrand = () => JSON.parse(fs.readFileSync(path.join(root, brandStateFor(t.scope).dir, 'brand.json'), 'utf8'));
 const BEFORE = {
   name: 'Globex Garden', website: 'globex.example', tagline: 'Grow with us.', descriptor: '', timezone: 'Europe/London', language: 'British English', money: null,
   colours: { primary: '#2E7D32', accent: '#F9A825', dark: '#1B2A1E', light: '#F3F7F2' }, headlineWeight: 500,
@@ -225,8 +223,8 @@ describe('the files of the style layer', () => {
     expect(written.font.display).toBe('Brand Display');
     expect(written.font.label).toBe('Brand Label');
     const files = written.font.files.filter((f: { role: string }) => f.role === 'display' || f.role === 'label');
-    expect(files.map((f: { file: string }) => f.file)).toEqual([`${process.env.BRAND_DIR}/fonts/label.woff2`, `${process.env.BRAND_DIR}/fonts/display.woff2`]);
-    expect(fs.readFileSync(path.join(root, process.env.BRAND_DIR!, 'fonts', 'display.woff2')).equals(INTER())).toBe(true);
+    expect(files.map((f: { file: string }) => f.file)).toEqual([`${brandStateFor(t.scope).dir}/fonts/label.woff2`, `${brandStateFor(t.scope).dir}/fonts/display.woff2`]);
+    expect(fs.readFileSync(path.join(root, brandStateFor(t.scope).dir, 'fonts', 'display.woff2')).equals(INTER())).toBe(true);
     // removing the display font: headlines go back to the body font
     const off = await api.delete('/api/settings/brand/font?role=display');
     expect(off.body.fonts.display).toBeNull();

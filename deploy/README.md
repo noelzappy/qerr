@@ -54,12 +54,13 @@ Not normally variables: Buffer keys and AI provider keys are entered in the app'
 
 ### Your own brand
 
-You do not need to build anything for your brand. After the first sign-in, an admin sets it in Settings, Brand and look
-(or imports an existing brand pack there), and the app keeps it in the database. The app writes it out under `state/brand/`
-inside the container when it starts; nothing there needs a volume, because the database holds the brand.
+You do not need to build anything for a brand. Each company's admin sets its brand in Settings, Brand and look (or
+imports an existing brand pack there), and the app keeps it in the database. The app writes each company's brand out under
+`state/brands/<companyId>/` inside the container when it is needed; nothing there needs a volume, because the database holds
+the brand. To start one company from a pack, run the seed command for it (below) with `--pack brands/<name>`.
 
-`BRAND_DIR` is still read, but only for what is shown before a brand is saved and for the first vault (`vault.json`). To
-start from your own pack instead of the demo, commit it under `brands/` and set `BRAND_DIR`. A private pack belongs in a
+`BRAND_DIR` is still read, but only as the brand a company draws with, read-only, before it saves its own. To make that
+your own pack instead of the demo, commit it under `brands/` and set `BRAND_DIR`. A private pack belongs in a
 private repository or fork: anything in `brands/` is in the image.
 
 ## 3. Domain and HTTPS
@@ -145,7 +146,8 @@ for a real brand. The **secrets** are opt-in with `SEED_SECRETS_B64`:
    draft, research and rewrite; a search provider is included only when `BRAVE_SEARCH_API_KEY`, `TAVILY_API_KEY` or
    `EXA_API_KEY` is in `.env`.
 2. Paste the line into the compose service's **Environment**, deploy, and run the seed for the company in the `app`
-   container: `npm run seed --workspace @qerr/web -- --company <slug or id>`. It imports the secrets (keys are
+   container: `npm run seed --workspace @qerr/web -- --company <slug or id> --pack brands/<name>`. It imports the pack's brand
+   and vault into that company (only what is empty) and the secrets (keys are
    encrypted with `APP_ENCRYPTION_KEY` like any saved key), then logs `seed.done` with counts and `seed.remove_env`. A part
    that is invalid is skipped with a `seed.invalid` line that names the field, never the value.
 3. **Remove `SEED_SECRETS_B64` from the environment** and redeploy, so the encoded keys do not stay in the platform's

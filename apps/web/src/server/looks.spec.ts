@@ -5,7 +5,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { pipelineEngine } from './engine/pipeline.js';
 import { engineImport } from './engine/root.js';
 import { logger } from './log.js';
-import { currentSettings, resetBrandState, syncBrand } from './services/brand-settings.js';
+import { brandStateFor, currentSettings, resetBrandState, brandDirFor } from './services/brand-settings.js';
 import { createLooks, setLookRenderer, formatRef, looksFor, packWithLook, parseRef, resetLookLogs, shippedLooks, type GateRecord } from './services/looks.js';
 import { createTestApp, type TestApp, TEST_COMPANY } from './testing.js';
 
@@ -26,7 +26,7 @@ afterEach(() => { vi.restoreAllMocks(); });
 const BASE = '/api/settings/looks';
 const scope = { companyId: TEST_COMPANY.id };
 const admin = async () => t.api(await t.signIn(await t.createUser('admin')));
-const activeBrand = () => JSON.parse(fs.readFileSync(path.join(root, process.env.BRAND_DIR!, 'brand.json'), 'utf8'));
+const activeBrand = () => JSON.parse(fs.readFileSync(path.join(root, brandStateFor(t.scope).dir, 'brand.json'), 'utf8'));
 const saveBrand = () => t.db.brandProfile.create({ data: { companyId: t.company.id, settings: currentSettings(null) as object } });
 
 type Look = { slug: string; status: string; compositions: Array<{ id: string; kind: string; position: number; name: string; definition: Record<string, any>; draft: unknown; enabled: boolean; gate: any }>; definition: Record<string, any>; gate: any };
@@ -751,10 +751,10 @@ describe('the brand pack', () => {
     expect(packWithLook(brand, null)).toBe(brand);
   });
 
-  it('is written by syncBrand for the active look, and the engine reads the brand file with it', async () => {
+  it('is written by brandDirFor for the active look, and the engine reads the brand file with it', async () => {
     const api = await admin();
     await saveBrand();
-    await syncBrand(t.scope, t.deps);
+    await brandDirFor(t.deps, t.scope);
     expect(activeBrand().looks.map((l: { id: string; origin: string }) => [l.id, l.origin])).toEqual([['clean', 'copy:shipped:clean']]);
     expect((await api.put(`${BASE}/active`, { ref: 'shipped:swiss' })).status).toBe(200);
     expect(activeBrand().looks.map((l: { id: string; origin: string }) => [l.id, l.origin])).toEqual([['swiss', 'copy:shipped:swiss']]);

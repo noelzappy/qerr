@@ -52,10 +52,12 @@ COPY --from=build /build/apps/web/prisma ./apps/web/prisma
 COPY --from=build /build/apps/web/dist ./apps/web/dist
 COPY --from=build /build/apps/staff/package.json ./apps/staff/package.json
 COPY --from=build /build/apps/staff/dist ./apps/staff/dist
+# The seed command's launcher (npm run seed --workspace @qerr/web -- --company <slug> --pack brands/<name>); it runs the built server code.
+COPY --from=build /build/apps/web/scripts/seed-company.ts ./apps/web/scripts/seed-company.ts
 COPY brands/ ./brands/
 COPY deploy/entrypoint.sh ./deploy/entrypoint.sh
 
-# Writable places: the render lock and temporary renders (out/), the saved brand written out as a pack (state/brand/), and
+# Writable places: the render lock and temporary renders (out/), each company's saved brand written out as a pack (state/brands/<companyId>/), and
 # the local storage folder (a deployment with a bucket does not use it). Everything else stays read-only to the app user.
 RUN chmod 755 deploy/entrypoint.sh \
  && mkdir -p out state apps/web/.data \

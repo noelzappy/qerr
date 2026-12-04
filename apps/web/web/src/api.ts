@@ -17,8 +17,9 @@ export class ApiError extends Error {
 
 // Fired when a request that needs a session gets 401, so the session provider can send the person to sign in.
 export const UNAUTHORISED_EVENT = 'qerr:unauthorised';
-// Requests where a 401 is an ordinary answer (wrong password, no session yet) and not a lost session.
-const QUIET_401 = ['/api/me', '/api/auth/'];
+// Requests where a 401 is an ordinary answer (wrong password, no session yet, the frame asking for a brand while signed out) and not a
+// lost session.
+const QUIET_401 = ['/api/me', '/api/auth/', '/api/brand'];
 
 // True for the error a request raises when its AbortSignal fires: a request someone cancelled, not a failure to show.
 export const isAbort = (err: unknown) => err instanceof DOMException && err.name === 'AbortError';

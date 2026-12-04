@@ -1,5 +1,4 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { brandInfo } from './brand.js';
 import { accountExistsEmail, escapeHtml, createMailer, linkEmail, verificationEmail, waitlistApprovedEmail, waitlistDeclinedEmail, waitlistReceivedEmail } from './mail.js';
 import { createTestApp, testConfig, type TestApp } from './testing.js';
 
@@ -53,11 +52,11 @@ describe('ZeptoMail request', () => {
     });
   });
 
-  it('defaults the sender name to the brand\'s name and builds HTML from text when none is given', async () => {
+  it('defaults the sender name to the app\'s name (the platform mails for every company) and builds HTML from text when none is given', async () => {
     const f = fakeFetch();
     await createMailer(zeptoConfig(), f.impl).send({ to: 'a@example.test', subject: 's', text: 'a <b> & c' });
     const body = JSON.parse(String(f.calls[0]!.init.body));
-    expect(body.from.name).toBe(brandInfo().name);
+    expect(body.from.name).toBe('Qerr');
     expect(body.htmlbody).toContain('a &lt;b&gt; &amp; c');
   });
 

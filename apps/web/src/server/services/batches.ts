@@ -8,6 +8,7 @@ import { HttpError } from '../http.js';
 import { seriesFor } from './series.js';
 import { pipelineEngine } from '../engine/pipeline.js';
 import { enqueueTracked } from './activity.js';
+import { brandDirFor } from './brand-settings.js';
 import { designProblems, withoutVaultIds } from './design-images.js';
 import { joinNetworks, POST_KEY_RE, rawBatchForEngine, slugify, type NetworkOverride } from './post-model.js';
 import { dbFor, isCompanyAdmin, type CompanyScope } from '../scope.js';
@@ -128,10 +129,13 @@ export async function problemsOf(header: Pick<Batch, 'timezone' | 'defaultTime' 
     staged.map((s, i) => ({ ...s, design: s.design ? withoutVaultIds(s.design) : s.design, id: `staged-${i}`, batchId: '', position: i, media: [], renderStatus: 'none', renderError: null, status: 'draft', approvedById: null, approvedAt: null, removedAt: null, updatedAt: new Date() }) as unknown as Post),
     { mediaRoot: 'media/none', withDesign: true, withMedia: false, networks: engine.networks },
   );
-  const { errors: engineErrors } = engine.validateBatch(raw, { fallbackName: header.name, root: engine.root });
+  // Checked against the company's own brand; without the company there is no brand to check against.
+  if (!deps || !scope) throw new Error("problemsOf needs the company (deps and scope) to check against its brand");
+  const brandDir = (await brandDirFor(deps, scope)).dir;
+  const { errors: engineErrors } = engine.validateBatch(raw, { fallbackName: header.name, root: engine.root, brandDir });
   errors.push(...engineErrors);
   for (const s of staged) {
-    if (s.design) for (const p of await designProblems(s.design, deps, scope)) errors.push(`post ${s.postKey}: ${p}`);
+    if (s.design) for (const p of await designProblems(s.design, deps, scope, brandDir)) errors.push(`post ${s.postKey}: ${p}`);
   }
   return [...new Set(errors)];
 }
@@ -277,13 +281,14 @@ export async function importEngineBatch(scope: CompanyScope, deps: Deps, actor: 
     // (each design without the app's vaultItemId fields, which designProblems checks below)
     ...(Array.isArray(input.posts) ? { posts: input.posts.map((p) => (p && typeof p === 'object' && !Array.isArray(p) && 'design' in p ? { ...p, design: withoutVaultIds((p as Record<string, unknown>).design) } : p)) } : {}),
   };
-  const { errors, batch: valid } = engine.validateBatch(forValidation, { fallbackName: 'imported', root: engine.root });
+  const brandDir = (await brandDirFor(deps, scope)).dir;
+  const { errors, batch: valid } = engine.validateBatch(forValidation, { fallbackName: 'imported', root: engine.root, brandDir });
   const posts = Array.isArray(input.posts) ? input.posts.map(asRecord) : [];
   const allErrors = [...errors];
   for (const p of posts) if (typeof p.id === 'string' && !POST_KEY_RE.test(p.id)) allErrors.push(`post ${p.id}: id may only use letters, digits, . _ - (up to 60 characters) and cannot be only dots`);
   if (!errors.length) {
     for (const p of posts) {
-      if (p.design !== undefined) for (const problem of await designProblems(p.design, deps, scope)) allErrors.push(`post ${String(p.id)}: ${problem}`);
+      if (p.design !== undefined) for (const problem of await designProblems(p.design, deps, scope, brandDir)) allErrors.push(`post ${String(p.id)}: ${problem}`);
     }
   }
   if (allErrors.length || !valid) throw unprocessable('The batch is not valid', [...new Set(allErrors)]);

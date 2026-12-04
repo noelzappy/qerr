@@ -1,6 +1,7 @@
-// The brand Qerr works for, read from the brand pack folder in force (BRAND_DIR, see packages/engine/lib/core.ts, which
-// syncBrand points at the brand saved in Settings): the name, website and time zone the web app shows, and the file
-// of the logo mark. Colours and fonts stay with the design engine, which reads the same folder when it renders.
+// What the web app shows of a company's brand, read from that company's brand folder (brandDirFor in
+// services/brand-settings.ts: state/brands/<companyId>/<hash>/, or the configured pack until it saves one): the name, website
+// and time zone, and the file of the logo mark. Colours and fonts stay with the design engine, which is given the same folder
+// when it renders. There is no brand of the process: every caller names the company's folder.
 import fs from 'node:fs';
 import path from 'node:path';
 import { engineImport } from './engine/root.js';
@@ -19,7 +20,6 @@ export interface BrandInfo {
 
 interface EngineCore {
   ROOT: string;
-  brandFile(name: string): string;
   repoPath(rel: string): string;
 }
 
@@ -36,7 +36,7 @@ function validTimeZone(tz: string): boolean {
   }
 }
 
-export function readBrandInfo(file: string = core.brandFile('brand.json')): BrandInfo {
+export function readBrandInfo(file: string): BrandInfo {
   let raw: Record<string, unknown>;
   try {
     raw = JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, unknown>;
@@ -63,8 +63,17 @@ export function readBrandInfo(file: string = core.brandFile('brand.json')): Bran
   };
 }
 
-// The brand in force. It starts as the configured pack's and is replaced by syncBrand (services/brand-settings.ts) when the
-// brand in the database changes.
-let cached: BrandInfo | undefined;
-export const brandInfo = (): BrandInfo => (cached ??= readBrandInfo());
-export const setBrandInfo = (info: BrandInfo): void => { cached = info; };
+// The brand of one company's folder (a BrandState from brandDirFor). A written folder never changes (its name is the hash of what
+// it holds), so what was read is kept by folder; the configured pack is read again each time, as tests may change it.
+const byDir = new Map<string, BrandInfo>();
+export function brandInfoFor(state: { dir: string }): BrandInfo {
+  const hashed = /^state\/brands\//.test(state.dir);
+  const known = hashed ? byDir.get(state.dir) : undefined;
+  if (known) return known;
+  const info = readBrandInfo(core.repoPath(`${state.dir}/brand.json`));
+  if (hashed) {
+    if (byDir.size > 200) byDir.clear();
+    byDir.set(state.dir, info);
+  }
+  return info;
+}

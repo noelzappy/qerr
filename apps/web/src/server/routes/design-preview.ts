@@ -8,7 +8,7 @@ import { z } from 'zod';
 import type { AppEnv, Deps } from '../deps.js';
 import { HttpError, readJson } from '../http.js';
 import { requireCompany } from '../middleware.js';
-import { syncBrand } from '../services/brand-settings.js';
+import { brandDirFor } from '../services/brand-settings.js';
 import { PREVIEW_SIZES, previewDesign } from '../services/design-preview.js';
 import { withPreviewSlot } from '../services/render-limit.js';
 import { companyScope } from '../scope.js';
@@ -24,7 +24,7 @@ export function designPreviewRoutes(deps: Deps): Hono<AppEnv> {
 
   app.post('/', async (c) => {
     const { design, size } = await readJson(c, body);
-    const brand = await syncBrand(companyScope(c), deps);
+    const brand = await brandDirFor(deps, companyScope(c));
     if (brand.logosMissing) throw new HttpError(409, 'Add your logo and its mark in Settings, Brand before a preview can be made');
     return c.json(await previewDesign(companyScope(c), deps, design, { size, brandDir: brand.dir, lock: withPreviewSlot }));
   });
