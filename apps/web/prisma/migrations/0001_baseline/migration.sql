@@ -634,6 +634,9 @@ CREATE INDEX "activity_runs_companyId_createdAt_idx" ON "activity_runs"("company
 CREATE INDEX "activity_runs_batchId_idx" ON "activity_runs"("batchId");
 
 -- CreateIndex
+CREATE INDEX "activity_runs_postId_idx" ON "activity_runs"("postId");
+
+-- CreateIndex
 CREATE INDEX "design_references_companyId_createdAt_idx" ON "design_references"("companyId", "createdAt");
 
 -- CreateIndex

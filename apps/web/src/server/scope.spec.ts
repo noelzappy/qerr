@@ -301,6 +301,45 @@ describe('relation writes through a company scope', () => {
     expect(await t.prisma.activityRun.count({ where: { companyId: b.id } })).toBe(0);
   });
 
+  it('refuses a nested write that reaches company rows through a model outside the companies (a batch\'s owner)', async () => {
+    const { b, user, dbA, rowsA, rowsB } = await two();
+    const batch = rowsA.Batch!.id as string;
+    await expect(dbA.batch.update({ where: { id: batch }, data: { owner: { update: { memberships: { create: { companyId: b.id, role: 'owner' } } } } } as never })).rejects.toThrow(ScopeError);
+    expect(await t.prisma.membership.count({ where: { userId: user.id, companyId: b.id } })).toBe(0);
+    await expect(dbA.batch.update({ where: { id: batch }, data: { owner: { update: { batches: { connect: { id: rowsB.Batch!.id as string } } } } } as never })).rejects.toThrow(ScopeError);
+    expect((await t.prisma.batch.findUniqueOrThrow({ where: { id: rowsB.Batch!.id as string } })).companyId).toBe(b.id);
+    await t.prisma.membership.createMany({ data: [{ userId: user.id, companyId: b.id, role: 'editor' }, { userId: user.id, companyId: t.company.id, role: 'editor' }] });
+    await expect(dbA.membership.update({ where: { userId_companyId: { userId: user.id, companyId: t.company.id } }, data: { user: { update: { memberships: { deleteMany: {} } } } } as never })).rejects.toThrow(ScopeError);
+    expect(await t.prisma.membership.count({ where: { userId: user.id, companyId: b.id } })).toBe(1);
+    // Deeper and in other shapes: upsert, a to-one { where, data } update, connectOrCreate, and an operation the walk does not know.
+    await expect(dbA.batch.update({ where: { id: batch }, data: { owner: { upsert: { create: { email: 'x@example.test', name: 'x' }, update: { memberships: { deleteMany: {} } } } } } as never })).rejects.toThrow(ScopeError);
+    await expect(dbA.batch.update({ where: { id: batch }, data: { owner: { update: { where: { id: user.id }, data: { batches: { deleteMany: {} } } } } } as never })).rejects.toThrow(ScopeError);
+    await expect(dbA.batch.update({ where: { id: batch }, data: { owner: { connectOrCreate: { where: { id: user.id }, create: { email: 'y@example.test', name: 'y', memberships: { create: { companyId: b.id, role: 'owner' } } } } } } as never })).rejects.toThrow(ScopeError);
+    await expect(dbA.batch.update({ where: { id: batch }, data: { owner: { somethingNew: {} } } as never })).rejects.toThrow(ScopeError);
+    expect(await t.prisma.batch.count({ where: { companyId: b.id } })).toBe(1);
+  });
+
+  it('allows a plain nested write through a model outside the companies that touches no company rows', async () => {
+    const { user, dbA, rowsA } = await two();
+    await dbA.batch.update({ where: { id: rowsA.Batch!.id as string }, data: { owner: { update: { name: 'Renamed' } } } });
+    expect((await t.prisma.user.findUniqueOrThrow({ where: { id: user.id } })).name).toBe('Renamed');
+  });
+
+  it('refuses a read that goes from a model outside the companies back into company rows', async () => {
+    const { b, user, dbA, rowsA } = await two();
+    await t.prisma.membership.create({ data: { userId: user.id, companyId: b.id, role: 'editor' } });
+    const batch = rowsA.Batch!.id as string;
+    await expect(dbA.batch.findUnique({ where: { id: batch }, include: { owner: { include: { memberships: true, batches: true } } } })).rejects.toThrow(ScopeError);
+    await expect(dbA.batch.findUnique({ where: { id: batch }, select: { owner: { select: { batches: { select: { id: true } } } } } })).rejects.toThrow(ScopeError);
+    await expect(dbA.batch.findUnique({ where: { id: batch }, include: { owner: { select: { _count: { select: { memberships: true } } } } } })).rejects.toThrow(ScopeError);
+    await expect(dbA.user.findUnique({ where: { id: user.id }, include: { memberships: true } })).rejects.toThrow(ScopeError);
+    await expect(dbA.batch.findUnique({ where: { id: batch }, include: { company: { include: { batches: true } } } })).rejects.toThrow(ScopeError);
+    // Into a model outside the companies, and between company rows, reads pass.
+    const ok = await dbA.batch.findUnique({ where: { id: batch }, include: { owner: { select: { id: true, email: true } }, posts: true, company: true } });
+    expect(ok?.owner?.id).toBe(user.id);
+    expect(ok?.posts.every((p) => p.companyId === t.company.id)).toBe(true);
+  });
+
   it('allows the one nested create it lists: a look\'s compositions, which take the look\'s company', async () => {
     const { dbA } = await two();
     const look = await dbA.brandLook.create({ data: { companyId: t.company.id, slug: 'nested', name: 'n', definition: {}, origin: 'starter', engineSchema: 1, compositions: { create: [{ kind: 'statement', name: 'c', definition: {} }] } }, include: { compositions: true } });

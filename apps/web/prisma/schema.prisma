@@ -515,6 +515,7 @@ model ActivityRun {
   @@index([status])
   @@index([companyId, createdAt(sort: Desc)])
   @@index([batchId])
+  @@index([postId])
   @@map("activity_runs")
 }
 
