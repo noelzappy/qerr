@@ -85,8 +85,8 @@ describe('origin check', () => {
     const cookies = await t.signIn(admin);
     const body = JSON.stringify({ email: 'a@example.test', role: 'editor' });
     const headers = { cookie: cookies, 'content-type': 'application/json' };
-    const none = await t.app.request('/api/users/invites', { method: 'POST', headers, body });
-    const evil = await t.app.request('/api/users/invites', { method: 'POST', headers: { ...headers, origin: 'https://evil.example' }, body });
+    const none = await t.app.request('/api/team/invites', { method: 'POST', headers, body });
+    const evil = await t.app.request('/api/team/invites', { method: 'POST', headers: { ...headers, origin: 'https://evil.example' }, body });
     expect(none.status).toBe(403);
     expect(evil.status).toBe(403);
     expect(await t.prisma.invite.count()).toBe(0);
@@ -142,7 +142,7 @@ describe('request handling', () => {
     const spy = vi.spyOn(dbFor(t.deps, t.scope).membership, 'findMany').mockRejectedValue(new Error('boom postgresql://user:hunter2@db:5432/x'));
     const quiet = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
     try {
-      const res = await t.api(cookies).get('/api/users');
+      const res = await t.api(cookies).get('/api/team');
       expect(res.status).toBe(500);
       const text = JSON.stringify(res.body);
       expect(text).not.toContain('hunter2');

@@ -6,9 +6,10 @@ import { buildDeps } from './build-deps.js';
 import type { AppDeps, AppEnv, Deps } from './deps.js';
 import { describeError, logger } from './log.js';
 import { HttpError } from './http.js';
-import { noStore, originCheck, requestBodyLimit, requestId, requireUser, securityHeaders, trustedClientIp } from './middleware.js';
+import { noStore, originCheck, requestBodyLimit, requestId, requireActiveCompany, requireMember, requireUser, securityHeaders, trustedClientIp } from './middleware.js';
 import { membershipsOf } from './scope.js';
-import { activeOf, companyRoutes, sessionCompanyRoutes } from './routes/companies.js';
+import { activeOf, companyRoutes, sessionCompanyRoutes, waitlistRoutes } from './routes/companies.js';
+import { signupRoutes } from './routes/signup.js';
 import { refundAll, reserveAll, type RateLimiter } from './rate-limit.js';
 import { activityRoutes } from './routes/activity.js';
 import { aiSettingsRoutes } from './routes/ai-settings.js';
@@ -28,7 +29,7 @@ import { routingRoutes } from './routes/routing.js';
 import { scheduleRoutes } from './routes/schedule.js';
 import { setupRoutes } from './routes/setup.js';
 import { suggestRoutes } from './routes/suggest.js';
-import { userRoutes } from './routes/users.js';
+import { teamRoutes } from './routes/team.js';
 import { vaultRoutes } from './routes/vault.js';
 import { spaHandler } from './static.js';
 
@@ -122,14 +123,17 @@ export function createAppAndDeps(input: AppDeps | Deps, options: { webDir?: stri
     await next();
     if (c.res.status < 400) refundAll(buckets);
   });
+  // Sign-up and "send the link again": limited, and the sign-up answer shaped so a known email reads like a new one.
+  app.route('/api/auth', signupRoutes(deps));
   app.on(['GET', 'POST'], '/api/auth/*', (c) => deps.auth.handler(c.req.raw));
 
   // Signed in, any company state: the person's companies and the session's choice.
   app.route('/api/companies', companyRoutes(deps));
   app.route('/api/session/company', sessionCompanyRoutes(deps));
+  app.route('/api/waitlist', waitlistRoutes(deps));
   // Every family below is a company route: each router starts with requireCompany (requireMember, requireActiveCompany and, where
   // it needs one, requireRole), so a request with no company selected is 404 and one for a company that is not active is 403.
-  app.route('/api/users', userRoutes(deps));
+  app.route('/api/team', teamRoutes(deps));
   app.route('/api/invites', inviteRoutes(deps));
   app.route('/api/audit', auditRoutes(deps));
   app.route('/api/activity', activityRoutes(deps));

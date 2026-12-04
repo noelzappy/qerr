@@ -30,6 +30,103 @@ export function linkEmail(parts: { greeting?: string; intro: string; link: strin
   return { text, html };
 }
 
+// The invitation to join a company: names the company and the role, and carries the one-time link (never a key or secret).
+export function inviteEmail(
+  company: { name: string },
+  role: 'admin' | 'editor',
+  link: string,
+  inviter?: { name?: string | null } | null,
+): { subject: string; text: string; html: string } {
+  const oneLine = (s: string) => s.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim();
+  const name = oneLine(company.name);
+  const as = role === 'admin' ? 'an admin' : 'an editor';
+  const by = inviter?.name ? `${oneLine(inviter.name)} has invited you` : 'You have been invited';
+  return {
+    subject: `Join ${name} as ${as}`,
+    ...linkEmail({
+      intro: `${by} to join ${name} as ${as}. The link works once, within 7 days. If you already have an account, sign in with this email address to accept.`,
+      link,
+      linkLabel: `Join ${name}`,
+    }),
+  };
+}
+
+// The plain-text and HTML forms of a short message without a link. Every value is escaped for HTML.
+export function textEmail(parts: { greeting?: string; paragraphs: string[] }): { text: string; html: string } {
+  const all = [parts.greeting, ...parts.paragraphs].filter((x): x is string => Boolean(x));
+  const html = `<!doctype html><html lang="en-GB"><body style="font-family:Arial,Helvetica,sans-serif;color:#1a1a1a;line-height:1.5">${all.map((s) => `<p style="margin:0 0 16px">${escapeHtml(s)}</p>`).join('')}</body></html>`;
+  return { text: all.join('\n\n'), html };
+}
+
+// Sign-up and the waitlist. Each returns a message for mailer.send(). Task 16 (the staff app) sends the approved and declined ones.
+type Composed = Pick<MailMessage, 'subject' | 'text' | 'html'>;
+
+export function verificationEmail(p: { appName: string; name: string; link: string }): Composed {
+  return {
+    subject: `Confirm your email for ${p.appName}`,
+    ...linkEmail({
+      greeting: `Hello ${p.name},`,
+      intro: `Thanks for signing up to ${p.appName}. Confirm this is your email address to finish making your account. The link works for one hour.`,
+      link: p.link,
+      linkLabel: 'Confirm my email',
+      outro: 'If you did not sign up, ignore this email: no account is made until the address is confirmed.',
+    }),
+  };
+}
+
+// Sent instead of a verification email when someone signs up with an address that already has an account, so the person
+// who owns the address learns of it and the sign-up form answers the same either way.
+export function accountExistsEmail(p: { appName: string; name: string; link: string }): Composed {
+  return {
+    subject: `You already have a ${p.appName} account`,
+    ...linkEmail({
+      greeting: `Hello ${p.name},`,
+      intro: `Someone tried to sign up to ${p.appName} with this email address, which already has an account. If it was you, sign in instead. If you have not confirmed your email yet, signing in sends a new link.`,
+      link: p.link,
+      linkLabel: 'Sign in',
+      outro: 'If you forgot your password, use "Forgot your password?" on the sign-in page. If it was not you, ignore this email: nothing has changed.',
+    }),
+  };
+}
+
+export function waitlistReceivedEmail(p: { appName: string; name: string; companyName: string }): Composed {
+  return {
+    subject: `${p.companyName} is on the ${p.appName} waitlist`,
+    ...textEmail({
+      greeting: `Hello ${p.name},`,
+      paragraphs: [
+        `We have your request to use ${p.appName} for ${p.companyName}. The ${p.appName} team looks at each new company before it can start.`,
+        'We will email you when it is approved. Until then you can sign in to see where it stands.',
+      ],
+    }),
+  };
+}
+
+export function waitlistApprovedEmail(p: { appName: string; name: string; companyName: string; link: string }): Composed {
+  return {
+    subject: `${p.companyName} is ready on ${p.appName}`,
+    ...linkEmail({
+      greeting: `Hello ${p.name},`,
+      intro: `Good news: ${p.companyName} has been approved. Sign in to set up your brand and start making posts.`,
+      link: p.link,
+      linkLabel: `Open ${p.appName}`,
+    }),
+  };
+}
+
+export function waitlistDeclinedEmail(p: { appName: string; name: string; companyName: string }): Composed {
+  return {
+    subject: `About ${p.companyName} on ${p.appName}`,
+    ...textEmail({
+      greeting: `Hello ${p.name},`,
+      paragraphs: [
+        `Thank you for your interest in ${p.appName}. We are not able to open an account for ${p.companyName} at the moment.`,
+        'If you think this is a mistake, reply to this email and tell us more about the company.',
+      ],
+    }),
+  };
+}
+
 const ZEPTO_URL = 'https://api.zeptomail.com/v1.1/email';
 
 function createZeptoMailer(zepto: NonNullable<AppConfig['zepto']>, fetchImpl: typeof fetch): Mailer {

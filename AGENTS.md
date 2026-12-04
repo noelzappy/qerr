@@ -3,7 +3,8 @@
 These apply to anyone who changes or runs this repository or a Qerr deployment.
 
 1. **Never print or commit a key or secret.** That means every Buffer API key, every AI and search provider key, the S3
-   secret access key, `APP_ENCRYPTION_KEY`, `BETTER_AUTH_SECRET`, the mail keys and `SEED_SECRETS_B64`. Buffer and AI keys
+   secret access key, `APP_ENCRYPTION_KEY`, `BETTER_AUTH_SECRET`, `STAFF_AUTH_SECRET` (the staff app's own session secret), the
+   mail keys and `SEED_SECRETS_B64`. Buffer and AI keys
    live encrypted in the database: an admin enters them in Settings (Buffer accounts; AI and search), and the app shows
    only their last four characters. Never put a key in a file git tracks, a command line, a message, a test, a log line,
    a batch or a document, and never return one to the browser. Errors and logs are masked by the app
@@ -19,9 +20,9 @@ These apply to anyone who changes or runs this repository or a Qerr deployment.
    an `unknown`, refresh the status and look in Buffer before anything else; resolve it in the app only once you have
    seen what Buffer holds. Never delete deliveries, edit the database or change the duplicate-protection hash to make a
    post send again. Nothing that may already have reached Buffer is ever retried automatically.
-5. **Run the tests.** Each change runs the focused tests that cover it and `npm run typecheck` (the engine, the AI library and
-   the web app) before it is committed. The full `npm test` (the engine and AI tests with `node --test`, the script tests,
-   then the web app's vitest, which needs Postgres) runs once per batch of related changes (two to four tasks or commits),
+5. **Run the tests.** Each change runs the focused tests that cover it and `npm run typecheck` (the engine, the AI library,
+   the web app and the staff app) before it is committed. The full `npm test` (the engine and AI tests with `node --test`, the script tests,
+   then the web app's vitest, which needs Postgres, and the staff app's tests) runs once per batch of related changes (two to four tasks or commits),
    on the integrated branch, before anything is pushed. A change in behaviour needs a test that fails without it. Do not
    skip, delete or loosen a test to get green.
 6. **No AI attribution in commits or pull requests.** No `Co-Authored-By`, no `Generated with ...`, no mention of an AI
@@ -41,8 +42,8 @@ These apply to anyone who changes or runs this repository or a Qerr deployment.
 9. **Keep the engine (`packages/engine`) and the AI library (`packages/ai`) dependency-free** (Node 22.18+, standard
    library only; the AI library may depend on `@qerr/engine` and nothing else). They are TypeScript run directly by Node's
    type stripping: erasable syntax only (no enums, namespaces or parameter properties), imports written `./x.ts`, no
-   build step and no runtime dependencies; `typescript` is a root dev dependency that only checks. Only `apps/web` has
-   runtime dependencies. Keep
+   build step and no runtime dependencies; `typescript` is a root dev dependency that only checks. Only the two apps,
+   `apps/web` and `apps/staff`, have runtime dependencies. Keep
    `README.md`, `apps/web/README.md` and the `docs/` folder consistent with the code when you change a page, a route, an
    environment variable, a batch field or a design option.
 10. **Design rules.** Images are made by the engine's renderer (`packages/engine/lib/design-render.ts`, run by the web
@@ -101,7 +102,9 @@ These apply to anyone who changes or runs this repository or a Qerr deployment.
     the repository root and stay inside it.
 13. **Several accounts and storage.** Each post goes only through the Buffer account its network is routed to (Settings,
     Channels); never route around a missing key or route. Buffer fetches media only from storage's public prefix: the app
-    keeps vault files and renders under private keys and copies only the files about to be sent under `S3_PREFIX`. It
+    keeps vault files and renders under private keys that start with the company's id (`<companyId>/<area>/<random>/...`), and
+    copies only the files about to be sent under `<S3_PREFIX><companyId>/...`; every read, signed link and delete of a private key
+    refuses a key of another company as not found. It
     never changes the bucket's policy or ACLs; the public prefix must hold nothing but media meant to be posted. Never print the
     S3 secret or put it anywhere but the deployment's environment.
 14. **Brand packs.** A brand that lives in files (name, colours, logos, prompts, facts, example batches, known photos)

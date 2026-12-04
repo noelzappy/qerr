@@ -24,9 +24,12 @@ import { PostDesignPage } from './pages/batches/PostDesignPage';
 import { ChannelsPage } from './pages/Channels';
 import { Login } from './pages/Login';
 import { PickCompany } from './pages/PickCompany';
+import { SignUp } from './pages/SignUp';
+import { CreateCompany } from './pages/CreateCompany';
+import { Waitlist } from './pages/Waitlist';
 import { SetupPage } from './pages/setup/SetupPage';
 import { ResetPassword } from './pages/ResetPassword';
-import { Users } from './pages/Users';
+import { Team } from './pages/settings/Team';
 import { Library } from './pages/Library';
 import { LibraryItemPage } from './pages/library/LibraryItemPage';
 import { UploadPage } from './pages/library/UploadPage';
@@ -47,6 +50,9 @@ export function App() {
             <Route path="/accept-invite" element={<AcceptInvite />} />
             <Route path="/accept-invite/:token" element={<AcceptInvite />} />
             <Route path="/pick-company" element={<PickCompany />} />
+            <Route path="/signup" element={<SignUp />} />
+            <Route path="/companies/new" element={<CreateCompany />} />
+            <Route path="/waiting" element={<Waitlist />} />
             <Route path="/reset-password" element={<ResetPassword />} />
             <Route path="/reset-password/:token" element={<ResetPassword />} />
             {/* The guided first setup: its own calm frame, one step per screen. */}
@@ -82,7 +88,7 @@ export function App() {
               <Route path="/settings/looks/add-design" element={<AddDesignPage />} />
               <Route path="/settings/looks/:slug" element={<LookRoute />} />
               <Route path="/settings/looks/:slug/designs/:id" element={<DesignRoute />} />
-              <Route path="/settings/team" element={<Users />} />
+              <Route path="/settings/team" element={<Team />} />
               <Route path="/settings/channels" element={<ChannelsPage />} />
               <Route path="/settings/ai" element={<AiSettings />} />
               <Route path="/settings/audit" element={<Audit />} />
