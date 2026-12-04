@@ -60,6 +60,21 @@ describe.each([
     }
   });
 
+  it('writes, heads and deletes under its own public prefix only', async () => {
+    const own = publicKeyFor(A, raw.publicConfig, 'june', 'a.jpg');
+    await forA.putObject(own, Buffer.from('pub'), 'image/jpeg');
+    expect((await forA.headObject(own)).exists).toBe(true);
+    expect((await raw.getObject(own)).toString()).toBe('pub');
+    await expect(forA.getObject(own)).rejects.toMatchObject({ code: 'not_found' }); // no reads or signed links of public keys
+    for (const bad of [publicKeyFor(B, raw.publicConfig, 'june', 'a.jpg'), `${raw.publicConfig.prefix}june/a.jpg`, `${raw.publicConfig.prefix}${A.companyId}x/a.jpg`]) {
+      await expect(forA.putObject(bad, Buffer.from('x'), 'image/jpeg')).rejects.toMatchObject({ code: 'not_found' });
+      await expect(forA.headObject(bad)).rejects.toMatchObject({ code: 'not_found' });
+      await expect(forA.deleteObject(bad)).rejects.toMatchObject({ code: 'not_found' });
+    }
+    await forA.deleteObject(own);
+    expect((await forA.headObject(own)).exists).toBe(false);
+  });
+
   it('names a public url only under the company\'s own public prefix', () => {
     const own = publicKeyFor(A, raw.publicConfig, 'june', 'a.jpg');
     expect(own).toBe(`${raw.publicConfig.prefix}${A.companyId}/june/a.jpg`);
@@ -131,5 +146,48 @@ describe('the app', () => {
     expect(publicKeys).toHaveLength(1);
     expect(t.storage.objects.has(bKey)).toBe(true);
     for (const k of t.storage.objects.keys()) if (!k.startsWith(prefix)) expect(k.startsWith(`${t.company.id}/`) || k.startsWith(`${other.id}/`)).toBe(true);
+  });
+
+  it('a full draft send through the company-scoped storage uploads under the company\'s public prefix', async () => {
+    const fake = createFakeBuffer(t);
+    t.setFetch(fake.fetch);
+    const scoped = storageForCompany(t.storage, t.scope);
+    const owner = await t.signedIn('editor');
+    await seedBufferAccounts(t);
+    const { batch } = await seedBatch(t, owner.user, { name: 'june', posts: [{ key: 'p1', status: 'approved', date: '2027-06-01' }] });
+    const { createAppAndDeps } = await import('./app.js');
+    const app = createAppAndDeps({ ...t.deps, storage: scoped });
+    const plan = (await owner.api.get(`/api/schedule/batches/${batch.id}/plan?mode=draft`)).body.plan;
+    expect(plan.willSend).toBeGreaterThan(0);
+    expect((await owner.api.post(`/api/schedule/batches/${batch.id}/send`, { mode: 'draft', confirm: { postsXChannels: plan.count, token: plan.token } })).status).toBe(202);
+    await t.jobs.drain(app.deps);
+    const publicKeys = [...t.storage.objects.keys()].filter((k) => k.startsWith(t.storage.publicConfig.prefix));
+    expect(publicKeys.length).toBeGreaterThan(0);
+    expect(publicKeys.every((k) => k.startsWith(`${t.storage.publicConfig.prefix}${t.company.id}/june/`))).toBe(true);
+    expect(fake.creates().length).toBeGreaterThan(0);
+    await expect(scoped.putObject(`${t.storage.publicConfig.prefix}00000000-0000-4000-8000-00000000000b/x.jpg`, Buffer.from('x'), 'image/jpeg')).rejects.toBeInstanceOf(StorageError);
+  });
+
+  it('a post whose media names another company\'s key publishes nothing and sends nothing', async () => {
+    const fake = createFakeBuffer(t);
+    t.setFetch(fake.fetch);
+    const other = await t.makeCompany({ status: 'active' });
+    const bKey = privateKey({ companyId: other.id }, 'renders', 'batch', 'post', 'b.jpg');
+    const owner = await t.signedIn('editor');
+    await seedBufferAccounts(t);
+    const { batch, posts } = await seedBatch(t, owner.user, { name: 'june', posts: [{ key: 'p1', status: 'approved', date: '2027-06-01' }] });
+    const row = await t.prisma.post.findUniqueOrThrow({ where: { id: posts[0]!.id } });
+    const media = row.media as unknown as Array<{ key: string; sha256: string }>;
+    await t.storage.putObject(bKey, await t.storage.getObject(media[0]!.key), 'image/jpeg');
+    await t.prisma.post.update({ where: { id: row.id }, data: { media: media.map((m) => ({ ...m, key: bKey })) as never } });
+
+    const plan = (await owner.api.get(`/api/schedule/batches/${batch.id}/plan?mode=draft`)).body.plan;
+    expect(plan.willSend).toBe(0);
+    expect(plan.rows[0].problems.join(' ')).toContain('does not belong to this company');
+    const res = await owner.api.post(`/api/schedule/batches/${batch.id}/send`, { mode: 'draft', confirm: { postsXChannels: plan.count, token: plan.token } });
+    expect(res.status).toBe(409);
+    await t.jobs.drain(t.deps);
+    expect([...t.storage.objects.keys()].filter((k) => k.startsWith(t.storage.publicConfig.prefix))).toEqual([]);
+    expect(fake.creates()).toHaveLength(0);
   });
 });

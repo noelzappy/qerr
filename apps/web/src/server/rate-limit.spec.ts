@@ -157,7 +157,7 @@ describe('invites', () => {
 
   it('does not count successful lookups', async () => {
     const admin = await t.createUser('admin');
-    const inv = await t.api(await t.signIn(admin)).post('/api/users/invites', { email: 'x@example.test', role: 'editor' });
+    const inv = await t.api(await t.signIn(admin)).post('/api/team/invites', { email: 'x@example.test', role: 'editor' });
     const token = new URL(inv.body.link).searchParams.get('token')!;
     for (let i = 0; i < 25; i++) expect((await t.app.request(`/api/invites/${token}`, { headers: { 'x-forwarded-for': TRUSTED } })).status).toBe(200);
   });

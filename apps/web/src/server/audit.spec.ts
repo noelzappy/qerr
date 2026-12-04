@@ -49,12 +49,12 @@ describe('audit entries', () => {
   });
 
   it('are written for invites and roles, without links or tokens, in the company', async () => {
-    const admin = await t.createUser('admin');
+    const admin = await t.createUser('owner');
     const other = await t.createUser('admin');
     const a = t.api(await t.signIn(admin));
-    const inv = await a.post('/api/users/invites', { email: 'new@example.test', role: 'editor' });
+    const inv = await a.post('/api/team/invites', { email: 'new@example.test', role: 'editor' });
     const token = new URL(inv.body.link).searchParams.get('token')!;
-    await a.patch(`/api/users/${other.id}/role`, { role: 'editor' });
+    await a.patch(`/api/team/members/${other.id}`, { role: 'editor' });
     await t.api().post('/api/invites/accept', { token, name: 'New', password: 'a long enough password' });
 
     const rows = await t.prisma.auditLog.findMany({ orderBy: { at: 'asc' } });

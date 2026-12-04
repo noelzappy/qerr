@@ -13,7 +13,7 @@ import path from 'node:path';
 import type { Batch, Delivery, Post } from '@prisma/client';
 import { audit, type AuditActor } from '../audit.js';
 import type { Deps, Role } from '../deps.js';
-import { publicPrefixFor } from '../storage/types.js';
+import { assertCompanyKey, publicPrefixFor } from '../storage/types.js';
 import { pipelineEngine, type EngineItem, type EngineRow, type EngineState, type PipelineEngine, type PushSummary } from '../engine/pipeline.js';
 import { HttpError } from '../http.js';
 import { describeError, logger } from '../log.js';
@@ -126,6 +126,8 @@ export async function buildPlan(scope: CompanyScope, deps: Deps, batchId: string
     else if (!account.apiKey) problems.push(`The Buffer account "${item.account}" has no key`);
     if (item.account && !item.channelId) problems.push(`No channel is set for ${NETWORK_LABEL[item.network] ?? item.network}. An admin chooses one in Settings, Channels`);
     if (r.action === 'create' && mode === 'live' && Date.parse(item.dueAt) <= now) problems.push(`The due time (${item.date} ${item.time}) has passed`);
+    // A stored picture must be this company's own: a key of another company is refused before anything is copied to the public prefix.
+    if (mediaFor(post, item.network).some((m) => !isOwnKey(scope, m.key))) problems.push('A stored picture of this post does not belong to this company. Nothing is sent for it');
     // Approval can go stale: a source unconfirmed or deleted, a photo's rights changed, a time that has passed.
     for (const b of blockersByPost.get(post.id) ?? []) problems.push(`Approval no longer holds: ${b}`);
     const needsDraftFirst = r.action === 'create' && mode === 'live' && !r.promote && !allowDirectLive;
@@ -144,6 +146,10 @@ export async function buildPlan(scope: CompanyScope, deps: Deps, batchId: string
     .slice(0, 32);
   const plan: Plan = { ...emptyPlan, rows, count: rows.length, willSend: rows.filter((r) => r.willSend).length, token };
   return { batch, approved, cfg, engine, state, engineRows, items, plan };
+}
+
+function isOwnKey(scope: CompanyScope, key: string): boolean {
+  try { assertCompanyKey(scope, key); return true; } catch { return false; }
 }
 
 // ---- requesting a send ----
@@ -190,6 +196,16 @@ export interface RunRecord {
 
 async function writeRun(scope: CompanyScope, deps: Pick<Deps, 'prisma'>, batchId: string, run: RunRecord): Promise<void> {
   await setSetting(scope, deps, settingKey(batchId), JSON.parse(JSON.stringify(run)));
+}
+
+// A send-batch job that refused to start (jobs/handlers.ts jobScope: the company is not active, the person is no longer a member):
+// the batch's send record, left `queued` by requestSend, ends as refused with the reason, so the pages stop showing a send as
+// running. Only a record this company holds for this batch and that is still waiting or running is changed; nothing is written
+// for a batch the company has no record of (it may be another company's), and nothing reaches Buffer.
+export async function endRefusedSend(scope: CompanyScope, deps: Pick<Deps, 'prisma' | 'now'>, batchId: string, reason: string): Promise<void> {
+  const run = await lastRun(scope, deps, batchId);
+  if (!run || (run.state !== 'queued' && run.state !== 'running')) return;
+  await writeRun(scope, deps, batchId, { state: 'refused', mode: run.mode, at: deps.now().toISOString(), ...(run.actorId ? { actorId: run.actorId } : {}), message: `${reason}. Nothing was sent` });
 }
 
 async function lastRun(scope: CompanyScope, deps: Pick<Deps, 'prisma'>, batchId: string): Promise<RunRecord | null> {
@@ -255,6 +271,7 @@ async function sendNow(scope: CompanyScope, deps: Deps, payload: { batchId: stri
       }
     }
     for (const [rel, f] of files) {
+      assertCompanyKey(scope, f.key); // the plan already refuses a foreign key; this stops a copy even if it did not
       const body = await deps.storage.getObject(f.key);
       if (createHash('sha256').update(body).digest('hex') !== f.sha256) throw new Error(`A stored file changed since it was approved (${rel}). Nothing was sent`);
       const dest = assertInside(tmp, path.join(tmp, rel));
