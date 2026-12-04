@@ -2,7 +2,7 @@
 // rendering one after the other each draw with their own brand; BRAND_DIR is never written; one company never sees another's logo.
 import fs from 'node:fs';
 import path from 'node:path';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { brandInfoFor } from './brand.js';
 import { pipelineEngine, type PipelineEngine } from './engine/pipeline.js';
 import { forCompany, type CompanyScope } from './scope.js';
@@ -132,6 +132,60 @@ describe('the brand per company', () => {
     await a.api.put('/api/settings/brand', A_SETTINGS);
     await brandDirFor(t.deps, a.scope);
     expect(fs.existsSync(path.join(root, bDir, 'brand.json'))).toBe(true);
+  });
+});
+
+describe('a brand that cannot be written', () => {
+  it('leaves the company its own last good folder, or the configured pack, never another company\'s', async () => {
+    const a = await company('A'), b = await company('B');
+    await saveBrand(a.api, A_SETTINGS, 'tallyho');
+    await saveBrand(b.api, B_SETTINGS, 'pennyhive');
+    const aDir = (await brandDirFor(t.deps, a.scope)).dir;
+    const bDir = (await brandDirFor(t.deps, b.scope)).dir;
+    // B's stored logos cannot be read any more, and B's brand changed: its new folder cannot be written
+    const real = t.storage.getObject.bind(t.storage);
+    const spy = vi.spyOn(t.storage, 'getObject').mockImplementation(async (key: string) => {
+      if (key.startsWith(`${b.c.id}/`)) throw new Error('storage is down');
+      return real(key);
+    });
+    try {
+      await forCompany(t.prisma, b.c.id).brandProfile.update({ where: { companyId: b.c.id }, data: { settings: { ...B_SETTINGS, tagline: 'Changed.' } as object } });
+      // A writes first (the last to write, before B fails)
+      await a.api.put('/api/settings/brand', { ...A_SETTINGS, tagline: 'A changed too.' });
+      const aNow = (await brandDirFor(t.deps, a.scope)).dir;
+      expect(aNow).not.toBe(aDir);
+      const failed = await brandDirFor(t.deps, b.scope);
+      expect(failed.dir).toBe(bDir);
+      expect(brandInfoFor(failed).name).toBe('Initech Bakery');
+      // B's frame, post kinds and time zone are B's own
+      expect((await b.api.get('/api/brand')).body).toMatchObject({ name: 'Initech Bakery' });
+      // with no last good folder (a fresh process), B gets the configured pack, still never A's
+      resetBrandState();
+      await brandDirFor(t.deps, a.scope);
+      const fresh = await brandDirFor(t.deps, b.scope);
+      expect(fresh).toMatchObject({ dir: 'brands/demo', source: 'pack' });
+      expect(fresh.dir.includes(a.c.id)).toBe(false);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+});
+
+describe('post kinds per company', () => {
+  it('answers each company with its own look, interleaved with the other company\'s brand writes', async () => {
+    const a = await company('A'), b = await company('B');
+    await a.api.put('/api/settings/brand', A_SETTINGS);
+    await b.api.put('/api/settings/brand', B_SETTINGS);
+    expect((await a.api.post('/api/settings/looks/duplicate', { source: 'shipped:retail', slug: 'house', name: 'A house look' })).status).toBe(201);
+    expect((await a.api.post('/api/settings/looks/house/publish')).status).toBe(200);
+    expect((await a.api.put('/api/settings/looks/active', { ref: 'own:house' })).status).toBe(200);
+    for (let i = 0; i < 2; i += 1) {
+      const [ka, kb] = await Promise.all([a.api.get('/api/posts/post-kinds'), b.api.get('/api/posts/post-kinds')]);
+      expect(ka.body.direction).toBe('house');
+      expect(kb.body.direction).not.toBe('house');
+      expect(JSON.stringify(kb.body)).not.toContain('A house look');
+      resetBrandState();
+    }
   });
 });
 

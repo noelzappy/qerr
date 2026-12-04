@@ -26,8 +26,8 @@ These apply to anyone who changes or runs this repository or a Qerr deployment.
    skip, delete or loosen a test to get green.
 6. **No AI attribution in commits or pull requests.** No `Co-Authored-By`, no `Generated with ...`, no mention of an AI
    tool. A commit message ends with the last line of its body.
-7. **Media, data and state are never committed.** `media/`, `state/` (the saved brand the app writes out under
-   `state/brand/`), `out/` (render scratch space), `apps/web/.data/` (local storage), `.env` files and
+7. **Media, data and state are never committed.** `media/`, `state/` (each company's saved brand the app writes out under
+   `state/brands/<companyId>/`), `out/` (render scratch space), `apps/web/.data/` (local storage), `.env` files and
    `deploy/*.env.local` stay ignored. Do not add them to git, even for a test. The same goes for rendered images, stock
    photos (`packages/engine/design/assets/photos/*` except its `README.md` and `CREDITS.md`), app screenshots
    (`packages/engine/design/assets/screens/*` except its `README.md` and `SOURCES.md`) and database dumps: they can show
@@ -46,9 +46,11 @@ These apply to anyone who changes or runs this repository or a Qerr deployment.
    `README.md`, `apps/web/README.md` and the `docs/` folder consistent with the code when you change a page, a route, an
    environment variable, a batch field or a design option.
 10. **Design rules.** Images are made by the engine's renderer (`packages/engine/lib/design-render.ts`, run by the web
-    app's `render-post` job) from the brand and the templates. The brand is the one saved in Settings, Brand and look,
-    which the app writes out as a pack under `state/brand/`; until one is saved, it is the pack `BRAND_DIR` names (default
-    `brands/demo`: `brand.json`, logos). Change a brand in Settings or in its pack, never as literals
+    app's `render-post` job) from the brand and the templates. Each company's brand is the one it saved in Settings, Brand and
+    look, which the app writes out as a pack under `state/brands/<companyId>/` and hands to the engine and the AI library on every
+    call; until a company saves one, it draws with the pack `BRAND_DIR` names (default `brands/demo`: `brand.json`, logos),
+    read-only. Never let one company render or draft with another's brand folder, and never write `BRAND_DIR` from the app:
+    it is read only for that default, by the command-line tools and by the tests. Change a brand in Settings or in its pack, never as literals
     in the templates, the CSS, the AI library or the web app. Every brand value, from a file or from the Settings forms,
     passes the engine's `validateBrand`; never bypass it. A photo needs a licence that allows commercial use and a record
     of where it came from (a vault photo's source and licence, or a line in
@@ -95,7 +97,8 @@ These apply to anyone who changes or runs this repository or a Qerr deployment.
     are data too: they reach the page only through the interpreter, after validation, as numbers, palette roles and fixed lists; the AI
     designer never writes HTML, CSS, script or a picture.
 12. **Keep paths relative to the repository.** No absolute paths, no references to other projects or folders on one
-    machine. `BRAND_DIR` and every brand file path are relative to the repository root and stay inside it.
+    machine. `BRAND_DIR`, every company's brand folder (`state/brands/<companyId>/<hash>/`) and every brand file path are relative to
+    the repository root and stay inside it.
 13. **Several accounts and storage.** Each post goes only through the Buffer account its network is routed to (Settings,
     Channels); never route around a missing key or route. Buffer fetches media only from storage's public prefix: the app
     keeps vault files and renders under private keys and copies only the files about to be sent under `S3_PREFIX`. It
@@ -107,6 +110,9 @@ These apply to anyone who changes or runs this repository or a Qerr deployment.
     `brands/northbeam` (studio), `brands/kettleworks` (roast), `brands/saltandember` (plate) and `brands/outabout` (guide),
     are invented, with no real organisation, person, place or amount, and are the only packs `scripts/export-public.ts`
     copies into a public repository. A private pack holds a company's own data and is never copied into a public repository.
+    A pack reaches a company only through Settings, Brand (import) or `apps/web/scripts/seed-company.ts --company <slug> --pack
+    brands/<name>`, which seeds that one named company; the brand the app writes for a company under `state/brands/<companyId>/`
+    is that company's data, never shared with another company and never committed.
 
 Commit messages: imperative, conventional, one logical change per commit, for example `fix(web): refuse live sends in
 the past`.

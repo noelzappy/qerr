@@ -185,7 +185,7 @@ with a message that names the variable, never its value. The main ones:
 | `RENDER_CONCURRENCY` | How many images are drawn at the same time, 1 to 16, default 1. Each render runs its own Chrome (about 300 to 500 MB of memory), so raise it only on a server with the memory. Renders beyond it wait their turn: post renders in the database's job queue, previews in memory. |
 | `RENDER_QUEUE_MAX` | How many previews may wait for a free render, 0 to 10000, default 50. One more is answered at once with "busy, try again" (HTTP 503), so a burst of traffic cannot pile up on the server. Post renders are never refused. |
 | `RENDER_QUEUE_MAX_PER_COMPANY` | How many of one company's previews may wait at once, 1 to 10000, default half of `RENDER_QUEUE_MAX` rounded up. A company past it is answered "busy" at once, so one company cannot fill the queue. Waiting renders are handed out company by company in turn. |
-| `BRAND_DIR` | The brand pack shown until a brand is saved in Settings, and the source of the first vault. Default `brands/demo`. |
+| `BRAND_DIR` | The pack a company draws with, read-only, until it saves its own brand in Settings. Default `brands/demo`. The app only reads it; the engine and the AI library are given each company's folder per call. |
 | `APP_NAME` | The app's name in titles, emails and the sign-in page. Default `Qerr`. |
 | `ZEPTOMAIL_API_KEY`, `MAIL_FROM` or `SMTP_*` | Invite and reset emails. Without them the admin page shows the link to copy. |
 
@@ -206,8 +206,10 @@ from a curated list of Google Fonts that the server downloads once in every weig
 voice, visual direction, and an Advanced section with a `brand.json` fragment and the import of a brand
 pack. While people pick
 colours, the page shows the colours posts will use and the contrast checks. Every value passes the engine's own
-`validateBrand` before it is saved. Behind the scenes the app writes the saved brand out as a pack folder under
-`state/brand/` and points the engine at it, so the renders and the AI read the same brand. Images are refused until the
+`validateBrand` before it is saved. Each company has its own brand. Behind the scenes the app writes a company's saved brand out as a pack
+folder under `state/brands/<companyId>/<hash>/` and hands that folder to the engine and the AI on every call, so the renders
+and the AI of that company read the same brand, and two companies working at once never draw with each other's. A company
+that has saved nothing draws with the configured pack (`BRAND_DIR`, the demo by default), read-only; Settings, Brand says so. Images are refused until the
 logos are uploaded. [apps/web/README.md](apps/web/README.md) ("The brand") says how the four colours are spread over the
 engine's tokens and fitted for contrast.
 
@@ -224,16 +226,17 @@ Inspiration are tabs of the same page. See "Looks as data" in [docs/design.md](d
 
 ### Brand packs
 
-A brand can also live in files: a **brand pack**, one folder under `brands/`. Until an admin saves a brand, the app
-shows the pack named by `BRAND_DIR` (the demo by default) and seeds its first vault from that pack's `vault.json`. An
-existing pack moves into the app through Settings, Brand and look, Advanced, "Import a brand pack": choose its
-`brand.json` and its two logos. The pack's exact colours and rules are kept.
+A brand can also live in files: a **brand pack**, one folder under `brands/`. Until a company's admin saves a brand, the
+company draws with the pack named by `BRAND_DIR` (the demo by default), read-only. An existing pack moves into one company
+through Settings, Brand and look, Advanced, "Import a brand pack" (choose its `brand.json` and its two logos), or on the
+server with `npm run seed --workspace @qerr/web -- --company <slug> --pack brands/<name>`, which imports the pack's brand and
+`vault.json` into that one company. The pack's exact colours and rules are kept.
 
 | File | Needed | What it is |
 | --- | --- | --- |
 | `brand.json` | yes | Name, website, tagline, descriptor, colours (grounds, text, accents, surfaces), fonts, logo paths, spelling rules, length guidance, contrast targets and photo thresholds, the `style` (type weights, photo treatment, logo place, the look in use) and the brand's `looks`. Optional `timezone`, `country` (ISO 3166-1 alpha-2: the AI's calendar of holidays), `money` and `emoji` (true lets post images carry up to three standard emoji per text). Every value is checked on load; a wrong one stops with the full list. See "The brand file" in [docs/design.md](docs/design.md). |
 | `logos/logo-full.png`, `logos/logo-mark.png` | yes | The full colour logo (the mark, then the wordmark) and the mark alone, transparent PNGs. `brand.json` names them by paths relative to the repository root, for example `brands/demo/logos/logo-full.png`. |
-| `vault.json` | no | The first vault: facts, figures and research topics the app imports once, into an empty database (see [apps/web/README.md](apps/web/README.md)). |
+| `vault.json` | no | The first vault: facts, figures and research topics the seed command imports once, into one company's empty vault (see [apps/web/README.md](apps/web/README.md)). |
 | `prompts/<name>.md` | no | Replaces the AI library's `draft`, `research`, `rewrite` or `reference` prompt for this brand (see [docs/ai.md](docs/ai.md)). |
 
 **Choosing the pack.** `BRAND_DIR` names it, relative to the repository root, in the environment (a blank value counts
@@ -323,7 +326,7 @@ pack and its batch valid.
 5. Write `vault.json` with the brand's own confirmed facts, in the demo's format.
 6. Optionally add `prompts/draft.md`, `research.md`, `rewrite.md` or `reference.md` (start from `packages/ai/src/prompts/`,
    keep the version line).
-7. Import the pack in Settings, Brand and look, Advanced (or set `BRAND_DIR=brands/<your-brand>` and restart the app),
+7. Import the pack in Settings, Brand and look, Advanced (or seed a company from it with the seed command),
    render one post and look at the image.
 
 A pack can hold private facts (`vault.json`) and the brand's own artwork. Keep a real brand's pack in a private repository
@@ -515,7 +518,7 @@ An npm workspaces monorepo.
 | `docs/` | The documentation (below). |
 | `scripts/` | `export-public.ts`: a public copy of the repository without private brand packs (`npm run export-public`). |
 
-At run time the app writes `state/brand/` (the saved brand as a pack) and `out/` (temporary renders) at the repository
+At run time the app writes `state/brands/<companyId>/` (each company's saved brand as a pack) and `out/` (temporary renders) at the repository
 root, and `apps/web/.data/` with the local storage driver. None of them is in git. The lock that keeps Chromes to
 `RENDER_CONCURRENCY` (one by default) is machine-wide, `qerr-chrome.lock` in the system's temporary folder, with one more file
 per further slot (`QERR_CHROME_LOCK` moves it).
