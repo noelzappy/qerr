@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Checks the container set-up end to end with throwaway values: lints the compose file, builds the real image, and starts
-# the real stack (app and Postgres) under the project name qerr-local, so every container is named
+# the real stack (app, staff and Postgres) under the project name qerr-local, so every container is named
 # qerr-local-*. It checks that the app runs as a non-root user, that Chromium starts, that the engine renders a
-# text page, that /healthz answers 200 and that the login page loads.
+# text page, that /healthz answers 200 and that the login page loads, and that the staff app is healthy and serves its page.
 # Nothing from the repository's .env is passed in, and everything it creates is removed at the end.
 # Needs Docker running. Usage: deploy/check.sh
 set -euo pipefail
@@ -11,12 +11,15 @@ project="qerr-local"
 compose=(docker compose -p "$project" -f "$repo/deploy/docker-compose.yml")
 made_network=""
 app="$project-app-1"
+staff="$project-staff-1"
 
 # Throwaway values for this run only.
 export POSTGRES_PASSWORD="check-$(openssl rand -hex 8)"
 export BETTER_AUTH_SECRET="$(openssl rand -base64 32)"
 export APP_ENCRYPTION_KEY="$(openssl rand -base64 32)"
 export APP_URL="http://localhost:3000"
+export STAFF_URL="http://localhost:3001"
+export STAFF_AUTH_SECRET="$(openssl rand -base64 32)"
 
 cleanup() {
   "${compose[@]}" down -v >/dev/null 2>&1 || true
@@ -28,7 +31,7 @@ echo "== 1. compose file, with throwaway values"
 "${compose[@]}" config --quiet
 echo "ok"
 echo "== 1b. compose file refuses to start without the required values"
-if env -u POSTGRES_PASSWORD -u BETTER_AUTH_SECRET -u APP_ENCRYPTION_KEY docker compose -f "$repo/deploy/docker-compose.yml" config --quiet 2>/dev/null; then
+if env -u POSTGRES_PASSWORD -u BETTER_AUTH_SECRET -u APP_ENCRYPTION_KEY -u STAFF_AUTH_SECRET docker compose -f "$repo/deploy/docker-compose.yml" config --quiet 2>/dev/null; then
   echo "FAIL: config passed with no environment"; exit 1
 fi
 echo "ok"
@@ -65,5 +68,14 @@ docker exec "$app" node -e "fetch('http://127.0.0.1:3000/healthz').then(r=>{cons
 
 echo "== 7. the login page loads"
 docker exec "$app" node -e "fetch('http://127.0.0.1:3000/login').then(r=>{console.log('login',r.status);process.exit(r.status===200?0:1)})"
+
+echo "== 8. the staff app answers /healthz and its sign-in page"
+s=""
+for _ in $(seq 1 40); do
+  s="$(docker inspect -f '{{.State.Health.Status}}' "$staff")"; [ "$s" = healthy ] && break; sleep 3
+done
+echo "staff health: $s"
+[ "$s" = healthy ]
+docker exec "$staff" node -e "fetch('http://127.0.0.1:3001/').then(r=>{console.log('staff page',r.status);process.exit(r.status===200?0:1)})"
 
 echo "ALL CHECKS PASSED"

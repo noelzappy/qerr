@@ -1,9 +1,11 @@
 # Deploying Qerr with Docker Compose
 
-The stack is two containers from `deploy/docker-compose.yml`: `app` (built from the `Dockerfile` at the repository
-root on Node 22: the npm workspaces `apps/web`, `packages/engine` and `packages/ai`, the brand packs in `brands/`, and
-Chromium) and `postgres` (official image, major version 16, named volume). The app runs `npm run migrate` and then
-`npm start` in `apps/web` (`deploy/entrypoint.sh`), listens on port 3000 and answers `GET /healthz`.
+The stack is three containers from `deploy/docker-compose.yml`: `app` (built from the `Dockerfile` at the repository
+root on Node 22: the npm workspaces `apps/web`, `apps/staff`, `packages/engine` and `packages/ai`, the brand packs in
+`brands/`, and Chromium), `staff` (the staff app, from the same image) and `postgres` (official image, major version 16,
+named volume). The app runs `npm run migrate` and then `npm start` in `apps/web` (`deploy/entrypoint.sh`), listens on port
+3000 and answers `GET /healthz`. The staff app (`deploy/entrypoint.sh staff`) runs `npm start` in `apps/staff` once the app is
+healthy, listens on port 3001 and answers `GET /healthz`; it never migrates the database.
 
 Any host that runs Docker Compose behind an HTTPS reverse proxy will do. The steps below use
 [Dokploy](https://dokploy.com) as the worked example; the compose file joins Dokploy's external `dokploy-network` so its
@@ -24,7 +26,7 @@ Deploy it on a server of its own or a staging server, not next to production sys
 Generate the secrets on your own machine:
 
 ```sh
-openssl rand -base64 32   # run once for BETTER_AUTH_SECRET, once for APP_ENCRYPTION_KEY, once for POSTGRES_PASSWORD
+openssl rand -base64 32   # run once each for BETTER_AUTH_SECRET, STAFF_AUTH_SECRET, APP_ENCRYPTION_KEY and POSTGRES_PASSWORD
 ```
 
 | Variable | Required | Meaning |
@@ -33,6 +35,8 @@ openssl rand -base64 32   # run once for BETTER_AUTH_SECRET, once for APP_ENCRYP
 | `BETTER_AUTH_SECRET` | yes | Session secret, 32+ random bytes. |
 | `APP_ENCRYPTION_KEY` | yes | 32 random bytes, base64. Encrypts the stored Buffer and AI keys. **Keep a copy outside the server: without it the stored keys cannot be read, and changing it breaks them.** |
 | `APP_URL` | yes | The public address, for example `https://qerr.example.com`. Used for invite and reset links and the origin check. The compose file refuses to start without it. |
+| `STAFF_URL` | yes | The staff app's public address, for example `https://staff.qerr.example.com`: another origin than `APP_URL` (the staff app refuses to start on the same one). The only origin the staff app trusts. |
+| `STAFF_AUTH_SECRET` | yes | The staff app's own session secret, 32+ random bytes. Never the same as `BETTER_AUTH_SECRET`: the staff app refuses to start when they are equal, which is why the compose file gives it `BETTER_AUTH_SECRET` too. |
 | `BRAND_DIR` | no | Rarely needed: the brand is set in Settings (see "Your own brand"). The starting brand pack: a folder under `brands/`, relative to the repository root, for example `brands/acme`. Empty means the demo pack, `brands/demo`. It must stay inside the repository, and the pack must be in the image (the `Dockerfile` copies `brands/`). |
 | `APP_NAME` | no | The name in page titles, emails and the sign-in page. Default: `Qerr`. |
 | `SEED_SECRETS_B64` | seeding only | One-time secrets seed for the seed command (section 4a). Remove it after the run. `SEED_VAULT=0` leaves the vault out of the seed. |
@@ -64,11 +68,31 @@ Point DNS for your address (for example `qerr.example.com`) at the server. In th
 host `qerr.example.com`, service `app`, container port `3000`, HTTPS on, certificate Let's Encrypt. No port is
 published on the host; only the platform's proxy reaches the app. The `app` service is also attached to the external
 `dokploy-network` so the proxy can reach it; if your Dokploy version wires compose domains differently, keep the
-service name and port and adjust the network accordingly. Then **Deploy**.
+service name and port and adjust the network accordingly.
+
+The staff app needs a domain of its own as well (point its DNS at the same server): add host `staff.qerr.example.com`
+(the address in `STAFF_URL`), service `staff`, container port `3001`, HTTPS on. Keep it off the company app's domain; you may also restrict it to your own
+addresses in the proxy.
+
+Then **Deploy**.
 
 ## 4. First login
 
 Accounts belong to companies: a person is an owner, admin or editor of each company they are in, and works in one company at a time. Sign-up, which makes the first account and its company, and the staff app that approves companies are being built in this stage; until they land, a new deployment has no way to make its first account. Once a company has an owner, its owners and admins invite the others from the team page.
+
+### Staff accounts
+
+Qerr staff sign in to the staff app with accounts of their own, made on the server; the staff app has no sign-up. In the
+`staff` container (`docker exec -it <staff container> sh`), from `/srv/qerr`:
+
+```sh
+npm run create-staff --workspace @qerr/staff -- --email ops@example.com --name "Ops person"
+```
+
+It asks for the password twice without showing it (at least 12 characters), or reads the first line of a pipe; it never
+takes the password from the command line or the environment, and prints only the email of the account it made. A company
+account cannot sign in to the staff app, and a staff account cannot sign in to the company app. The staff app's Companies
+page is empty for now; approving and declining companies arrive later in this stage.
 
 ## 4a. Seeding a new deployment
 
@@ -145,8 +169,8 @@ through a rendered page would not be contained by the browser sandbox, only by t
 ## Checking the set-up
 
 `deploy/check.sh` (needs Docker) lints the compose file with throwaway values, builds the real image, starts the stack
-under the project name `qerr-local` (containers `qerr-local-app-1` and `qerr-local-postgres-1`,
+under the project name `qerr-local` (containers `qerr-local-app-1`, `qerr-local-staff-1` and `qerr-local-postgres-1`,
 no host ports) and checks that the app runs as non-root, Chromium starts, the engine renders a `text` page, `/healthz`
-answers 200 and the login page loads. It passes in
+answers 200 and the login page loads, and that the staff app becomes healthy and serves its page. It passes in
 nothing from any `.env` file, and it removes the containers, the volume and the network it made when it ends. With
 `BRAND_DIR` unset in your shell it uses the default brand pack.
