@@ -9,7 +9,7 @@ import { ArtefactEditor } from '../web/src/pages/batches/editor/ArtefactEditor';
 import { HeadlineField } from '../web/src/pages/batches/editor/HeadlineField';
 import { ImageOptions } from '../web/src/pages/batches/editor/ImageOptions';
 import { InfoEditor } from '../web/src/pages/batches/editor/InfoEditor';
-import { LayoutChooser } from '../web/src/pages/batches/editor/LayoutChooser';
+import { TemplateChooser } from '../web/src/pages/batches/editor/TemplateChooser';
 
 const noop = () => {};
 const draw = (node: React.ReactNode) => renderToString(<TooltipProvider>{node}</TooltipProvider>).replace(/<!-- -->/g, '');
@@ -27,18 +27,18 @@ function radioGroup(html: string, legend: string) {
 
 describe('image options', () => {
   it('asks the photo questions with one tap each', () => {
-    const html = draw(<ImageOptions design={{ template: 'photo', textAt: 'bottom' }} onChange={noop} brandLayouts={[]} />);
+    const html = draw(<ImageOptions design={{ template: 'photo', textAt: 'bottom' }} onChange={noop} />);
     expect(radioGroup(html, 'Where the text sits')).toEqual({ labels: ['Automatic', 'Top', 'Bottom'], checked: 'Bottom' });
     expect(radioGroup(html, 'Dark fade behind the text')).toEqual({ labels: ['Automatic', 'On', 'Off'], checked: 'Automatic' });
   });
   it('asks the screen questions with one tap each, Yes and No left to the layout until chosen', () => {
-    const html = draw(<ImageOptions design={{ template: 'screen', device: 'phone', glow: false }} onChange={noop} brandLayouts={[]} />);
+    const html = draw(<ImageOptions design={{ template: 'screen', device: 'phone', glow: false }} onChange={noop} />);
     expect(radioGroup(html, 'Kind of screen')).toEqual({ labels: ['Automatic', 'Phone', 'Desktop'], checked: 'Phone' });
     expect(radioGroup(html, 'Glow behind the phone')).toEqual({ labels: ['Automatic', 'Yes', 'No'], checked: 'No' });
     expect(radioGroup(html, 'Fade the phone out at the bottom').checked).toBe('Automatic');
   });
   it('keeps a value set for each size as a choice of its own, to change in Advanced', () => {
-    const html = draw(<ImageOptions design={{ template: 'photo', textAt: { feed: 'top', story: 'bottom' } }} onChange={noop} brandLayouts={[]} />);
+    const html = draw(<ImageOptions design={{ template: 'photo', textAt: { feed: 'top', story: 'bottom' } }} onChange={noop} />);
     expect(radioGroup(html, 'Where the text sits')).toEqual({ labels: ['Automatic', 'Top', 'Bottom', 'Per size'], checked: 'Per size' });
   });
 });
@@ -82,9 +82,9 @@ describe('the headline', () => {
   });
 });
 
-describe('the layout chooser', () => {
+describe('the template chooser', () => {
   it('is the kit select, not a native one', () => {
-    const html = draw(<LayoutChooser value="text" onChange={noop} brandLayouts={[]} />);
+    const html = draw(<TemplateChooser value="text" onChange={noop} />);
     expect(nativeSelects(html)).toBe(0);
     expect(html).toContain('role="combobox"');
   });

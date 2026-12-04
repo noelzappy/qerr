@@ -28,9 +28,6 @@ Qerr is a web app (`apps/web`). Home, Create, Facts, Pictures, Publish, Activity
     plan into each batch, and Inspiration, pictures the AI describes as style briefs that guide every draft. With a look, a post
     may be a carousel of post pages (a cover, body pages and a closing page), one image per page. A newly saved brand starts on
     the Clean look.
-  - Classic layouts (in the menu only while no look is in use): the brand's own page compositions, blocks dragged and resized on a canvas, each layout on its own page, checked and drawn by the
-    engine like the built-in pages; posts and the AI can use them. The built-in layouts are listed too, read only, and can be
-    duplicated into a layout of the brand's own on the built-in poster or editorial page.
   - The team, the Buffer accounts, the channels, the AI providers with a monthly budget, and the audit log.
 
 Under it are two libraries with no dependencies, which the app imports:
@@ -83,7 +80,7 @@ It is:
 
 It is not:
 
-- A free-form design tool. Every page is drawn from data the engine checks: a look's designs or a layout, edited in the
+- A free-form design tool. Every page is drawn from data the engine checks: a look's designs, edited in the
   admin panel from fixed lists of pieces and bounded settings, never as markup or CSS. The brand sets the colours, fonts
   and logos, and people choose the words, the picture and a few options.
 - A general social media manager. It only creates, lists and deletes the posts it made, through Buffer. It never talks
@@ -99,7 +96,7 @@ grid, devices and checks. A look is data (`brand.looks`, named by `style.directi
 engine ships several, and a brand may copy one and change it. A newly saved brand starts on the shipped Clean look. The
 engine also has three directions written as code (`editorial`, `swiss`, `retail`) that a pack, or a brand saved with an
 older choice, can name in `style.direction` instead. With neither, the **classic layouts** draw the post: the fixed
-templates and the brand's own layouts, and a `post` design is refused with a message. See "Design directions and the post template" and "Looks as data" in [docs/design.md](docs/design.md).
+built-in templates, and a `post` design is refused with a message. A brand has no layouts of its own. See "Design directions and the post template" and "Looks as data" in [docs/design.md](docs/design.md).
 
 ### Looks
 
@@ -226,15 +223,6 @@ leave room and never to quote them as claims. The drafting model must be able to
 settings (dials, typefaces, type, page, colour, devices, pictures, logo) and its designs (at most three per kind), each edited in
 a visual design editor and checked by the engine with sample, stress and minimal copy before it is published. Series and
 Inspiration are tabs of the same page. See "Looks as data" in [docs/design.md](docs/design.md).
-
-**Layouts** (Settings, Classic layouts, in the menu while no look is in use) are the brand's own compositions: blocks (a headline, a photo, a colour panel, figures, the
-logo) placed in slots on a grid, with options from fixed lists, edited visually (conditions and page-colour cases included) or
-as JSON. No one writes markup or CSS: the engine checks every layout,
-draws it in the brand's look and checks each image like a built-in page. A post picks one in its design, the AI is told
-about the ones in use, and a design reference may suggest one, which an admin previews before adding it. The built-in templates'
-own layouts are listed there too, read only; an admin may duplicate one (all but the phone beside a passbook and the photo post)
-and change it on the built-in poster or editorial page. See [docs/design.md](docs/design.md), "Your own layouts" and "Starting
-from a built-in layout".
 
 ### Brand packs
 

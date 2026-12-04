@@ -4,21 +4,20 @@ import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, Plus, Trash2 } from 'luc
 import { Notice } from '@/components/kit';
 import { Button } from '@/components/ui/button';
 import { layoutName } from './catalogue';
-import { MAX_PAGES, MIN_PAGES, chosenOf } from '../design-model';
+import { MAX_PAGES, MIN_PAGES } from '../design-model';
 import { PageFields, type SeriesOption } from './PageFields';
-import type { Json, LayoutBrief } from './types';
+import type { Json } from './types';
 
 const asObject = (v: unknown): Json => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Json) : {});
 
 interface Props {
   pages: unknown;
   onChange: (next: Json[]) => void;
-  brandLayouts: LayoutBrief[];
   series: SeriesOption[];
   disabled?: boolean;
 }
 
-export function PagesEditor({ pages, onChange, brandLayouts, series, disabled }: Props) {
+export function PagesEditor({ pages, onChange, series, disabled }: Props) {
   const list = Array.isArray(pages) ? pages.map(asObject) : [];
   // Each page keeps an id of its own so that an open card stays open when it moves.
   const nextId = useRef(0);
@@ -81,7 +80,7 @@ export function PagesEditor({ pages, onChange, brandLayouts, series, disabled }:
         const id = shownIds[i]!;
         const isOpen = open.has(id);
         const n = i + 1;
-        const name = layoutName(chosenOf(page));
+        const name = layoutName(typeof page.template === 'string' ? page.template : '');
         return (
           <section key={id} className="rounded-lg border" aria-label={`Page ${n}`}>
             <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
@@ -105,7 +104,7 @@ export function PagesEditor({ pages, onChange, brandLayouts, series, disabled }:
             </div>
             {isOpen && (
               <div id={`page-body-${id}`} className="border-t p-3">
-                <PageFields inCarousel design={page} onChange={(next) => edit(i, next)} brandLayouts={brandLayouts} series={series} disabled={disabled} />
+                <PageFields inCarousel design={page} onChange={(next) => edit(i, next)} series={series} disabled={disabled} />
               </div>
             )}
           </section>

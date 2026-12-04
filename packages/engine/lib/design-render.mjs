@@ -10,15 +10,12 @@ import { Browser, NO_CHROME, findChrome } from './design/chrome.mjs';
 import { detectConverter } from './design/convert.mjs';
 import { lintText, textFieldsOf } from './design/lint.mjs';
 import { DesignError, renderImage, renderPdf } from './design/render.mjs';
-import { normaliseDesign, outputFiles, pdfFile } from './design/spec.mjs';
+import { normaliseDesign, outputFiles, pdfFile, validateDesign } from './design/spec.mjs';
 import { postCompositionDevice, postCompositionGraphics } from './design/directions/index.mjs';
 import { usesPostTemplate } from './design/post-spec.mjs';
-import { loadLayouts, normalisePostDesign, postDesignProblems, usesLayouts } from './design/layout.mjs';
 
 // Every problem with a design block, as the batch validator would list them. No Chrome needed.
-// A { template: "layout" } block, or a carousel page of that kind, is checked against the layout it names: one of `layouts` when
-// given (a preview of layouts that are not saved yet), else one of the brand's (brand.json "layouts").
-export function designBlockProblems(design, { root = ROOT, layouts } = {}) {
+export function designBlockProblems(design, { root = ROOT } = {}) {
   const series = loadSeries({ root });
   // A `post` design needs the brand's design direction (style.direction); it is only looked up for one.
   // When the direction is a look written as data (brand.looks), the post is held to that look's compositions and budgets (its brief).
@@ -26,7 +23,7 @@ export function designBlockProblems(design, { root = ROOT, layouts } = {}) {
   const post = usesPostTemplate(design);
   const direction = post ? loadDirection({ root }) : undefined;
   const look = post ? loadLook({ root }) ?? undefined : undefined;
-  const errors = postDesignProblems(design, 'design', { series, direction, look, emoji: post ? loadEmoji({ root }) : false, layouts: usesLayouts(design) ? layouts ?? loadLayouts({ root }) : [] });
+  const errors = validateDesign(design, 'design', { series, direction, look, emoji: post ? loadEmoji({ root }) : false });
   if (design?.template === 'pagecover') errors.push('design: page-cover makes profile and cover images, not post images, so it cannot be used in a batch');
   return errors;
 }
@@ -74,8 +71,7 @@ const brandWarnings =(spec, brand) => [...new Set(spec.sizes.flatMap((s) => lint
 
 // -> { ok, files: [{ size, slide, file, abs, w, h }], warnings, notes, pdf?, error? }
 // `only` limits the sizes rendered (a list of size names). `outDir` is resolved against root; `stem` overrides the file name stem.
-// `layouts` replaces the brand's layouts for this render (the layout editor's preview). `slides` limits a carousel's pages
-// rendered (a list of page indexes, from 0: the layout editor's preview of one page of a carousel).
+// `slides` limits a carousel's pages rendered (a list of page indexes, from 0).
 // `folio` ({ n, total }): the post's place in its batch, shown in a look's folio cell; without it a single post has no folio.
 // `png` (tests only: the template baseline harness, testlib/template-baseline.mjs) writes lossless PNG files instead of JPEGs,
 // so that a pixel comparison sees real differences and not the JPEG encoder's noise. Posts are always JPEGs.
@@ -83,22 +79,21 @@ const brandWarnings =(spec, brand) => [...new Set(spec.sizes.flatMap((s) => lint
 // drawn (the look changed since and refuses it, or a check of the finished page refuses it), the page is drawn with the look's own variant instead
 // and a note names the reason, so a post's own design never stops a post from being made. `strictOwn` (the AI's trial render) refuses instead.
 // The result says what happened: ownDesign { asked, used, reasons } (used: every page that asked for its own design was drawn with it).
-export async function renderDesignBlock({ root = ROOT, design, postId, outDir, stem, only, slides, layouts, png = false, folio, strictOwn = false, log = () => {} } = {}) {
+export async function renderDesignBlock({ root = ROOT, design, postId, outDir, stem, only, slides, png = false, folio, strictOwn = false, log = () => {} } = {}) {
   const fail = (error, extra = {}) => ({ ok: false, files: [], warnings: [], notes: [], error, ...extra });
   let spec, brand;
   const own = { asked: hasOwnDesign(design), used: false, reasons: [] };
   try {
-    let problems = designBlockProblems(design, { root, layouts });
+    let problems = designBlockProblems(design, { root });
     if (problems.length && own.asked && !strictOwn) {
       // the post's own design no longer passes (the look changed): the post is drawn with the look's variant, and says why
-      const base = designBlockProblems(withoutOwnDesign(design), { root, layouts });
+      const base = designBlockProblems(withoutOwnDesign(design), { root });
       if (!base.length) { own.reasons.push(...problems.map((p) => p.replace(/^design(?: page \d+)?: composition: /, ''))); design = withoutOwnDesign(design); problems = []; }
     }
     if (problems.length) return fail(problems.join('; '), own.asked ? { ownDesign: own } : {});
     if (!outDir) return fail('outDir is required');
     brand = loadBrand({ root });
-    if (layouts) brand = { ...brand, layouts };
-    spec = normalisePostDesign(design, brand.layouts);
+    spec = normaliseDesign(design);
   } catch (e) {
     if (e instanceof DesignError) return fail(e.message);
     throw e;

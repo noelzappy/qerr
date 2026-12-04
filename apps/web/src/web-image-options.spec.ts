@@ -14,13 +14,10 @@ describe('image options', () => {
     expect(focalXY('nonsense')).toBeNull();
   });
   it('offers each option only where the design accepts it', () => {
-    expect(imageOptionsSupport({ template: 'photo' }, [])).toMatchObject({ photo: true, focal: true, zoom: false, frame: false });
-    expect(imageOptionsSupport({ template: 'screen' }, [])).toMatchObject({ screen: true, frame: true, focal: false });
-    expect(imageOptionsSupport({ template: 'text' }, [])).toMatchObject({ frame: true, focal: false });
-    expect(imageOptionsSupport({ template: 'number' }, [])).toMatchObject({ focal: false });
-    expect(imageOptionsSupport({ template: 'number', image: 'design/assets/photos/a.jpg' }, [])).toMatchObject({ focal: true, zoom: true });
-    const brand = [{ id: 'a', name: 'A', description: null, sizes: [], fields: [{ name: 'image', kind: 'image', required: true, max: null, min: null, word: '' }] }];
-    expect(imageOptionsSupport({ template: 'layout', layout: 'a' }, brand)).toMatchObject({ frame: true, focal: true, zoom: true });
-    expect(imageOptionsSupport({ template: 'layout', layout: 'b' }, brand)).toMatchObject({ frame: false, focal: false });
+    expect(imageOptionsSupport({ template: 'photo' })).toMatchObject({ photo: true, focal: true, zoom: false, frame: false });
+    expect(imageOptionsSupport({ template: 'screen' })).toMatchObject({ screen: true, frame: true, focal: false });
+    expect(imageOptionsSupport({ template: 'text' })).toMatchObject({ frame: true, focal: false });
+    expect(imageOptionsSupport({ template: 'number' })).toMatchObject({ focal: false });
+    expect(imageOptionsSupport({ template: 'number', image: 'design/assets/photos/a.jpg' })).toMatchObject({ focal: true, zoom: true });
   });
 });

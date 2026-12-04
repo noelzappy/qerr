@@ -4,7 +4,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { ROOT, brandFile, repoPath } from '../core.mjs';
-import { validateLayouts } from './layout.mjs';
 import { validateLooks } from './look.mjs';
 import { readBrandAsset, readBrandImage } from './assets.mjs';
 import { numbersProblems } from './chart.mjs';
@@ -266,8 +265,8 @@ export function validateBrand(b) {
   for (const r of b.spelling ?? []) {
     try { new RegExp(r.wrong, r.flags ?? ''); } catch { errors.push(`brand.json: spelling rule "${r.wrong}" is not a valid pattern`); }
   }
-  // The brand's own compositions (layouts as data, lib/design/layout.mjs): each checked in full, ids unique.
-  errors.push(...validateLayouts(b.layouts));
+  // A brand's own layouts are gone: its designs are looks with compositions (below).
+  if (b.layouts !== undefined) errors.push('brand.json: "layouts" is no longer read; a brand designs with looks and their compositions ("looks"), so remove "layouts"');
   // The brand's own looks (looks as data, lib/design/look.mjs): at most MAX_LOOKS, each checked in full, ids unique; the problems name where they are.
   errors.push(...validateLooks(b.looks, 'brand.json: looks'));
   return errors;

@@ -1,14 +1,5 @@
 // What the post editor's pieces share: the shapes they pass around and what each built-in layout takes.
 
-// The brand's own layouts, as GET /api/layouts lists them: what a post fills in for each.
-export interface LayoutBrief {
-  id: string;
-  name: string;
-  description: string | null;
-  sizes: string[];
-  fields: Array<{ name: string; kind: string; required: boolean; max: number | null; min: number | null; word: string }>;
-}
-
 // A design, or one page of a carousel.
 export type Json = Record<string, unknown>;
 

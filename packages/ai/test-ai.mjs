@@ -441,7 +441,7 @@ test('draftBatch: a good post passes, the vault photo is resolved by id, the bat
   assert.deepEqual(p.warnings, []);
   assert.deepEqual(batch.defaultNetworks, ['instagram', 'linkedin', 'facebook', 'x']);
   assert.deepEqual(validateBatch(batch, { fallbackName: 'x' }).errors, []);
-  assert.equal(notes.promptVersion, 'draft-20');
+  assert.equal(notes.promptVersion, 'draft-21');
   assert.equal(notes.model, 'claude-sonnet-5-5');
   assert.equal(notes.seriesMix['the-numbers'], 1);
   assert.equal(notes.usage.costUsd > 0, true);
@@ -824,12 +824,12 @@ const draftIn = (root, ...answers) => {
 };
 const askedOf = (f, i = 0) => { const c = f.calls[i].body.messages[0].content; return JSON.parse(c.slice(c.indexOf('{'))); };
 
-test('direction brand: gets draft-20 with the direction section, the engine\'s kinds and budgets, and no layouts, screens or old templates', async () => {
+test('direction brand: gets draft-21 with the direction section, the engine\'s kinds and budgets, and no layouts, screens or old templates', async () => {
   await withDirection('editorial', async (root) => {
     const vault = [...VAULT, { id: 'scr-1', kind: 'screen', title: 'Passbook', body: 'The passbook.', status: 'confirmed', file: 'design/assets/screens/p.png', framing: 'phone' }];
     const { f, ai } = draftIn(root, { posts: [dirPost()] }, { posts: [] });
     const { batch, notes } = await ai.draftBatch(req({ vault }));
-    assert.equal(notes.promptVersion, 'draft-20');
+    assert.equal(notes.promptVersion, 'draft-21');
     assert.equal(f.calls[0].body.system, loadPrompt('draft', { direction: true }).text);
     assert.notEqual(f.calls[0].body.system, loadPrompt('draft').text);
     assert.match(f.calls[0].body.system, /never use the same kind three posts running/);
@@ -1068,10 +1068,10 @@ test('named series: numbers follow the date order with no gap, a wrong kind is r
   });
 });
 
-test('the prompts keep one file with a direction section: draft-20 and rewrite-7 differ by brand type only where they must', () => {
+test('the prompts keep one file with a direction section: draft-21 and rewrite-7 differ by brand type only where they must', () => {
   const plain = loadPrompt('draft'), dir = loadPrompt('draft', { direction: true });
-  assert.equal(plain.version, 'draft-20');
-  assert.equal(dir.version, 'draft-20');
+  assert.equal(plain.version, 'draft-21');
+  assert.equal(dir.version, 'draft-21');
   assert.match(plain.text, /the only templates you may use/);
   assert.match(plain.text, /Only confirmed, current items/);
   assert.match(dir.text, /Only confirmed, current items/);
@@ -1313,7 +1313,7 @@ test('analyseReference: the picture goes to Anthropic as an image part, uses the
   assert.equal(out.analysis.palette[0].hex, '#F5F1EA');
   assert.match(out.brief, /^Quiet pages with one large headline\. Palette: #F5F1EA background, #1A1A1A headline\./);
   assert.match(out.brief, /The team likes: the calm layout$/);
-  assert.equal(out.notes.promptVersion, 'reference-3');
+  assert.equal(out.notes.promptVersion, 'reference-4');
   assert.equal(logs[0].task, 'reference');
 });
 
@@ -1365,34 +1365,17 @@ test('analyseReference: a proposal outside the lists or ranges is refused, never
 });
 
 // ---------- the brand's own layouts ----------
-const LAYOUT_GRID = { columns: 12, rows: 24, margin: { top: 56, right: 70, bottom: 56, left: 70 }, gutter: 20, rowGutter: 0 };
-const SPLIT = {
-  id: 'split', name: 'Photo beside text', description: 'A photo on the left, the headline and a sub line on the right.',
-  fields: { image: { required: true }, headline: { required: true, max: 60 }, sub: { max: 110 } }, canvas: { feed: LAYOUT_GRID },
-  blocks: [{ type: 'photo', slot: { col: 1, row: 1, width: 6, height: 24 }, bleed: ['top', 'left', 'bottom'] }, { type: 'headline', slot: { col: 7, row: 4, width: 6, height: 9 }, size: 64 }, { type: 'sub', slot: { col: 7, row: 14, width: 6, height: 6 } }],
-};
-const FIGURES = {
-  id: 'figures', name: 'Figures', fields: { big: { required: true }, stats: { min: 1, max: 2 } }, canvas: { feed: LAYOUT_GRID },
-  blocks: [{ type: 'figure', slot: { col: 1, row: 3, width: 12, height: 4 } }, { type: 'stats', slot: { col: 1, row: 8, width: 12, height: 4 } }],
-};
-
-// Runs fn with BRAND_DIR pointing at a copy of the demo pack whose brand.json has these layouts.
-async function withLayouts(layouts, fn) {
-  const { ROOT } = await import('@qerr/engine/core');
-  const path = await import('node:path');
-  fs.mkdirSync(path.join(ROOT, 'out'), { recursive: true });
-  const dir = fs.mkdtempSync(path.join(ROOT, 'out', 'test-ai-layouts-'));
-  const prev = process.env.BRAND_DIR;
-  try {
-    const brand = JSON.parse(fs.readFileSync(brandFile('brand.json'), 'utf8'));
-    fs.writeFileSync(path.join(dir, 'brand.json'), JSON.stringify({ ...brand, layouts }));
-    process.env.BRAND_DIR = path.relative(ROOT, dir);
-    return await fn();
-  } finally {
-    if (prev === undefined) delete process.env.BRAND_DIR; else process.env.BRAND_DIR = prev;
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
-}
+test('draftBatch: the request has no layouts, even when the brand file still has some', async () => {
+  const LAYOUT = { id: 'split', name: 'Split', fields: { headline: { required: true } }, canvas: { feed: { columns: 12, rows: 24, margin: { top: 56, right: 70, bottom: 56, left: 70 }, gutter: 20 } },
+    blocks: [{ type: 'headline', slot: { col: 1, row: 4, width: 12, height: 9 }, size: 64 }] };
+  await withBrand((b) => { b.layouts = [LAYOUT]; }, async () => {
+    const { f, ai } = draftWith([good()]);
+    await ai.draftBatch(req());
+    const asked = askedOf(f);
+    assert.equal(Object.hasOwn(asked, 'layouts'), false);
+    assert.doesNotMatch(f.calls[0].body.system, /the brand's own layouts/i);
+  });
+});
 
 // Runs fn with BRAND_DIR pointing at a copy of the demo pack whose brand.json is changed by edit(brand).
 async function withBrand(edit, fn) {
@@ -1413,131 +1396,20 @@ async function withBrand(edit, fn) {
   }
 }
 
-const splitPost = (design = {}) => good({ id: '02-split', design: { template: 'layout', layout: 'split', image: 'vault:ph-1', headline: 'Real money, *every day.*', sub: 'Members save at the market stall.', ...design } });
-
-test('draftBatch: the brand\'s layouts are offered with their fields, and a post that fills one in passes the engine\'s checks', async () => {
-  await withLayouts([SPLIT, FIGURES, { ...SPLIT, id: 'broken', blocks: [] }], async () => {
-    const { f, ai } = draftWith([splitPost()]);
-    const { batch } = await ai.draftBatch(req());
-    const content = f.calls[0].body.messages[0].content;
-    const sent = JSON.parse(content.slice(content.indexOf('\n\n{') + 2));
-    assert.deepEqual(sent.layouts.map((l) => l.id), ['split', 'figures'], 'an invalid layout is never offered');
-    assert.deepEqual(sent.layouts[0].fields.headline, { required: true, what: 'the headline (*accent phrase* and \\n line breaks allowed)', maxChars: 60 });
-    assert.deepEqual(sent.layouts[1].fields.stats, { required: true, what: 'figures like "3,900+|members"', min: 1, max: 2 });
-    assert.equal(sent.layouts[0].picture, 'a vault photo item');
-    assert.ok(!JSON.stringify(sent.layouts).includes('"slot"'), 'no geometry reaches the model');
-    assert.match(f.calls[0].body.system, /`layout`: one of the brand's own layouts/);
-    assert.equal(batch.posts.length, 1);
-    assert.equal(batch.posts[0].design.template, 'layout');
-    assert.equal(batch.posts[0].design.image, 'design/assets/photos/street-market.jpg');
-    assert.deepEqual(validateBatch(batch, { fallbackName: 'x' }).errors, []);
-  });
+test('analyseReference: an answer with a composition is refused by the schema, and the prompt asks for none', async () => {
+  const composition = { name: 'Split', fields: { headline: {} }, blocks: [] };
+  const f = fakeFetch(anthropicOk({ ...STYLE, composition }), anthropicOk({ ...STYLE, composition }));
+  const ai = createAI({ providers: [anthropic], fetch: f, now: NOW, prices: PRICES, sleep: noSleep });
+  await assert.rejects(ai.analyseReference({ image: { mediaType: 'image/png', data: PNG_B64 } }), (e) => e.code === 'invalid_output');
+  assert.doesNotMatch(loadPrompt('reference').text, /`composition`/);
 });
 
-test('draftBatch: a layout post is checked against the layout it names', async () => {
-  await withLayouts([SPLIT, FIGURES], async () => {
-    const cases = [
-      [splitPost({ layout: 'nope' }), /layout "nope" is not one of the brand's layouts/],
-      [splitPost({ quote: 'Extra' }), /quote is not used by layout "split"/],
-      [splitPost({ headline: 'x'.repeat(61) }), /headline is 61 characters; this layout takes up to 60/],
-      [splitPost({ headline: undefined }), /headline is required by this layout/],
-      [splitPost({ image: 'vault:fig-1' }), /not a photo or screen/],
-      [good({ id: '03-figs', design: { template: 'layout', layout: 'figures', big: '14.8M+', stats: ['3,900+|members saving daily', '400+|organisations', '1|x'] } }), /stats needs 1 to 2 entries/],
-      [good({ id: '04-figs', design: { template: 'layout', layout: 'figures', big: '99.9M+', stats: ['3,900+|members saving daily'] } }), /not found in its sources: 99\.9/],
-    ];
-    for (const [post, re] of cases) {
-      const { ai } = draftWith([post]);
-      await assert.rejects(ai.draftBatch(req()), (e) => e.code === 'no_valid_posts' && e.notes.rejected.some((r) => r.reasons.some((x) => re.test(x))), String(re));
-    }
-  });
-});
-
-test('draftBatch: without layouts in the brand, template "layout" is not allowed', async () => {
-  const { ai } = draftWith([splitPost()]);
-  await assert.rejects(ai.draftBatch(req()), (e) => e.code === 'no_valid_posts' && e.notes.rejected[0].reasons.some((r) => /template "layout" is not allowed/.test(r)));
-});
-
-// A carousel whose pages are the brand's layouts (and a poster page), as the prompt offers them.
-const layoutCarousel = (pages) => good({
-  id: '05-steps', caption: 'Swipe to see how a group keeps its record.\n\n3,900+ members saving daily.\n\n#AcmeSavings',
-  design: { template: 'carousel', series: 'the-numbers', pages: pages ?? [
-    { template: 'layout', layout: 'split', image: 'vault:ph-1', headline: 'Real money, *every day.*', sub: 'Members save at the market stall.' },
-    { template: 'layout', layout: 'figures', big: '3,900+', stats: ['3,900+|members saving daily'] },
-    { template: 'closing' },
-  ] },
-});
-
-test('draftBatch: a carousel page may be one of the brand\'s layouts, checked as a post made with it', async () => {
-  await withLayouts([SPLIT, FIGURES], async () => {
-    const { f, ai } = draftWith([layoutCarousel()]);
-    const { batch } = await ai.draftBatch(req());
-    assert.match(f.calls[0].body.system, /a carousel page may also be one of the brand's layouts/);
-    const pages = batch.posts[0].design.pages;
-    assert.deepEqual(pages.map((p) => p.template), ['layout', 'layout', 'closing']);
-    assert.equal(pages[0].image, 'design/assets/photos/street-market.jpg');
-    assert.deepEqual(validateBatch(batch, { fallbackName: 'x' }).errors, []);
-    const cases = [
-      [[{ template: 'layout', layout: 'nope', headline: 'x' }, { template: 'closing' }], /design page 1: layout "nope" is not one of the brand's layouts/],
-      [[{ template: 'layout', layout: 'split', image: 'vault:ph-1', headline: 'x'.repeat(61) }, { template: 'closing' }], /design page 1: headline is 61 characters; this layout takes up to 60/],
-      [[{ template: 'layout', layout: 'figures', big: '3,900+' }, { template: 'closing' }], /design page 1: stats is required by this layout/],
-      [[{ template: 'layout', layout: 'figures', big: '99.9M+', stats: ['3,900+|members saving daily'] }, { template: 'closing' }], /not found in its sources: 99\.9/],
-      [[{ template: 'layout', layout: 'split', image: 'vault:ph-1', headline: 'One' }, { template: 'layout', layout: 'split', image: 'vault:ph-1', headline: 'Two' }], /used twice in this carousel/],
-    ];
-    for (const [p, re] of cases) {
-      const { ai: one } = draftWith([layoutCarousel(p)]);
-      await assert.rejects(one.draftBatch(req()), (e) => e.code === 'no_valid_posts' && e.notes.rejected.some((r) => r.reasons.some((x) => re.test(x))), String(re));
-    }
-  });
-  // without layouts in the brand, a layout page is not allowed
-  const { ai } = draftWith([layoutCarousel()]);
-  await assert.rejects(ai.draftBatch(req()), (e) => e.code === 'no_valid_posts' && e.notes.rejected[0].reasons.some((r) => /carousel page 1 uses template "layout", which is not allowed/.test(r)));
-});
-
-const COMPOSITION = {
-  name: 'Split', description: 'A photo beside the headline.', ground: 'light', texture: 'none',
-  fields: { image: { required: true }, headline: { required: true, max: 60 } },
-  grid: LAYOUT_GRID,
-  blocks: [{ type: 'photo', slot: { col: 1, row: 1, width: 6, height: 24 }, bleed: ['top', 'left', 'bottom'] }, { type: 'headline', slot: { col: 7, row: 4, width: 6, height: 9 }, size: 64 }, { type: 'logo', slot: { col: 7, row: 24, width: 6, height: 1 } }],
-};
-
-test('analyseReference: a proposed composition comes back as a layout the engine accepts, or not at all', async () => {
-  const run = async (composition) => createAI({ providers: [anthropic], fetch: fakeFetch(anthropicOk({ ...STYLE, proposal: PROPOSAL, composition })), now: NOW, prices: PRICES, sleep: noSleep }).analyseReference({ image: { mediaType: 'image/png', data: PNG_B64 } });
-  const ok = await run(COMPOSITION);
-  assert.equal(ok.analysis.composition.id, 'from-reference');
-  assert.deepEqual(ok.analysis.composition.canvas, { feed: LAYOUT_GRID });
-  assert.equal(ok.notes.compositionProblems, undefined);
-  // well formed but not a usable layout (blocks on each other): dropped, with the engine's reasons in the notes
-  const overlap = await run({ ...COMPOSITION, blocks: [...COMPOSITION.blocks, { type: 'sub', slot: { col: 7, row: 6, width: 6, height: 4 } }], fields: { ...COMPOSITION.fields, sub: {} } });
-  assert.equal(overlap.analysis.composition, undefined);
-  assert.ok(overlap.notes.compositionProblems.some((p) => /overlap on the feed grid/.test(p)));
-  assert.equal(overlap.analysis.proposal.surface, 'outline', 'the rest of the analysis is kept');
-});
-
-test('analyseReference: a composition outside the engine\'s lists is refused by the schema', async () => {
-  const bad = [
-    { ...COMPOSITION, css: 'body{}' }, { ...COMPOSITION, blocks: [{ type: 'html', slot: COMPOSITION.blocks[0].slot }] },
-    { ...COMPOSITION, blocks: [{ ...COMPOSITION.blocks[1], style: 'color:red' }] }, { ...COMPOSITION, grid: { ...LAYOUT_GRID, columns: 99 } },
-    { ...COMPOSITION, blocks: [{ ...COMPOSITION.blocks[1], onclick: 'x' }] }, { ...COMPOSITION, fields: { colour: {} } },
-  ];
-  for (const composition of bad) {
-    const f = fakeFetch(anthropicOk({ ...STYLE, composition }), anthropicOk({ ...STYLE, composition }));
-    const ai = createAI({ providers: [anthropic], fetch: f, now: NOW, prices: PRICES, sleep: noSleep });
-    await assert.rejects(ai.analyseReference({ image: { mediaType: 'image/png', data: PNG_B64 } }), (e) => e.code === 'invalid_output', JSON.stringify(composition).slice(0, 80));
-  }
-  assert.match(loadPrompt('reference').text, /`composition` \(optional\): a layout for the feed page/);
-});
-
-// ---------- screens: a phone layout takes a framed phone capture, a desktop screenshot only a desktop layout ----------
+// ---------- screens: the product page takes a framed phone capture, never a desktop screenshot ----------
 const DESK_SCREEN = { id: 'scr-desk', kind: 'screen', title: 'Dashboard', body: 'The office dashboard in a browser.', status: 'confirmed', file: 'design/assets/screens/desk.png', framing: 'desktop' };
 const PHONE_SCREEN = { id: 'scr-phone', kind: 'screen', title: 'Passbook', body: 'The passbook on a phone.', status: 'confirmed', file: 'design/assets/screens/phone.png', framing: 'phone' };
 const UNKNOWN_SCREEN = { id: 'scr-unk', kind: 'screen', title: 'Old', body: 'A screen of unknown framing.', status: 'confirmed', file: 'design/assets/screens/old.png' };
 const screenVault = [...VAULT, DESK_SCREEN, PHONE_SCREEN, UNKNOWN_SCREEN];
 const product = (image, over = {}) => good({ id: 'pr-1', design: { template: 'product', series: 'on-record', headline: 'Every deposit, *recorded.*', image: `vault:${image}`, ground: 'cool', ...over } });
-const PHONE_LAYOUT = { id: 'phone-page', name: 'Phone page', fields: { image: { required: true }, headline: { required: true } }, canvas: { feed: LAYOUT_GRID },
-  blocks: [{ type: 'screen', slot: { col: 1, row: 1, width: 6, height: 24 } }, { type: 'headline', slot: { col: 7, row: 4, width: 6, height: 9 }, size: 64 }] };
-const DESK_LAYOUT = { ...PHONE_LAYOUT, id: 'desk-page', name: 'Desktop page', blocks: [{ type: 'screen', device: 'desktop', slot: { col: 1, row: 1, width: 12, height: 10 } }, { type: 'headline', slot: { col: 1, row: 12, width: 12, height: 6 }, size: 64 }] };
-const lay = (layout, image) => good({ id: `lay-${layout}`, design: { template: 'layout', layout, series: 'on-record', image: `vault:${image}`, headline: 'Every deposit, *recorded.*' } });
-
 test('draftBatch: the model is told for each screen picture whether it is a framed phone capture or a desktop screenshot', async () => {
   const { f, ai } = draftWith([product('scr-phone')]);
   await ai.draftBatch(req({ vault: screenVault }));
@@ -1551,47 +1423,25 @@ test('draftBatch: the model is told for each screen picture whether it is a fram
   assert.match(f.calls[0].body.system, /`screenKind`/);
 });
 
-test('draftBatch: a desktop screenshot in a phone layout is rejected with a reason, a phone capture there passes', async () => {
-  await withLayouts([PHONE_LAYOUT, DESK_LAYOUT], async () => {
-    for (const [post, re] of [
-      [product('scr-desk'), /shows a pre-framed phone capture, but scr-desk is a desktop screenshot/],
-      [lay('phone-page', 'scr-desk'), /layout "phone-page" shows a pre-framed phone capture, but scr-desk is a desktop screenshot/],
-      [lay('desk-page', 'scr-phone'), /layout "desk-page" shows a desktop screenshot, but scr-phone is a pre-framed phone capture/],
-    ]) {
-      const { ai } = draftWith([post]);
-      await assert.rejects(ai.draftBatch(req({ vault: screenVault })), (e) => e.code === 'no_valid_posts' && e.notes.rejected[0].reasons.some((x) => re.test(x)), String(re));
-    }
-    // the matching pairs, and a screen of unknown framing, are not judged by this check
-    for (const post of [product('scr-phone'), lay('phone-page', 'scr-phone'), lay('desk-page', 'scr-desk'), product('scr-unk')]) {
-      const { ai } = draftWith([post]);
-      const { batch } = await ai.draftBatch(req({ vault: screenVault }));
-      assert.equal(batch.posts.length, 1, post.id);
-    }
-    // a carousel page is judged like a post
-    const page = (image) => good({ id: 'car-1', caption: 'Swipe to see.\n\n#AcmeSavings', design: { template: 'carousel', series: 'on-record', pages: [{ template: 'product', headline: 'Every deposit', image: `vault:${image}`, ground: 'cool' }, { template: 'closing' }] } });
-    const { ai } = draftWith([page('scr-desk')]);
-    await assert.rejects(ai.draftBatch(req({ vault: screenVault })), (e) => e.notes.rejected[0].reasons.some((x) => /carousel page 1: product shows a pre-framed phone capture, but scr-desk is a desktop screenshot/.test(x)));
-  });
+test('draftBatch: a desktop screenshot on a product page is rejected with a reason, a phone capture there passes', async () => {
+  const { ai: desk } = draftWith([product('scr-desk')]);
+  await assert.rejects(desk.draftBatch(req({ vault: screenVault })), (e) => e.code === 'no_valid_posts' && e.notes.rejected[0].reasons.some((x) => /product shows a pre-framed phone capture, but scr-desk is a desktop screenshot/.test(x)));
+  // the matching pair, and a screen of unknown framing, are not judged by this check
+  for (const post of [product('scr-phone'), product('scr-unk')]) {
+    const { ai } = draftWith([post]);
+    const { batch } = await ai.draftBatch(req({ vault: screenVault }));
+    assert.equal(batch.posts.length, 1, post.id);
+  }
+  // a carousel page is judged like a post
+  const page = (image) => good({ id: 'car-1', caption: 'Swipe to see.\n\n#AcmeSavings', design: { template: 'carousel', series: 'on-record', pages: [{ template: 'product', headline: 'Every deposit', image: `vault:${image}`, ground: 'cool' }, { template: 'closing' }] } });
+  const { ai } = draftWith([page('scr-desk')]);
+  await assert.rejects(ai.draftBatch(req({ vault: screenVault })), (e) => e.notes.rejected[0].reasons.some((x) => /carousel page 1: product shows a pre-framed phone capture, but scr-desk is a desktop screenshot/.test(x)));
 });
 
-test('draftBatch: the brand layouts a batch has used are named to the next call, which is asked to vary them', async () => {
-  await withLayouts([SPLIT, FIGURES], async () => {
-    const mk = (i, layout) => good({ id: `l${i}`, date: `2026-12-${String(i + 1).padStart(2, '0')}`,
-      design: layout === 'split' ? { template: 'layout', layout, series: 'on-record', image: `vault:ph-${i + 2}`, headline: 'Real money, *every day.*' } : { template: 'layout', layout, series: 'on-record', big: '3,900+', stats: ['3,900+|members saving daily'] } });
-    const f = fakeFetch(anthropicOk({ plan: 'x', posts: [mk(1, 'figures'), mk(2, 'figures'), mk(3, 'figures'), mk(4, 'figures')] }), anthropicOk({ posts: [mk(5, 'split')] }));
-    const ai = createAI({ providers: [anthropic], fetch: f, now: NOW, prices: PRICES, sleep: noSleep });
-    await ai.draftBatch(req({ count: 5 }));
-    assert.ok(!/Brand layouts used so far/.test(f.calls[0].body.messages[0].content), 'nothing to say before the first post');
-    const second = f.calls[1].body.messages[0].content;
-    assert.match(second, /Brand layouts used so far in this batch: \{"split":0,"figures":4\}\. Vary the layouts/);
-    assert.match(second, /"layouts":\["figures"\]/, 'each drafted post names its layouts');
-  });
-});
-
-test('the draft prompt asks for varied layouts and explains screenKind', () => {
+test('the draft prompt asks for varied templates, offers no layouts of the brand\'s own, and explains screenKind', () => {
   const t = loadPrompt('draft').text;
-  assert.match(t, /Vary the look across the batch/);
-  assert.match(t, /no single layout in more than about a third/);
+  assert.match(t, /no single template in more than about a third of the posts/);
+  assert.doesNotMatch(t, /brand's own layouts|brand's layouts|`layout`:/);
   assert.match(t, /A desktop screenshot is never a `product` picture/);
 });
 
@@ -1657,7 +1507,7 @@ test('a look with pills, icons, an info block, a button and round pictures: the 
     const f = fakeFetch(anthropicOk({ posts: [offerPost()] }), anthropicOk({ posts: [] }));
     const ai = createAI({ providers: [anthropic], fetch: f, now: NOW, prices: PRICES, sleep: noSleep });
     const { batch, notes } = await ai.draftBatch(req());
-    assert.equal(notes.promptVersion, 'draft-20');
+    assert.equal(notes.promptVersion, 'draft-21');
     assert.match(f.calls[0].body.system, /\[\[words\]\]` sets one or two runs of 1 to 3 words in a pill/);
     const k = askedOf(f).design.kinds;
     assert.match(k.offer.fields.headline.pills, /\[\[words\]\]/);
@@ -1715,7 +1565,7 @@ test('a look that draws a chart: the model is told its kinds, counts and shape, 
     const f = fakeFetch(anthropicOk({ posts: [chartPost()] }), anthropicOk({ posts: [] }));
     const ai = createAI({ providers: [anthropic], fetch: f, now: NOW, prices: PRICES, sleep: noSleep });
     const { batch, notes } = await ai.draftBatch(req({ vault: [...VAULT, POTS] }));
-    assert.equal(notes.promptVersion, 'draft-20');
+    assert.equal(notes.promptVersion, 'draft-21');
     assert.match(f.calls[0].body.system, /`chart` \(when the kind lists it, mostly for a `figure`\)/);
     assert.match(f.calls[0].body.system, /When the cited items call their figures illustrative, say so on the image/);
     const k = askedOf(f).design.kinds;
@@ -1788,7 +1638,7 @@ test('a look with an avatar and a phone: the model is told the avatar\'s shape a
     const f = fakeFetch(anthropicOk({ posts: [quotePost(), phonePost({ date: '2026-12-04' })] }), anthropicOk({ posts: [] }));
     const ai = createAI({ providers: [anthropic], fetch: f, now: NOW, prices: PRICES, sleep: noSleep });
     const { batch, notes } = await ai.draftBatch(req({ vault: PICS_VAULT, count: 2 }));
-    assert.equal(notes.promptVersion, 'draft-20');
+    assert.equal(notes.promptVersion, 'draft-21');
     assert.match(f.calls[0].body.system, /`avatar` \(when the kind lists it\): ONE picture of the person quoted/);
     assert.match(f.calls[0].body.system, /Put a screen only in such a variant, named with `"variant"`/);
     const asked = askedOf(f), k = asked.design.kinds;
@@ -1905,7 +1755,7 @@ test('draftBatch with the Clean look: a figure that explains itself passes; a ba
     const f = fakeFetch(anthropicOk({ posts }), anthropicOk({ posts: [replacement] }), anthropicOk({ posts: [] }));
     const ai = createAI({ providers: [anthropic], fetch: f, now: NOW, prices: PRICES, sleep: noSleep });
     const { batch, notes } = await ai.draftBatch(req({ count: 2 }));
-    assert.equal(notes.promptVersion, 'draft-20');
+    assert.equal(notes.promptVersion, 'draft-21');
     assert.deepEqual(batch.posts.map((p) => p.id), ['ok', 'fixed']);
     const by = Object.fromEntries(notes.rejected.map((r) => [r.id, r.reasons.join(' ')]));
     assert.match(by.a, /a figure needs a sub/);

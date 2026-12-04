@@ -11,8 +11,8 @@ import { hasAlpha, readImageBytes, sniff } from './assets.mjs';
 import { DesignError } from './errors.mjs';
 import { POST_GRAPHICS } from './post-spec.mjs';
 import { pdfPages, snapMediaBox } from './pdf.mjs';
-import { findLayout, layoutUsesPhone } from './layout.mjs';
-import { layoutFit, renderLayout, renderLayoutWith } from './layout-render.mjs';
+import { layoutUsesPhone } from './layout.mjs';
+import { layoutFit, renderLayoutWith } from './layout-render.mjs';
 import { TEMPLATE_FNS, builtinLayoutFor } from './builtin-layouts.mjs';
 import { renderPost } from './directions/index.mjs';
 import { screenFit } from './directions/primitives/device.mjs';
@@ -52,21 +52,15 @@ const unframedPhone = (file, why) => `screen: "${file}" is not a pre-framed phon
 // The page of one image before Chrome sees it: the size, the spec for that size, the layout it is drawn from (if any) and the
 // template's output { body, bodyClass, bodyAttrs, sheet?, warnings? }. Pictures are read and checked here. No Chrome; the
 // template baseline harness (testlib/template-baseline.mjs) compares this markup between two versions of the code.
-// job: { spec (one image: template + fields), sizeName, counter?, layouts? }. A { template: "layout" } spec is drawn from
-// the layout it names: one of job.layouts (a preview of layouts not saved yet), else of the brand's own (brand.json "layouts").
+// job: { spec (one image: template + fields), sizeName, counter? }.
 export function preparePage(brand, job) {
   const { sizeName } = job;
   const S = SIZES[sizeName] ?? COVER_SIZES[sizeName];
   const spec = forSize(job.spec, sizeName);
-  const layouts = job.layouts ?? brand.layouts;
-  let layout = null;
-  if (spec.template === 'layout') {
-    try { layout = findLayout(spec.layout, layouts); } catch (err) { throw new DesignError(err.message); }
-    if (!layout.canvas[sizeName]) throw new DesignError(`layout "${layout.id}" has no ${sizeName} size`);
-  } else layout = builtinLayoutFor(spec, job.counter);
+  const layout = builtinLayoutFor(spec, job.counter);
   // A built-in template is drawn from its layout (lib/design/builtin-layouts.mjs). (TEMPLATE_FNS also takes a page a test adds.)
-  const tpl = spec.template === 'layout' ? renderLayout : layout ? (s, c) => renderLayoutWith(layout, s, c) : spec.template === 'post' ? renderPost : TEMPLATE_FNS[spec.template];
-  if (!tpl) throw new DesignError(`template must be one of ${Object.keys(TEMPLATE_FNS).join(', ')} or layout (got "${String(spec.template).slice(0, 40)}")`);
+  const tpl = layout ? (s, c) => renderLayoutWith(layout, s, c) : spec.template === 'post' ? renderPost : TEMPLATE_FNS[spec.template];
+  if (!tpl) throw new DesignError(`template must be one of ${Object.keys(TEMPLATE_FNS).join(', ')} (got "${String(spec.template).slice(0, 40)}")`);
   // Pictures are read and checked here, once, and embedded; templates only ever see the resulting data: URIs.
   const images = new Map(), dims = new Map();
   if (spec.image !== undefined) {
@@ -102,7 +96,7 @@ export function preparePage(brand, job) {
     images.set(spec.avatar.image, `data:${type};base64,${buf.toString('base64')}`);
     dims.set(spec.avatar.image, imageSize(buf));
   }
-  const out = tpl(spec, { size: S, brand, counter: job.counter, folio: job.folio, date: job.date, layouts, image: (p) => images.get(p) ?? (() => { throw new DesignError(`image not loaded: ${p}`); })(), imageSize: (p) => dims.get(p) ?? null });
+  const out = tpl(spec, { size: S, brand, counter: job.counter, folio: job.folio, date: job.date, image: (p) => images.get(p) ?? (() => { throw new DesignError(`image not loaded: ${p}`); })(), imageSize: (p) => dims.get(p) ?? null });
   return { S, spec, layout, out };
 }
 
@@ -149,7 +143,7 @@ function lookSampleNote(s) {
   return `the picture's edge is not plain (grain ${(s.grain ?? 0).toFixed(1)}, edge drift ${(s.drift ?? 0).toFixed(1)}, sides ${(s.shift ?? 0).toFixed(1)}): the page keeps the brand colour`;
 }
 
-// job: { spec, sizeName, outFile, counter?, layouts? } (see preparePage).
+// job: { spec, sizeName, outFile, counter? } (see preparePage).
 export async function renderImage(browser, brand, job, { tmpDir, converter, quality = 92, log = () => {} } = {}) {
   const { sizeName, outFile } = job;
   const { S, spec, layout, out } = preparePage(brand, job);

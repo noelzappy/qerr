@@ -114,7 +114,7 @@ export interface PipelineEngine {
   createClient(options: { apiKey: string; fetchImpl?: typeof fetch }): Gql;
   planUploads(options: { batch: EngineBatch; items: EngineItem[]; prefix: string; publicBaseUrl: string }): UploadPlanEntry[];
   runUpload(options: Record<string, unknown>): Promise<{ uploaded: number; skipped: number; notPublic: number; stopped: string | null }>;
-  designBlockProblems(design: unknown, options: { root: string; layouts?: unknown[] }): string[];
+  designBlockProblems(design: unknown, options: { root: string }): string[];
   renderDesignBlock(options: Record<string, unknown>): Promise<RenderResult>;
   // The brand graphics each picture of a design block places with the brand's active look (the composition the renderer will choose).
   designGraphicNeeds(design: unknown, options: { root: string }): Array<{ page: number | null; kind: string; variant: number; name: string; refs: string[] }>;
@@ -134,10 +134,8 @@ export interface PipelineEngine {
   imageTypes: Record<string, string>;
   // Whether a picture has an alpha channel (a pre-framed phone capture does), read from its header; null when it cannot tell (GIF).
   hasAlpha(bytes: Buffer): boolean | null;
-  // Which kind of screen picture a design block needs: 'phone', 'desktop' or null (the brand's layouts, for template "layout").
-  screenDeviceOf(spec: unknown, layouts?: unknown[]): 'phone' | 'desktop' | null;
-  // The brand's own layouts (brand.json "layouts" of the pack in force).
-  loadLayouts(options: { root: string }): unknown[];
+  // Which kind of screen picture a design block needs: 'phone', 'desktop' or null.
+  screenDeviceOf(spec: unknown): 'phone' | 'desktop' | null;
 }
 
 // The engine's validateBatch throws (instead of listing an error) for a date such as 2027-13-01, whose month does not
@@ -202,7 +200,6 @@ export function pipelineEngine(): Promise<PipelineEngine> {
       imageTypes: assets.IMAGE_TYPES,
       hasAlpha: assets.hasAlpha,
       screenDeviceOf: layout.screenDeviceOf,
-      loadLayouts: layout.loadLayouts,
     } satisfies PipelineEngine;
   })();
   return cached;

@@ -13,7 +13,7 @@
 //   Only as many queued jobs as RENDER_CONCURRENCY are handed to it at a time, so a post that arrives while a gate job waits goes first.
 // - A job submitted while RENDER_QUEUE_MAX jobs already wait is not queued: { status: 'busy' } at once, never run.
 //
-// Not wired in yet: renderPost (services/render.ts) is class `post`; the previews in routes/layouts.ts and routes/design-preview.ts
+// Not wired in yet: renderPost (services/render.ts) is class `post`; the previews in routes/design-preview.ts
 // pass `lock: withPreviewSlot` and would pass a `preview` submit instead; the look gate is class `gate`.
 import { renderConcurrency, renderQueueMax, withRenderSlot } from './render-limit.js';
 

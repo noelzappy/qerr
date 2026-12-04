@@ -80,9 +80,7 @@ Add a case to `CASES` (and record the fixture) when a layout gains a variant the
 - A new block type or option is a name from a fixed list, a flag or a bounded whole number in `lib/design/layout.mjs`; one that
   reads a template's own spec setting (`specSize`, `specAlign`, `photoTop`, `phoneTop`, `lists`, `specWindow`, an artefact `from`
   the spec, the `beside` card) is marked built-in only in `layout.mjs` (`only()`, `builtin: true`), and a condition may test such
-  a setting on a built-in layout only: a brand's layout is refused them (`validateLayout` without `{ builtin: true }`; see
-  `docs/design.md`, "Starting from a built-in layout"). `builtinCopy` (`lib/design/layout-starters.mjs`) must still make every
-  copyable built-in layout a valid brand layout (`test-design-layout-builtin.mjs`).
+  a setting on a built-in layout only (`validateLayout` without `{ builtin: true }` refuses them).
 
 ## What the layouts keep (learned converting them)
 

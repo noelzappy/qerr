@@ -125,7 +125,7 @@ describe('Kind of post and Design', () => {
     expect(text(html)).not.toMatch(/\bLook\b|\bSeries\b/);
   });
   it('names the classic post type and layout Kind of post and Design', () => {
-    const html = draw(<PageFields design={{ template: 'text', headline: 'Hi' }} onChange={noop} brandLayouts={[]} series={[{ key: 'tip', name: 'Tip' }] as never} />);
+    const html = draw(<PageFields design={{ template: 'text', headline: 'Hi' }} onChange={noop} series={[{ key: 'tip', name: 'Tip' }] as never} />);
     expect(html).toContain('>Kind of post<');
     expect(html).toContain('>Design<');
     expect(text(html)).not.toMatch(/Post type|\bLayout\b/);

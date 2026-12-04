@@ -1,13 +1,13 @@
-// Layouts as data: a brand's own compositions, described as blocks placed in slots on a grid. A layout never holds markup,
-// CSS or a URL: it is numbers in bounds and names from the fixed lists below, and lib/design/layout-render.mjs turns a checked
-// layout and a checked spec into a page with the same helpers, escaping and checks as the built-in templates.
-// Pure: no Chrome, no file system (except loadLayouts, which reads brand.json's "layouts" list).
+// Layouts as data: the classic built-in templates (lib/design/builtin-layouts.mjs), described as blocks placed in slots on a
+// grid. A layout never holds markup, CSS or a URL: it is numbers in bounds and names from the fixed lists below, and
+// lib/design/layout-render.mjs turns a checked layout and a checked spec into a page with the same helpers, escaping and checks
+// as every template. Pure: no Chrome, no file system. (A brand has no layouts of its own any more: its designs are looks.)
 //
 // A layout:
 //   {
-//     "id": "split-photo",                        lowercase letters, digits and -, up to 40 (a design names it: { "template": "layout", "layout": "split-photo" })
-//     "name": "Split photo",                      shown in Settings and to the AI; never placed in an image
-//     "description": "A photo on top ...",        optional, up to 300 characters, for people and the AI
+//     "id": "split-photo",                        lowercase letters, digits and -, up to 40
+//     "name": "Split photo",                      for people; never placed in an image
+//     "description": "A photo on top ...",        optional, up to 300 characters, for people
 //     "ground": "series" | a ground name,         the page colour (default: the series' ground, else light); older names are read
 //                                                 as the neutral ones (white is light, tint soft, mint cool, gold-pale warm, ink dark)
 //     "accent": "series" | an accent style,       how the *accent phrase* of a headline is set (default: the brand's style)
@@ -18,11 +18,9 @@
 //   }
 //
 // The sizes a layout renders at are the keys of its canvas (from lib/design/sizes.mjs). A slot is in grid cells, 1-based, and
-// may be given per size ({ "feed": {...}, "story": {...} }). A design block for a layout is checked against the fields the layout
-// declares, with their lengths, exactly as the built-in templates check theirs.
+// may be given per size ({ "feed": {...}, "story": {...} }).
 //
-// The same format describes the built-in templates (lib/design/builtin-layouts.mjs), which needs a few more settings, each a
-// name from a fixed list or a bounded whole number:
+// The built-in templates need a few more settings, each a name from a fixed list or a bounded whole number:
 //   "page": "grid" | "poster" | "editorial"     what kind of page the blocks are drawn on (default grid: the page above, drawn
 //                                               with design/layout.css). A poster or editorial page is the built-in templates'
 //                                               own page: their wrapper, type, decoration, fit margins and chrome blocks, and
@@ -50,21 +48,14 @@
 //                                               (a poster photo: the spec's validated "photoTop" moves its top edge), "subField"
 //                                               and "subWidth" (a headline's sub line flowing under it in the same box).
 //
-// A brand's own layout (Settings, Layouts; brand.json "layouts") may use the poster and editorial pages too, with everything
-// they draw, except what reads a setting of the built-in templates' own designs, which a design for a brand's layout never has
-// ({ "template": "layout" } takes the layout's fields and the page frame only): the options specSize, specAlign, photoTop,
-// phoneTop, lists and specWindow, an artefact "from" the spec, the beside card, and conditions on any choice but the artefact's
-// type and its register card. Those, and the photo post's and the page covers' pages, which the renderer treats by the template's
-// own settings, are for the built-in layouts only (validateLayout(l, where, { builtin: true }), lib/design/builtin-layouts.mjs).
-import fs from 'node:fs';
-import path from 'node:path';
-import { ROOT, brandFile } from '../core.mjs';
-import { ARTEFACT_TYPES, DEVICES, HEADLINE_SIZES as SPEC_HEADLINE_SIZES, IMAGE_EXT, LAYOUTS as STORY_LAYOUTS, MAX_STATS, NETWORKS, PRODUCT_LAYOUTS, SCRIMS, focalToCss, normaliseDesign, parseSizes, parseStat, validateDesign } from './spec.mjs';
+// What reads a setting of the built-in templates' own designs (the options specSize, specAlign, photoTop, phoneTop, lists and
+// specWindow, an artefact "from" the spec, the beside card, conditions on any choice but the artefact's type and its register
+// card), and the photo post's and the page covers' pages, are allowed with validateLayout(l, where, { builtin: true }) only.
+import { ARTEFACT_TYPES, DEVICES, HEADLINE_SIZES as SPEC_HEADLINE_SIZES, LAYOUTS as STORY_LAYOUTS, MAX_STATS, PRODUCT_LAYOUTS, SCRIMS } from './spec.mjs';
 import { COVER_SIZES, SIZES, SIZE_NAMES } from './sizes.mjs';
-import { ACCENT_STYLES, ALIGNS as SPEC_ALIGNS, DARK_GROUNDS, GROUND_ALIASES, GROUND_NAMES, POSTER_SIZES, SERIES_KEY, groundName } from './tokens.mjs';
+import { ACCENT_STYLES, ALIGNS as SPEC_ALIGNS, GROUND_ALIASES, GROUND_NAMES, POSTER_SIZES, groundName } from './tokens.mjs';
 
 export const LAYOUT_ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
-export const MAX_LAYOUTS = 40;
 export const MAX_BLOCKS = 24;
 export const MAX_CHILDREN = 6;
 
@@ -436,7 +427,6 @@ const LAYOUT_KEYS = ['id', 'name', 'description', 'page', 'ground', 'accent', 't
 
 const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 const isInt = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
-const isStr = (v) => typeof v === 'string' && v.trim() !== '';
 const oneLine = (v, max) => typeof v === 'string' && v.trim() !== '' && v.length <= max && !/[\r\n]/.test(v);
 // A value or a key quoted back in a message: short, and without markup characters (messages are plain text, but are shown in
 // the web app and given to the AI).
@@ -838,315 +828,17 @@ export function validateLayout(l, where = 'layout', { builtin = false } = {}) {
   return errors;
 }
 
-// A brand's list of layouts (brand.json "layouts"): each valid, ids unique.
-export function validateLayouts(list, where = 'brand.json: layouts') {
-  if (list === undefined) return [];
-  if (!Array.isArray(list) || list.length > MAX_LAYOUTS) return [`${where} must be a list of up to ${MAX_LAYOUTS} layouts`];
-  const errors = list.flatMap((l, i) => validateLayout(l, `${where}[${i}]`));
-  const ids = list.map((l) => l?.id).filter((id) => typeof id === 'string');
-  for (const id of new Set(ids.filter((id, i) => ids.indexOf(id) !== i))) errors.push(`${where}: the id "${id}" is used by more than one layout`);
-  return errors;
-}
-
-// The brand file's layouts as written, without reading fonts or images (used to validate specs and batches). Each is checked
-// where it is used.
-export function loadLayouts({ root = ROOT, file = brandFile('brand.json', { root }) } = {}) {
-  try { const l = JSON.parse(fs.readFileSync(file, 'utf8')).layouts; return Array.isArray(l) ? l : []; } catch { return []; }
-}
-
-// The layout a design names, checked. Throws an Error with a plain message when it is missing or not valid.
-export function findLayout(id, layouts) {
-  const list = Array.isArray(layouts) ? layouts : [];
-  const l = list.find((x) => isObj(x) && x.id === id);
-  if (!l) throw new Error(`layout "${clip(id)}" is not one of the brand's layouts (${list.filter(isObj).map((x) => x.id).filter((x) => typeof x === 'string').join(', ') || 'it has none'})`);
-  const problems = validateLayout(l);
-  if (problems.length) throw new Error(`the brand's layout "${l.id}" is not valid: ${problems.join('; ')}`);
-  return l;
-}
-
 export const layoutSizes = (l) => SIZE_NAMES.filter((z) => l.canvas?.[z]);
 export const layoutHasImage = (l) => !!l.fields?.image;
 // Whether a layout shows a phone (the renderer then insists on a pre-framed capture).
 export const layoutUsesPhone = (l) => (l.blocks ?? []).some((x) => x.type === 'screen' && optionOf(x, 'device') === 'phone');
 
 // Which kind of screen picture one design block (a post, or a carousel page) needs: "phone" (a pre-framed phone capture: the
-// product template, the screen template without "device": "desktop", a brand layout whose screen block is a phone) or "desktop"
-// (a plain screenshot in a window), or null when the block shows no screen. `layouts` are the brand's layouts, for template "layout".
-export function screenDeviceOf(spec, layouts = []) {
+// product template, the screen template without "device": "desktop") or "desktop" (a plain screenshot in a window), or null when
+// the block shows no screen.
+export function screenDeviceOf(spec) {
   if (!spec || typeof spec !== 'object') return null;
   if (spec.template === 'product') return 'phone';
   if (spec.template === 'screen') return spec.device === 'desktop' ? 'desktop' : 'phone';
-  if (spec.template !== 'layout') return null;
-  const block = (Array.isArray(layouts) ? layouts : []).find((l) => l?.id === spec.layout)?.blocks?.find((x) => x?.type === 'screen');
-  return block ? optionOf(block, 'device') : null;
-}
-
-// The keys a design block for a layout may have besides its fields: the page frame, as for the built-in templates.
-const FRAME_KEYS = ['template', 'layout', 'sizes', 'name', 'networkSizes', 'series', 'label', 'ground', 'accent'];
-
-function fieldProblems(d, name, f, where, errors) {
-  const F = FIELDS[name], v = d[name], required = f.required === true || (['stats', 'items'].includes(F.kind) && (f.min ?? 0) > 0);
-  if (v === undefined) { if (required) errors.push(`${where}: ${name} is required by this layout`); return; }
-  if (F.kind === 'text') {
-    const max = f.max ?? F.max;
-    if (!isStr(v)) errors.push(`${where}: ${name} must be a non-empty text`);
-    else if (v.length > max) errors.push(`${where}: ${name} is ${v.length} characters; this layout takes up to ${max}`);
-  } else if (F.kind === 'short') {
-    const max = f.max ?? F.max;
-    if (typeof v !== 'string' || !v.trim()) errors.push(`${where}: ${name} must be a non-empty text`);
-    else if (/[\r\n]/.test(v)) errors.push(`${where}: ${name} must be one line`);
-    else if (v.length > max) errors.push(`${where}: ${name} is ${v.length} characters; this layout takes up to ${max}`);
-  } else if (F.kind === 'stats') {
-    const min = f.min ?? 1, max = f.max ?? F.max;
-    if (!Array.isArray(v) || v.length < Math.max(1, min) || v.length > max) return errors.push(`${where}: stats needs ${Math.max(1, min)} to ${max} entries like "14.8M+|processed"`);
-    v.forEach((s, i) => {
-      const p = parseStat(s);
-      if (!p) errors.push(`${where}: stats[${i}] must look like "number|label" or ["number", "label"]`);
-      else if (p[0].length > 40 || p[1].length > 60) errors.push(`${where}: stats[${i}] is too long (up to 40 characters for the number and 60 for the label)`);
-    });
-  } else if (F.kind === 'items') {
-    const min = f.min ?? 1, max = f.max ?? F.max;
-    if (!Array.isArray(v) || v.length < Math.max(1, min) || v.length > max) return errors.push(`${where}: items must be a list of ${Math.max(1, min)} to ${max} short texts`);
-    v.forEach((t, i) => {
-      if (typeof t !== 'string' || !t.trim()) errors.push(`${where}: items[${i}] must be a non-empty text`);
-      else if (/[\r\n]/.test(t)) errors.push(`${where}: items[${i}] must be one line`);
-      else if (t.length > F.chars) errors.push(`${where}: items[${i}] is ${t.length} characters; the most is ${F.chars}`);
-    });
-  } else if (F.kind === 'image') {
-    if (!isStr(v)) errors.push(`${where}: image must be a file path`);
-    else if (!IMAGE_EXT.includes(path.extname(v).toLowerCase())) errors.push(`${where}: image "${clip(v)}" must be ${IMAGE_EXT.join(' ')}`);
-  } else if (F.kind === 'artefact') {
-    if (!isObj(v)) return errors.push(`${where}: artefact must be an object like { "type": "ledger", ... }`);
-    if (f.types && !f.types.includes(v.type)) return errors.push(`${where}: this layout takes an artefact of type ${f.types.join(' or ')}`);
-    // The built-in templates' own artefact checks, run through their public validator (a text page with that artefact).
-    errors.push(...validateDesign({ template: 'text', headline: 'x', artefact: v }, where));
-  }
-}
-
-// Every problem with a design block { template: "layout", layout: "<id>", ...fields }. opts.layouts: the brand's layouts;
-// opts.series: its series keys (without them only the key's shape is checked).
-export function layoutDesignProblems(d, where = 'design', opts = {}) {
-  if (!isObj(d)) return [`${where}: must be an object`];
-  if (d.template !== 'layout') return [`${where}: template must be "layout"`];
-  if (typeof d.layout !== 'string' || !LAYOUT_ID.test(d.layout)) return [`${where}: layout must name one of the brand's layouts (lowercase letters, digits and -)`];
-  let l;
-  try { l = findLayout(d.layout, opts.layouts); } catch (err) { return [`${where}: ${err.message}`]; }
-  const errors = [], sizes = layoutSizes(l);
-  const asked = parseSizes(d.sizes, { errors, where });
-  const off = asked.filter((z) => SIZE_NAMES.includes(z) && !sizes.includes(z));
-  if (off.length) errors.push(`${where}: layout "${l.id}" is drawn for ${sizes.join(', ')} only (not ${off.join(', ')})`);
-  if (d.sizes === undefined && !sizes.includes('feed')) errors.push(`${where}: layout "${l.id}" has no feed size; set sizes to ${sizes.join(', ')}`);
-  if (d.name !== undefined && !/^[a-z0-9][a-z0-9._-]*$/.test(d.name)) errors.push(`${where}: name must use lowercase letters, digits, . _ - only`);
-  if (d.networkSizes !== undefined) {
-    if (!isObj(d.networkSizes)) errors.push(`${where}: networkSizes must look like { "linkedin": "wide" }`);
-    else for (const [n, s] of Object.entries(d.networkSizes)) {
-      if (!NETWORKS.includes(n)) errors.push(`${where}: networkSizes has an unknown network "${clip(n)}"`);
-      else if (!asked.includes(s)) errors.push(`${where}: networkSizes.${n} is "${show(s)}", which is not in sizes`);
-    }
-  }
-  if (d.series !== undefined) {
-    if (typeof d.series !== 'string' || !SERIES_KEY.test(d.series)) errors.push(`${where}: series must be a key from brand.json (lowercase letters, digits and -)`);
-    else if (opts.series && !opts.series.includes(d.series)) errors.push(`${where}: series "${d.series}" is not in brand.json (known: ${opts.series.join(', ') || 'none'})`);
-  }
-  if (d.ground !== undefined && !groundName(d.ground)) errors.push(`${where}: ground must be one of ${GROUND_NAMES.join(', ')}`);
-  if (d.accent !== undefined && !ACCENT_STYLES.includes(d.accent)) errors.push(`${where}: accent must be one of ${ACCENT_STYLES.join(', ')}`);
-  const own = Object.keys(l.fields);
-  const extra = layoutHasImage(l) ? ['focal', 'zoom'] : [];
-  if (d.focal !== undefined && layoutHasImage(l) && (isObj(d.focal) && !('x' in d.focal) ? true : focalToCss(d.focal) === null)) errors.push(`${where}: focal must look like "60% 40%", "center", "left top" or { "x": 0.6, "y": 0.4 }`);
-  if (d.zoom !== undefined && layoutHasImage(l) && !(typeof d.zoom === 'number' && Number.isFinite(d.zoom) && d.zoom >= 1 && d.zoom <= 3)) errors.push(`${where}: zoom must be a number from 1 to 3`);
-  for (const k of Object.keys(d)) {
-    if (!FRAME_KEYS.includes(k) && !own.includes(k) && !extra.includes(k)) errors.push(`${where}: ${clip(k)} is not used by layout "${l.id}" (it takes ${[...own, ...extra].join(', ')})`);
-  }
-  // The label field doubles as the series name override; it is checked like any other short field when declared.
-  if (d.label !== undefined && !own.includes('label') && !oneLine(d.label, 40)) errors.push(`${where}: label must be one line of up to 40 characters`);
-  for (const [name, f] of Object.entries(l.fields)) fieldProblems(d, name, f, where, errors);
-  return errors;
-}
-
-// Fills defaults and parses what needs parsing (sizes, stats). Call layoutDesignProblems first.
-export function normaliseLayoutDesign(d, layouts) {
-  const l = findLayout(d.layout, layouts), sizes = layoutSizes(l);
-  const spec = { ...d, sizes: d.sizes === undefined ? (sizes.includes('feed') ? ['feed'] : [sizes[0]]) : parseSizes(d.sizes) };
-  if (d.stats) spec.stats = d.stats.map(parseStat);
-  return spec;
-}
-
-// ---- a carousel page drawn from one of the brand's layouts ----
-// A carousel's page may be { "template": "layout", "layout": "<id>", ...that layout's fields }, beside (or instead of) the
-// built-in page templates. It is checked exactly as a single post made with that layout (layoutDesignProblems) and drawn with its
-// place in the carousel (the renderer's counter { n, total }), so the layout's "page" conditions and the folio hold. A carousel
-// is drawn at the feed size, so the layout needs a feed canvas; sizes, the file name and the network sizes are the carousel's.
-const CAROUSEL_OWN = ['sizes', 'name', 'networkSizes'];
-export function layoutPageProblems(p, where = 'page', opts = {}) {
-  if (!isObj(p)) return [`${where}: must be an object`];
-  const errors = CAROUSEL_OWN.filter((k) => p[k] !== undefined).map((k) => `${where}: ${k} is set on the carousel, not on one of its pages`);
-  const rest = Object.fromEntries(Object.entries(p).filter(([k]) => !CAROUSEL_OWN.includes(k)));
-  const l = Array.isArray(opts.layouts) ? opts.layouts.find((x) => isObj(x) && x.id === p.layout) : undefined;
-  if (l && isObj(l.canvas) && !l.canvas.feed) return [...errors, `${where}: layout "${clip(l.id)}" has no feed size, and a carousel page is drawn at the feed size (1080 x 1350)`];
-  return [...errors, ...layoutDesignProblems(rest, where, opts)];
-}
-
-// Every problem with a post's design block: a brand layout's against the fields it declares, the built-in templates' with the
-// templates' validator, and a carousel's pages either way. opts: { series, layouts } of the brand.
-export function postDesignProblems(d, where = 'design', opts = {}) {
-  if (isObj(d) && d.template === 'layout') return layoutDesignProblems(d, where, opts);
-  return validateDesign(d, where, { ...opts, layoutPage: (p, w) => layoutPageProblems(p, w, opts) });
-}
-
-// A post's design block with defaults filled in and what needs parsing parsed: a layout's, or the built-in templates' with a
-// carousel's layout pages normalised as their layout's (at the carousel's sizes). Call postDesignProblems first.
-export function normalisePostDesign(d, layouts) {
-  if (d.template === 'layout') return normaliseLayoutDesign(d, layouts);
-  const spec = normaliseDesign(d);
-  if (spec.template === 'carousel') spec.pages = spec.pages.map((p) => (p.template === 'layout' ? { ...normaliseLayoutDesign(p, layouts), sizes: spec.sizes } : p));
-  return spec;
-}
-// Whether a design block needs the brand's layouts to be checked: a layout post, or a carousel with a layout page.
-export const usesLayouts = (d) => isObj(d) && (d.template === 'layout' || (Array.isArray(d.pages) && d.pages.some((p) => isObj(p) && p.template === 'layout')));
-
-// Sample words for each field, for previews of a layout before any post uses it.
-export const SAMPLE = {
-  headline: 'Every saving, *on record.*', sub: 'One clear line that says what the post is about, in the brand\'s own voice.', line: 'saved by members this year',
-  quote: 'We finally see where every euro goes.', myth: 'Group savings are hard to keep track of.', factLead: 'Every payment is *on the record.*', fact: 'Each member sees the same ledger, updated the moment money moves.',
-  big: '14.8M+', label: 'Explainer', eyebrow: 'New this month', note: 'Figures from the last twelve months', title: 'Passbooks',
-  stats: [['3,900+', 'members'], ['400+', 'groups']], items: ['Read-only by design', 'Two-person approval', 'Every change logged'],
-  image: 'design/assets/demo/object-jar.jpg', artefact: { type: 'register', title: 'Where it went', rows: [['Rent', '400.00'], ['Food', '120.50'], ['Savings', '80.00']], mark: 2 },
-};
-
-// A sample artefact of each type (SAMPLE.artefact is the register card).
-const SAMPLE_ARTEFACTS = {
-  register: SAMPLE.artefact,
-  passbook: { type: 'passbook', days: 31, ticked: 17, today: 18 },
-  ledger: { type: 'ledger', columns: [{ label: 'Day' }, { label: 'Paid', align: 'end' }], rows: [['01', '10.00'], ['02', '12.50'], ['03', '10.00']], mark: [{ row: 1, col: 1 }] },
-};
-
-// A design block that shows every field of a layout with sample words (lists cut to the layout's maximum, texts to its length).
-// artefact: the type of the sample artefact (a ledger, passbook or register card), when the layout's artefact field takes it.
-export function sampleDesign(l, { size, artefact } = {}) {
-  const d = { template: 'layout', layout: l.id };
-  for (const [name, f] of Object.entries(l.fields ?? {})) {
-    const F = FIELDS[name];
-    if (!F) continue;
-    let v = structuredClone(SAMPLE[name]);
-    if (TEXTUAL.includes(F.kind)) v = v.length > (f.max ?? F.max) ? v.slice(0, f.max ?? F.max).replace(/\*/g, '').trim() : v;
-    if (F.kind === 'stats' || F.kind === 'items') v = v.slice(0, f.max ?? F.max);
-    if (name === 'image' && l.blocks.some((x) => x.type === 'screen' && optionOf(x, 'device') === 'desktop')) v = 'design/assets/demo/screen-desk.png';
-    // a phone is always a pre-framed capture (the renderer refuses any other picture there)
-    if (name === 'image' && layoutUsesPhone(l)) v = 'design/assets/demo/screen-phone.png';
-    if (F.kind === 'artefact') {
-      const takes = (t) => Object.hasOwn(SAMPLE_ARTEFACTS, t) && (!f.types || f.types.includes(t));
-      v = structuredClone(SAMPLE_ARTEFACTS[takes(artefact) ? artefact : takes('register') ? 'register' : f.types[0] === 'passbook' ? 'passbook' : 'ledger']);
-    }
-    d[name] = v;
-  }
-  if (size) d.sizes = [size];
-  else if (!layoutSizes(l).includes('feed')) d.sizes = [layoutSizes(l)[0]];
-  return d;
-}
-
-// The options of a block type that a grid page (a brand's own layout) takes; the others belong to the built-in pages.
-export const gridOptions = (type) => Object.entries(BLOCKS[type].options).filter(([, o]) => usedOn(o, 'grid'));
-
-// The condition choices ({ field, is | not }) a brand's layout may test on a page: the artefact's type on a grid page, the
-// artefact and its register card on a brand's poster or editorial page (whenProblems; the rest are the built-in layouts' only).
-const brandChoices = (page) => CHOICE_NAMES.filter((n) => (page === 'grid' ? SPEC_CHOICES[n].grid : SPEC_CHOICES[n].brand));
-
-// One page kind as a brand's layout may use it: what the editor offers there, and nothing validateLayout refuses a brand's
-// layout (test-design-layout-catalogue.mjs holds the two together).
-function pageCatalogue(p) {
-  const grid = p === 'grid';
-  const types = grid ? BLOCK_TYPES : Object.keys(PAGES[p].draws).filter((t) => !BLOCKS[t].builtin);
-  const honoured = (t) => (grid ? gridOptions(t).map(([k]) => k) : PAGES[p].draws[t]).filter((k) => !BLOCKS[t].options[k].builtin);
-  const decorations = grid ? BLOCKS.decoration.options.kind.list : PAGES[p].decorations;
-  const fieldsOf = (kinds) => FIELD_NAMES.filter((f) => kinds.includes(FIELDS[f].kind));
-  const childTypes = types.filter((t) => BLOCKS[t].child);
-  return {
-    sizes: SIZE_NAMES.filter((z) => !FEED_PAGES.includes(p) || z === 'feed'),
-    // how a block is placed: grid cells ("slot") and page pixels ("px") on a grid page, page pixels on a built-in page
-    place: grid ? ['slot', 'px'] : ['px'],
-    decorations,
-    // the page colour: "series", a ground name (or an older name, groundAliases), and on a poster page "photo" with the image field
-    grounds: ['series', ...GROUND_NAMES, ...(p === 'poster' ? ['photo'] : [])],
-    photoGround: p === 'poster' ? { field: 'image' } : null,
-    // a block's (or a ground case's) "when": present / absent name a declared field; page one of pages; field names a choice,
-    // with "is" or "not" and one value or a list of distinct values from its list. declared: the choice is a field of the layout,
-    // which must be declared; unset: an empty one matches no "is", only a "not". Several keys must all hold; a block inside a
-    // slab takes none.
-    conditions: {
-      keys: WHEN_KEYS, pages: PAGE_CONDITIONS,
-      // (a choice that is a field only where a block of this page can show that field: it must be declared, and so shown)
-      choices: Object.fromEntries(brandChoices(p).filter((n) => !FIELDS[n] || types.some((t) => BLOCKS[t].kinds.includes(FIELDS[n].kind)))
-        .map((n) => [n, { values: SPEC_CHOICES[n].values, unset: !!SPEC_CHOICES[n].unset, declared: !!FIELDS[n] }])),
-    },
-    blocks: Object.fromEntries(types.map((t) => {
-      const s = BLOCKS[t];
-      const bindable = Object.entries(BINDINGS[t] ?? {}).filter(([, v]) => !v.pages || v.pages.includes(p)).map(([k]) => k);
-      // what a "needs" asks for can be had on this page: a binding it offers, or an option value it offers (or the default)
-      const reachable = (want, offered) => !want || Object.entries(want).every(([k, v]) => (v === true ? bindable.includes(k) : offered.includes(k) ? s.options[k].list?.includes(v) ?? true : s.options[k]?.def === v));
-      const plain = honoured(t);
-      const opts = plain.filter((k) => reachable(s.options[k].needs, plain));
-      const option = (k) => optionSpec(t === 'decoration' && k === 'kind' ? { ...s.options[k], list: decorations } : s.options[k]);
-      const bind = bindable.map((k) => [k, BINDINGS[t][k]]).filter(([, v]) => reachable(v.needs, opts));
-      // what a block with children holds: each child type, with the options it takes inside (a child's own options here, but no
-      // vertical alignment; only those the parent draws when it has "holds")
-      const childOpts = (c) => honoured(c).filter((k) => reachable(BLOCKS[c].options[k].needs, honoured(c)) && !CHILD_REFUSED.includes(k) && (!s.holds || s.holds[c].includes(k)));
-      const holds = s.children ? Object.fromEntries(childTypes.filter((c) => !s.holds || Object.hasOwn(s.holds, c)).map((c) => [c, childOpts(c)])) : null;
-      return [t, {
-        kinds: s.kinds, field: s.field, fields: fieldsOf(s.kinds),
-        chrome: !!s.chrome, child: !!s.child, text: !!s.text, under: !!s.under,
-        bleed: grid && s.bleed ? { edges: EDGES, needs: BLEED_NEEDS[t] ?? null } : null,
-        children: holds ? Object.keys(holds) : null,
-        holds,
-        // the most slabs a slabs block draws (each headline child starts one, and so does a first child that is not a headline)
-        slabs: s.slabs ?? null,
-        fullWidth: FULL_WIDTH[p]?.[t] ?? null,
-        options: Object.fromEntries(opts.map((k) => [k, option(k)])),
-        // every option's default, also of those this page does not take (a "needs" reads them)
-        defaults: Object.fromEntries(Object.entries(s.options).map(([k, o]) => [k, o.def])),
-        bindings: Object.fromEntries(bind.map(([k, v]) => [k, { ...(v.kinds ? { kinds: v.kinds, fields: fieldsOf(v.kinds) } : {}), ...(v.max ? { max: v.max } : {}), ...(v.values ? { values: v.values } : {}), needs: v.needs ?? null, child: v.child !== false }])),
-      }];
-    })),
-  };
-}
-
-// What the layout editor and the AI are told, as plain data. blocks: the grid page's block types and options (what the AI's
-// compositions are offered). pages: every page kind a brand's layout may use (grid, poster, editorial), with its block types, the
-// options each takes there (a fixed list, a flag or a bounded whole number), the fields each may show, the condition forms and
-// choices, and the page colours; the built-in layouts' own options, blocks, choices and pages are not in it.
-export function layoutCatalogue() {
-  return {
-    sizes: Object.fromEntries(SIZE_NAMES.map((z) => [z, {
-      w: SIZES[z].w, h: SIZES[z].h, minMargins: MIN_MARGINS[z],
-      // a "px" rectangle on this size: whole numbers, x + w and y + h inside the page
-      px: { x: [0, SIZES[z].w - 1], y: [0, SIZES[z].h - 1], w: [1, SIZES[z].w], h: [1, SIZES[z].h] },
-    }])),
-    grid: GRID_LIMITS,
-    grounds: GROUND_NAMES, groundAliases: { ...GROUND_ALIASES }, darkGrounds: DARK_GROUNDS, accents: ACCENT_STYLES, textures: TEXTURES,
-    fields: Object.fromEntries(Object.entries(FIELDS).map(([k, f]) => [k, { ...f, rules: fieldRules(f) }])),
-    blocks: Object.fromEntries(BLOCK_TYPES.map((k) => [k, BLOCKS[k]]).map(([k, s]) => [k, {
-      kinds: s.kinds, field: s.field, child: !!s.child, bleed: !!s.bleed, children: !!s.children, under: !!s.under,
-      options: Object.fromEntries(gridOptions(k).map(([o, v]) => [o, optionSpec(v)])),
-    }])),
-    labelSources: LABEL_SOURCES,
-    layout: { id: { pattern: LAYOUT_ID.source, max: 40 }, name: { max: 40 }, description: { max: 300 }, accents: ['series', ...ACCENT_STYLES] },
-    limits: { layouts: MAX_LAYOUTS, blocks: MAX_BLOCKS, children: MAX_CHILDREN, groundCases: MAX_GROUND_CASES },
-    pages: Object.fromEntries(BRAND_PAGE_KINDS.map((p) => [p, pageCatalogue(p)])),
-  };
-}
-// The rules a layout's field may set: required, and max (texts), min and max (lists) or types (an artefact), with their bounds.
-function fieldRules(F) {
-  const r = { required: true };
-  if (TEXTUAL.includes(F.kind)) r.max = { min: 1, max: F.cap, default: F.max };
-  // (no min given: the field is optional, and one given has at least one entry)
-  if (['stats', 'items'].includes(F.kind)) { r.min = { min: 0, max: F.cap }; r.max = { min: 1, max: F.cap, default: F.max }; }
-  if (F.kind === 'artefact') r.types = ARTEFACT_TYPES;
-  return r;
-}
-// An option as the editor is told it: a fixed list (without values for the built-in layouts only, with the older spellings it
-// reads), a flag or a bounded whole number; and what it needs of the block's other settings.
-function optionSpec(v) {
-  const more = v.needs ? { needs: v.needs } : {};
-  if (v.t === 'enum') return { type: 'enum', values: v.list.filter((x) => !v.builtinValues?.includes(x)), default: v.def, ...(v.aliases ? { aliases: { ...v.aliases } } : {}), ...more };
-  if (v.t === 'int') return { type: 'int', min: v.min, max: v.max, step: 1, default: v.def, ...more };
-  return { type: 'bool', default: v.def, ...more };
+  return null;
 }

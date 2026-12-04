@@ -122,7 +122,7 @@ export function LooksPage({ tab = 'looks' }: { tab?: Tab }) {
   return (
     <SettingsPage title="Looks" description={PURPOSE} crumbs={[{ label: 'Settings', to: '/settings/preferences' }, { label: 'Looks' }]}>
       <Tabs tab={tab} />
-      {tab === 'inspiration' ? <InspirationPanel looks={d ?? null} activeRef={d?.activeRef ?? null} />
+      {tab === 'inspiration' ? <InspirationPanel looks={d ?? null} />
         : tab === 'series' ? <SeriesPanel />
         : data.error ? <ErrorBlock message={data.error} onRetry={() => void data.reload()} />
         : !d ? <div className="flex flex-col gap-4"><Skeleton className="h-32 rounded-lg" /><Skeleton className="h-48 rounded-lg" /></div>

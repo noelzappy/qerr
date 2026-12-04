@@ -21,7 +21,7 @@ import { PostPagesEditor } from './editor/PostPagesEditor';
 import { ChoiceRow } from './editor/ChoiceRow';
 import { isPostCarousel, toPostCarousel, toSinglePost } from './editor/post-carousel';
 import { usePostKinds } from './editor/use-post-kinds';
-import type { Json, LayoutBrief } from './editor/types';
+import type { Json } from './editor/types';
 import type { DesignBlock } from './types';
 
 interface Props {
@@ -42,8 +42,6 @@ const pretty = (d: DesignBlock | null) => JSON.stringify(d ?? {}, null, 2);
 export function DesignFields({ design, onChange, jsonError, networks, autoOn = false, series = null, onSeries }: Props) {
   // the classic post types (brand.json series), offered to a classic layout as its kind of post
   const { series: postTypes } = useAppInfo().brand;
-  const own = useLoad(() => api.get<{ layouts: LayoutBrief[] }>('/api/layouts').catch(() => ({ layouts: [] as LayoutBrief[] })), []);
-  const brandLayouts = own.data?.layouts ?? [];
   const postKinds = usePostKinds();
   // A direction is known and set: new designs are posts, and an old-layout design may be converted.
   const directed = !postKinds.loading && postKinds.direction !== null;
@@ -133,8 +131,8 @@ export function DesignFields({ design, onChange, jsonError, networks, autoOn = f
                   This post uses a classic design.
                 </Notice>
               )}
-              <PageFields design={d} onChange={form} brandLayouts={brandLayouts} series={postTypes} disabled={locked} frameOnly={isCarousel} />
-              {isCarousel && <PagesEditor pages={d.pages} onChange={(pages) => form({ ...d, pages })} brandLayouts={brandLayouts} series={postTypes} disabled={locked} />}
+              <PageFields design={d} onChange={form} series={postTypes} disabled={locked} frameOnly={isCarousel} />
+              {isCarousel && <PagesEditor pages={d.pages} onChange={(pages) => form({ ...d, pages })} series={postTypes} disabled={locked} />}
             </>
           )}
           <div>

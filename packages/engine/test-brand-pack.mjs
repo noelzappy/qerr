@@ -76,3 +76,9 @@ test('mono labels keep the case of camel-cased names and web addresses, and uppe
   assert.match(lbl('The numbers'), /class="lbl"/);
   assert.match(lbl('MYTH'), /class="lbl"/);
 });
+
+test('brand.json: a brand\'s own "layouts" are gone, and a pack that still has them is refused', () => {
+  const problems = validateBrand({ ...good(), layouts: [] });
+  assert.ok(problems.some((p) => /layouts/.test(p)), problems.join('; '));
+  assert.deepEqual(validateBrand(good()), []);
+});

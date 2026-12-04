@@ -10,15 +10,14 @@ import { brandFile } from './lib/core.mjs';
 import { loadBrand, normaliseBrand } from './lib/design/brand.mjs';
 import { TEMPLATE_FNS, builtinLayoutFor } from './lib/design/builtin-layouts.mjs';
 import { DesignError } from './lib/design/errors.mjs';
-import { BLOCK_TYPES, layoutCatalogue, validateLayout, whenHolds } from './lib/design/layout.mjs';
+import { BLOCK_TYPES, validateLayout, whenHolds } from './lib/design/layout.mjs';
 import { renderLayoutWith } from './lib/design/layout-render.mjs';
 import { SIZES } from './lib/design/sizes.mjs';
 import { forSize, normaliseDesign, validateDesign } from './lib/design/spec.mjs';
 import { markupFixture } from './testlib/markup-fixture.mjs';
 import { STYLES } from './testlib/template-baseline.mjs';
 
-// The built-in layouts' own format (lib/design/builtin-layouts.mjs validates them so): what is for them only is allowed here;
-// test-design-layout-builtin.mjs checks what a brand's own layout may use.
+// The built-in layouts' own format (lib/design/builtin-layouts.mjs validates them so): what is for them only is allowed here.
 const validateBuiltin = (l, where) => validateLayout(l, where, { builtin: true });
 const RAW = JSON.parse(fs.readFileSync(brandFile('brand.json'), 'utf8'));
 const demo = loadBrand();
@@ -199,9 +198,7 @@ test('the artefact block takes "from" on the editorial page only, from its fixed
   const grid = { id: 'g', name: 'Grid', fields: { headline: {}, artefact: {} }, canvas: { feed: { columns: 12, rows: 15, margin: 70, gutter: 20 } }, blocks: [{ type: 'headline', slot: { col: 1, row: 1, width: 12, height: 3 } }, { type: 'artefact', from: 'ledger', slot: { col: 1, row: 5, width: 12, height: 10 } }] };
   assert.ok(has(validateBuiltin(grid), '.from is used on editorial pages only'));
   assert.ok(has(validateBuiltin(page({}, { page: 'poster', blocks: [{ type: 'headline', px: { x: 80, y: 170, w: 920, h: 300 } }, { type: 'artefact', px: { x: 80, y: 600, w: 920, h: 600 } }] })), 'a poster page does not draw a artefact block'));
-  // the editor and the AI are not offered it
   assert.ok(BLOCK_TYPES.includes('artefact'));
-  assert.equal(layoutCatalogue().blocks.artefact.options.from, undefined);
 });
 
 test('the artefact drawing: the field or the spec itself, cards from the rectangle, notes on or off the panel', () => {

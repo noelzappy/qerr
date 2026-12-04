@@ -15,7 +15,6 @@ import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Textarea } from '@/components/ui/textarea';
 import { ApplyLook } from '../ApplyLook';
-import { ReferenceLayout } from '../ReferenceLayout';
 import type { DesignReference } from '../brand-types';
 import { shrinkImage } from '../logo-tools';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -30,12 +29,11 @@ const STATUS: Record<DesignReference['status'], { tone: 'quiet' | 'info' | 'good
   failed: { tone: 'bad', label: 'Could not be described' },
 };
 
-function ReferenceCard({ r, onChange, onRemove, lookActive, onClosest }: { r: DesignReference; onChange: (r: DesignReference) => void; onRemove: () => void; lookActive: boolean; onClosest: () => void }) {
+function ReferenceCard({ r, onChange, onRemove, onClosest }: { r: DesignReference; onChange: (r: DesignReference) => void; onRemove: () => void; onClosest: () => void }) {
   const [brief, setBrief] = useState(r.brief ?? '');
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const [applying, setApplying] = useState(false);
-  const [composing, setComposing] = useState(false);
   useEffect(() => setBrief(r.brief ?? ''), [r.brief]);
   const working = r.status === 'pending' || r.status === 'analysing';
   async function patch(body: Record<string, unknown>, what: string) {
@@ -52,7 +50,6 @@ function ReferenceCard({ r, onChange, onRemove, lookActive, onClosest }: { r: De
   }
   const menu: MoreMenuItem[] = [
     ...(r.status === 'ready' && r.analysis ? [{ label: 'Find the closest look', onSelect: onClosest }] : []),
-    ...(!lookActive && r.status === 'ready' && r.analysis?.composition ? [{ label: 'Use this layout', onSelect: () => setComposing(true) }] : []),
     { label: busy === 'again' ? 'Describing...' : 'Describe again', disabled: working || busy === 'again', onSelect: () => void again() },
     { label: 'Remove', tone: 'danger' as const, onSelect: onRemove },
   ];
@@ -95,13 +92,12 @@ function ReferenceCard({ r, onChange, onRemove, lookActive, onClosest }: { r: De
           : r.status === 'ready' && r.analysis && <Hint about="Apply this look">Describe it again to get style settings you can apply to your brand.</Hint>}
       </div>
       {r.analysis?.proposal && <ApplyLook reference={r} open={applying} onClose={() => setApplying(false)} />}
-      {!lookActive && r.analysis?.composition && <ReferenceLayout reference={r} open={composing} onClose={() => setComposing(false)} />}
     </li>
   );
 }
 
 // The Inspiration tab of Looks. `looks` (the list of looks, when loaded) lets a picture suggest the closest shipped look.
-export function InspirationPanel({ looks, activeRef }: { looks: LooksAnswer | null; activeRef: string | null }) {
+export function InspirationPanel({ looks }: { looks: LooksAnswer | null }) {
   const navigate = useNavigate();
   const [closest, setClosest] = useState<{ r: DesignReference; fit: ClosestLook | null } | null>(null);
   const [copying, setCopying] = useState(false);
@@ -167,7 +163,7 @@ export function InspirationPanel({ looks, activeRef }: { looks: LooksAnswer | nu
       {list.error ? <ErrorBlock message={list.error} onRetry={() => void list.reload()} />
         : list.loading && !list.data ? <Skeleton className="h-48 rounded-lg" />
         : items.length === 0 ? <p className="py-6 text-center text-[13.5px] text-muted-foreground">No design references yet.</p>
-        : <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{items.map((r) => <ReferenceCard key={r.id} r={r} lookActive={activeRef !== null} onClosest={() => find(r)} onChange={(n) => setItems((cur) => cur.map((x) => (x.id === n.id ? n : x)))} onRemove={() => setRemoving(r)} />)}</ul>}
+        : <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{items.map((r) => <ReferenceCard key={r.id} r={r} onClosest={() => find(r)} onChange={(n) => setItems((cur) => cur.map((x) => (x.id === n.id ? n : x)))} onRemove={() => setRemoving(r)} />)}</ul>}
       <ConfirmAction
         open={!!removing}
         title="Remove this design reference?"

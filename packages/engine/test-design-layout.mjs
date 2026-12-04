@@ -1,28 +1,19 @@
-// node --test   (layouts as data: the layout validator, design blocks for a layout, hostile values, the page it makes; two real
-// renders need Google Chrome)
+// node --test   (layouts as data, the format the classic built-in templates are drawn from: the layout validator, hostile
+// values, the page the shared layout renderer makes)
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { ROOT } from './lib/core.mjs';
-import { loadBrand, loadSeries, validateBrand } from './lib/design/brand.mjs';
-import { validateBatchDesigns } from './lib/design/batch.mjs';
+import { loadBrand } from './lib/design/brand.mjs';
 import { explainProblems, findLayoutProblems } from './lib/design/checks.mjs';
-import { findChrome } from './lib/design/chrome.mjs';
 import { DesignError } from './lib/design/errors.mjs';
-import {
-  BLOCKS, BLOCK_TYPES, FIELDS, MIN_MARGINS, cellOf, findLayout, layoutCatalogue, layoutDesignProblems, layoutUsesPhone, loadLayouts, screenDeviceOf,
-  normaliseLayoutDesign, sampleDesign, slotRect, validateLayout, validateLayouts,
-} from './lib/design/layout.mjs';
-import { frameOf, layoutFit, renderLayout } from './lib/design/layout-render.mjs';
-import { STARTER_LAYOUTS, starterCopy } from './lib/design/layout-starters.mjs';
+import { BLOCK_TYPES, MIN_MARGINS, cellOf, layoutUsesPhone, screenDeviceOf, slotRect, validateLayout } from './lib/design/layout.mjs';
+import { frameOf, layoutFit, renderLayoutWith } from './lib/design/layout-render.mjs';
 import { buildPage } from './lib/design/page.mjs';
-import { SIZES, SIZE_NAMES } from './lib/design/sizes.mjs';
-import { designBlockProblems, renderDesignBlock } from './lib/design-render.mjs';
+import { SIZES } from './lib/design/sizes.mjs';
 
 const brand = loadBrand();
-const SERIES = loadSeries();
 const PIXEL = 'data:image/png;base64,iVBORw0KGgo=';
 const has = (errs, frag) => errs.some((e) => e.includes(frag));
 const at = (col, row, width, height) => ({ col, row, width, height });
@@ -42,22 +33,10 @@ const base = () => ({
   ],
 });
 const mod = (f) => { const l = base(); f(l); return validateLayout(l); };
-const design = (o = {}) => ({ template: 'layout', layout: 'demo', headline: 'Hello', image: 'design/assets/demo/object-jar.jpg', ...o });
-const dp = (d, layouts = [base()]) => layoutDesignProblems(d, 'design', { layouts, series: SERIES });
+const design = (o = {}) => ({ headline: 'Hello', image: 'design/assets/demo/object-jar.jpg', ...o });
 
-test('a valid layout passes, and so does every starting point', () => {
+test('a valid layout passes', () => {
   assert.deepEqual(validateLayout(base()), []);
-  assert.deepEqual(validateLayouts(STARTER_LAYOUTS), []);
-  for (const l of STARTER_LAYOUTS) assert.deepEqual(layoutDesignProblems(sampleDesign(l), 'd', { layouts: STARTER_LAYOUTS, series: SERIES }), [], l.id);
-  assert.equal(starterCopy('text', { newId: 'mine', name: 'Mine' }).id, 'mine');
-  assert.equal(starterCopy('nope'), null);
-  assert.notEqual(starterCopy('text').blocks, STARTER_LAYOUTS[0].blocks, 'a copy, not the original');
-  // every block type has at least one starter or test using it, and the catalogue lists exactly the block types and fields
-  const cat = layoutCatalogue();
-  assert.deepEqual(Object.keys(cat.blocks), BLOCK_TYPES);
-  assert.deepEqual(Object.keys(cat.fields), Object.keys(FIELDS));
-  assert.deepEqual(Object.keys(cat.sizes), SIZE_NAMES);
-  assert.deepEqual(cat.blocks.headline.options.align, { type: 'enum', values: ['left', 'center', 'right'], default: 'left' });
 });
 
 test('the layout itself: id, name, description, ground, accent, texture and unknown settings', () => {
@@ -210,8 +189,7 @@ const editorial = () => ({
     { type: 'footer' },
   ],
 });
-// These pages carry options of the built-in layouts' own (photoTop, specSize), so they are checked as built-in layouts are;
-// test-design-layout-builtin.mjs checks what a brand's own layout on these pages may use.
+// These pages carry options of the built-in layouts' own (photoTop, specSize), so they are checked as built-in layouts are.
 const builtin = (l) => validateLayout(l, 'layout', { builtin: true });
 const modP = (f) => { const l = poster(); f(l); return builtin(l); };
 const modE = (f) => { const l = editorial(); f(l); return builtin(l); };
@@ -289,8 +267,7 @@ test('page kinds: the built-in templates\' poster and editorial pages, their chr
   assert.ok(has(modP((l) => { l.blocks[1].px = { x: 80, y: 60, w: 920, h: 40 }; }), 'a bar has no slot: the page places it'));
   assert.ok(has(modE((l) => { l.blocks[1].rule = 'yes'; }), 'rule must be true or false'));
   assert.deepEqual(modE((l) => { l.blocks[1].rule = false; }), []);
-  for (const t of ['bar', 'runhead', 'footer']) assert.ok(!BLOCK_TYPES.includes(t) && !(t in layoutCatalogue().blocks), t);
-  for (const o of ['specSize', 'photoTop']) assert.ok(!Object.values(layoutCatalogue().blocks).some((b) => o in b.options), o);
+  for (const t of ['bar', 'runhead', 'footer']) assert.ok(!BLOCK_TYPES.includes(t), t);
   assert.ok(has(mod((l) => { l.blocks[1].specSize = true; }), 'specSize is used on poster and editorial pages only'));
   assert.ok(has(mod((l) => { l.blocks[0].photoTop = true; }), 'photoTop is used on poster pages only'));
   // a block a page has no drawing for, and options its drawing does not honour, are refused
@@ -328,7 +305,7 @@ test('hostile values in the new settings are refused before they could reach a p
 
 test('the page: conditions, ground cases and the shrink option on a grid page', () => {
   const S = SIZES.feed;
-  const page = (l, spec, extra = {}) => renderLayout({ template: 'layout', layout: l.id, ...spec }, { size: S, brand, layouts: [l], image: () => PIXEL, imageSize: () => ({ w: 1800, h: 1800 }), ...extra });
+  const page = (l, spec, extra = {}) => renderLayoutWith(l, spec, { size: S, brand, image: () => PIXEL, imageSize: () => ({ w: 1800, h: 1800 }), ...extra });
   const l = base();
   l.blocks[2].when = { present: 'sub' };
   l.blocks.push({ type: 'label', text: 'Swipe', slot: at(1, 22, 6, 1), when: { page: 'first' } });
@@ -381,104 +358,6 @@ test('labels, slabs and screens: their own rules', () => {
   assert.ok(layoutUsesPhone({ blocks: [{ type: 'screen' }] }) && !layoutUsesPhone({ blocks: [{ type: 'screen', device: 'desktop' }] }));
 });
 
-test('a list of layouts: a list, at most 40, ids unique', () => {
-  assert.deepEqual(validateLayouts(undefined), []);
-  assert.deepEqual(validateLayouts([]), []);
-  assert.ok(has(validateLayouts({}), 'must be a list of up to 40'));
-  assert.ok(has(validateLayouts(Array.from({ length: 41 }, (_, i) => ({ ...base(), id: `l${i}` }))), 'must be a list of up to 40'));
-  assert.ok(has(validateLayouts([base(), base()]), 'the id "demo" is used by more than one layout'));
-  assert.ok(has(validateLayouts([base(), { ...base(), id: 'b', blocks: 'x' }]), 'brand.json: layouts[1] "b": blocks must be a list'));
-  assert.throws(() => findLayout('nope', [base()]), /layout "nope" is not one of the brand's layouts \(demo\)/);
-  assert.throws(() => findLayout('demo', [{ ...base(), blocks: [] }]), /the brand's layout "demo" is not valid/);
-  assert.throws(() => findLayout('demo', 'not a list'), /it has none/);
-  assert.equal(findLayout('demo', [base()]).id, 'demo');
-  // the brand file's "layouts" are checked by validateBrand like every other brand value
-  const raw = JSON.parse(fs.readFileSync(path.join(ROOT, 'brands', 'demo', 'brand.json'), 'utf8'));
-  assert.deepEqual(validateBrand({ ...raw, layouts: STARTER_LAYOUTS }), []);
-  assert.ok(has(validateBrand({ ...raw, layouts: [{ ...base(), blocks: [{ type: 'html', slot: at(1, 1, 1, 1) }] }] }), 'brand.json: layouts[0] "demo": blocks[0].type must be one of'));
-  assert.ok(has(validateBrand({ ...raw, layouts: 'x' }), 'brand.json: layouts must be a list'));
-});
-
-test('a design block for a layout is checked against the layout\'s declared fields', () => {
-  assert.deepEqual(dp(design()), []);
-  assert.deepEqual(dp(design({ sub: 'Sub', series: 'explainers', label: 'Mine', ground: 'deep', accent: 'colour', focal: '60% 40%', zoom: 1.5, name: 'p-1', sizes: ['feed'], networkSizes: { linkedin: 'feed' } })), []);
-  assert.ok(has(dp(design({ headline: undefined })), 'headline is required by this layout'));
-  assert.ok(has(dp(design({ image: undefined })), 'image is required by this layout'));
-  assert.ok(has(dp(design({ headline: 'x'.repeat(81) })), 'headline is 81 characters; this layout takes up to 80'));
-  assert.ok(has(dp(design({ sub: 'x'.repeat(121) })), 'sub is 121 characters; this layout takes up to 120'));
-  assert.ok(has(dp(design({ headline: ['x'] })), 'headline must be a non-empty text'));
-  assert.ok(has(dp(design({ headline: '   ' })), 'headline must be a non-empty text'));
-  assert.ok(has(dp(design({ quote: 'x' })), 'quote is not used by layout "demo" (it takes headline, sub, image, focal, zoom)'));
-  assert.ok(has(dp(design({ html: '<b>x</b>' })), 'html is not used by layout "demo"'));
-  assert.ok(has(dp(design({ image: 'x.svg' })), 'must be .jpg'));
-  assert.ok(has(dp(design({ image: 'javascript:alert(1)' })), 'must be .jpg'));
-  assert.ok(has(dp(design({ image: 5 })), 'image must be a file path'));
-  assert.ok(has(dp(design({ focal: '50% 50%;background:url(x)' })), 'focal must look like'));
-  assert.ok(has(dp(design({ focal: { feed: '50% 50%' } })), 'focal must look like'));
-  assert.ok(has(dp(design({ zoom: 4 })), 'zoom must be a number from 1 to 3'));
-  assert.ok(has(dp(design({ zoom: '2' })), 'zoom must be'));
-  assert.ok(has(dp(design({ sizes: ['story'] })), 'is drawn for feed only (not story)'));
-  assert.ok(has(dp(design({ sizes: ['huge'] })), 'sizes must be from'));
-  assert.ok(has(dp(design({ series: 'nope' })), 'series "nope" is not in brand.json'));
-  assert.ok(has(dp(design({ series: 'Bad Key' })), 'series must be a key'));
-  assert.ok(has(dp(design({ ground: 'photo' })), 'ground must be one of'));
-  assert.ok(has(dp(design({ accent: 'loud' })), 'accent must be one of'));
-  assert.ok(has(dp(design({ label: 'a\nb' })), 'label must be one line'));
-  assert.ok(has(dp(design({ name: '../x' })), 'name must use lowercase'));
-  assert.ok(has(dp(design({ networkSizes: { myspace: 'feed' } })), 'unknown network'));
-  assert.ok(has(dp(design({ networkSizes: { linkedin: 'wide' } })), 'is not in sizes'));
-  // the layout: named, known and valid
-  assert.match(dp(design({ layout: undefined }))[0], /layout must name one of the brand's layouts/);
-  assert.match(dp(design({ layout: '"><script>' }))[0], /layout must name one of the brand's layouts/);
-  assert.match(dp(design({ layout: 'other' }))[0], /layout "other" is not one of the brand's layouts \(demo\)/);
-  assert.match(dp(design(), [])[0], /it has none/);
-  assert.match(dp(design(), [{ ...base(), canvas: {} }])[0], /the brand's layout "demo" is not valid/);
-  assert.match(dp({ template: 'text' })[0], /template must be "layout"/);
-  assert.match(dp(null)[0], /must be an object/);
-  // a layout without a feed size needs sizes named
-  const storyOnly = { ...base(), id: 'tall', canvas: { story: { ...GRID, margin: MIN_MARGINS.story } } };
-  assert.ok(has(dp(design({ layout: 'tall' }), [storyOnly]), 'has no feed size; set sizes to story'));
-  assert.deepEqual(dp(design({ layout: 'tall', sizes: ['story'] }), [storyOnly]), []);
-  assert.deepEqual(normaliseLayoutDesign(design({ layout: 'tall', sizes: 'story' }), [storyOnly]).sizes, ['story']);
-});
-
-test('lists, figures and artefacts in a layout design use the built-in checks and the layout\'s counts', () => {
-  const L = { id: 'figs', name: 'Figures', fields: { big: { required: true, max: 12 }, stats: { min: 2, max: 2 }, items: { max: 3 }, artefact: { types: ['register', 'ledger'] } }, canvas: { feed: GRID },
-    blocks: [{ type: 'figure', slot: at(1, 1, 12, 3) }, { type: 'stats', slot: at(1, 4, 12, 3) }, { type: 'list', slot: at(1, 7, 12, 4) }, { type: 'artefact', slot: at(1, 11, 12, 14) }] };
-  assert.deepEqual(validateLayout(L), []);
-  const d = (o) => layoutDesignProblems({ template: 'layout', layout: 'figs', big: '14.8M+', stats: ['1|a', ['2', 'b']], ...o }, 'd', { layouts: [L] });
-  assert.deepEqual(d({}), []);
-  assert.ok(has(d({ big: 'x'.repeat(13) }), 'big is 13 characters; this layout takes up to 12'));
-  assert.ok(has(d({ big: 'a\nb' }), 'big must be one line'));
-  assert.ok(has(d({ stats: ['1|a'] }), 'stats needs 2 to 2 entries'));
-  assert.ok(has(d({ stats: undefined }), 'stats is required by this layout'));
-  assert.ok(has(d({ stats: ['1|a', 'no label'] }), 'stats[1] must look like "number|label"'));
-  assert.ok(has(d({ stats: ['1|a', ['2', { b: 1 }]] }), 'stats[1] must look like'));
-  assert.ok(has(d({ stats: ['1|a', `2|${'x'.repeat(61)}`] }), 'stats[1] is too long'));
-  assert.deepEqual(d({ items: ['One', 'Two'] }), []);
-  assert.ok(has(d({ items: ['1', '2', '3', '4'] }), 'items must be a list of 1 to 3'));
-  assert.ok(has(d({ items: [] }), 'items must be a list'));
-  assert.ok(has(d({ items: ['x'.repeat(49)] }), 'items[0] is 49 characters'));
-  assert.ok(has(d({ items: ['a\nb'] }), 'items[0] must be one line'));
-  assert.ok(has(d({ items: [5] }), 'items[0] must be a non-empty text'));
-  assert.deepEqual(d({ artefact: { type: 'register', title: 'Where', rows: [['Rent', '400']] } }), []);
-  assert.ok(has(d({ artefact: { type: 'passbook', days: 31 } }), 'takes an artefact of type register or ledger'));
-  assert.ok(has(d({ artefact: { type: 'register', rows: [] } }), 'rows needs 1 to 6'));
-  assert.ok(has(d({ artefact: { type: 'ledger', columns: [{ label: 'a' }] } }), 'columns needs 2 to 5'));
-  assert.ok(has(d({ artefact: 'ledger' }), 'artefact must be an object'));
-  assert.deepEqual(normaliseLayoutDesign({ template: 'layout', layout: 'figs', big: '1', stats: ['1|a', '2|b'] }, [L]).stats, [['1', 'a'], ['2', 'b']]);
-});
-
-test('design blocks in a batch and through the render entry point', () => {
-  const posts = [{ id: 'a', design: design() }, { id: 'b', design: design({ headline: undefined }) }, { id: 'c', design: { template: 'text', headline: 'x' } }];
-  const errs = validateBatchDesigns(posts, { series: SERIES, layouts: [base()] });
-  assert.deepEqual(errs, ['post b: design: headline is required by this layout']);
-  // designBlockProblems reads the brand's layouts unless it is given some (the demo brand has none)
-  assert.deepEqual(loadLayouts(), []);
-  assert.match(designBlockProblems(design())[0], /it has none/);
-  assert.deepEqual(designBlockProblems(design(), { layouts: [base()] }), []);
-});
-
 test('geometry: cells, slots and bleed are computed from the grid; the fit check keeps the layout\'s margins', () => {
   const l = base(), c = cellOf(l.canvas.feed, 'feed');
   assert.equal(c.w, (1080 - 140 - 11 * 20) / 12);
@@ -517,8 +396,8 @@ test('the slot check: text that runs out of its slot is a problem; the explanati
 
 // ---- the page a layout makes ----
 
-const ctxFor = (layouts, size = 'feed', extra = {}) => ({ size: SIZES[size], brand, layouts, image: () => PIXEL, imageSize: () => ({ w: 1640, h: 1025 }), ...extra });
-const pageOf = (spec, layouts, size, extra) => buildPage({ brand, size: SIZES[size ?? 'feed'], ...renderLayout({ focalCss: '50% 50%', ...spec }, ctxFor(layouts, size, extra)) });
+const ctxFor = (size = 'feed', extra = {}) => ({ size: SIZES[size], brand, image: () => PIXEL, imageSize: () => ({ w: 1640, h: 1025 }), ...extra });
+const pageOf = (spec, layout, size, extra) => buildPage({ brand, size: SIZES[size ?? 'feed'], ...renderLayoutWith(layout, { focalCss: '50% 50%', ...spec }, ctxFor(size, extra)) });
 
 test('the page: ground, accent and series follow the spec, then the layout, then the series', () => {
   assert.deepEqual(frameOf({}, base(), brand), { ground: 'light', accent: 'muted', dark: false, label: brand.name });
@@ -535,46 +414,42 @@ test('the page: ground, accent and series follow the spec, then the layout, then
   assert.equal(frameOf({}, { ...base(), accent: 'colour' }, device).accent, 'colour');
   assert.equal(frameOf({ label: 'Mine' }, base(), brand).label, 'Mine');
   assert.throws(() => frameOf({ series: 'nope' }, base(), brand), DesignError);
-  const html = pageOf({ ...design(), ground: 'deep' }, [base()]);
+  const html = pageOf({ ...design(), ground: 'deep' }, base());
   assert.match(html, /<body class="acc-muted dark" data-editorial="1" data-layout="1">/);
   // texture auto: the brand's decoration for a dark editorial page (dots in the demo brand); none: nothing
   assert.match(html, /class="cv lyt dots" style="--bg:var\(--g-deep\)"/);
-  assert.match(pageOf(design(), [{ ...base(), texture: 'none', ground: 'deep' }]), /class="cv lyt" style/);
-  assert.match(pageOf(design(), [{ ...base(), texture: 'grid' }]), /class="cv lyt grid" style/);
-  assert.match(pageOf(design(), [base()]), /class="cv lyt" style="--bg:var\(--g-light\)"/);
+  assert.match(pageOf(design(), { ...base(), texture: 'none', ground: 'deep' }), /class="cv lyt" style/);
+  assert.match(pageOf(design(), { ...base(), texture: 'grid' }), /class="cv lyt grid" style/);
+  assert.match(pageOf(design(), base()), /class="cv lyt" style="--bg:var\(--g-light\)"/);
   assert.ok(html.includes('.ly-cell{'), 'the layout stylesheet is on the page');
 });
 
-test('the page: an invalid or unknown layout is refused at render time too (defence in depth)', () => {
-  assert.throws(() => renderLayout(design(), ctxFor([{ ...base(), blocks: [{ type: 'html', slot: at(1, 1, 1, 1) }] }])), DesignError);
-  assert.throws(() => renderLayout(design(), ctxFor([])), /not one of the brand's layouts/);
-  assert.throws(() => renderLayout(design({ layout: 'demo' }), ctxFor([base()], 'story')), /has no story size/);
-  // the brand's own layouts are used when the context names none
-  assert.throws(() => renderLayout(design(), { ...ctxFor(undefined), brand: { ...brand, layouts: [] } }), /it has none/);
-  assert.ok(renderLayout({ ...design(), focalCss: '50% 50%' }, { ...ctxFor(undefined), brand: { ...brand, layouts: [base()] } }).body.includes('Hello'));
+test('the page: a layout is drawn only at the sizes it has', () => {
+  assert.throws(() => renderLayoutWith(base(), design(), ctxFor('story')), /has no story size/);
+  assert.ok(renderLayoutWith(base(), { ...design(), focalCss: '50% 50%' }, ctxFor()).body.includes('Hello'));
 });
 
 test('the page: an artefact that does not fit its slot, or a slab padded shut, is refused with the sizes', () => {
   const L = { id: 'art', name: 'Art', fields: { headline: {}, artefact: {} }, canvas: { feed: GRID }, blocks: [{ type: 'headline', slot: at(1, 1, 12, 4) }, { type: 'artefact', slot: at(1, 5, 6, 4) }] };
   assert.deepEqual(validateLayout(L), []);
   const ledger = { type: 'ledger', columns: [{ label: 'Day' }, { label: 'Paid', align: 'end' }], rows: [['01', '10.00']] };
-  assert.throws(() => renderLayout({ template: 'layout', layout: 'art', artefact: ledger }, ctxFor([L])), /the ledger needs a slot of at least 940 x \d+ px; its slot is \d+ x \d+ px/);
-  assert.throws(() => renderLayout({ template: 'layout', layout: 'art', artefact: { type: 'passbook' } }, ctxFor([L])), /the passbook page needs a slot/);
+  assert.throws(() => renderLayoutWith(L, { artefact: ledger }, ctxFor()), /the ledger needs a slot of at least 940 x \d+ px; its slot is \d+ x \d+ px/);
+  assert.throws(() => renderLayoutWith(L, { artefact: { type: 'passbook' } }, ctxFor()), /the passbook page needs a slot/);
   const big = { ...L, blocks: [L.blocks[0], { type: 'artefact', slot: at(1, 5, 12, 20) }] };
   for (const a of [ledger, { type: 'passbook', days: 30, ticked: 4 }, { type: 'register', title: 'T', rows: [['a', '1']] }, { type: 'passbook', register: { title: 'T', rows: [['a', '1']] } }]) {
-    assert.match(renderLayout({ template: 'layout', layout: 'art', artefact: a }, ctxFor([big])).body, /class="obj card"/);
+    assert.match(renderLayoutWith(big, { artefact: a }, ctxFor()).body, /class="obj card"/);
   }
   const shut = { id: 's', name: 'S', fields: { headline: {} }, canvas: { feed: GRID }, blocks: [{ type: 'slab', slot: at(1, 1, 2, 1), padding: 64, children: [{ type: 'headline' }] }] };
   assert.deepEqual(validateLayout(shut), []);
-  assert.throws(() => renderLayout({ template: 'layout', layout: 's', headline: 'x' }, ctxFor([shut])), /leaves no room for its text/);
+  assert.throws(() => renderLayoutWith(shut, { headline: 'x' }, ctxFor()), /leaves no room for its text/);
 });
 
 test('the page: a map decoration without a brand map is left off with a warning', () => {
   const L = { id: 'm', name: 'M', fields: { headline: {} }, canvas: { feed: GRID }, blocks: [{ type: 'decoration', kind: 'map', slot: at(7, 1, 6, 10) }, { type: 'headline', slot: at(1, 12, 12, 4) }] };
-  const out = renderLayout({ template: 'layout', layout: 'm', headline: 'x' }, { ...ctxFor([L]), brand: { ...brand, map: null } });
+  const out = renderLayoutWith(L, { headline: 'x' }, { ...ctxFor(), brand: { ...brand, map: null } });
   assert.match(out.warnings[0], /no dot map/);
   assert.ok(!out.body.includes('class="fig map"'));
-  if (brand.map) assert.ok(renderLayout({ template: 'layout', layout: 'm', headline: 'x' }, ctxFor([L])).body.includes('class="fig map"'));
+  if (brand.map) assert.ok(renderLayoutWith(L, { headline: 'x' }, ctxFor()).body.includes('class="fig map"'));
 });
 
 // ---- hostile values: in the layout's own words and in every field of a design, they stay text ----
@@ -632,7 +507,7 @@ const everything = (h = 'Label', { screen = false } = {}) => ({
   ],
 });
 const hostileSpec = (h) => ({
-  template: 'layout', layout: 'all', image: h, headline: h, sub: h, line: h, quote: h, big: h, label: h, eyebrow: h, note: h, title: h, myth: h, factLead: h, fact: h,
+  image: h, headline: h, sub: h, line: h, quote: h, big: h, label: h, eyebrow: h, note: h, title: h, myth: h, factLead: h, fact: h,
   stats: [[h, h], [h, h]], items: [h, h], artefact: { type: 'register', title: h.slice(0, 26), rows: [[h.slice(0, 17), h.slice(0, 8)]] },
   focalCss: `50% 50%;background:url(${h})`,
 });
@@ -644,7 +519,7 @@ test('hostile text in the layout\'s own words and in every field of a design sta
   for (const screen of [false, true]) {
   const run = (h, size = 'feed') => {
     const L = everything(h, { screen });
-    return buildPage({ brand, size: SIZES[size], ...renderLayout(hostileSpec(h), { size: SIZES[size], brand, layouts: [L], counter: { n: 2, total: 5 }, image: () => PIXEL, imageSize: () => ({ w: 1640, h: 1025 }) }) });
+    return buildPage({ brand, size: SIZES[size], ...renderLayoutWith(L, hostileSpec(h), { size: SIZES[size], brand, counter: { n: 2, total: 5 }, image: () => PIXEL, imageSize: () => ({ w: 1640, h: 1025 }) }) });
   };
   const baseHtml = run('Label');
   for (const h of HOSTILE) {
@@ -695,43 +570,10 @@ test('the layout stylesheet holds no literal colours, fonts or sizes of a brand'
   for (const f of css.match(/font-family:[^;}]*/g) ?? []) assert.match(f, /^font-family:var\(--\w+\)(,var\(--\w+\))*,(sans-serif|monospace)$/, 'fonts only from the brand\'s variables');
 });
 
-// ---- real renders: the same checks as for the built-in templates ----
-
-const chrome = findChrome() ? false : 'Google Chrome not found';
-test('real render: a starting point with the demo brand passes every check', { skip: chrome }, async () => {
-  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'ss-layout-'));
-  try {
-    const l = STARTER_LAYOUTS.find((x) => x.id === 'myth-fact');
-    const r = await renderDesignBlock({ design: { ...sampleDesign(l), series: 'explainers' }, layouts: STARTER_LAYOUTS, postId: 'layout', outDir: out });
-    assert.equal(r.ok, true, r.error);
-    assert.equal(r.files.length, 1);
-    assert.equal(r.files[0].w, 1080);
-    assert.equal(r.files[0].h, 1350);
-    assert.deepEqual(r.warnings, []);
-  } finally { fs.rmSync(out, { recursive: true, force: true }); }
-});
-
-test('real render: a sub line too long for its slot is refused, naming the slot', { skip: chrome }, async () => {
-  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'ss-layout-'));
-  try {
-    const L = { id: 'tight', name: 'Tight', fields: { headline: {}, sub: {} }, canvas: { feed: GRID }, blocks: [{ type: 'headline', slot: at(1, 1, 12, 4) }, { type: 'sub', slot: at(1, 6, 6, 1) }] };
-    const r = await renderDesignBlock({ design: { template: 'layout', layout: 'tight', headline: 'Short', sub: 'A sub line that is far too long for one small row of the grid, so it must run out of it.' }, layouts: [L], postId: 'tight', outDir: out });
-    assert.equal(r.ok, false);
-    assert.match(r.error, /the sub line \("A sub line that is far too long.*"\) runs \d+ px out of the bottom of its slot/);
-    assert.deepEqual(fs.readdirSync(out), []);
-  } finally { fs.rmSync(out, { recursive: true, force: true }); }
-});
-
 test('screenDeviceOf: which kind of screen picture a design block needs', () => {
-  const phone = { id: 'p', blocks: [{ type: 'screen' }] }, desk = { id: 'd', blocks: [{ type: 'screen', device: 'desktop' }] }, plain = { id: 'n', blocks: [{ type: 'photo' }] };
-  const layouts = [phone, desk, plain];
-  assert.equal(screenDeviceOf({ template: 'product' }, layouts), 'phone');
-  assert.equal(screenDeviceOf({ template: 'screen' }, layouts), 'phone');
-  assert.equal(screenDeviceOf({ template: 'screen', device: 'desktop' }, layouts), 'desktop');
-  assert.equal(screenDeviceOf({ template: 'layout', layout: 'p' }, layouts), 'phone');
-  assert.equal(screenDeviceOf({ template: 'layout', layout: 'd' }, layouts), 'desktop');
-  assert.equal(screenDeviceOf({ template: 'layout', layout: 'n' }, layouts), null);
-  assert.equal(screenDeviceOf({ template: 'layout', layout: 'missing' }, layouts), null);
-  for (const t of ['object', 'number', 'photo', 'myth-fact', 'closing', 'carousel']) assert.equal(screenDeviceOf({ template: t }, layouts), null);
+  assert.equal(screenDeviceOf({ template: 'product' }), 'phone');
+  assert.equal(screenDeviceOf({ template: 'screen' }), 'phone');
+  assert.equal(screenDeviceOf({ template: 'screen', device: 'desktop' }), 'desktop');
+  for (const t of ['object', 'number', 'photo', 'myth-fact', 'closing', 'carousel', 'layout']) assert.equal(screenDeviceOf({ template: t }), null);
   assert.equal(screenDeviceOf(null), null);
 });

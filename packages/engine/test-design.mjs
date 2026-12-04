@@ -22,6 +22,14 @@ import { focalToCss, normaliseDesign, outputFiles, parseStat, pdfFile, validateD
 const brand = loadBrand();
 const photo = (extra = {}) => ({ template: 'photo', image: 'a.jpg', headline: 'Every euro, *on record.*', ...extra });
 
+test('a brand\'s own layouts are gone: { template: "layout" } is refused, naming template', () => {
+  const problems = validateDesign({ template: 'layout', layout: 'x' });
+  assert.ok(problems.length > 0 && problems.every((p) => /template/.test(p)), problems.join('; '));
+  // a carousel page of that kind too
+  const carousel = validateDesign({ template: 'carousel', pages: [{ template: 'layout', layout: 'x' }, { template: 'closing' }] });
+  assert.ok(carousel.some((p) => /page 1: template must be one of/.test(p)), carousel.join('; '));
+});
+
 test('spec validation: every template, with the problems named', () => {
   assert.deepEqual(validateDesign(photo()), []);
   assert.deepEqual(validateDesign({ template: 'text', headline: 'Hi' }), []);

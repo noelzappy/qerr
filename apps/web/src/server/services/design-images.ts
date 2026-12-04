@@ -65,7 +65,7 @@ const insideAssets = (file: string): boolean => {
   return !n.startsWith('..') && n.startsWith('design/assets/');
 };
 
-// A screen picture must be the kind its layout shows: a phone layout (the product template, a brand layout with a phone screen block)
+// A screen picture must be the kind its layout shows: a phone layout (the product template, the screen template on a phone)
 // takes only a pre-framed phone capture, a desktop screen only a plain screenshot. The kind is read from the stored file, as the
 // engine tests it. Said before any render, in plain words.
 // A post drawn by the brand's look: the composition that will draw it may draw a phone (or a tablet) round its picture (designScreenNeeds); then
@@ -73,7 +73,6 @@ const insideAssets = (file: string): boolean => {
 // (avatar) and the pictures of a row are photos.
 async function screenProblems(deps: Pick<Deps, 'prisma' | 'storage'>, design: unknown): Promise<string[]> {
   const engine = await pipelineEngine();
-  const layouts = engine.loadLayouts({ root: engine.root });
   const devices = engine.designScreenNeeds(withoutVaultIds(design), { root: engine.root });
   const pages = isObj(design) ? pagesOf(design) : [];
   const deviceOf = (node: Json): string | null => devices.find((d) => (d.page === null ? node === design : node === pages[d.page]))?.device ?? null;
@@ -93,7 +92,7 @@ async function screenProblems(deps: Pick<Deps, 'prisma' | 'storage'>, design: un
       continue;
     }
     if (item.kind !== 'screen') continue;
-    const need = engine.screenDeviceOf(node, layouts);
+    const need = engine.screenDeviceOf(node);
     if (!need) continue;
     const kind = await screenFraming(deps, item);
     if (!kind || kind === need) continue;
