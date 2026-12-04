@@ -5,9 +5,9 @@
 // brand's own colours (isDarkColour), so a brand may make any of them dark or saturated.
 export const GROUND_NAMES = ['light', 'soft', 'cool', 'warm', 'dark', 'deep'];
 // The names used before 2026-11-21. Batches, brand packs and AI drafts written with them keep working: every place that reads
-// a ground name (specs, series, brand.json `grounds`) accepts these and reads them as the new name.
+// a ground name (specs, brand.json `grounds`) accepts these and reads them as the new name.
 export const GROUND_ALIASES = Object.freeze({ white: 'light', tint: 'soft', mint: 'cool', 'gold-pale': 'warm', ink: 'dark' });
-// Every name a spec or a series may use for a ground.
+// Every name a spec may use for a ground.
 export const GROUND_INPUTS = [...GROUND_NAMES, ...Object.keys(GROUND_ALIASES)];
 // The neutral name for a ground name or alias, or null.
 export const groundName = (g) => (typeof g !== 'string' ? null : GROUND_NAMES.includes(g) ? g : Object.hasOwn(GROUND_ALIASES, g) ? GROUND_ALIASES[g] : null);
@@ -22,8 +22,8 @@ export function isDarkColour(hex) {
   return (1.05 / (l + 0.05)) > ((l + 0.05) / 0.05);
 }
 
-// card: drawn artefacts and raised photos; window: a desktop screen in its window chrome; phone: the drop shadow under a
-// pre-framed phone capture (a CSS drop-shadow, so its layers have no spread).
+// card: drawn artefacts and raised photos. window and phone are still accepted and checked in a brand's `shadows`, but only the
+// card shadow reaches a page (`--shadow-card`); no look draws the other two.
 export const SHADOW_NAMES = ['card', 'window', 'phone'];
 export const HEX = /^#[0-9a-fA-F]{6}$/;
 
