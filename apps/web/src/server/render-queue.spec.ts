@@ -17,12 +17,12 @@ describe('the render queue', () => {
     const q = plain(), log: string[] = [];
     const first = job(log, 'first'), g1 = job(log, 'g1'), p1 = job(log, 'p1'), b1 = job(log, 'b1'), p2 = job(log, 'p2'), b2 = job(log, 'b2');
     const results = [
-      q.submit({ brandId: 'b', class: 'preview' }, first.run),
-      q.submit({ brandId: 'b', class: 'gate' }, g1.run),
-      q.submit({ brandId: 'b', class: 'preview' }, p1.run),
-      q.submit({ brandId: 'b', class: 'post' }, b1.run),
-      q.submit({ brandId: 'b', class: 'preview' }, p2.run),
-      q.submit({ brandId: 'b', class: 'post' }, b2.run),
+      q.submit({ companyId: 'b', class: 'preview' }, first.run),
+      q.submit({ companyId: 'b', class: 'gate' }, g1.run),
+      q.submit({ companyId: 'b', class: 'preview' }, p1.run),
+      q.submit({ companyId: 'b', class: 'post' }, b1.run),
+      q.submit({ companyId: 'b', class: 'preview' }, p2.run),
+      q.submit({ companyId: 'b', class: 'post' }, b2.run),
     ];
     // Everything arrived in one tick, so the order is by class and arrival: the posts first, then previews, then the gate.
     for (const j of [b1, b2, p1, first, p2, g1]) { await tick(); j.release(); }
@@ -33,10 +33,10 @@ describe('the render queue', () => {
   it('puts a post that arrives while a gate job is waiting ahead of it, and never stops one that is running', async () => {
     const q = plain(), log: string[] = [];
     const running = job(log, 'running'), gate = job(log, 'gate'), post = job(log, 'post');
-    const r1 = q.submit({ brandId: 'b', class: 'gate' }, running.run);
+    const r1 = q.submit({ companyId: 'b', class: 'gate' }, running.run);
     await tick();
-    const r2 = q.submit({ brandId: 'b', class: 'gate' }, gate.run);
-    const r3 = q.submit({ brandId: 'b', class: 'post' }, post.run);
+    const r2 = q.submit({ companyId: 'b', class: 'gate' }, gate.run);
+    const r3 = q.submit({ companyId: 'b', class: 'post' }, post.run);
     await tick();
     expect(log).toEqual(['running']);
     running.release(); await tick();
@@ -46,18 +46,18 @@ describe('the render queue', () => {
     expect(log).toEqual(['running', 'post', 'gate']);
   });
 
-  it('replaces a waiting job with a newer one of the same brand and key: the older is superseded and never runs', async () => {
+  it('replaces a waiting job with a newer one of the same company and key: the older is superseded and never runs', async () => {
     const q = plain(), log: string[] = [];
-    const busy = job(log, 'busy'), old = job(log, 'old'), fresh = job(log, 'fresh'), otherBrand = job(log, 'other'), noKey = job(log, 'nokey');
-    const rb = q.submit({ brandId: 'a', class: 'post' }, busy.run);
+    const busy = job(log, 'busy'), old = job(log, 'old'), fresh = job(log, 'fresh'), otherCompany = job(log, 'other'), noKey = job(log, 'nokey');
+    const rb = q.submit({ companyId: 'a', class: 'post' }, busy.run);
     await tick();
-    const ro = q.submit({ brandId: 'a', class: 'preview', supersedeKey: 'k' }, old.run);
-    const rx = q.submit({ brandId: 'b', class: 'preview', supersedeKey: 'k' }, otherBrand.run);
-    const rn = q.submit({ brandId: 'a', class: 'preview' }, noKey.run);
-    const rf = q.submit({ brandId: 'a', class: 'preview', supersedeKey: 'k' }, fresh.run);
+    const ro = q.submit({ companyId: 'a', class: 'preview', supersedeKey: 'k' }, old.run);
+    const rx = q.submit({ companyId: 'b', class: 'preview', supersedeKey: 'k' }, otherCompany.run);
+    const rn = q.submit({ companyId: 'a', class: 'preview' }, noKey.run);
+    const rf = q.submit({ companyId: 'a', class: 'preview', supersedeKey: 'k' }, fresh.run);
     expect(await ro).toEqual({ status: 'superseded' });
     expect(q.pending()).toBe(3);
-    for (const j of [busy, otherBrand, noKey, fresh]) { await tick(); j.release(); }
+    for (const j of [busy, otherCompany, noKey, fresh]) { await tick(); j.release(); }
     expect((await Promise.all([rb, rx, rn, rf])).map((r) => r.status)).toEqual(['done', 'done', 'done', 'done']);
     expect(log).not.toContain('old');
     expect(log).toEqual(['busy', 'other', 'nokey', 'fresh']);
@@ -66,9 +66,9 @@ describe('the render queue', () => {
   it('does not cancel a job that is already running when a newer one with its key arrives', async () => {
     const q = plain(), log: string[] = [];
     const a = job(log, 'a'), b = job(log, 'b');
-    const ra = q.submit({ brandId: 'x', class: 'preview', supersedeKey: 'k' }, a.run);
+    const ra = q.submit({ companyId: 'x', class: 'preview', supersedeKey: 'k' }, a.run);
     await tick();
-    const rb = q.submit({ brandId: 'x', class: 'preview', supersedeKey: 'k' }, b.run);
+    const rb = q.submit({ companyId: 'x', class: 'preview', supersedeKey: 'k' }, b.run);
     a.release(); await tick(); b.release();
     expect(await ra).toEqual({ status: 'done', value: 'a' });
     expect(await rb).toEqual({ status: 'done', value: 'b' });
@@ -79,11 +79,11 @@ describe('the render queue', () => {
     const q = createRenderQueue({ run: (fn) => fn(), now: () => clock });
     const log: string[] = [];
     const busy = job(log, 'busy'), stale = job(log, 'stale'), live = job(log, 'live'), none = job(log, 'none');
-    const r0 = q.submit({ brandId: 'b', class: 'post' }, busy.run);
+    const r0 = q.submit({ companyId: 'b', class: 'post' }, busy.run);
     await tick();
-    const r1 = q.submit({ brandId: 'b', class: 'preview', deadline: 1500 }, stale.run);
-    const r2 = q.submit({ brandId: 'b', class: 'preview', deadline: 5000 }, live.run);
-    const r3 = q.submit({ brandId: 'b', class: 'gate' }, none.run);
+    const r1 = q.submit({ companyId: 'b', class: 'preview', deadline: 1500 }, stale.run);
+    const r2 = q.submit({ companyId: 'b', class: 'preview', deadline: 5000 }, live.run);
+    const r3 = q.submit({ companyId: 'b', class: 'gate' }, none.run);
     clock = 2000;
     busy.release(); await tick(); live.release(); await tick(); none.release();
     expect(await r1).toEqual({ status: 'expired' });
@@ -93,8 +93,8 @@ describe('the render queue', () => {
 
   it('rejects a job that throws and goes on with the next', async () => {
     const q = plain();
-    const bad = q.submit({ brandId: 'b', class: 'post' }, async () => { throw new Error('boom'); });
-    const good = q.submit({ brandId: 'b', class: 'post' }, async () => 7);
+    const bad = q.submit({ companyId: 'b', class: 'post' }, async () => { throw new Error('boom'); });
+    const good = q.submit({ companyId: 'b', class: 'post' }, async () => 7);
     await expect(bad).rejects.toThrow('boom');
     expect(await good).toEqual({ status: 'done', value: 7 });
     expect(q.pending()).toBe(0);
@@ -104,7 +104,7 @@ describe('the render queue', () => {
     let active = 0, peak = 0;
     const work = async () => { active++; peak = Math.max(peak, active); await tick(); active--; };
     await Promise.all([
-      withRenderSlot(work), submit({ brandId: 'b', class: 'preview' }, work), withRenderSlot(work), submit({ brandId: 'b', class: 'post' }, work),
+      withRenderSlot(work), submit({ companyId: 'b', class: 'preview' }, work), withRenderSlot(work), submit({ companyId: 'b', class: 'post' }, work),
     ]);
     expect(peak).toBe(1);
   });
@@ -115,8 +115,8 @@ describe('the render queue', () => {
       let active = 0, peak = 0;
       const work = async () => { active++; peak = Math.max(peak, active); await tick(); await tick(); active--; };
       await Promise.all([
-        withRenderSlot(work), submit({ brandId: 'b', class: 'preview' }, work), withRenderSlot(work), submit({ brandId: 'b', class: 'post' }, work),
-        submit({ brandId: 'b', class: 'gate' }, work), withRenderSlot(work),
+        withRenderSlot(work), submit({ companyId: 'b', class: 'preview' }, work), withRenderSlot(work), submit({ companyId: 'b', class: 'post' }, work),
+        submit({ companyId: 'b', class: 'gate' }, work), withRenderSlot(work),
       ]);
       expect(peak).toBe(2);
     } finally {
@@ -127,7 +127,7 @@ describe('the render queue', () => {
   it('hands as many waiting jobs to the limit as its concurrency allows, in class order', async () => {
     const q = createRenderQueue({ run: (fn) => fn(), concurrency: () => 2 }), log: string[] = [];
     const g = job(log, 'gate'), p = job(log, 'preview'), b = job(log, 'post');
-    const results = [q.submit({ brandId: 'b', class: 'gate' }, g.run), q.submit({ brandId: 'b', class: 'preview' }, p.run), q.submit({ brandId: 'b', class: 'post' }, b.run)];
+    const results = [q.submit({ companyId: 'b', class: 'gate' }, g.run), q.submit({ companyId: 'b', class: 'preview' }, p.run), q.submit({ companyId: 'b', class: 'post' }, b.run)];
     await tick();
     expect(log).toEqual(['post', 'preview']);
     b.release();
@@ -138,16 +138,102 @@ describe('the render queue', () => {
   });
 
   it('answers busy at once, without running it, when RENDER_QUEUE_MAX jobs already wait', async () => {
-    const q = createRenderQueue({ run: (fn) => fn(), concurrency: () => 1, queueMax: () => 2 }), log: string[] = [];
+    const q = createRenderQueue({ run: (fn) => fn(), concurrency: () => 1, queueMax: () => 2, queueMaxPerCompany: () => 2 }), log: string[] = [];
     const a = job(log, 'a'), b = job(log, 'b'), c = job(log, 'c'), d = job(log, 'd');
-    const ra = q.submit({ brandId: 'b', class: 'preview' }, a.run);
+    const ra = q.submit({ companyId: 'b', class: 'preview' }, a.run);
     await tick();
-    const rb = q.submit({ brandId: 'b', class: 'preview' }, b.run);
-    const rc = q.submit({ brandId: 'b', class: 'preview' }, c.run);
-    const rd = q.submit({ brandId: 'b', class: 'preview' }, d.run);
+    const rb = q.submit({ companyId: 'b', class: 'preview' }, b.run);
+    const rc = q.submit({ companyId: 'b', class: 'preview' }, c.run);
+    const rd = q.submit({ companyId: 'b', class: 'preview' }, d.run);
     expect(await rd).toEqual({ status: 'busy' });
     for (const j of [a, b, c]) { j.release(); await tick(); }
     expect((await Promise.all([ra, rb, rc])).map((r) => r.status)).toEqual(['done', 'done', 'done']);
     expect(log).toEqual(['a', 'b', 'c']);
+  });
+
+  describe('company turns', () => {
+    const mk = (opts: { queueMax?: number; perCompany?: number } = {}) => createRenderQueue({
+      run: (fn) => fn(), concurrency: () => 1,
+      ...(opts.queueMax !== undefined ? { queueMax: () => opts.queueMax! } : {}),
+      ...(opts.perCompany !== undefined ? { queueMaxPerCompany: () => opts.perCompany! } : {}),
+    });
+    // Submits jobs that finish at once and records the order they started in.
+    const drain = async (q: ReturnType<typeof mk>, subs: Array<[string, string, 'post' | 'preview' | 'gate']>) => {
+      const order: string[] = [];
+      const rs = subs.map(([co, name, cls]) => q.submit({ companyId: co, class: cls }, async () => { order.push(name); await tick(); return name; }));
+      await Promise.all(rs);
+      return order;
+    };
+
+    it('runs the first job of a company that submits after another company submitted five, second, not sixth', async () => {
+      const q = mk();
+      const order = await drain(q, [...[1, 2, 3, 4, 5].map((n) => ['A', `a${n}`, 'post'] as [string, string, 'post']), ['B', 'b1', 'post']]);
+      expect(order).toEqual(['a1', 'b1', 'a2', 'a3', 'a4', 'a5']);
+    });
+
+    it('takes A, B, C in turn when each has three jobs', async () => {
+      const q = mk();
+      const subs: Array<[string, string, 'post']> = [];
+      for (const co of ['A', 'B', 'C']) for (let i = 1; i <= 3; i++) subs.push([co, `${co}${i}`, 'post']);
+      expect(await drain(q, subs)).toEqual(['A1', 'B1', 'C1', 'A2', 'B2', 'C2', 'A3', 'B3', 'C3']);
+    });
+
+    it('lets the company served longest ago go first, a company never served counting as oldest', async () => {
+      const q = mk();
+      expect(await drain(q, [['A', 'a1', 'post'], ['A', 'a2', 'post']])).toEqual(['a1', 'a2']);
+      // A was served; B and C never were. B arrived first, so B, then C, then A.
+      expect(await drain(q, [['A', 'a3', 'post'], ['B', 'b1', 'post'], ['C', 'c1', 'post']])).toEqual(['b1', 'c1', 'a3']);
+    });
+
+    it('still takes the best class first: a preview from B waits behind the posts of A', async () => {
+      const q = mk();
+      expect(await drain(q, [['A', 'a1', 'post'], ['A', 'a2', 'post'], ['B', 'b-prev', 'preview'], ['A', 'a3', 'post']])).toEqual(['a1', 'a2', 'a3', 'b-prev']);
+    });
+
+    it('keeps first come first served within one company', async () => {
+      const q = mk();
+      expect(await drain(q, [['A', 'a1', 'post'], ['A', 'a2', 'post'], ['A', 'a3', 'post']])).toEqual(['a1', 'a2', 'a3']);
+    });
+
+    it('does not let a supersede key of A replace the same key of B', async () => {
+      const q = mk(), log: string[] = [];
+      const busy = job(log, 'busy'), a = job(log, 'a'), b = job(log, 'b'), a2 = job(log, 'a2');
+      const r0 = q.submit({ companyId: 'A', class: 'post' }, busy.run);
+      await tick();
+      const ra = q.submit({ companyId: 'A', class: 'preview', supersedeKey: 'x' }, a.run);
+      const rb = q.submit({ companyId: 'B', class: 'preview', supersedeKey: 'x' }, b.run);
+      expect(q.pending()).toBe(2);
+      const ra2 = q.submit({ companyId: 'A', class: 'preview', supersedeKey: 'x' }, a2.run);
+      expect(await ra).toEqual({ status: 'superseded' });
+      for (const j of [busy, b, a2]) { await tick(); j.release(); }
+      expect((await Promise.all([r0, rb, ra2])).map((r) => r.status)).toEqual(['done', 'done', 'done']);
+      expect(log).toEqual(['busy', 'b', 'a2']);
+    });
+
+    it('answers a company that fills its own cap busy while another company can still queue', async () => {
+      const q = mk({ queueMax: 6, perCompany: 2 }), log: string[] = [];
+      const run = job(log, 'run'), a1 = job(log, 'a1'), a2 = job(log, 'a2'), a3 = job(log, 'a3'), b1 = job(log, 'b1');
+      const r0 = q.submit({ companyId: 'A', class: 'post' }, run.run);
+      await tick();
+      const ra1 = q.submit({ companyId: 'A', class: 'post' }, a1.run);
+      const ra2 = q.submit({ companyId: 'A', class: 'post' }, a2.run);
+      expect(await q.submit({ companyId: 'A', class: 'post' }, a3.run)).toEqual({ status: 'busy' });
+      const rb1 = q.submit({ companyId: 'B', class: 'post' }, b1.run);
+      expect(q.pending()).toBe(3);
+      for (const j of [run, b1, a1, a2]) { await tick(); j.release(); }
+      expect((await Promise.all([r0, ra1, ra2, rb1])).map((r) => r.status)).toEqual(['done', 'done', 'done', 'done']);
+      expect(log).toEqual(['run', 'b1', 'a1', 'a2']);
+      expect(log).not.toContain('a3');
+    });
+
+    it('defaults the per-company cap to half the global one, rounded up', async () => {
+      const q = mk({ queueMax: 5 }), log: string[] = [];
+      const run = job(log, 'run'), subs = [1, 2, 3, 4].map((n) => job(log, `a${n}`));
+      q.submit({ companyId: 'A', class: 'post' }, run.run);
+      await tick();
+      const rs = subs.map((j) => q.submit({ companyId: 'A', class: 'post' }, j.run));
+      expect(await rs[3]).toEqual({ status: 'busy' });
+      expect(q.pending()).toBe(3);
+    });
   });
 });

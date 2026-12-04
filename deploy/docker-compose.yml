@@ -35,6 +35,7 @@ services:
       # How many images are drawn at once (1 to 16, one Chrome each), and how many previews may wait before the app answers "busy".
       RENDER_CONCURRENCY: ${RENDER_CONCURRENCY:-1}
       RENDER_QUEUE_MAX: ${RENDER_QUEUE_MAX:-50}
+      RENDER_QUEUE_MAX_PER_COMPANY: ${RENDER_QUEUE_MAX_PER_COMPANY:-}
       # The brand pack under brands/ (brand.json, logos, the first vault, optional prompts and map).
       BRAND_DIR: ${BRAND_DIR:-}
       ZEPTOMAIL_API_KEY: ${ZEPTOMAIL_API_KEY:-}
