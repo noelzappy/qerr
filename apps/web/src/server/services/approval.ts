@@ -10,6 +10,8 @@ import { currencyWarnings } from './currency-check.js';
 import { designProblems, photosOfDesign } from './design-images.js';
 import { POST_KEY_RE, rawBatchForEngine } from './post-model.js';
 import { rightsProblems, sourceProblems } from './vault-rules.js';
+import { dbFor, type CompanyScope } from '../scope.js';
+import { getSetting } from './ai-config.js';
 
 export type PostWithBatch = Post & { batch: Batch };
 
@@ -20,10 +22,10 @@ export interface ApprovalReport {
 }
 
 // The routing and caption limits the engine needs to judge a post, without any key.
-async function routingForPlanning(deps: Pick<Deps, 'prisma'>) {
+async function routingForPlanning(scope: CompanyScope, deps: Pick<Deps, 'prisma'>) {
   const [accounts, routes] = await Promise.all([
-    deps.prisma.bufferAccount.findMany({ select: { name: true, captionLimits: true } }),
-    deps.prisma.channelRoute.findMany({ include: { account: { select: { name: true } } } }),
+    dbFor(deps, scope).bufferAccount.findMany({ select: { name: true, captionLimits: true } }),
+    dbFor(deps, scope).channelRoute.findMany({ include: { account: { select: { name: true } } } }),
   ]);
   const routing: Record<string, { account: string; channelId: string | null }> = {};
   for (const r of routes) routing[r.network] = { account: r.account.name, channelId: r.channelId || null };
@@ -36,22 +38,22 @@ async function routingForPlanning(deps: Pick<Deps, 'prisma'>) {
 // A folder that does not exist: the engine only needs a path to build items; nothing is read from it here.
 const NO_MEDIA_ROOT = path.join(os.tmpdir(), 'qerr-no-media');
 
-async function staleFigureDays(deps: Pick<Deps, 'prisma'>): Promise<number | undefined> {
-  const row = await deps.prisma.appSetting.findUnique({ where: { key: 'staleFigureDays' } });
-  return typeof row?.value === 'number' ? row.value : undefined;
+async function staleFigureDays(scope: CompanyScope, deps: Pick<Deps, 'prisma'>): Promise<number | undefined> {
+  const v = await getSetting<unknown>(scope, deps, 'staleFigureDays', undefined);
+  return typeof v === 'number' ? v : undefined;
 }
 
-export async function itemsForPosts(deps: Pick<Deps, 'prisma'>, batch: Batch, posts: Post[]): Promise<{ errors: string[]; items: EngineItem[] }> {
+export async function itemsForPosts(scope: CompanyScope, deps: Pick<Deps, 'prisma'>, batch: Batch, posts: Post[]): Promise<{ errors: string[]; items: EngineItem[] }> {
   const engine = await pipelineEngine();
   const raw = rawBatchForEngine(batch, posts, { mediaRoot: NO_MEDIA_ROOT, withDesign: false, withMedia: true, networks: engine.networks });
   const { errors, batch: valid } = engine.validateBatch(raw, { fallbackName: batch.name, root: engine.root });
   if (errors.length || !valid) return { errors, items: [] };
-  const { routing, accounts } = await routingForPlanning(deps);
+  const { routing, accounts } = await routingForPlanning(scope, deps);
   const items = engine.resolveItems(valid, { routing, accounts });
   return { errors: [], items };
 }
 
-export async function approvalReport(deps: Pick<Deps, 'prisma' | 'now' | 'storage'>, post: PostWithBatch): Promise<ApprovalReport> {
+export async function approvalReport(scope: CompanyScope, deps: Pick<Deps, 'prisma' | 'now' | 'storage'>, post: PostWithBatch): Promise<ApprovalReport> {
   const engine = await pipelineEngine();
   const blockers: string[] = [];
   const warnings: string[] = [...post.warnings];
@@ -60,9 +62,9 @@ export async function approvalReport(deps: Pick<Deps, 'prisma' | 'now' | 'storag
   if (!POST_KEY_RE.test(post.postKey)) blockers.push('This post has an id that cannot be used for files');
 
   // The words, networks, dates and design, checked by the engine exactly as a batch file would be.
-  const { errors, items } = await itemsForPosts(deps, post.batch, [post]);
+  const { errors, items } = await itemsForPosts(scope, deps, post.batch, [post]);
   blockers.push(...errors);
-  if (post.design) blockers.push(...(await designProblems(post.design, deps)));
+  if (post.design) blockers.push(...(await designProblems(post.design, deps, scope)));
 
   if (post.design && post.renderStatus !== 'ok') {
     const why = post.renderStatus === 'failed' && post.renderError ? `: ${post.renderError}` : '';
@@ -80,9 +82,9 @@ export async function approvalReport(deps: Pick<Deps, 'prisma' | 'now' | 'storag
 
   warnings.push(...(await currencyWarnings(post)));
 
-  const staleDays = await staleFigureDays(deps);
+  const staleDays = await staleFigureDays(scope, deps);
   const now = deps.now();
-  const sources = post.sources.length ? await deps.prisma.vaultItem.findMany({ where: { id: { in: post.sources } } }) : [];
+  const sources = post.sources.length ? await dbFor(deps, scope).vaultItem.findMany({ where: { id: { in: post.sources } } }) : [];
   for (const id of post.sources) {
     const item = sources.find((s) => s.id === id);
     if (!item) {
@@ -91,7 +93,7 @@ export async function approvalReport(deps: Pick<Deps, 'prisma' | 'now' | 'storag
     }
     blockers.push(...sourceProblems(item, { now, staleFigureDays: staleDays }), ...rightsProblems(item));
   }
-  for (const photo of post.design ? await photosOfDesign(deps, post.design) : []) {
+  for (const photo of post.design ? await photosOfDesign(scope, deps, post.design) : []) {
     if (!photo.item) blockers.push(`The design uses a vault photo (${photo.vaultItemId}) that is not in the vault`);
     else blockers.push(...rightsProblems(photo.item), ...(photo.item.deletedAt ? [`"${photo.item.title}" was deleted from the vault`] : []));
   }
@@ -103,4 +105,4 @@ export async function approvalReport(deps: Pick<Deps, 'prisma' | 'now' | 'storag
   return { blockers: [...new Set(blockers)], warnings: [...new Set(warnings)] };
 }
 
-export const approvalProblems = async (deps: Pick<Deps, 'prisma' | 'now' | 'storage'>, post: PostWithBatch): Promise<string[]> => (await approvalReport(deps, post)).blockers;
+export const approvalProblems = async (scope: CompanyScope, deps: Pick<Deps, 'prisma' | 'now' | 'storage'>, post: PostWithBatch): Promise<string[]> => (await approvalReport(scope, deps, post)).blockers;

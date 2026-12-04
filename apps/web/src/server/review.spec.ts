@@ -113,7 +113,7 @@ describe('editing a post', () => {
     const res = await api.patch(`/api/posts/${id}`, { design });
     expect(res.status, JSON.stringify(res.body)).toBe(200);
     expect(res.body.post.renderStatus).toBe('queued');
-    expect(t.jobs.enqueued.filter((j) => j.name === 'render-post')).toEqual([{ name: 'render-post', payload: { postId: id, activityId: expect.any(String) }, options: { singletonKey: id } }]);
+    expect(t.jobs.enqueued.filter((j) => j.name === 'render-post')).toEqual([{ name: 'render-post', payload: { companyId: t.company.id, postId: id, activityId: expect.any(String) }, options: { singletonKey: id } }]);
 
     t.jobs.enqueued.length = 0;
     expect((await api.patch(`/api/posts/${id}`, { caption: 'Other words' })).body.post.renderStatus).toBe('queued');
@@ -170,15 +170,15 @@ describe('what stops an approval', () => {
   });
 
   it('uses the account caption limit when the route has one', async () => {
-    const acct = await t.prisma.bufferAccount.create({ data: { name: 'big', keyCipher: 'v1.x.y', keyVersion: 1, keyLast4: '0000', captionLimits: { x: 4000 } } });
-    await t.prisma.channelRoute.create({ data: { network: 'x', accountId: acct.id, channelId: 'chx' } });
+    const acct = await t.db.bufferAccount.create({ data: { companyId: t.company.id, name: 'big', keyCipher: 'v1.x.y', keyVersion: 1, keyLast4: '0000', captionLimits: { x: 4000 } } });
+    await t.db.channelRoute.create({ data: { companyId: t.company.id, network: 'x', accountId: acct.id, channelId: 'chx' } });
     const { api, posts } = await setup([{ key: 'long', caption: 'y'.repeat(300) }], ['x']);
     expect((await api.post(`/api/posts/${posts[0]!.id}/approve`)).status).toBe(200);
   });
 
   it('blocks sources that are unconfirmed, missing, deleted or stale', async () => {
     const editor = await t.signedIn('editor');
-    const mk = (data: Record<string, unknown>) => t.prisma.vaultItem.create({ data: { kind: 'fact', title: 'T', body: 'b', status: 'confirmed', createdById: editor.user.id, ...data } as never });
+    const mk = (data: Record<string, unknown>) => t.db.vaultItem.create({ data: { companyId: t.company.id, kind: 'fact', title: 'T', body: 'b', status: 'confirmed', createdById: editor.user.id, ...data } as never });
     const unconfirmed = await mk({ title: 'Unconfirmed claim', status: 'unconfirmed' });
     const deleted = await mk({ title: 'Deleted claim', deletedAt: new Date() });
     const stale = await mk({ title: 'Old figure', kind: 'figure', validUntil: new Date('2020-01-01') });
@@ -199,8 +199,8 @@ describe('what stops an approval', () => {
   it('blocks photo sources and a design photo whose rights are not settled', async () => {
     const editor = await t.signedIn('editor');
     const photo = (title: string, extra: Record<string, unknown> = {}) =>
-      t.prisma.vaultItem.create({
-        data: { kind: 'photo', title, body: '', status: 'confirmed', fileKey: `vault/${title}.jpg`, fileName: `${title}.jpg`, contentType: 'image/jpeg', size: 10, licence: 'own', createdById: editor.user.id, ...extra },
+      t.db.vaultItem.create({
+        data: { companyId: t.company.id, kind: 'photo', title, body: '', status: 'confirmed', fileKey: `vault/${title}.jpg`, fileName: `${title}.jpg`, contentType: 'image/jpeg', size: 10, licence: 'own', createdById: editor.user.id, ...extra },
       });
     const unsure = await photo('Unsure photo', { licence: 'rights_to_confirm' });
     const people = await photo('Crowd photo', { peoplePresent: true });
@@ -218,7 +218,7 @@ describe('what stops an approval', () => {
 
   it('treats a design image with the file name of exactly one vault photo as that photo', async () => {
     const editor = await t.signedIn('editor');
-    await t.prisma.vaultItem.create({ data: { kind: 'photo', title: 'Cocoa', body: '', status: 'confirmed', fileKey: 'vault/c.jpg', fileName: 'cocoa-pods.jpg', contentType: 'image/jpeg', size: 1, licence: 'rights_to_confirm', createdById: editor.user.id } });
+    await t.db.vaultItem.create({ data: { companyId: t.company.id, kind: 'photo', title: 'Cocoa', body: '', status: 'confirmed', fileKey: 'vault/c.jpg', fileName: 'cocoa-pods.jpg', contentType: 'image/jpeg', size: 1, licence: 'rights_to_confirm', createdById: editor.user.id } });
     const { posts } = await seedBatch(t, editor.user, { defaultNetworks: NETS, posts: [{ key: 'a', design: { template: 'post', kind: 'photo', headline: 'Hello *x*', image: 'design/assets/photos/cocoa-pods.jpg' } }] });
     expect((await approveBlockers(editor.api, posts[0]!.id)).join('\n')).toContain('rights to confirm');
   });
@@ -247,7 +247,7 @@ describe('what stops an approval', () => {
 describe('approve all without warnings', () => {
   it('approves clean posts and explains every skipped one', async () => {
     const editor = await t.signedIn('editor');
-    const unconfirmed = await t.prisma.vaultItem.create({ data: { kind: 'fact', title: 'Maybe', body: 'b', status: 'unconfirmed', createdById: editor.user.id } });
+    const unconfirmed = await t.db.vaultItem.create({ data: { companyId: t.company.id, kind: 'fact', title: 'Maybe', body: 'b', status: 'unconfirmed', createdById: editor.user.id } });
     const design = { template: 'post', kind: 'photo', headline: 'Hello *world*', image: 'design/assets/photos/cocoa-pods.jpg' };
     const { batch } = await seedBatch(t, editor.user, {
       defaultNetworks: NETS,
@@ -292,7 +292,7 @@ describe('remove, restore, unapprove and render', () => {
 
   it('says when a removed post is still in Buffer', async () => {
     const { api, posts } = await setup([{ key: 'a', status: 'approved' }]);
-    await t.prisma.delivery.create({ data: { postId: posts[0]!.id, network: 'x', account: 'a', channelId: 'c', mode: 'draft', status: 'created', hash: 'h', dueAt: new Date() } });
+    await t.db.delivery.create({ data: { companyId: t.company.id, postId: posts[0]!.id, network: 'x', account: 'a', channelId: 'c', mode: 'draft', status: 'created', hash: 'h', dueAt: new Date() } });
     expect((await api.delete(`/api/posts/${posts[0]!.id}`)).body.inBuffer).toBe(1);
   });
 
@@ -332,7 +332,7 @@ describe('files uploaded by hand', () => {
     expect(res.body.post.media[0].url).toContain('ttl=300');
     const keys = [...t.storage.objects.keys()];
     expect(keys).toHaveLength(1);
-    expect(keys[0]).toMatch(new RegExp(`^renders/[A-Za-z0-9_-]{43}/${batch.id}/a/[0-9a-f]{16}-My-photo-\\.JPG$`));
+    expect(keys[0]).toMatch(new RegExp(`^${t.company.id}/renders/[A-Za-z0-9_-]{43}/${batch.id}/a/[0-9a-f]{16}-My-photo-\\.JPG$`));
     expect(keys.some((k) => k.startsWith(t.storage.publicConfig.prefix))).toBe(false);
   });
 
@@ -343,8 +343,8 @@ describe('files uploaded by hand', () => {
     await api.post(`/api/posts/${posts[0]!.id}/media`, form('p.jpg', bytes));
     const keys = [...t.storage.objects.keys()];
     expect(keys).toHaveLength(2);
-    expect(new Set(keys.map((k) => k.split('/')[1])).size).toBe(2);
-    for (const k of keys) expect(k.split('/')[1]).toHaveLength(43);
+    expect(new Set(keys.map((k) => k.split('/')[2])).size).toBe(2);
+    for (const k of keys) expect(k.split('/')[2]).toHaveLength(43);
   });
 
   it('refuses files that are not what they say, are the wrong type, or are empty', async () => {

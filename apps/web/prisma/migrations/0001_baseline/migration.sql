@@ -10,7 +10,6 @@ CREATE TABLE "users" (
     "image" TEXT,
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    "role" TEXT NOT NULL DEFAULT 'editor',
     "disabled" BOOLEAN NOT NULL DEFAULT false,
 
     CONSTRAINT "users_pkey" PRIMARY KEY ("id")
@@ -26,6 +25,7 @@ CREATE TABLE "sessions" (
     "ipAddress" TEXT,
     "userAgent" TEXT,
     "userId" TEXT NOT NULL,
+    "activeCompanyId" TEXT,
 
     CONSTRAINT "sessions_pkey" PRIMARY KEY ("id")
 );
@@ -62,8 +62,53 @@ CREATE TABLE "verifications" (
 );
 
 -- CreateTable
+CREATE TABLE "companies" (
+    "id" TEXT NOT NULL,
+    "name" TEXT NOT NULL,
+    "slug" TEXT NOT NULL,
+    "website" TEXT,
+    "status" TEXT NOT NULL DEFAULT 'waiting',
+    "statusChangedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "createdById" TEXT,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "companies_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "memberships" (
+    "id" TEXT NOT NULL,
+    "userId" TEXT NOT NULL,
+    "companyId" TEXT NOT NULL,
+    "role" TEXT NOT NULL,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "memberships_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "platform_settings" (
+    "key" TEXT NOT NULL,
+    "value" JSONB NOT NULL,
+    "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "platform_settings_pkey" PRIMARY KEY ("key")
+);
+
+-- CreateTable
+CREATE TABLE "company_settings" (
+    "companyId" TEXT NOT NULL,
+    "key" TEXT NOT NULL,
+    "value" JSONB NOT NULL,
+    "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "company_settings_pkey" PRIMARY KEY ("companyId","key")
+);
+
+-- CreateTable
 CREATE TABLE "invites" (
     "id" TEXT NOT NULL,
+    "companyId" TEXT NOT NULL,
     "email" TEXT NOT NULL,
     "role" TEXT NOT NULL,
     "tokenHash" TEXT NOT NULL,
@@ -80,6 +125,7 @@ CREATE TABLE "invites" (
 CREATE TABLE "audit_logs" (
     "id" TEXT NOT NULL,
     "at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "companyId" TEXT,
     "actorId" TEXT,
     "actorEmail" TEXT,
     "action" TEXT NOT NULL,
@@ -93,6 +139,7 @@ CREATE TABLE "audit_logs" (
 -- CreateTable
 CREATE TABLE "buffer_accounts" (
     "id" TEXT NOT NULL,
+    "companyId" TEXT NOT NULL,
     "name" TEXT NOT NULL,
     "keyCipher" TEXT NOT NULL,
     "keyVersion" INTEGER NOT NULL,
@@ -108,18 +155,20 @@ CREATE TABLE "buffer_accounts" (
 
 -- CreateTable
 CREATE TABLE "channel_routes" (
+    "companyId" TEXT NOT NULL,
     "network" TEXT NOT NULL,
     "accountId" TEXT NOT NULL,
     "channelId" TEXT NOT NULL,
     "channelName" TEXT,
     "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
-    CONSTRAINT "channel_routes_pkey" PRIMARY KEY ("network")
+    CONSTRAINT "channel_routes_pkey" PRIMARY KEY ("companyId","network")
 );
 
 -- CreateTable
 CREATE TABLE "ai_providers" (
     "id" TEXT NOT NULL,
+    "companyId" TEXT NOT NULL,
     "name" TEXT NOT NULL,
     "kind" TEXT NOT NULL,
     "baseUrl" TEXT NOT NULL,
@@ -140,6 +189,7 @@ CREATE TABLE "ai_providers" (
 -- CreateTable
 CREATE TABLE "ai_calls" (
     "id" TEXT NOT NULL,
+    "companyId" TEXT NOT NULL,
     "at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "kind" TEXT NOT NULL DEFAULT 'llm',
     "task" TEXT,
@@ -160,28 +210,20 @@ CREATE TABLE "ai_calls" (
 
 -- CreateTable
 CREATE TABLE "search_settings" (
-    "id" TEXT NOT NULL DEFAULT 'search',
+    "companyId" TEXT NOT NULL,
     "kind" TEXT NOT NULL,
     "keyCipher" TEXT NOT NULL,
     "keyVersion" INTEGER NOT NULL,
     "keyLast4" TEXT NOT NULL,
     "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
-    CONSTRAINT "search_settings_pkey" PRIMARY KEY ("id")
-);
-
--- CreateTable
-CREATE TABLE "app_settings" (
-    "key" TEXT NOT NULL,
-    "value" JSONB NOT NULL,
-    "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-
-    CONSTRAINT "app_settings_pkey" PRIMARY KEY ("key")
+    CONSTRAINT "search_settings_pkey" PRIMARY KEY ("companyId")
 );
 
 -- CreateTable
 CREATE TABLE "vault_items" (
     "id" TEXT NOT NULL,
+    "companyId" TEXT NOT NULL,
     "kind" TEXT NOT NULL,
     "title" TEXT NOT NULL,
     "body" TEXT NOT NULL DEFAULT '',
@@ -203,7 +245,6 @@ CREATE TABLE "vault_items" (
     "tintable" BOOLEAN NOT NULL DEFAULT false,
     "width" INTEGER,
     "height" INTEGER,
-    "brandId" TEXT NOT NULL DEFAULT 'brand',
     "licence" TEXT,
     "licenceNotes" TEXT,
     "peoplePresent" BOOLEAN NOT NULL DEFAULT false,
@@ -219,6 +260,7 @@ CREATE TABLE "vault_items" (
 -- CreateTable
 CREATE TABLE "batches" (
     "id" TEXT NOT NULL,
+    "companyId" TEXT NOT NULL,
     "name" TEXT NOT NULL,
     "title" TEXT NOT NULL,
     "timezone" TEXT NOT NULL,
@@ -238,6 +280,7 @@ CREATE TABLE "batches" (
 -- CreateTable
 CREATE TABLE "posts" (
     "id" TEXT NOT NULL,
+    "companyId" TEXT NOT NULL,
     "batchId" TEXT NOT NULL,
     "postKey" TEXT NOT NULL,
     "position" INTEGER NOT NULL,
@@ -267,6 +310,7 @@ CREATE TABLE "posts" (
 -- CreateTable
 CREATE TABLE "deliveries" (
     "id" TEXT NOT NULL,
+    "companyId" TEXT NOT NULL,
     "postId" TEXT NOT NULL,
     "network" TEXT NOT NULL,
     "account" TEXT NOT NULL,
@@ -291,6 +335,7 @@ CREATE TABLE "deliveries" (
 -- CreateTable
 CREATE TABLE "activity_runs" (
     "id" TEXT NOT NULL,
+    "companyId" TEXT NOT NULL,
     "kind" TEXT NOT NULL,
     "status" TEXT NOT NULL DEFAULT 'queued',
     "title" TEXT NOT NULL,
@@ -311,7 +356,7 @@ CREATE TABLE "activity_runs" (
 
 -- CreateTable
 CREATE TABLE "brand_profiles" (
-    "id" TEXT NOT NULL DEFAULT 'brand',
+    "companyId" TEXT NOT NULL,
     "settings" JSONB NOT NULL,
     "advanced" JSONB NOT NULL DEFAULT '{}',
     "logoFullKey" TEXT,
@@ -326,12 +371,13 @@ CREATE TABLE "brand_profiles" (
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
-    CONSTRAINT "brand_profiles_pkey" PRIMARY KEY ("id")
+    CONSTRAINT "brand_profiles_pkey" PRIMARY KEY ("companyId")
 );
 
 -- CreateTable
 CREATE TABLE "design_references" (
     "id" TEXT NOT NULL,
+    "companyId" TEXT NOT NULL,
     "fileKey" TEXT NOT NULL,
     "fileName" TEXT NOT NULL,
     "contentType" TEXT NOT NULL,
@@ -352,7 +398,7 @@ CREATE TABLE "design_references" (
 -- CreateTable
 CREATE TABLE "brand_looks" (
     "id" TEXT NOT NULL,
-    "brandId" TEXT NOT NULL DEFAULT 'brand',
+    "companyId" TEXT NOT NULL,
     "slug" TEXT NOT NULL,
     "name" TEXT NOT NULL,
     "definition" JSONB NOT NULL,
@@ -372,8 +418,8 @@ CREATE TABLE "brand_looks" (
 -- CreateTable
 CREATE TABLE "brand_look_compositions" (
     "id" TEXT NOT NULL,
+    "companyId" TEXT NOT NULL,
     "lookId" TEXT NOT NULL,
-    "brandId" TEXT NOT NULL DEFAULT 'brand',
     "kind" TEXT NOT NULL,
     "position" INTEGER NOT NULL DEFAULT 0,
     "name" TEXT NOT NULL,
@@ -390,7 +436,7 @@ CREATE TABLE "brand_look_compositions" (
 -- CreateTable
 CREATE TABLE "brand_series" (
     "id" TEXT NOT NULL,
-    "brandId" TEXT NOT NULL DEFAULT 'brand',
+    "companyId" TEXT NOT NULL,
     "slug" TEXT NOT NULL,
     "name" TEXT NOT NULL,
     "kind" TEXT NOT NULL,
@@ -411,6 +457,77 @@ CREATE TABLE "brand_series" (
     CONSTRAINT "brand_series_pkey" PRIMARY KEY ("id")
 );
 
+-- CreateTable
+CREATE TABLE "staff_users" (
+    "id" TEXT NOT NULL,
+    "name" TEXT NOT NULL,
+    "email" TEXT NOT NULL,
+    "emailVerified" BOOLEAN NOT NULL DEFAULT false,
+    "image" TEXT,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "disabled" BOOLEAN NOT NULL DEFAULT false,
+
+    CONSTRAINT "staff_users_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "staff_sessions" (
+    "id" TEXT NOT NULL,
+    "expiresAt" TIMESTAMP(3) NOT NULL,
+    "token" TEXT NOT NULL,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "ipAddress" TEXT,
+    "userAgent" TEXT,
+    "userId" TEXT NOT NULL,
+
+    CONSTRAINT "staff_sessions_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "staff_accounts" (
+    "id" TEXT NOT NULL,
+    "accountId" TEXT NOT NULL,
+    "providerId" TEXT NOT NULL,
+    "userId" TEXT NOT NULL,
+    "accessToken" TEXT,
+    "refreshToken" TEXT,
+    "idToken" TEXT,
+    "accessTokenExpiresAt" TIMESTAMP(3),
+    "refreshTokenExpiresAt" TIMESTAMP(3),
+    "scope" TEXT,
+    "password" TEXT,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "staff_accounts_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "staff_verifications" (
+    "id" TEXT NOT NULL,
+    "identifier" TEXT NOT NULL,
+    "value" TEXT NOT NULL,
+    "expiresAt" TIMESTAMP(3) NOT NULL,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "staff_verifications_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "staff_audit_logs" (
+    "id" TEXT NOT NULL,
+    "at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "staffId" TEXT NOT NULL,
+    "action" TEXT NOT NULL,
+    "companyId" TEXT,
+    "detail" JSONB NOT NULL DEFAULT '{}',
+
+    CONSTRAINT "staff_audit_logs_pkey" PRIMARY KEY ("id")
+);
+
 -- CreateIndex
 CREATE UNIQUE INDEX "users_email_key" ON "users"("email");
 
@@ -427,10 +544,22 @@ CREATE INDEX "accounts_userId_idx" ON "accounts"("userId");
 CREATE INDEX "verifications_identifier_idx" ON "verifications"("identifier");
 
 -- CreateIndex
+CREATE UNIQUE INDEX "companies_slug_key" ON "companies"("slug");
+
+-- CreateIndex
+CREATE INDEX "memberships_companyId_idx" ON "memberships"("companyId");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "memberships_userId_companyId_key" ON "memberships"("userId", "companyId");
+
+-- CreateIndex
 CREATE UNIQUE INDEX "invites_tokenHash_key" ON "invites"("tokenHash");
 
 -- CreateIndex
 CREATE INDEX "invites_email_idx" ON "invites"("email");
+
+-- CreateIndex
+CREATE INDEX "invites_companyId_email_idx" ON "invites"("companyId", "email");
 
 -- CreateIndex
 CREATE INDEX "audit_logs_at_idx" ON "audit_logs"("at");
@@ -439,13 +568,22 @@ CREATE INDEX "audit_logs_at_idx" ON "audit_logs"("at");
 CREATE INDEX "audit_logs_action_idx" ON "audit_logs"("action");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "buffer_accounts_name_key" ON "buffer_accounts"("name");
+CREATE INDEX "audit_logs_companyId_at_idx" ON "audit_logs"("companyId", "at");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "buffer_accounts_id_companyId_key" ON "buffer_accounts"("id", "companyId");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "buffer_accounts_companyId_name_key" ON "buffer_accounts"("companyId", "name");
 
 -- CreateIndex
 CREATE INDEX "channel_routes_accountId_idx" ON "channel_routes"("accountId");
 
 -- CreateIndex
-CREATE INDEX "ai_calls_at_idx" ON "ai_calls"("at");
+CREATE INDEX "ai_providers_companyId_idx" ON "ai_providers"("companyId");
+
+-- CreateIndex
+CREATE INDEX "ai_calls_companyId_at_idx" ON "ai_calls"("companyId", "at");
 
 -- CreateIndex
 CREATE INDEX "ai_calls_batchId_idx" ON "ai_calls"("batchId");
@@ -457,13 +595,16 @@ CREATE INDEX "vault_items_kind_idx" ON "vault_items"("kind");
 CREATE INDEX "vault_items_status_idx" ON "vault_items"("status");
 
 -- CreateIndex
-CREATE INDEX "vault_items_brandId_role_idx" ON "vault_items"("brandId", "role");
-
--- CreateIndex
-CREATE UNIQUE INDEX "batches_name_key" ON "batches"("name");
+CREATE INDEX "vault_items_companyId_role_idx" ON "vault_items"("companyId", "role");
 
 -- CreateIndex
 CREATE INDEX "batches_ownerId_idx" ON "batches"("ownerId");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "batches_id_companyId_key" ON "batches"("id", "companyId");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "batches_companyId_name_key" ON "batches"("companyId", "name");
 
 -- CreateIndex
 CREATE INDEX "posts_batchId_idx" ON "posts"("batchId");
@@ -472,7 +613,13 @@ CREATE INDEX "posts_batchId_idx" ON "posts"("batchId");
 CREATE INDEX "posts_seriesId_idx" ON "posts"("seriesId");
 
 -- CreateIndex
+CREATE UNIQUE INDEX "posts_id_companyId_key" ON "posts"("id", "companyId");
+
+-- CreateIndex
 CREATE UNIQUE INDEX "posts_batchId_postKey_key" ON "posts"("batchId", "postKey");
+
+-- CreateIndex
+CREATE INDEX "deliveries_companyId_idx" ON "deliveries"("companyId");
 
 -- CreateIndex
 CREATE UNIQUE INDEX "deliveries_postId_network_key" ON "deliveries"("postId", "network");
@@ -481,31 +628,55 @@ CREATE UNIQUE INDEX "deliveries_postId_network_key" ON "deliveries"("postId", "n
 CREATE INDEX "activity_runs_status_idx" ON "activity_runs"("status");
 
 -- CreateIndex
-CREATE INDEX "activity_runs_createdAt_idx" ON "activity_runs"("createdAt" DESC);
+CREATE INDEX "activity_runs_companyId_createdAt_idx" ON "activity_runs"("companyId", "createdAt" DESC);
 
 -- CreateIndex
 CREATE INDEX "activity_runs_batchId_idx" ON "activity_runs"("batchId");
 
 -- CreateIndex
-CREATE INDEX "design_references_createdAt_idx" ON "design_references"("createdAt");
+CREATE INDEX "design_references_companyId_createdAt_idx" ON "design_references"("companyId", "createdAt");
 
 -- CreateIndex
-CREATE INDEX "brand_looks_brandId_position_idx" ON "brand_looks"("brandId", "position");
+CREATE INDEX "brand_looks_companyId_position_idx" ON "brand_looks"("companyId", "position");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "brand_looks_brandId_slug_key" ON "brand_looks"("brandId", "slug");
+CREATE UNIQUE INDEX "brand_looks_id_companyId_key" ON "brand_looks"("id", "companyId");
 
 -- CreateIndex
-CREATE INDEX "brand_look_compositions_brandId_idx" ON "brand_look_compositions"("brandId");
+CREATE UNIQUE INDEX "brand_looks_companyId_slug_key" ON "brand_looks"("companyId", "slug");
+
+-- CreateIndex
+CREATE INDEX "brand_look_compositions_companyId_idx" ON "brand_look_compositions"("companyId");
 
 -- CreateIndex
 CREATE UNIQUE INDEX "brand_look_compositions_lookId_kind_position_key" ON "brand_look_compositions"("lookId", "kind", "position");
 
 -- CreateIndex
-CREATE INDEX "brand_series_brandId_position_idx" ON "brand_series"("brandId", "position");
+CREATE INDEX "brand_series_companyId_position_idx" ON "brand_series"("companyId", "position");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "brand_series_brandId_slug_key" ON "brand_series"("brandId", "slug");
+CREATE UNIQUE INDEX "brand_series_companyId_slug_key" ON "brand_series"("companyId", "slug");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "staff_users_email_key" ON "staff_users"("email");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "staff_sessions_token_key" ON "staff_sessions"("token");
+
+-- CreateIndex
+CREATE INDEX "staff_sessions_userId_idx" ON "staff_sessions"("userId");
+
+-- CreateIndex
+CREATE INDEX "staff_accounts_userId_idx" ON "staff_accounts"("userId");
+
+-- CreateIndex
+CREATE INDEX "staff_verifications_identifier_idx" ON "staff_verifications"("identifier");
+
+-- CreateIndex
+CREATE INDEX "staff_audit_logs_at_idx" ON "staff_audit_logs"("at");
+
+-- CreateIndex
+CREATE INDEX "staff_audit_logs_companyId_idx" ON "staff_audit_logs"("companyId");
 
 -- AddForeignKey
 ALTER TABLE "sessions" ADD CONSTRAINT "sessions_userId_fkey" FOREIGN KEY ("userId") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE CASCADE;
@@ -514,22 +685,70 @@ ALTER TABLE "sessions" ADD CONSTRAINT "sessions_userId_fkey" FOREIGN KEY ("userI
 ALTER TABLE "accounts" ADD CONSTRAINT "accounts_userId_fkey" FOREIGN KEY ("userId") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
+ALTER TABLE "companies" ADD CONSTRAINT "companies_createdById_fkey" FOREIGN KEY ("createdById") REFERENCES "users"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "memberships" ADD CONSTRAINT "memberships_userId_fkey" FOREIGN KEY ("userId") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "memberships" ADD CONSTRAINT "memberships_companyId_fkey" FOREIGN KEY ("companyId") REFERENCES "companies"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "company_settings" ADD CONSTRAINT "company_settings_companyId_fkey" FOREIGN KEY ("companyId") REFERENCES "companies"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "invites" ADD CONSTRAINT "invites_companyId_fkey" FOREIGN KEY ("companyId") REFERENCES "companies"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
 ALTER TABLE "invites" ADD CONSTRAINT "invites_createdById_fkey" FOREIGN KEY ("createdById") REFERENCES "users"("id") ON DELETE SET NULL ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "channel_routes" ADD CONSTRAINT "channel_routes_accountId_fkey" FOREIGN KEY ("accountId") REFERENCES "buffer_accounts"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "audit_logs" ADD CONSTRAINT "audit_logs_companyId_fkey" FOREIGN KEY ("companyId") REFERENCES "companies"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "buffer_accounts" ADD CONSTRAINT "buffer_accounts_companyId_fkey" FOREIGN KEY ("companyId") REFERENCES "companies"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "channel_routes" ADD CONSTRAINT "channel_routes_companyId_fkey" FOREIGN KEY ("companyId") REFERENCES "companies"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "channel_routes" ADD CONSTRAINT "channel_routes_accountId_companyId_fkey" FOREIGN KEY ("accountId", "companyId") REFERENCES "buffer_accounts"("id", "companyId") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "ai_providers" ADD CONSTRAINT "ai_providers_companyId_fkey" FOREIGN KEY ("companyId") REFERENCES "companies"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "ai_calls" ADD CONSTRAINT "ai_calls_companyId_fkey" FOREIGN KEY ("companyId") REFERENCES "companies"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "search_settings" ADD CONSTRAINT "search_settings_companyId_fkey" FOREIGN KEY ("companyId") REFERENCES "companies"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "vault_items" ADD CONSTRAINT "vault_items_companyId_fkey" FOREIGN KEY ("companyId") REFERENCES "companies"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "batches" ADD CONSTRAINT "batches_companyId_fkey" FOREIGN KEY ("companyId") REFERENCES "companies"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "batches" ADD CONSTRAINT "batches_ownerId_fkey" FOREIGN KEY ("ownerId") REFERENCES "users"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "posts" ADD CONSTRAINT "posts_batchId_fkey" FOREIGN KEY ("batchId") REFERENCES "batches"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+ALTER TABLE "posts" ADD CONSTRAINT "posts_companyId_fkey" FOREIGN KEY ("companyId") REFERENCES "companies"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "posts" ADD CONSTRAINT "posts_batchId_companyId_fkey" FOREIGN KEY ("batchId", "companyId") REFERENCES "batches"("id", "companyId") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "posts" ADD CONSTRAINT "posts_seriesId_fkey" FOREIGN KEY ("seriesId") REFERENCES "brand_series"("id") ON DELETE SET NULL ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "deliveries" ADD CONSTRAINT "deliveries_postId_fkey" FOREIGN KEY ("postId") REFERENCES "posts"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+ALTER TABLE "deliveries" ADD CONSTRAINT "deliveries_companyId_fkey" FOREIGN KEY ("companyId") REFERENCES "companies"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "deliveries" ADD CONSTRAINT "deliveries_postId_companyId_fkey" FOREIGN KEY ("postId", "companyId") REFERENCES "posts"("id", "companyId") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "activity_runs" ADD CONSTRAINT "activity_runs_companyId_fkey" FOREIGN KEY ("companyId") REFERENCES "companies"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "activity_runs" ADD CONSTRAINT "activity_runs_batchId_fkey" FOREIGN KEY ("batchId") REFERENCES "batches"("id") ON DELETE SET NULL ON UPDATE CASCADE;
@@ -538,5 +757,32 @@ ALTER TABLE "activity_runs" ADD CONSTRAINT "activity_runs_batchId_fkey" FOREIGN 
 ALTER TABLE "activity_runs" ADD CONSTRAINT "activity_runs_postId_fkey" FOREIGN KEY ("postId") REFERENCES "posts"("id") ON DELETE SET NULL ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "brand_look_compositions" ADD CONSTRAINT "brand_look_compositions_lookId_fkey" FOREIGN KEY ("lookId") REFERENCES "brand_looks"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+ALTER TABLE "brand_profiles" ADD CONSTRAINT "brand_profiles_companyId_fkey" FOREIGN KEY ("companyId") REFERENCES "companies"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
+-- AddForeignKey
+ALTER TABLE "design_references" ADD CONSTRAINT "design_references_companyId_fkey" FOREIGN KEY ("companyId") REFERENCES "companies"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "brand_looks" ADD CONSTRAINT "brand_looks_companyId_fkey" FOREIGN KEY ("companyId") REFERENCES "companies"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "brand_look_compositions" ADD CONSTRAINT "brand_look_compositions_companyId_fkey" FOREIGN KEY ("companyId") REFERENCES "companies"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "brand_look_compositions" ADD CONSTRAINT "brand_look_compositions_lookId_companyId_fkey" FOREIGN KEY ("lookId", "companyId") REFERENCES "brand_looks"("id", "companyId") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "brand_series" ADD CONSTRAINT "brand_series_companyId_fkey" FOREIGN KEY ("companyId") REFERENCES "companies"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "staff_sessions" ADD CONSTRAINT "staff_sessions_userId_fkey" FOREIGN KEY ("userId") REFERENCES "staff_users"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "staff_accounts" ADD CONSTRAINT "staff_accounts_userId_fkey" FOREIGN KEY ("userId") REFERENCES "staff_users"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+
+-- CHECK constraints, added by hand: Prisma's schema language cannot state them. Keep them in step with the comments in
+-- prisma/schema.prisma (Company.status, Membership.role, Invite.role) when the baseline is regenerated.
+ALTER TABLE "companies" ADD CONSTRAINT "companies_status_check" CHECK ("status" IN ('waiting', 'active', 'declined', 'disabled'));
+ALTER TABLE "memberships" ADD CONSTRAINT "memberships_role_check" CHECK ("role" IN ('owner', 'admin', 'editor'));
+ALTER TABLE "invites" ADD CONSTRAINT "invites_role_check" CHECK ("role" IN ('admin', 'editor'));

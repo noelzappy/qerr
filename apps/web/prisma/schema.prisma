@@ -1,5 +1,7 @@
 // Qerr schema. Better Auth owns User, Session, Account and Verification (field names are the library's own).
-// Later changes go in NEW migrations; never edit a committed migration.
+// The one baseline migration is regenerated from this file (prisma migrate diff --from-empty); its CHECK constraints are added
+// by hand at the end of migration.sql (see the comment there). Every company-owned model carries companyId; a child that points at a
+// parent does so by (parentId, companyId), so it cannot point into another company. Queries go through forCompany (src/server/scope.ts).
 
 generator client {
   provider = "prisma-client-js"
@@ -19,14 +21,15 @@ model User {
   image         String?
   createdAt     DateTime @default(now())
   updatedAt     DateTime @default(now()) @updatedAt
-  // 'admin' | 'editor'
-  role          String   @default("editor")
+  // Account-wide; staff disable companies, not people. Set by nobody in the app (tests use it).
   disabled      Boolean  @default(false)
 
-  sessions Session[]
-  accounts Account[]
-  invites  Invite[]
-  batches  Batch[]
+  sessions         Session[]
+  accounts         Account[]
+  invites          Invite[]
+  batches          Batch[]
+  memberships      Membership[]
+  companiesCreated Company[]
 
   @@map("users")
 }
@@ -41,6 +44,8 @@ model Session {
   userAgent String?
   userId    String
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  // The company this session works in (POST /api/session/company). No foreign key: a stale id reads as "none selected".
+  activeCompanyId String?
 
   @@index([userId])
   @@map("sessions")
@@ -78,11 +83,88 @@ model Verification {
   @@map("verifications")
 }
 
+// ---- Companies and memberships --------------------------------------------------------------------------------
+
+// One customer of the deployment. Created by a person signing up; it waits until Qerr staff approve it.
+model Company {
+  id              String   @id @default(uuid())
+  name            String
+  slug            String   @unique
+  website         String?
+  // 'waiting' | 'active' | 'declined' | 'disabled' (CHECK in the migration). Only an active company gets anything.
+  status          String   @default("waiting")
+  statusChangedAt DateTime @default(now())
+  createdById     String?
+  createdBy       User?    @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt       DateTime @default(now())
+
+  memberships       Membership[]
+  invites           Invite[]
+  auditLogs         AuditLog[]
+  bufferAccounts    BufferAccount[]
+  channelRoutes     ChannelRoute[]
+  aiProviders       AiProvider[]
+  aiCalls           AiCall[]
+  searchSettings    SearchSetting[]
+  settings          CompanySetting[]
+  vaultItems        VaultItem[]
+  batches           Batch[]
+  posts             Post[]
+  deliveries        Delivery[]
+  activityRuns      ActivityRun[]
+  brandProfiles     BrandProfile[]
+  designReferences  DesignReference[]
+  brandLooks        BrandLook[]
+  lookCompositions  BrandLookComposition[]
+  brandSeries       BrandSeries[]
+
+  @@map("companies")
+}
+
+// A person's place in a company. The role is per company: 'owner' | 'admin' | 'editor' (CHECK in the migration).
+model Membership {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  companyId String
+  company   Company  @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  role      String
+  createdAt DateTime @default(now())
+
+  @@unique([userId, companyId])
+  @@index([companyId])
+  @@map("memberships")
+}
+
+// Settings of the whole deployment (none of a company's).
+model PlatformSetting {
+  key       String   @id
+  value     Json
+  updatedAt DateTime @default(now()) @updatedAt
+
+  @@map("platform_settings")
+}
+
+// A company's settings: monthlyBudgetUsd, researchTopics, staleFigureDays, allowDirectLive and similar.
+model CompanySetting {
+  companyId String
+  company   Company  @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  key       String
+  value     Json
+  updatedAt DateTime @default(now()) @updatedAt
+
+  @@id([companyId, key])
+  @@map("company_settings")
+}
+
 // ---- Invites and audit ----------------------------------------------------------------------------------------
 
 model Invite {
   id          String    @id @default(uuid())
+  companyId   String
+  company     Company   @relation(fields: [companyId], references: [id], onDelete: Restrict)
   email       String
+  // 'admin' | 'editor' (CHECK in the migration); an owner is never invited
   role        String
   // sha256 of the token; the token itself is shown once and never stored
   tokenHash   String    @unique
@@ -94,12 +176,16 @@ model Invite {
   createdAt   DateTime  @default(now())
 
   @@index([email])
+  @@index([companyId, email])
   @@map("invites")
 }
 
 model AuditLog {
   id         String   @id @default(uuid())
   at         DateTime @default(now())
+  // null only for account events (a password reset), which no company is ever shown
+  companyId  String?
+  company    Company? @relation(fields: [companyId], references: [id], onDelete: Restrict)
   actorId    String?
   actorEmail String?
   // dotted, e.g. 'invite.create'
@@ -111,6 +197,7 @@ model AuditLog {
 
   @@index([at])
   @@index([action])
+  @@index([companyId, at])
   @@map("audit_logs")
 }
 
@@ -118,8 +205,10 @@ model AuditLog {
 
 model BufferAccount {
   id             String         @id @default(uuid())
-  // engine rule ^[A-Za-z0-9_-]{1,32}$
-  name           String         @unique
+  companyId      String
+  company        Company        @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  // engine rule ^[A-Za-z0-9_-]{1,32}$, unique in the company
+  name           String
   // 'v<keyVersion>.<nonce b64>.<ct+tag b64>'
   keyCipher      String
   keyVersion     Int
@@ -131,18 +220,23 @@ model BufferAccount {
   updatedAt      DateTime       @default(now()) @updatedAt
   routes         ChannelRoute[]
 
+  @@unique([id, companyId])
+  @@unique([companyId, name])
   @@map("buffer_accounts")
 }
 
 model ChannelRoute {
+  companyId   String
+  company     Company       @relation(fields: [companyId], references: [id], onDelete: Restrict)
   // instagram | linkedin | facebook | x
-  network     String        @id
+  network     String
   accountId   String
-  account     BufferAccount @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  account     BufferAccount @relation(fields: [accountId, companyId], references: [id, companyId], onDelete: Restrict)
   channelId   String
   channelName String?
   updatedAt   DateTime      @default(now()) @updatedAt
 
+  @@id([companyId, network])
   @@index([accountId])
   @@map("channel_routes")
 }
@@ -151,6 +245,8 @@ model ChannelRoute {
 
 model AiProvider {
   id         String   @id @default(uuid())
+  companyId  String
+  company    Company  @relation(fields: [companyId], references: [id], onDelete: Restrict)
   name       String
   // 'anthropic' | 'openai-compatible'
   kind       String
@@ -169,12 +265,15 @@ model AiProvider {
   createdAt  DateTime @default(now())
   updatedAt  DateTime @default(now()) @updatedAt
 
+  @@index([companyId])
   @@map("ai_providers")
 }
 
 // One row per AI or search call, written as the AI library reports it. Month-to-date spend is the sum of costUsd.
 model AiCall {
   id         String   @id @default(uuid())
+  companyId  String
+  company    Company  @relation(fields: [companyId], references: [id], onDelete: Restrict)
   at         DateTime @default(now())
   // 'llm' | 'search' | 'fetch'
   kind       String   @default("llm")
@@ -194,14 +293,15 @@ model AiCall {
   batchId    String?
   actorId    String?
 
-  @@index([at])
+  @@index([companyId, at])
   @@index([batchId])
   @@map("ai_calls")
 }
 
-// Singleton row: id = 'search'
+// One row per company
 model SearchSetting {
-  id         String   @id @default("search")
+  companyId  String   @id
+  company    Company  @relation(fields: [companyId], references: [id], onDelete: Restrict)
   // 'brave' | 'tavily' | 'exa'
   kind       String
   keyCipher  String
@@ -212,19 +312,12 @@ model SearchSetting {
   @@map("search_settings")
 }
 
-// monthlyBudgetUsd, researchTopics, staleFigureDays and similar
-model AppSetting {
-  key       String   @id
-  value     Json
-  updatedAt DateTime @default(now()) @updatedAt
-
-  @@map("app_settings")
-}
-
 // ---- Vault ----------------------------------------------------------------------------------------------------
 
 model VaultItem {
   id              String    @id @default(uuid())
+  companyId       String
+  company         Company   @relation(fields: [companyId], references: [id], onDelete: Restrict)
   // fact | figure | news | event | product_note | story | photo | screen
   kind            String
   title           String
@@ -254,8 +347,6 @@ model VaultItem {
   // pixel size read from the file header when uploaded (null for files stored before this)
   width           Int?
   height          Int?
-  // the owning brand, as BrandLook.brandId
-  brandId         String    @default("brand")
   // 'own' | 'licensed' | 'rights_to_confirm' | null
   licence         String?
   licenceNotes    String?
@@ -268,7 +359,7 @@ model VaultItem {
 
   @@index([kind])
   @@index([status])
-  @@index([brandId, role])
+  @@index([companyId, role])
   @@map("vault_items")
 }
 
@@ -276,8 +367,10 @@ model VaultItem {
 
 model Batch {
   id              String   @id @default(uuid())
-  // engine name rule
-  name            String   @unique
+  companyId       String
+  company         Company  @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  // engine name rule, unique in the company
+  name            String
   title           String
   timezone        String
   defaultTime     String
@@ -295,14 +388,18 @@ model Batch {
   posts           Post[]
   activityRuns    ActivityRun[]
 
+  @@unique([id, companyId])
+  @@unique([companyId, name])
   @@index([ownerId])
   @@map("batches")
 }
 
 model Post {
   id           String     @id @default(uuid())
+  companyId    String
+  company      Company    @relation(fields: [companyId], references: [id], onDelete: Restrict)
   batchId      String
-  batch        Batch      @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  batch        Batch      @relation(fields: [batchId, companyId], references: [id, companyId], onDelete: Cascade)
   // engine post id, unique per batch
   postKey      String
   position     Int
@@ -340,6 +437,7 @@ model Post {
   series       BrandSeries? @relation(fields: [seriesId], references: [id], onDelete: SetNull)
   seriesNumber Int?
 
+  @@unique([id, companyId])
   @@unique([batchId, postKey])
   @@index([batchId])
   @@index([seriesId])
@@ -348,8 +446,10 @@ model Post {
 
 model Delivery {
   id            String    @id @default(uuid())
+  companyId     String
+  company       Company   @relation(fields: [companyId], references: [id], onDelete: Restrict)
   postId        String
-  post          Post      @relation(fields: [postId], references: [id], onDelete: Cascade)
+  post          Post      @relation(fields: [postId, companyId], references: [id, companyId], onDelete: Cascade)
   network       String
   // Buffer account name
   account       String
@@ -373,6 +473,7 @@ model Delivery {
   updatedAt     DateTime  @default(now()) @updatedAt
 
   @@unique([postId, network])
+  @@index([companyId])
   @@map("deliveries")
 }
 
@@ -382,6 +483,8 @@ model Delivery {
 // people can see what happened. Nothing secret goes in `progress`, `result` or `error`.
 model ActivityRun {
   id         String    @id @default(uuid())
+  companyId  String
+  company    Company   @relation(fields: [companyId], references: [id], onDelete: Restrict)
   // the job name: draft-batch, research-run, render-post, rewrite-post, send-batch, refresh-delivery, refresh-sweep
   kind       String
   // 'queued' | 'running' | 'done' | 'failed' | 'cancelled'
@@ -407,18 +510,19 @@ model ActivityRun {
   updatedAt  DateTime  @default(now()) @updatedAt
 
   @@index([status])
-  @@index([createdAt(sort: Desc)])
+  @@index([companyId, createdAt(sort: Desc)])
   @@index([batchId])
   @@map("activity_runs")
 }
 
 // ---- Brand ----------------------------------------------------------------------------------------------------
 
-// Singleton row (id = 'brand'): the organisation's brand as people set it in Settings. While there is no row the brand pack
+// One row per company: the company's brand as people set it in Settings. While there is no row the brand pack
 // named by BRAND_DIR is used. The app turns this row into a brand pack folder under state/brand/ for the design engine and the
 // AI library (see services/brand-settings.ts).
 model BrandProfile {
-  id             String   @id @default("brand")
+  companyId      String   @id
+  company        Company  @relation(fields: [companyId], references: [id], onDelete: Restrict)
   // The form's fields: name, website, colours, type, voice, visual direction... (brandSettingsSchema)
   settings       Json
   // A brand.json fragment merged over what the settings make (Advanced); logos and font files are always the uploaded ones.
@@ -446,6 +550,8 @@ model BrandProfile {
 // A picture the team likes. The AI turns it into a written style brief, which drafts are given (brand.json references).
 model DesignReference {
   id          String   @id @default(uuid())
+  companyId   String
+  company     Company  @relation(fields: [companyId], references: [id], onDelete: Restrict)
   // brand/<random>/<name>
   fileKey     String
   fileName    String
@@ -466,17 +572,16 @@ model DesignReference {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @default(now()) @updatedAt
 
-  @@index([createdAt])
+  @@index([companyId, createdAt])
   @@map("design_references")
 }
 
 // A brand's own look (Settings, Looks): a look as data (packages/engine/lib/design/look.ts) without its compositions, which are
-// BrandLookComposition rows. Always a copy of a shipped look or of another own look (never started blank). brandId is the owner:
-// 'brand' today (BrandProfile.id); a plain indexed column, not a relation, because the profile row does not exist until Settings,
-// Brand is first saved. Every query filters on it (services/looks.ts, the LookScope).
+// BrandLookComposition rows. Always a copy of a shipped look or of another own look (never started blank). companyId is the owner.
 model BrandLook {
   id           String   @id @default(uuid())
-  brandId      String   @default("brand")
+  companyId    String
+  company      Company  @relation(fields: [companyId], references: [id], onDelete: Restrict)
   // The look's id in a brand file (definition.id): lowercase letters, digits and -; never contains ':'
   slug         String
   name         String
@@ -498,8 +603,9 @@ model BrandLook {
 
   compositions BrandLookComposition[]
 
-  @@unique([brandId, slug])
-  @@index([brandId, position])
+  @@unique([id, companyId])
+  @@unique([companyId, slug])
+  @@index([companyId, position])
   @@map("brand_looks")
 }
 
@@ -508,10 +614,10 @@ model BrandLook {
 // current definition.
 model BrandLookComposition {
   id         String    @id @default(uuid())
+  companyId  String
+  company    Company   @relation(fields: [companyId], references: [id], onDelete: Restrict)
   lookId     String
-  look       BrandLook @relation(fields: [lookId], references: [id], onDelete: Cascade)
-  // Denormalised owner, so a row can be checked against the caller's brand without a join
-  brandId    String    @default("brand")
+  look       BrandLook @relation(fields: [lookId, companyId], references: [id, companyId], onDelete: Cascade)
   kind       String
   position   Int       @default(0)
   name       String
@@ -523,7 +629,7 @@ model BrandLookComposition {
   updatedAt  DateTime  @default(now()) @updatedAt
 
   @@unique([lookId, kind, position])
-  @@index([brandId])
+  @@index([companyId])
   @@map("brand_look_compositions")
 }
 
@@ -532,7 +638,8 @@ model BrandLookComposition {
 // (packages/engine/lib/design/series.ts) before it is stored. The next number is worked out from the posts, never stored.
 model BrandSeries {
   id          String   @id @default(uuid())
-  brandId     String   @default("brand")
+  companyId   String
+  company     Company  @relation(fields: [companyId], references: [id], onDelete: Restrict)
   // lowercase letters, digits and -; what a batch post names in series.slug
   slug        String
   name        String
@@ -561,7 +668,88 @@ model BrandSeries {
   updatedAt   DateTime @default(now()) @updatedAt
   posts       Post[]
 
-  @@unique([brandId, slug])
-  @@index([brandId, position])
+  @@unique([companyId, slug])
+  @@index([companyId, position])
   @@map("brand_series")
+}
+
+// ---- Staff ----------------------------------------------------------------------------------------------------
+
+// Qerr's own people, signed in to the separate staff app with their own Better Auth instance. No relation to User: staff and
+// company sessions never cross (separate tables, cookie, origin and secret).
+model StaffUser {
+  id            String   @id
+  name          String
+  email         String   @unique
+  emailVerified Boolean  @default(false)
+  image         String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @default(now()) @updatedAt
+  disabled      Boolean  @default(false)
+
+  sessions StaffSession[]
+  accounts StaffAccount[]
+
+  @@map("staff_users")
+}
+
+model StaffSession {
+  id        String    @id
+  expiresAt DateTime
+  token     String    @unique
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @default(now()) @updatedAt
+  ipAddress String?
+  userAgent String?
+  userId    String
+  user      StaffUser @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("staff_sessions")
+}
+
+model StaffAccount {
+  id                    String    @id
+  accountId             String
+  providerId            String
+  userId                String
+  user                  StaffUser @relation(fields: [userId], references: [id], onDelete: Cascade)
+  accessToken           String?
+  refreshToken          String?
+  idToken               String?
+  accessTokenExpiresAt  DateTime?
+  refreshTokenExpiresAt DateTime?
+  scope                 String?
+  password              String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @default(now()) @updatedAt
+
+  @@index([userId])
+  @@map("staff_accounts")
+}
+
+model StaffVerification {
+  id         String   @id
+  identifier String
+  value      String
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @default(now()) @updatedAt
+
+  @@index([identifier])
+  @@map("staff_verifications")
+}
+
+// What staff did (approve, decline, disable a company). Never shown to a company.
+model StaffAuditLog {
+  id        String   @id @default(uuid())
+  at        DateTime @default(now())
+  staffId   String
+  action    String
+  companyId String?
+  detail    Json     @default("{}")
+
+  @@index([at])
+  @@index([companyId])
+  @@map("staff_audit_logs")
 }

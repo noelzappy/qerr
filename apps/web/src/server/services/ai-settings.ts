@@ -5,6 +5,7 @@ import { encrypt, last4 } from '../crypto.js';
 import type { Deps } from '../deps.js';
 import { badRequest } from '../http.js';
 import { SETTING_BUDGET, setSetting } from './ai-config.js';
+import { dbFor, type CompanyScope } from '../scope.js';
 
 const TASKS = ['draft', 'research', 'rewrite'] as const;
 const DEFAULT_ANTHROPIC_URL = 'https://api.anthropic.com';
@@ -52,11 +53,11 @@ export const searchSchema = z.object({ kind: z.enum(['brave', 'tavily', 'exa']),
 export const budgetSchema = z.object({ monthlyBudgetUsd: z.number().min(0).max(1_000_000) }).strict();
 
 // The caller writes the audit entry.
-export function createAiProvider(deps: Pick<Deps, 'prisma' | 'config'>, body: z.infer<typeof providerCreateSchema>): Promise<AiProvider> {
+export function createAiProvider(scope: CompanyScope, deps: Pick<Deps, 'prisma' | 'config'>, body: z.infer<typeof providerCreateSchema>): Promise<AiProvider> {
   const baseUrl = resolveBaseUrl(body.kind, body.baseUrl);
-  return deps.prisma.aiProvider.create({
+  return dbFor(deps, scope).aiProvider.create({
     data: {
-      name: body.name, kind: body.kind, baseUrl, model: body.model, tasks: body.tasks, enabled: body.enabled ?? true,
+      companyId: scope.companyId, name: body.name, kind: body.kind, baseUrl, model: body.model, tasks: body.tasks, enabled: body.enabled ?? true,
       inputPricePerMTok: body.inputPricePerMTok ?? null, outputPricePerMTok: body.outputPricePerMTok ?? null,
       keyCipher: encrypt(body.apiKey, deps.config.keyring), keyVersion: deps.config.keyring.currentVersion, keyLast4: last4(body.apiKey),
     },
@@ -64,17 +65,17 @@ export function createAiProvider(deps: Pick<Deps, 'prisma' | 'config'>, body: z.
 }
 
 // First save needs a key; later saves without one only change the kind. The caller writes the audit entry.
-export async function saveSearchSetting(deps: Pick<Deps, 'prisma' | 'config'>, body: z.infer<typeof searchSchema>): Promise<{ row: SearchSetting; keyChanged: boolean }> {
-  const existing = await deps.prisma.searchSetting.findUnique({ where: { id: 'search' } });
+export async function saveSearchSetting(scope: CompanyScope, deps: Pick<Deps, 'prisma' | 'config'>, body: z.infer<typeof searchSchema>): Promise<{ row: SearchSetting; keyChanged: boolean }> {
+  const existing = await dbFor(deps, scope).searchSetting.findUnique({ where: { companyId: scope.companyId } });
   if (!body.apiKey && !existing) throw badRequest('The request is not valid', [{ path: 'apiKey', message: 'The key is required the first time' }]);
   if (body.apiKey && !aiKeySchema.safeParse(body.apiKey).success) throw badRequest('The request is not valid', [{ path: 'apiKey', message: 'The key looks wrong' }]);
   const secret = body.apiKey
     ? { keyCipher: encrypt(body.apiKey, deps.config.keyring), keyVersion: deps.config.keyring.currentVersion, keyLast4: last4(body.apiKey) }
     : null;
   const row = secret
-    ? await deps.prisma.searchSetting.upsert({ where: { id: 'search' }, create: { id: 'search', kind: body.kind, ...secret }, update: { kind: body.kind, ...secret } })
-    : await deps.prisma.searchSetting.update({ where: { id: 'search' }, data: { kind: body.kind } });
+    ? await dbFor(deps, scope).searchSetting.upsert({ where: { companyId: scope.companyId }, create: { companyId: scope.companyId, kind: body.kind, ...secret }, update: { kind: body.kind, ...secret } })
+    : await dbFor(deps, scope).searchSetting.update({ where: { companyId: scope.companyId }, data: { kind: body.kind } });
   return { row, keyChanged: !!secret };
 }
 
-export const saveMonthlyBudget = (deps: Pick<Deps, 'prisma'>, monthlyBudgetUsd: number): Promise<void> => setSetting(deps, SETTING_BUDGET, monthlyBudgetUsd);
+export const saveMonthlyBudget = (scope: CompanyScope, deps: Pick<Deps, 'prisma'>, monthlyBudgetUsd: number): Promise<void> => setSetting(scope, deps, SETTING_BUDGET, monthlyBudgetUsd);

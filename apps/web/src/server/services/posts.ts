@@ -10,11 +10,11 @@ import { HttpError } from '../http.js';
 import { enqueueTracked } from './activity.js';
 import { approvalReport, type PostWithBatch } from './approval.js';
 import { designSchema, missingSources, renderTitle, networksSchema, problemsOf, seriesRefInput, widenBatchPeriod, type StagedPost } from './batches.js';
-import { brandScope } from './looks.js';
 import { seriesFor } from './series.js';
 import { DESIGN_WARNING_PREFIX } from './render.js';
 import { privateKey } from '../storage/types.js';
 import { asMedia, joinNetworks, MEDIA_TYPES, POST_KEY_RE, safeFileName, sniffMedia, splitNetworks, type MediaEntry, type NetworkOverride } from './post-model.js';
+import { dbFor, type CompanyScope } from '../scope.js';
 
 type Actor = AuditActor & { id: string };
 
@@ -33,8 +33,8 @@ export const patchPostInput = z.strictObject({
 const MAX_MEDIA_PER_POST = 20;
 export const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
 
-export async function loadPost(deps: Pick<Deps, 'prisma'>, id: string): Promise<PostWithBatch> {
-  const post = /^[0-9a-f-]{36}$/i.test(id) ? await deps.prisma.post.findUnique({ where: { id }, include: { batch: true } }) : null;
+export async function loadPost(scope: CompanyScope, deps: Pick<Deps, 'prisma'>, id: string): Promise<PostWithBatch> {
+  const post = /^[0-9a-f-]{36}$/i.test(id) ? await dbFor(deps, scope).post.findUnique({ where: { id }, include: { batch: true } }) : null;
   if (!post) throw new HttpError(404, 'Post not found');
   return post;
 }
@@ -42,12 +42,12 @@ export async function loadPost(deps: Pick<Deps, 'prisma'>, id: string): Promise<
 const sameJson = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 const CLEAR_APPROVAL = { status: 'draft', approvedById: null, approvedAt: null } as const;
 
-async function dropApproval(deps: Deps, actor: Actor | null, post: Post, reason: string): Promise<void> {
-  await audit(deps, actor, 'post.unapprove', 'post', post.id, { postKey: post.postKey, auto: true, reason });
+async function dropApproval(scope: CompanyScope, deps: Deps, actor: Actor | null, post: Post, reason: string): Promise<void> {
+  await audit(scope, deps, actor, 'post.unapprove', 'post', post.id, { postKey: post.postKey, auto: true, reason });
 }
 
-export async function patchPost(deps: Deps, actor: Actor, id: string, input: z.infer<typeof patchPostInput>): Promise<Post> {
-  const post = await loadPost(deps, id);
+export async function patchPost(scope: CompanyScope, deps: Deps, actor: Actor, id: string, input: z.infer<typeof patchPostInput>): Promise<Post> {
+  const post = await loadPost(scope, deps, id);
   if (post.status === 'removed') throw new HttpError(409, 'This post has been removed. Restore it to edit it');
 
   const nextNetworks = input.networks
@@ -67,13 +67,13 @@ export async function patchPost(deps: Deps, actor: Actor, id: string, input: z.i
   };
 
   const staged: StagedPost = { postKey: post.postKey, title: next.title, date: next.date, time: next.time, caption: next.caption, networks: next.networks, design: next.design, sources: next.sources, warnings: [] };
-  const errors = await problemsOf(post.batch, [staged], deps);
+  const errors = await problemsOf(post.batch, [staged], deps, scope);
   const media = asMedia(post.media);
   for (const [n, o] of Object.entries(splitNetworks(next.networks).overrides)) {
     for (const rel of o.media ?? []) if (!media.some((m) => m.rel === rel)) errors.push(`${n}: media "${rel}" is not one of this post's files`);
   }
-  if (input.sources) for (const s of await missingSources(deps, input.sources)) errors.push(`source ${s} is not in the vault`);
-  if (input.series) await seriesFor(deps).forPost(brandScope(), input.series.id).catch(() => { errors.push('The series is not one of the brand\'s series'); });
+  if (input.sources) for (const s of await missingSources(scope, deps, input.sources)) errors.push(`source ${s} is not in the vault`);
+  if (input.series) await seriesFor(deps).forPost(scope, input.series.id).catch(() => { errors.push('The series is not one of the brand\'s series'); });
   if (errors.length) throw new HttpError(422, 'The post is not valid', [...new Set(errors)]);
   // The series is a link for the team (what the reader sees is the design's own label): it changes neither content nor approval.
   const seriesChanged = input.series !== undefined && ((input.series?.id ?? null) !== post.seriesId || (input.series?.number ?? null) !== post.seriesNumber);
@@ -113,66 +113,66 @@ export async function patchPost(deps: Deps, actor: Actor, id: string, input: z.i
   const wasApproved = post.status === 'approved';
   if (wasApproved && contentChanged) Object.assign(data, CLEAR_APPROVAL);
 
-  const updated = await deps.prisma.post.update({ where: { id }, data });
-  if (changedFields.includes('date')) await widenBatchPeriod(deps, post.batchId, [next.date]);
+  const updated = await dbFor(deps, scope).post.update({ where: { id }, data });
+  if (changedFields.includes('date')) await widenBatchPeriod(scope, deps, post.batchId, [next.date]);
   await Promise.all(droppedRenders.map((m) => deps.storage.deleteObject(m.key).catch(() => undefined)));
-  await audit(deps, actor, 'post.update', 'post', id, { postKey: post.postKey, fields: seriesChanged ? [...changedFields, 'series'] : changedFields });
-  if (wasApproved && contentChanged) await dropApproval(deps, actor, post, `Edited: ${changedFields.join(', ')}`);
-  if (designChanged && next.design) await enqueueTracked(deps, 'render-post', { postId: id }, { singletonKey: id }, { title: renderTitle(post.title), actorId: actor.id, batchId: post.batchId, postId: id });
-  return (await deps.prisma.post.findUnique({ where: { id } })) ?? updated;
+  await audit(scope, deps, actor, 'post.update', 'post', id, { postKey: post.postKey, fields: seriesChanged ? [...changedFields, 'series'] : changedFields });
+  if (wasApproved && contentChanged) await dropApproval(scope, deps, actor, post, `Edited: ${changedFields.join(', ')}`);
+  if (designChanged && next.design) await enqueueTracked(scope, deps, 'render-post', { postId: id }, { singletonKey: id }, { title: renderTitle(post.title), actorId: actor.id, batchId: post.batchId, postId: id });
+  return (await dbFor(deps, scope).post.findUnique({ where: { id } })) ?? updated;
 }
 
 export type ApproveResult = { ok: true; post: Post } | { ok: false; blockers: string[] };
 
-export async function approvePost(deps: Deps, actor: Actor, id: string): Promise<ApproveResult> {
-  const post = await loadPost(deps, id);
+export async function approvePost(scope: CompanyScope, deps: Deps, actor: Actor, id: string): Promise<ApproveResult> {
+  const post = await loadPost(scope, deps, id);
   if (post.status === 'removed') throw new HttpError(409, 'This post has been removed. Restore it first');
   if (post.status === 'approved') return { ok: true, post };
-  const report = await approvalReport(deps, post);
+  const report = await approvalReport(scope, deps, post);
   if (report.blockers.length) return { ok: false, blockers: report.blockers };
-  const approved = await markApproved(deps, actor, post, { bulk: false });
+  const approved = await markApproved(scope, deps, actor, post, { bulk: false });
   return { ok: true, post: approved };
 }
 
-async function markApproved(deps: Deps, actor: Actor, post: PostWithBatch, detail: Record<string, unknown>): Promise<Post> {
-  const updated = await deps.prisma.post.update({ where: { id: post.id }, data: { status: 'approved', approvedById: actor.id, approvedAt: deps.now() } });
-  if (post.batch.status === 'draft') await deps.prisma.batch.update({ where: { id: post.batchId }, data: { status: 'in_review' } });
-  await audit(deps, actor, 'post.approve', 'post', post.id, { postKey: post.postKey, ...detail });
+async function markApproved(scope: CompanyScope, deps: Deps, actor: Actor, post: PostWithBatch, detail: Record<string, unknown>): Promise<Post> {
+  const updated = await dbFor(deps, scope).post.update({ where: { id: post.id }, data: { status: 'approved', approvedById: actor.id, approvedAt: deps.now() } });
+  if (post.batch.status === 'draft') await dbFor(deps, scope).batch.update({ where: { id: post.batchId }, data: { status: 'in_review' } });
+  await audit(scope, deps, actor, 'post.approve', 'post', post.id, { postKey: post.postKey, ...detail });
   return updated;
 }
 
-export async function unapprovePost(deps: Deps, actor: Actor, id: string): Promise<Post> {
-  const post = await loadPost(deps, id);
+export async function unapprovePost(scope: CompanyScope, deps: Deps, actor: Actor, id: string): Promise<Post> {
+  const post = await loadPost(scope, deps, id);
   if (post.status !== 'approved') throw new HttpError(409, 'This post is not approved');
-  const updated = await deps.prisma.post.update({ where: { id }, data: CLEAR_APPROVAL });
-  await audit(deps, actor, 'post.unapprove', 'post', id, { postKey: post.postKey });
+  const updated = await dbFor(deps, scope).post.update({ where: { id }, data: CLEAR_APPROVAL });
+  await audit(scope, deps, actor, 'post.unapprove', 'post', id, { postKey: post.postKey });
   return updated;
 }
 
-export async function removePost(deps: Deps, actor: Actor, id: string): Promise<{ post: Post; inBuffer: number }> {
-  const post = await loadPost(deps, id);
+export async function removePost(scope: CompanyScope, deps: Deps, actor: Actor, id: string): Promise<{ post: Post; inBuffer: number }> {
+  const post = await loadPost(scope, deps, id);
   if (post.status === 'removed') return { post, inBuffer: 0 };
-  const inBuffer = await deps.prisma.delivery.count({ where: { postId: id, status: { in: ['created', 'unknown'] } } });
-  const updated = await deps.prisma.post.update({ where: { id }, data: { status: 'removed', removedAt: deps.now(), approvedById: null, approvedAt: null } });
-  await audit(deps, actor, 'post.remove', 'post', id, { postKey: post.postKey, wasApproved: post.status === 'approved', inBuffer });
+  const inBuffer = await dbFor(deps, scope).delivery.count({ where: { postId: id, status: { in: ['created', 'unknown'] } } });
+  const updated = await dbFor(deps, scope).post.update({ where: { id }, data: { status: 'removed', removedAt: deps.now(), approvedById: null, approvedAt: null } });
+  await audit(scope, deps, actor, 'post.remove', 'post', id, { postKey: post.postKey, wasApproved: post.status === 'approved', inBuffer });
   return { post: updated, inBuffer };
 }
 
-export async function restorePost(deps: Deps, actor: Actor, id: string): Promise<Post> {
-  const post = await loadPost(deps, id);
+export async function restorePost(scope: CompanyScope, deps: Deps, actor: Actor, id: string): Promise<Post> {
+  const post = await loadPost(scope, deps, id);
   if (post.status !== 'removed') throw new HttpError(409, 'This post has not been removed');
-  const updated = await deps.prisma.post.update({ where: { id }, data: { status: 'draft', removedAt: null } });
-  await audit(deps, actor, 'post.restore', 'post', id, { postKey: post.postKey });
+  const updated = await dbFor(deps, scope).post.update({ where: { id }, data: { status: 'draft', removedAt: null } });
+  await audit(scope, deps, actor, 'post.restore', 'post', id, { postKey: post.postKey });
   return updated;
 }
 
-export async function requestRender(deps: Deps, actor: Actor, id: string): Promise<Post> {
-  const post = await loadPost(deps, id);
+export async function requestRender(scope: CompanyScope, deps: Deps, actor: Actor, id: string): Promise<Post> {
+  const post = await loadPost(scope, deps, id);
   if (post.status === 'removed') throw new HttpError(409, 'This post has been removed. Restore it first');
   if (!post.design) throw new HttpError(409, 'This post has no design to render. Add a design, or upload images');
-  const updated = await deps.prisma.post.update({ where: { id }, data: { renderStatus: 'queued', renderError: null } });
-  await enqueueTracked(deps, 'render-post', { postId: id }, { singletonKey: id }, { title: renderTitle(post.title), actorId: actor.id, batchId: post.batchId, postId: id });
-  await audit(deps, actor, 'post.render', 'post', id, { postKey: post.postKey });
+  const updated = await dbFor(deps, scope).post.update({ where: { id }, data: { renderStatus: 'queued', renderError: null } });
+  await enqueueTracked(scope, deps, 'render-post', { postId: id }, { singletonKey: id }, { title: renderTitle(post.title), actorId: actor.id, batchId: post.batchId, postId: id });
+  await audit(scope, deps, actor, 'post.render', 'post', id, { postKey: post.postKey });
   return updated;
 }
 
@@ -182,8 +182,8 @@ export interface ApproveAllResult {
 }
 
 // Approves every draft post that has nothing to flag: no blockers, no warnings, images ready.
-export async function approveAll(deps: Deps, actor: Actor, batchId: string): Promise<ApproveAllResult> {
-  const batch = await deps.prisma.batch.findUnique({ where: { id: batchId }, include: { posts: { orderBy: { position: 'asc' } } } });
+export async function approveAll(scope: CompanyScope, deps: Deps, actor: Actor, batchId: string): Promise<ApproveAllResult> {
+  const batch = await dbFor(deps, scope).batch.findUnique({ where: { id: batchId }, include: { posts: { orderBy: { position: 'asc' } } } });
   if (!batch) throw new HttpError(404, 'Batch not found');
   const result: ApproveAllResult = { approved: [], skipped: [] };
   for (const p of batch.posts) {
@@ -194,13 +194,13 @@ export async function approveAll(deps: Deps, actor: Actor, batchId: string): Pro
       continue;
     }
     const post: PostWithBatch = { ...p, batch: batch as Batch };
-    const report = await approvalReport(deps, post);
+    const report = await approvalReport(scope, deps, post);
     const reasons = [...report.blockers, ...report.warnings.map((w) => `Warning: ${w}`)];
     if (reasons.length) {
       result.skipped.push({ ...mine, reasons });
       continue;
     }
-    await markApproved(deps, actor, post, { bulk: true });
+    await markApproved(scope, deps, actor, post, { bulk: true });
     result.approved.push(mine);
   }
   return result;
@@ -208,8 +208,8 @@ export async function approveAll(deps: Deps, actor: Actor, batchId: string): Pro
 
 // ---- media uploaded by hand ----
 
-export async function uploadMedia(deps: Deps, actor: Actor, id: string, file: { name: string; bytes: Buffer }): Promise<Post> {
-  const post = await loadPost(deps, id);
+export async function uploadMedia(scope: CompanyScope, deps: Deps, actor: Actor, id: string, file: { name: string; bytes: Buffer }): Promise<Post> {
+  const post = await loadPost(scope, deps, id);
   if (post.status === 'removed') throw new HttpError(409, 'This post has been removed. Restore it first');
   const ext = path.extname(file.name).toLowerCase();
   const type = MEDIA_TYPES[ext];
@@ -227,20 +227,20 @@ export async function uploadMedia(deps: Deps, actor: Actor, id: string, file: { 
   let rel = base;
   for (let n = 2; media.some((m) => m.rel === rel); n++) rel = `${path.basename(base, ext)}-${n}${ext}`;
   if (!POST_KEY_RE.test(post.postKey)) throw new HttpError(409, 'This post has an id that cannot be used for files');
-  const key = privateKey('renders', post.batchId, post.postKey, `${sha256.slice(0, 16)}-${rel}`);
+  const key = privateKey(scope, 'renders', post.batchId, post.postKey, `${sha256.slice(0, 16)}-${rel}`);
   await deps.storage.putObject(key, file.bytes, sniffed ?? type.contentType);
   const entry: MediaEntry = { rel, key, sha256, size: file.bytes.length, contentType: sniffed ?? type.contentType, kind: type.kind, source: 'upload' };
-  const updated = await deps.prisma.post.update({
+  const updated = await dbFor(deps, scope).post.update({
     where: { id },
     data: { media: [...media, entry] as unknown as Prisma.InputJsonValue, ...(post.status === 'approved' ? CLEAR_APPROVAL : {}) },
   });
-  await audit(deps, actor, 'post.update', 'post', id, { postKey: post.postKey, fields: ['media'], added: rel, size: entry.size });
-  if (post.status === 'approved') await dropApproval(deps, actor, post, 'A file was added');
+  await audit(scope, deps, actor, 'post.update', 'post', id, { postKey: post.postKey, fields: ['media'], added: rel, size: entry.size });
+  if (post.status === 'approved') await dropApproval(scope, deps, actor, post, 'A file was added');
   return updated;
 }
 
-export async function removeMedia(deps: Deps, actor: Actor, id: string, rel: string): Promise<Post> {
-  const post = await loadPost(deps, id);
+export async function removeMedia(scope: CompanyScope, deps: Deps, actor: Actor, id: string, rel: string): Promise<Post> {
+  const post = await loadPost(scope, deps, id);
   const media = asMedia(post.media);
   const entry = media.find((m) => m.rel === rel);
   if (!entry) throw new HttpError(404, 'File not found on this post');
@@ -253,12 +253,12 @@ export async function removeMedia(deps: Deps, actor: Actor, id: string, rel: str
     cleaned[n] = list?.length ? { ...rest, media: list } : rest;
   }
   const remaining = media.filter((m) => m.rel !== rel);
-  const updated = await deps.prisma.post.update({
+  const updated = await dbFor(deps, scope).post.update({
     where: { id },
     data: { media: remaining as unknown as Prisma.InputJsonValue, networks: joinNetworks(skip, cleaned) as Prisma.InputJsonValue, ...(post.status === 'approved' ? CLEAR_APPROVAL : {}) },
   });
   if (!remaining.some((m) => m.key === entry.key)) await deps.storage.deleteObject(entry.key).catch(() => undefined);
-  await audit(deps, actor, 'post.update', 'post', id, { postKey: post.postKey, fields: ['media'], removed: rel });
-  if (post.status === 'approved') await dropApproval(deps, actor, post, 'A file was removed');
+  await audit(scope, deps, actor, 'post.update', 'post', id, { postKey: post.postKey, fields: ['media'], removed: rel });
+  if (post.status === 'approved') await dropApproval(scope, deps, actor, post, 'A file was removed');
   return updated;
 }

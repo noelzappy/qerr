@@ -3,6 +3,7 @@
 import { Prisma, type Delivery } from '@prisma/client';
 import type { Deps } from '../deps.js';
 import type { EngineItem, EngineRecord, EngineState } from '../engine/pipeline.js';
+import { dbFor, type CompanyScope } from '../scope.js';
 
 const UNKNOWN_PREFIX = 'unknown, check Buffer';
 
@@ -40,7 +41,7 @@ const bufferStatusOf = (rec: EngineRecord): 'draft' | 'scheduled' | 'unknown' =>
 
 // Writes every record that changed since it was last written. The engine calls saveState() synchronously after each
 // Buffer answer; save() queues the write and flush() waits for all of them, so an answer is never lost in a long run.
-export function createPersister(deps: Pick<Deps, 'prisma'>, ctx: { state: EngineState; postIds: Map<string, string>; items: Map<string, EngineItem> }) {
+export function createPersister(scope: CompanyScope, deps: Pick<Deps, 'prisma'>, ctx: { state: EngineState; postIds: Map<string, string>; items: Map<string, EngineItem> }) {
   const written = new Map<string, string>();
   for (const [postKey, byNetwork] of Object.entries(ctx.state.posts)) for (const [network, rec] of Object.entries(byNetwork)) written.set(`${postKey}|${network}`, JSON.stringify(rec));
   let chain: Promise<void> = Promise.resolve();
@@ -70,7 +71,7 @@ export function createPersister(deps: Pick<Deps, 'prisma'>, ctx: { state: Engine
           lastCheckedAt: null,
           statusNote: rec.status === 'unknown' ? 'The answer from Buffer was not clear. It may or may not exist there. Look in Buffer, then resolve it here' : null,
         };
-        await deps.prisma.delivery.upsert({ where: { postId_network: { postId, network } }, create: { postId, network, ...data }, update: data });
+        await dbFor(deps, scope).delivery.upsert({ where: { postId_network: { postId, network } }, create: { companyId: scope.companyId, postId, network, ...data }, update: data });
         written.set(key, sig);
       }
     }

@@ -2,7 +2,8 @@ import { Hono } from 'hono';
 import { z } from 'zod';
 import type { AppEnv, Deps } from '../deps.js';
 import { pageQuery, readQuery } from '../http.js';
-import { requireRole, requireUser } from '../middleware.js';
+import { requireCompany } from '../middleware.js';
+import { dbFor, companyScope } from '../scope.js';
 
 const query = pageQuery.extend({
   action: z.string().trim().max(100).optional(),
@@ -12,7 +13,7 @@ const query = pageQuery.extend({
 
 export function auditRoutes(deps: Deps): Hono<AppEnv> {
   const app = new Hono<AppEnv>();
-  app.use('*', requireUser(deps), requireRole('admin'));
+  app.use('*', ...requireCompany(deps, 'owner', 'admin'));
 
   app.get('/', async (c) => {
     const q = readQuery(c, query);
@@ -22,8 +23,8 @@ export function auditRoutes(deps: Deps): Hono<AppEnv> {
       ...(q.entity ? { entity: q.entity } : {}),
     };
     const [total, items] = await Promise.all([
-      deps.prisma.auditLog.count({ where }),
-      deps.prisma.auditLog.findMany({ where, orderBy: { at: 'desc' }, skip: (q.page - 1) * q.pageSize, take: q.pageSize }),
+      dbFor(deps, companyScope(c)).auditLog.count({ where }),
+      dbFor(deps, companyScope(c)).auditLog.findMany({ where, orderBy: { at: 'desc' }, skip: (q.page - 1) * q.pageSize, take: q.pageSize }),
     ]);
     return c.json({ items, page: q.page, pageSize: q.pageSize, total });
   });

@@ -64,10 +64,10 @@ describe('overview', () => {
     const aiStep = async () => (await admin.get('/api/overview/home')).body.setup.find((s: { key: string }) => s.key === 'ai');
     expect(await aiStep()).toMatchObject({ done: false, missing: 'provider' });
 
-    await t.prisma.aiProvider.create({ data: { name: 'Test', kind: 'anthropic', baseUrl: 'https://example.invalid', model: 'm', keyCipher: 'x', keyVersion: 1, keyLast4: '0000', tasks: ['draft'], enabled: true } });
+    await t.db.aiProvider.create({ data: { companyId: t.company.id, name: 'Test', kind: 'anthropic', baseUrl: 'https://example.invalid', model: 'm', keyCipher: 'x', keyVersion: 1, keyLast4: '0000', tasks: ['draft'], enabled: true } });
     expect(await aiStep()).toMatchObject({ done: false, missing: 'budget' });
 
-    await t.prisma.appSetting.upsert({ where: { key: 'monthlyBudgetUsd' }, update: { value: 25 }, create: { key: 'monthlyBudgetUsd', value: 25 } });
+    await t.db.companySetting.upsert({ where: { companyId_key: { companyId: t.company.id, key: 'monthlyBudgetUsd' } }, update: { value: 25 }, create: { companyId: t.company.id, key: 'monthlyBudgetUsd', value: 25 } });
     expect(await aiStep()).toMatchObject({ done: true, missing: null });
   });
 
@@ -82,11 +82,11 @@ describe('overview', () => {
     expect(await step()).toMatchObject({ title: 'Connect your channels', done: false, missing: 'account', to: '/settings/channels#accounts' });
     expect((await step()).detail).toMatch(/^Connect Buffer/);
 
-    const account = await t.prisma.bufferAccount.create({ data: { name: 'main', keyCipher: 'x', keyVersion: 1, keyLast4: '0000' } });
+    const account = await t.db.bufferAccount.create({ data: { companyId: t.company.id, name: 'main', keyCipher: 'x', keyVersion: 1, keyLast4: '0000' } });
     expect(await step()).toMatchObject({ done: false, missing: 'routes', to: '/settings/channels' });
     expect((await step()).detail).toMatch(/now choose a channel/);
 
-    await t.prisma.channelRoute.create({ data: { network: 'linkedin', accountId: account.id, channelId: 'chan-1', channelName: 'LinkedIn page' } });
+    await t.db.channelRoute.create({ data: { companyId: t.company.id, network: 'linkedin', accountId: account.id, channelId: 'chan-1', channelName: 'LinkedIn page' } });
     expect(await step()).toMatchObject({ done: true, missing: null });
   });
 

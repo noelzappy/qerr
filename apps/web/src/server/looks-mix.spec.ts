@@ -3,7 +3,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { currentSettings, resetBrandState } from './services/brand-settings.js';
 import { createLooks, resetLookLogs, type GateRecord } from './services/looks.js';
-import { createTestApp, type TestApp } from './testing.js';
+import { createTestApp, type TestApp, TEST_COMPANY } from './testing.js';
 
 let t: TestApp;
 beforeAll(async () => { t = await createTestApp(); });
@@ -16,12 +16,12 @@ beforeEach(async () => {
 afterEach(() => { vi.restoreAllMocks(); });
 
 const BASE = '/api/settings/looks';
-const scope = { brandId: 'brand' };
+const scope = { companyId: TEST_COMPANY.id };
 const KINDS = ['statement', 'figure', 'list', 'quote', 'photo', 'event', 'offer'];
 const admin = async () => t.api(await t.signIn(await t.createUser('admin')));
 const actor = async () => ({ id: (await t.createUser('admin')).id, email: 'a@example.test' });
 // A saved brand starts on the shipped Clean look (two photo designs).
-const saveBrand = () => t.prisma.brandProfile.create({ data: { settings: currentSettings(null) as object } });
+const saveBrand = () => t.db.brandProfile.create({ data: { companyId: t.company.id, settings: currentSettings(null) as object } });
 const audits = async () => (await t.prisma.auditLog.findMany({ orderBy: { at: 'asc' } })).map((r) => r.action).filter((a) => a.startsWith('look.'));
 const failing = async (i: { definitionHash: string }): Promise<GateRecord> => ({ engineVersion: 'x', definitionHash: i.definitionHash, at: '', passed: false, checks: [{ name: 'render:stress', passed: false, message: 'The headline does not fit' }] });
 type Api = Awaited<ReturnType<typeof admin>>;
@@ -55,7 +55,7 @@ describe('starting a look blank', () => {
     for (const slug of ['new', 'add-design', 'inspiration', 'retail']) expect((await api.post(`${BASE}/blank`, { name: 'X', slug })).status).toBe(409);
     expect((await api.post(`${BASE}/blank`, { name: '' })).status).toBe(400);
     expect((await api.post(`${BASE}/blank`, { name: 'x'.repeat(41) })).status).toBe(400);
-    expect((await api.post(`${BASE}/blank`, { name: 'X', brandId: 'other' })).status).toBe(400);
+    expect((await api.post(`${BASE}/blank`, { name: 'X', companyId: 'other' })).status).toBe(400);
     for (let i = 0; i < 17; i++) expect((await api.post(`${BASE}/blank`, { name: `Look ${i}` })).status).toBe(201);
     const over = await api.post(`${BASE}/blank`, { name: 'One too many' });
     expect(over.status).toBe(409);
@@ -234,10 +234,11 @@ describe('adding a design to the look in use', () => {
   it('stays in the brand\'s scope: another brand\'s look in use and its own looks are invisible', async () => {
     const api = await admin();
     // another brand uses its own look; this brand has no profile, so it draws with the shipped Clean look and cannot add to it yet
-    await t.prisma.brandProfile.create({ data: { id: 'someone-else', settings: currentSettings(null) as object, activeLookRef: 'own:theirs' } });
+    const other = await t.makeCompany();
+    await t.prisma.brandProfile.create({ data: { companyId: other.id, settings: currentSettings(null) as object, activeLookRef: 'own:theirs' } });
     await api.post(`${BASE}/blank`, { name: 'Theirs' });
-    await t.prisma.brandLook.updateMany({ where: { slug: 'theirs' }, data: { brandId: 'someone-else' } });
-    await t.prisma.brandLookComposition.updateMany({ where: { look: { slug: 'theirs' } }, data: { brandId: 'someone-else' } });
+    // moved to the other company; its compositions follow by ON UPDATE CASCADE
+    await t.prisma.brandLook.updateMany({ where: { slug: 'theirs' }, data: { companyId: other.id } });
     expect((await api.post(`${BASE}/add-design/plan`, { source: 'shipped:soft', kind: 'photo', index: 0 })).body.target.ref).toBe('shipped:clean');
     const unsaved = await api.post(`${BASE}/add-design`, { source: 'shipped:soft', kind: 'photo', index: 0, copy: true });
     expect(unsaved.status).toBe(409);
@@ -249,8 +250,8 @@ describe('adding a design to the look in use', () => {
     expect((await api.post(`${BASE}/theirs/compositions/blank`, { kind: 'photo' })).status).toBe(404);
     // and a copy made for this brand is this brand's, counted against its own limit only
     await api.post(`${BASE}/add-design`, { source: 'shipped:soft', kind: 'photo', index: 0, copy: true });
-    expect((await t.prisma.brandLook.findFirstOrThrow({ where: { slug: 'clean-yours' } })).brandId).toBe('brand');
-    expect(await t.prisma.brandLookComposition.count({ where: { brandId: 'someone-else' } })).toBe(7);
-    expect((await t.prisma.brandProfile.findUniqueOrThrow({ where: { id: 'someone-else' } })).activeLookRef).toBe('own:theirs');
+    expect((await t.prisma.brandLook.findFirstOrThrow({ where: { slug: 'clean-yours' } })).companyId).toBe(t.company.id);
+    expect(await t.prisma.brandLookComposition.count({ where: { companyId: other.id } })).toBe(7);
+    expect((await t.prisma.brandProfile.findUniqueOrThrow({ where: { companyId: other.id } })).activeLookRef).toBe('own:theirs');
   });
 });

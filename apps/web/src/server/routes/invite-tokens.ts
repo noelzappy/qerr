@@ -2,6 +2,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type { Invite } from '@prisma/client';
 import type { Deps, Role } from '../deps.js';
+import { dbFor, type CompanyScope } from '../scope.js';
 
 const INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -9,12 +10,14 @@ export const hashToken = (token: string): string => createHash('sha256').update(
 const inviteLink = (config: Deps['config'], token: string) => `${config.appUrl}/accept-invite?token=${encodeURIComponent(token)}`;
 
 export async function createInvite(
+  scope: CompanyScope,
   deps: Pick<Deps, 'prisma' | 'config' | 'now'>,
-  input: { email: string; role: Role; createdById: string | null },
+  input: { email: string; role: Exclude<Role, 'owner'>; createdById: string | null },
 ): Promise<{ invite: Invite; token: string; link: string }> {
   const token = randomBytes(32).toString('base64url');
-  const invite = await deps.prisma.invite.create({
+  const invite = await dbFor(deps, scope).invite.create({
     data: {
+      companyId: scope.companyId,
       email: input.email.trim().toLowerCase(),
       role: input.role,
       tokenHash: hashToken(token),

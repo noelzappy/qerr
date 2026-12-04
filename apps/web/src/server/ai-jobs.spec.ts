@@ -56,7 +56,7 @@ describe('research-run', () => {
     const admin = await addProvider(['research']);
     await admin.put('/api/settings/research/topics', { topics: ['mobile money rules'] });
     const person = await t.createUser('editor');
-    const existing = await t.prisma.vaultItem.create({ data: { kind: 'fact', title: 'Rate is 1%', body: 'x', status: 'confirmed', confirmedById: person.id, confirmedAt: new Date(), sourceNotes: 'from the rate card' } });
+    const existing = await t.db.vaultItem.create({ data: { companyId: t.company.id, kind: 'fact', title: 'Rate is 1%', body: 'x', status: 'confirmed', confirmedById: person.id, confirmedAt: new Date(), sourceNotes: 'from the rate card' } });
     fake.research = {
       items: [
         { kind: 'news', title: 'New e-levy rule', body: 'Details', sourceUrls: ['https://example.com/a', 'https://example.com/b'], foundAt: '2026-11-18T00:00:00Z' },
@@ -65,7 +65,7 @@ describe('research-run', () => {
       ],
       checks: [{ vaultItemId: existing.id, verdict: 'outdated', sourceUrls: ['https://example.com/c'], note: 'The rate changed to 1.5%' }, { vaultItemId: 'missing', verdict: 'ok', sourceUrls: [], note: '' }],
     };
-    await t.jobs.enqueue('research-run', { actorId: 'someone' });
+    await t.jobs.enqueue('research-run', { companyId: t.company.id, actorId: 'someone' });
     await t.jobs.drain(t.deps);
 
     expect(fake.calls[0]!.input.topics).toEqual(['mobile money rules']);
@@ -83,20 +83,20 @@ describe('research-run', () => {
     expect(checked.status).toBe('confirmed');
     expect(checked.sourceNotes).toContain('from the rate card');
     expect(checked.sourceNotes).toContain('outdated: The rate changed to 1.5%');
-    expect(await t.prisma.appSetting.findUnique({ where: { key: 'researchLastRunAt' } })).not.toBeNull();
+    expect(await t.db.companySetting.findUnique({ where: { companyId_key: { companyId: t.company.id, key: 'researchLastRunAt' } } })).not.toBeNull();
     expect((await admin.get('/api/settings/ai')).body.budget.spentUsd).toBeCloseTo(0.1);
     expect(JSON.stringify(await t.prisma.auditLog.findMany())).not.toContain('SECRETAIKEY');
 
     // The next run passes `since`.
-    await handlers.researchRun(t.deps, {});
+    await handlers.researchRun(t.deps, { companyId: t.company.id });
     expect(fake.calls[1]!.input.since).toBeTruthy();
   });
 
   it('stops with a clear message without topics or a research provider', async () => {
-    await expect(runResearch(t.deps, {})).rejects.toThrow('no research topics');
-    await expect(runResearch(t.deps, { topics: ['x'] })).rejects.toThrow('No AI provider is set up for research');
+    await expect(runResearch(t.deps, { companyId: t.company.id })).rejects.toThrow('no research topics');
+    await expect(runResearch(t.deps, { companyId: t.company.id, topics: ['x'] })).rejects.toThrow('No AI provider is set up for research');
     await addProvider(['draft']);
-    await expect(runResearch(t.deps, { topics: ['x'] })).rejects.toThrow('No AI provider is set up for research');
+    await expect(runResearch(t.deps, { companyId: t.company.id, topics: ['x'] })).rejects.toThrow('No AI provider is set up for research');
     expect(fake.calls).toHaveLength(0);
   });
 });
@@ -104,9 +104,9 @@ describe('research-run', () => {
 describe('rewrite-post and draft-batch', () => {
   async function batchWithPost() {
     const owner = await t.createUser('editor');
-    const batch = await t.prisma.batch.create({ data: { name: 'dec', title: 'December', timezone: 'UTC', defaultTime: '10:00', defaultNetworks: ['x', 'instagram'], periodStart: '2026-12-01', periodEnd: '2026-12-31', ownerId: owner.id } });
-    const source = await t.prisma.vaultItem.create({ data: { kind: 'fact', title: 'Fact', body: 'b', status: 'confirmed' } });
-    const post = await t.prisma.post.create({ data: { batchId: batch.id, postKey: 'p1', position: 1, title: 'T', date: '2026-12-02', time: '10:00', caption: 'Old words', sources: [source.id] } });
+    const batch = await t.db.batch.create({ data: { companyId: t.company.id, name: 'dec', title: 'December', timezone: 'UTC', defaultTime: '10:00', defaultNetworks: ['x', 'instagram'], periodStart: '2026-12-01', periodEnd: '2026-12-31', ownerId: owner.id } });
+    const source = await t.db.vaultItem.create({ data: { companyId: t.company.id, kind: 'fact', title: 'Fact', body: 'b', status: 'confirmed' } });
+    const post = await t.db.post.create({ data: { companyId: t.company.id, batchId: batch.id, postKey: 'p1', position: 1, title: 'T', date: '2026-12-02', time: '10:00', caption: 'Old words', sources: [source.id] } });
     return { batch, post, source };
   }
 
@@ -114,14 +114,14 @@ describe('rewrite-post and draft-batch', () => {
     await addProvider(['rewrite']);
     const { post, source } = await batchWithPost();
     fake.rewrite = { caption: 'New words' };
-    const result = await runRewrite(t.deps, { postId: post.id, instruction: 'Shorter' });
+    const result = await runRewrite(t.deps, { companyId: t.company.id, postId: post.id, instruction: 'Shorter' });
     expect(result).toEqual({ caption: 'New words' });
     expect(fake.calls[0]!.input.post).toMatchObject({ postKey: 'p1', caption: 'Old words' });
     expect(fake.calls[0]!.input.vault.map((v: any) => v.id)).toEqual([source.id]);
     expect((await t.prisma.post.findUniqueOrThrow({ where: { id: post.id } })).caption).toBe('Old words');
     expect((await t.prisma.auditLog.findFirstOrThrow({ where: { action: 'ai.rewrite_post' } })).entityId).toBe(post.id);
-    await expect(runRewrite(t.deps, { postId: 'nope', instruction: 'x' })).rejects.toThrow('not found');
-    await expect(runRewrite(t.deps, { postId: post.id, instruction: '' })).rejects.toThrow();
+    await expect(runRewrite(t.deps, { companyId: t.company.id, postId: 'nope', instruction: 'x' })).rejects.toThrow('not found');
+    await expect(runRewrite(t.deps, { companyId: t.company.id, postId: post.id, instruction: '' })).rejects.toThrow();
   });
 });
 
@@ -143,9 +143,9 @@ describe('draft-batch', () => {
     expect(res.status).toBe(201);
     expect((await admin.put('/api/settings/ai/budget', { monthlyBudgetUsd: options.budget ?? 5 })).status).toBe(200);
     const editor = await t.createUser('editor');
-    const figure = await t.prisma.vaultItem.create({ data: { kind: 'figure', title: 'Processed volume', body: 'Acme Savings has processed over € 14.8 million.', status: 'confirmed', recordedAt: new Date('2026-11-01') } });
-    const photo = await t.prisma.vaultItem.create({ data: { kind: 'photo', title: 'Market', body: 'A street market.', status: 'confirmed', licence: 'own', fileKey: 'vault/market.jpg', fileName: 'market.jpg', contentType: 'image/jpeg', size: 10 } });
-    const unconfirmed = await t.prisma.vaultItem.create({ data: { kind: 'news', title: 'A notice', body: 'A regulator notice mentions 12 new rules.', status: 'unconfirmed' } });
+    const figure = await t.db.vaultItem.create({ data: { companyId: t.company.id, kind: 'figure', title: 'Processed volume', body: 'Acme Savings has processed over € 14.8 million.', status: 'confirmed', recordedAt: new Date('2026-11-01') } });
+    const photo = await t.db.vaultItem.create({ data: { companyId: t.company.id, kind: 'photo', title: 'Market', body: 'A street market.', status: 'confirmed', licence: 'own', fileKey: 'vault/market.jpg', fileName: 'market.jpg', contentType: 'image/jpeg', size: 10 } });
+    const unconfirmed = await t.db.vaultItem.create({ data: { companyId: t.company.id, kind: 'news', title: 'A notice', body: 'A regulator notice mentions 12 new rules.', status: 'unconfirmed' } });
     return { admin, editor, figure, photo, unconfirmed };
   }
 
@@ -161,7 +161,7 @@ describe('draft-batch', () => {
     const seen: any[] = [];
     fake.fetch = async (_url, init) => { seen.push(JSON.parse(String(init?.body))); return anthropicReply({ plan: 'Numbers first.', posts: [goodPost(figure.id, photo.id)] }); };
 
-    const result = await runDraftBatch(t.deps, { actorId: editor.id, brief: BRIEF });
+    const result = await runDraftBatch(t.deps, { companyId: t.company.id, actorId: editor.id, brief: BRIEF });
 
     const batch = await t.prisma.batch.findUniqueOrThrow({ where: { id: result.batchId }, include: { posts: true } });
     expect(batch).toMatchObject({ status: 'draft', ownerId: editor.id, periodStart: '2026-12-01', periodEnd: '2026-12-31', timezone: brandInfo().timezone, defaultNetworks: ['instagram', 'x'] });
@@ -191,7 +191,7 @@ describe('draft-batch', () => {
     expect(calls).toHaveLength(1);
     expect(calls[0]).toMatchObject({ kind: 'llm', task: 'draft', model: MODEL, tokensIn: 1000, tokensOut: 500, ok: true, batchId: batch.id, actorId: editor.id });
     expect(calls[0]!.costUsd).toBeCloseTo((1000 * 3 + 500 * 15) / 1_000_000);
-    expect(await spentThisMonth(t.deps)).toBeCloseTo(0.0105);
+    expect(await spentThisMonth(t.scope, t.deps)).toBeCloseTo(0.0105);
     const admin = t.api(await t.signIn(await t.createUser('admin')));
     expect((await admin.get('/api/settings/ai')).body.budget).toMatchObject({ monthlyBudgetUsd: 5, unpricedCalls: 0 });
     expect((await admin.get('/api/settings/ai')).body.budget.spentUsd).toBeCloseTo(0.0105);
@@ -202,13 +202,13 @@ describe('draft-batch', () => {
     expect(list.body.batches[0]).toMatchObject({ id: batch.id, aiDrafted: true });
     const one = await t.api(await t.signIn(editor)).get(`/api/batches/${batch.id}`);
     expect(one.body.batch.aiDraft.model).toBe(MODEL);
-    expect(await handlers.draftBatch(t.deps, { actorId: editor.id, brief: BRIEF }).then(() => 'ok')).toBe('ok');
+    expect(await handlers.draftBatch(t.deps, { companyId: t.company.id, actorId: editor.id, brief: BRIEF }).then(() => 'ok')).toBe('ok');
     expect(await t.prisma.batch.count()).toBe(2);
   });
 
   it('offers only usable items to the model (no unconfirmed or rights-unsettled picture, no unconfirmed fact), and refuses a post that uses one', async () => {
     const { editor, figure, photo, unconfirmed } = await setup();
-    const make = (data: Record<string, unknown>) => t.prisma.vaultItem.create({ data: { kind: 'photo', body: 'x', fileKey: 'vault/c.jpg', fileName: 'c.jpg', contentType: 'image/jpeg', size: 10, ...data } as never });
+    const make = (data: Record<string, unknown>) => t.db.vaultItem.create({ data: { companyId: t.company.id, kind: 'photo', body: 'x', fileKey: 'vault/c.jpg', fileName: 'c.jpg', contentType: 'image/jpeg', size: 10, ...data } as never });
     const draft = await make({ title: 'Calculator', status: 'unconfirmed', licence: 'licensed', licenceNotes: 'Pexels License' });
     const open = await make({ title: 'Rights open', status: 'confirmed', licence: 'rights_to_confirm' });
     const noLicence = await make({ title: 'No licence', status: 'confirmed' });
@@ -216,7 +216,7 @@ describe('draft-batch', () => {
     const seen: any[] = [];
     fake.fetch = async (_url, init) => { seen.push(JSON.parse(String(init?.body))); return anthropicReply({ plan: 'One post.', posts: [goodPost(figure.id, draft.id)] }); };
 
-    await expect(runDraftBatch(t.deps, { actorId: editor.id, brief: BRIEF })).rejects.toThrow();
+    await expect(runDraftBatch(t.deps, { companyId: t.company.id, actorId: editor.id, brief: BRIEF })).rejects.toThrow();
 
     const sent = JSON.stringify(seen[0]);
     expect(sent).toContain(photo.id);
@@ -253,10 +253,10 @@ describe('draft-batch', () => {
   it('stops with a clear error and makes nothing when the monthly budget is used up', async () => {
     const { editor, figure, photo } = await setup({ budget: 0.01 });
     // Spend already logged this month reaches the limit.
-    await t.prisma.aiCall.create({ data: { at: monthRange(t.deps.now()).start, kind: 'llm', task: 'draft', model: MODEL, costUsd: 0.02 } });
+    await t.db.aiCall.create({ data: { companyId: t.company.id, at: monthRange(t.deps.now()).start, kind: 'llm', task: 'draft', model: MODEL, costUsd: 0.02 } });
     let called = 0;
     fake.fetch = async () => { called += 1; return anthropicReply({ posts: [goodPost(figure.id, photo.id)] }); };
-    await expect(runDraftBatch(t.deps, { actorId: editor.id, brief: BRIEF })).rejects.toThrow(/monthly AI budget is used up/);
+    await expect(runDraftBatch(t.deps, { companyId: t.company.id, actorId: editor.id, brief: BRIEF })).rejects.toThrow(/monthly AI budget is used up/);
     expect(called).toBe(0);
     expect(await t.prisma.batch.count()).toBe(0);
     const failed = await t.prisma.auditLog.findFirstOrThrow({ where: { action: 'ai.draft_batch.failed' } });
@@ -269,7 +269,7 @@ describe('draft-batch', () => {
     const { editor, figure, photo } = await setup();
     // Not the shape asked for (twice: the library asks once more before it gives up).
     fake.fetch = async () => anthropicReply({ notes: 'no posts here' });
-    await expect(runDraftBatch(t.deps, { actorId: editor.id, brief: BRIEF })).rejects.toThrow();
+    await expect(runDraftBatch(t.deps, { companyId: t.company.id, actorId: editor.id, brief: BRIEF })).rejects.toThrow();
     expect(await t.prisma.batch.count()).toBe(0);
     expect(await t.prisma.post.count()).toBe(0);
     const failed = await t.prisma.auditLog.findFirstOrThrow({ where: { action: 'ai.draft_batch.failed' } });
@@ -280,7 +280,7 @@ describe('draft-batch', () => {
 
     // A post whose figure is not in its cited source is thrown away by the library's checks: no valid posts, nothing made.
     fake.fetch = async () => anthropicReply({ posts: [{ ...goodPost(figure.id, photo.id), caption: 'Over € 99 million processed. #AcmeSavings #Savings #the region' }] });
-    await expect(runDraftBatch(t.deps, { actorId: editor.id, brief: BRIEF })).rejects.toThrow(/None of the drafted posts passed/);
+    await expect(runDraftBatch(t.deps, { companyId: t.company.id, actorId: editor.id, brief: BRIEF })).rejects.toThrow(/None of the drafted posts passed/);
     expect(await t.prisma.batch.count()).toBe(0);
     expect(await t.prisma.auditLog.count({ where: { action: 'ai.draft_batch.failed' } })).toBe(2);
   });
@@ -288,7 +288,7 @@ describe('draft-batch', () => {
   it('counts calls without a price separately, so the settings page can say the budget cannot see them', async () => {
     const { editor, figure, photo } = await setup({ priced: false });
     fake.fetch = async () => anthropicReply({ posts: [goodPost(figure.id, photo.id)] });
-    await runDraftBatch(t.deps, { actorId: editor.id, brief: BRIEF });
+    await runDraftBatch(t.deps, { companyId: t.company.id, actorId: editor.id, brief: BRIEF });
     expect((await t.prisma.aiCall.findFirstOrThrow()).costUsd).toBeNull();
     const admin = t.api(await t.signIn(await t.createUser('admin')));
     expect((await admin.get('/api/settings/ai')).body.budget).toMatchObject({ spentUsd: 0, unpricedCalls: 1 });
@@ -346,7 +346,7 @@ describe('activity of the AI jobs', () => {
     const admin = await addProvider(['research']);
     await admin.put('/api/settings/research/topics', { topics: ['t'] });
     fake.research = { items: [], checks: [] };
-    await handlers.researchRun(t.deps, {});
+    await handlers.researchRun(t.deps, { companyId: t.company.id });
     const run = await t.prisma.activityRun.findFirstOrThrow();
     expect(run).toMatchObject({ kind: 'research-run', status: 'done', actorId: null });
     expect(run.startedAt).not.toBeNull();
@@ -356,8 +356,8 @@ describe('activity of the AI jobs', () => {
     const admin = t.api(await t.signIn(await t.createUser('admin')));
     await admin.post('/api/settings/ai/providers', { name: 'Claude', kind: 'anthropic', model: 'claude-test-1', apiKey: KEY, tasks: ['draft'], inputPricePerMTok: 3, outputPricePerMTok: 15 });
     await admin.put('/api/settings/ai/budget', { monthlyBudgetUsd: 5 });
-    const figure = await t.prisma.vaultItem.create({ data: { kind: 'figure', title: 'Processed volume', body: 'Acme Savings has processed over € 14.8 million.', status: 'confirmed', recordedAt: new Date('2026-11-01') } });
-    const photo = await t.prisma.vaultItem.create({ data: { kind: 'photo', title: 'Market', body: 'A street market.', status: 'confirmed', licence: 'own', fileKey: 'vault/market.jpg', fileName: 'market.jpg', contentType: 'image/jpeg', size: 10 } });
+    const figure = await t.db.vaultItem.create({ data: { companyId: t.company.id, kind: 'figure', title: 'Processed volume', body: 'Acme Savings has processed over € 14.8 million.', status: 'confirmed', recordedAt: new Date('2026-11-01') } });
+    const photo = await t.db.vaultItem.create({ data: { companyId: t.company.id, kind: 'photo', title: 'Market', body: 'A street market.', status: 'confirmed', licence: 'own', fileKey: 'vault/market.jpg', fileName: 'market.jpg', contentType: 'image/jpeg', size: 10 } });
     fake.fetch = async () => anthropicReply({
       plan: 'p',
       posts: [{ id: '01-numbers', date: '2026-12-02', title: 'The numbers', caption: 'Trusted with real money, every day.\n\nOver € 14.8 million processed through Acme Savings.\n\n#AcmeSavings #Savings #the region', design: { template: 'post', kind: 'photo', image: `vault:${photo.id}`, headline: 'Trusted with *real money*' }, imageReason: 'A photo of real money, matching the message.', sources: [figure.id] }],
@@ -388,8 +388,8 @@ describe('activity of the AI jobs', () => {
     const admin = t.api(await t.signIn(await t.createUser('admin')));
     await admin.post('/api/settings/ai/providers', { name: 'Claude', kind: 'anthropic', model: 'm', apiKey: KEY, tasks: ['draft'] });
     await admin.put('/api/settings/ai/budget', { monthlyBudgetUsd: 0.01 });
-    await t.prisma.aiCall.create({ data: { at: monthRange(t.deps.now()).start, kind: 'llm', task: 'draft', model: 'm', costUsd: 0.02 } });
-    await t.prisma.vaultItem.create({ data: { kind: 'figure', title: 'F', body: 'x', status: 'confirmed' } });
+    await t.db.aiCall.create({ data: { companyId: t.company.id, at: monthRange(t.deps.now()).start, kind: 'llm', task: 'draft', model: 'm', costUsd: 0.02 } });
+    await t.db.vaultItem.create({ data: { companyId: t.company.id, kind: 'figure', title: 'F', body: 'x', status: 'confirmed' } });
     fake.fetch = async () => anthropicReply({ posts: [] });
     const editor = await t.createUser('editor');
     const res = await t.api(await t.signIn(editor)).post('/api/batches/ai-draft', { count: 1 });
@@ -408,7 +408,7 @@ describe('activity of the AI jobs', () => {
     await admin.put('/api/settings/ai/search', { kind: 'brave', apiKey: searchKey });
 
     fake.research = new Error(`401 from provider: invalid x-api-key ${KEY} (search key ${searchKey})`);
-    await expect(handlers.researchRun(t.deps, {})).rejects.toThrow('401');
+    await expect(handlers.researchRun(t.deps, { companyId: t.company.id })).rejects.toThrow('401');
     let run = await t.prisma.activityRun.findFirstOrThrow({ where: { kind: 'research-run' } });
     expect(run.status).toBe('failed');
     expect(JSON.stringify(run)).not.toContain(KEY);
@@ -418,7 +418,7 @@ describe('activity of the AI jobs', () => {
     // a key quoted in the notes of a good run is taken out of the stored result
     await t.prisma.activityRun.deleteMany();
     fake.research = { items: [], checks: [], notes: { topics: [{ topic: 't', results: 1, pagesRead: 0, skipped: [`https://x.example/?k=${KEY}: failed`] }], dropped: [] } };
-    await handlers.researchRun(t.deps, {});
+    await handlers.researchRun(t.deps, { companyId: t.company.id });
     run = await t.prisma.activityRun.findFirstOrThrow();
     expect(run.status).toBe('done');
     expect(JSON.stringify(run.result)).not.toContain(KEY);
@@ -427,13 +427,13 @@ describe('activity of the AI jobs', () => {
     // the draft and rewrite jobs hide them too
     await t.prisma.activityRun.deleteMany();
     const editor = await t.createUser('editor');
-    await t.prisma.vaultItem.create({ data: { kind: 'figure', title: 'F', body: 'x', status: 'confirmed' } });
+    await t.db.vaultItem.create({ data: { companyId: t.company.id, kind: 'figure', title: 'F', body: 'x', status: 'confirmed' } });
     fake.draft = new Error(`provider said ${KEY}`);
-    await expect(handlers.draftBatch(t.deps, { actorId: editor.id })).rejects.toThrow();
-    const batch = await t.prisma.batch.create({ data: { name: 'b', title: 'b', timezone: 'UTC', defaultTime: '09:00', defaultNetworks: [], ownerId: editor.id } });
-    const post = await t.prisma.post.create({ data: { batchId: batch.id, postKey: 'p', position: 0, title: 'P', date: '2027-01-01', time: '09:00', caption: 'c' } });
+    await expect(handlers.draftBatch(t.deps, { companyId: t.company.id, actorId: editor.id })).rejects.toThrow();
+    const batch = await t.db.batch.create({ data: { companyId: t.company.id, name: 'b', title: 'b', timezone: 'UTC', defaultTime: '09:00', defaultNetworks: [], ownerId: editor.id } });
+    const post = await t.db.post.create({ data: { companyId: t.company.id, batchId: batch.id, postKey: 'p', position: 0, title: 'P', date: '2027-01-01', time: '09:00', caption: 'c' } });
     fake.rewrite = new Error(`provider said ${KEY}`);
-    await expect(handlers.rewritePost(t.deps, { postId: post.id, instruction: 'Shorter' })).rejects.toThrow();
+    await expect(handlers.rewritePost(t.deps, { companyId: t.company.id, postId: post.id, instruction: 'Shorter' })).rejects.toThrow();
     const all = await t.prisma.activityRun.findMany();
     expect(all.map((r) => r.status)).toEqual(['failed', 'failed']);
     expect(JSON.stringify(all)).not.toContain(KEY);

@@ -1,6 +1,7 @@
 // The audit log. Every change that matters writes one row. `detail` is scrubbed before it is stored:
 // names that look like secrets are replaced, so a careless caller cannot put a key into the log.
 import type { Deps } from './deps.js';
+import { dbFor, type CompanyScope } from './scope.js';
 
 export interface AuditActor {
   id?: string | null;
@@ -38,7 +39,28 @@ export function scrub(value: unknown, depth = 0): unknown {
   return String(value);
 }
 
+// One audit row of the company, its detail scrubbed. A transaction writes it with its own client (seed.ts).
+export function auditRow(
+  scope: CompanyScope,
+  actor: AuditActor | null | undefined,
+  action: string,
+  entity?: string | null,
+  entityId?: string | null,
+  detail: Record<string, unknown> = {},
+) {
+  return {
+    companyId: scope.companyId,
+    actorId: actor?.id ?? null,
+    actorEmail: actor?.email ?? null,
+    action,
+    entity: entity ?? null,
+    entityId: entityId ?? null,
+    detail: scrub(detail) as object,
+  };
+}
+
 export async function audit(
+  scope: CompanyScope,
   deps: Pick<Deps, 'prisma'>,
   actor: AuditActor | null | undefined,
   action: string,
@@ -46,14 +68,5 @@ export async function audit(
   entityId?: string | null,
   detail: Record<string, unknown> = {},
 ): Promise<void> {
-  await deps.prisma.auditLog.create({
-    data: {
-      actorId: actor?.id ?? null,
-      actorEmail: actor?.email ?? null,
-      action,
-      entity: entity ?? null,
-      entityId: entityId ?? null,
-      detail: scrub(detail) as object,
-    },
-  });
+  await dbFor(deps, scope).auditLog.create({ data: auditRow(scope, actor, action, entity, entityId, detail) });
 }

@@ -4,6 +4,7 @@ import type { MiddlewareHandler } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import type { AppEnv, Deps, Role, SessionUser } from './deps.js';
 import { HttpError } from './http.js';
+import { membershipOf } from './scope.js';
 
 export const requestId: MiddlewareHandler<AppEnv> = async (c, next) => {
   const id = randomUUID();
@@ -69,29 +70,62 @@ export const requestBodyLimit: MiddlewareHandler<AppEnv> = async (c, next) => {
   })(c, next);
 };
 
-async function currentUser(deps: Pick<Deps, 'auth'>, headers: Headers): Promise<SessionUser | null> {
-  const session = await deps.auth.api.getSession({ headers });
-  if (!session) return null;
-  const u = session.user as typeof session.user & { role?: string; disabled?: boolean };
+async function currentSession(deps: Pick<Deps, 'auth'>, headers: Headers): Promise<{ user: SessionUser; session: { id: string; activeCompanyId: string | null } } | null> {
+  const found = await deps.auth.api.getSession({ headers });
+  if (!found) return null;
+  const u = found.user as typeof found.user & { disabled?: boolean };
   // A disabled user's session is dead even if it has not been removed yet.
   if (u.disabled) return null;
-  return { id: u.id, email: u.email, name: u.name, role: u.role === 'admin' ? 'admin' : 'editor' };
+  const s = found.session as typeof found.session & { activeCompanyId?: string | null };
+  return { user: { id: u.id, email: u.email, name: u.name }, session: { id: s.id, activeCompanyId: s.activeCompanyId ?? null } };
 }
 
+const signIn = () => new HttpError(401, 'Sign in to continue');
+
 export const requireUser = (deps: Pick<Deps, 'auth'>): MiddlewareHandler<AppEnv> => async (c, next) => {
-  const user = await currentUser(deps, c.req.raw.headers);
-  if (!user) throw new HttpError(401, 'Sign in to continue');
-  c.set('user', user);
+  if (!c.get('user')) {
+    const found = await currentSession(deps, c.req.raw.headers);
+    if (!found) throw signIn();
+    c.set('user', found.user);
+    c.set('session', found.session);
+  }
   await next();
 };
 
-// Always put requireUser first; this checks the role on the server for every request.
-export const requireRole = (...roles: Role[]): MiddlewareHandler<AppEnv> => async (c, next) => {
-  const user = c.get('user');
-  if (!user) throw new HttpError(401, 'Sign in to continue');
-  if (!roles.includes(user.role)) throw new HttpError(403, 'You do not have permission to do this');
+// Signs the user in (401 without a session) and, when the session's active company is one they belong to, sets 'member'
+// from their membership. Leaves it unset otherwise: a stale or foreign company id reads as "none selected".
+export const requireMember = (deps: Pick<Deps, 'auth' | 'prisma'>): MiddlewareHandler<AppEnv> => async (c, next) => {
+  await requireUser(deps)(c, async () => {
+    if (!c.get('member')) {
+      const companyId = c.get('session')?.activeCompanyId;
+      const member = companyId ? await membershipOf(deps.prisma, c.get('user').id, companyId) : null;
+      if (member) c.set('member', member);
+    }
+    await next();
+  });
+};
+
+// After requireMember. No company selected, or one the user is not a member of: 404, the body of any missing thing. A company
+// that is not active: 403, saying it waits ({ waitlist: true }) or what it is ({ status }).
+export const requireActiveCompany: MiddlewareHandler<AppEnv> = async (c, next) => {
+  const member = c.get('member');
+  if (!member) return c.json({ error: 'Not found' }, 404);
+  if (member.status === 'waiting') return c.json({ error: 'This company is waiting for approval', waitlist: true }, 403);
+  if (member.status !== 'active') return c.json({ error: `This company is ${member.status}`, status: member.status }, 403);
   await next();
 };
+
+// After requireActiveCompany: the member's role in this company, checked on the server for every request.
+export const requireRole = (...roles: Role[]): MiddlewareHandler<AppEnv> => async (c, next) => {
+  const member = c.get('member');
+  if (!member) return c.json({ error: 'Not found' }, 404);
+  if (!roles.includes(member.role)) throw new HttpError(403, 'You do not have permission to do this');
+  await next();
+};
+
+// The usual stack of a company route family.
+export const requireCompany = (deps: Pick<Deps, 'auth' | 'prisma'>, ...roles: Role[]): MiddlewareHandler<AppEnv>[] =>
+  [requireMember(deps), requireActiveCompany, ...(roles.length ? [requireRole(...roles)] : [])];
 
 // The one header Better Auth reads the client address from. Set here and nowhere else; any copy a caller sends is dropped.
 export const CLIENT_IP_HEADER = 'x-qerr-client-ip';

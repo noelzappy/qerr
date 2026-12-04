@@ -10,9 +10,6 @@ const ID = '00000000-0000-0000-0000-000000000000';
 const ADMIN_ROUTES: Array<[string, string, unknown?]> = [
   ['GET', '/api/users'],
   ['PATCH', `/api/users/${ID}/role`, { role: 'editor' }],
-  ['POST', `/api/users/${ID}/disable`],
-  ['POST', `/api/users/${ID}/enable`],
-  ['POST', `/api/users/${ID}/reset-link`],
   ['GET', '/api/users/invites'],
   ['POST', '/api/users/invites', { email: 'x@example.test', role: 'editor' }],
   ['DELETE', `/api/users/invites/${ID}`],
@@ -33,27 +30,34 @@ describe('roles on every admin route', () => {
     expect(await t.prisma.invite.count()).toBe(0);
   });
 
-  it('lets an admin list users without exposing secrets', async () => {
+  it('lets an admin list the members of the active company only, without exposing secrets', async () => {
     const admin = await t.createUser('admin');
     await t.createUser('editor');
+    const other = await t.makeCompany();
+    await t.createUser('editor', { company: other });
     const res = await t.api(await t.signIn(admin)).get('/api/users');
     expect(res.status).toBe(200);
     expect(res.body.users).toHaveLength(2);
     expect(Object.keys(res.body.users[0]).sort()).toEqual(['createdAt', 'disabled', 'email', 'id', 'name', 'role']);
   });
+
+  it('has no account-wide disable, enable or reset-link routes any more', async () => {
+    const admin = await t.createUser('admin');
+    const editor = await t.createUser('editor');
+    const a = t.api(await t.signIn(admin));
+    for (const path of ['disable', 'enable', 'reset-link']) expect((await a.post(`/api/users/${editor.id}/${path}`, {})).status).toBe(404);
+    expect((await t.prisma.user.findUniqueOrThrow({ where: { id: editor.id } })).disabled).toBe(false);
+  });
 });
 
 describe('disabled users', () => {
   it('cannot sign in, and an existing session stops working at once', async () => {
-    const admin = await t.createUser('admin');
     const editor = await t.createUser('editor');
-    const adminApi = t.api(await t.signIn(admin));
     const editorCookies = await t.signIn(editor, '203.0.113.9');
     expect((await t.api(editorCookies).get('/api/me')).status).toBe(200);
 
-    expect((await adminApi.post(`/api/users/${editor.id}/disable`)).body.user.disabled).toBe(true);
+    await t.prisma.user.update({ where: { id: editor.id }, data: { disabled: true } });
     expect((await t.api(editorCookies).get('/api/me')).status).toBe(401);
-    expect(await t.prisma.session.count({ where: { userId: editor.id } })).toBe(0);
 
     const attempt = await t.app.request('/api/auth/sign-in/email', {
       method: 'POST',
@@ -62,49 +66,38 @@ describe('disabled users', () => {
     });
     expect(attempt.status).toBe(403);
     expect(attempt.headers.getSetCookie().join(';')).not.toContain('session_token');
-
-    await adminApi.post(`/api/users/${editor.id}/enable`);
-    expect((await t.api(await t.signIn(editor, '203.0.113.9')).get('/api/me')).status).toBe(200);
-  });
-
-  it('rejects an existing session even when the row was changed behind the app', async () => {
-    const editor = await t.createUser('editor');
-    const cookies = await t.signIn(editor);
-    await t.prisma.user.update({ where: { id: editor.id }, data: { disabled: true } });
-    expect(await t.prisma.session.count({ where: { userId: editor.id } })).toBe(1);
-    expect((await t.api(cookies).get('/api/me')).status).toBe(401);
   });
 });
 
-describe('last admin', () => {
-  it('cannot be demoted or disabled', async () => {
+describe('member roles', () => {
+  const roleOf = async (userId: string) => (await t.prisma.membership.findFirstOrThrow({ where: { userId, companyId: t.company.id } })).role;
+
+  it('never changes an owner\'s role here', async () => {
+    const owner = await t.createUser('owner');
     const admin = await t.createUser('admin');
-    const a = t.api(await t.signIn(admin));
-    expect((await a.patch(`/api/users/${admin.id}/role`, { role: 'editor' })).status).toBe(409);
-    expect((await a.post(`/api/users/${admin.id}/disable`)).status).toBe(409);
-    expect((await t.prisma.user.findUniqueOrThrow({ where: { id: admin.id } })).role).toBe('admin');
+    expect((await t.api(await t.signIn(admin)).patch(`/api/users/${owner.id}/role`, { role: 'editor' })).status).toBe(409);
+    expect((await t.api(await t.signIn(owner)).patch(`/api/users/${owner.id}/role`, { role: 'admin' })).status).toBe(409);
+    expect(await roleOf(owner.id)).toBe('owner');
   });
 
-  it('can be demoted when another enabled admin exists', async () => {
-    const first = await t.createUser('admin');
-    const second = await t.createUser('admin');
-    const a = t.api(await t.signIn(first));
-    expect((await a.patch(`/api/users/${second.id}/role`, { role: 'editor' })).status).toBe(200);
-    // now `first` is alone again
-    expect((await a.patch(`/api/users/${first.id}/role`, { role: 'editor' })).status).toBe(409);
+  it('lets an owner or admin change an admin or editor, and writes it to the company audit', async () => {
+    const owner = await t.createUser('owner');
+    const editor = await t.createUser('editor');
+    const res = await t.api(await t.signIn(owner)).patch(`/api/users/${editor.id}/role`, { role: 'admin' });
+    expect(res.status).toBe(200);
+    expect(res.body.user).toMatchObject({ id: editor.id, role: 'admin' });
+    expect(await roleOf(editor.id)).toBe('admin');
+    expect(await t.prisma.auditLog.findFirstOrThrow({ where: { action: 'member.role_change' } })).toMatchObject({ companyId: t.company.id, entityId: editor.id });
   });
 
-  it('does not count a disabled admin as an admin', async () => {
-    const first = await t.createUser('admin');
-    await t.createUser('admin', { disabled: true });
-    const a = t.api(await t.signIn(first));
-    expect((await a.patch(`/api/users/${first.id}/role`, { role: 'editor' })).status).toBe(409);
-  });
-
-  it('returns 404 for a user that does not exist and 400 for a bad role', async () => {
+  it('answers 404 for someone outside the company, and 400 for a bad role or for making an owner', async () => {
     const admin = await t.createUser('admin');
+    const other = await t.makeCompany();
+    const stranger = await t.createUser('editor', { company: other });
     const a = t.api(await t.signIn(admin));
     expect((await a.patch(`/api/users/${ID}/role`, { role: 'editor' })).status).toBe(404);
+    expect((await a.patch(`/api/users/${stranger.id}/role`, { role: 'admin' })).status).toBe(404);
+    expect((await t.prisma.membership.findFirstOrThrow({ where: { userId: stranger.id } })).role).toBe('editor');
     expect((await a.patch(`/api/users/${admin.id}/role`, { role: 'owner' })).status).toBe(400);
   });
 });
@@ -113,38 +106,6 @@ describe('password reset', () => {
   async function resetThroughLink(token: string, newPassword: string) {
     return t.api().post('/api/auth/reset-password', { token, newPassword });
   }
-
-  it('lets an admin make a link that sets a new password once', async () => {
-    const admin = await t.createUser('admin');
-    const editor = await t.createUser('editor');
-    const oldCookies = await t.signIn(editor, '203.0.113.7');
-    const res = await t.api(await t.signIn(admin)).post(`/api/users/${editor.id}/reset-link`, {});
-    expect(res.status).toBe(200);
-    expect(res.body.link).toContain('/reset-password?token=');
-    const token = new URL(res.body.link).searchParams.get('token')!;
-
-    expect((await resetThroughLink(token, 'short')).status).toBe(400);
-    expect((await resetThroughLink(token, 'a brand new password')).status).toBe(200);
-    expect((await resetThroughLink(token, 'another new password')).status).toBeGreaterThanOrEqual(400);
-
-    // sessions from before the reset are gone, the old password no longer works, the new one does
-    expect((await t.api(oldCookies).get('/api/me')).status).toBe(401);
-    const old = await t.app.request('/api/auth/sign-in/email', {
-      method: 'POST', headers: { origin: TEST_ORIGIN, 'content-type': 'application/json', 'x-forwarded-for': '203.0.113.8' },
-      body: JSON.stringify({ email: editor.email, password: editor.password }),
-    });
-    expect(old.status).toBe(401);
-    const cookies = await t.signIn({ email: editor.email, password: 'a brand new password' }, '203.0.113.8');
-    expect((await t.api(cookies).get('/api/me')).status).toBe(200);
-  });
-
-  it('mails the link to the person when asked and mail is set up', async () => {
-    const admin = await t.createUser('admin');
-    const editor = await t.createUser('editor');
-    const res = await t.api(await t.signIn(admin)).post(`/api/users/${editor.id}/reset-link`, { send: true });
-    expect(res.body.emailed).toBe(true);
-    expect(t.mailer.sent.at(-1)!.to).toBe(editor.email);
-  });
 
   it('sends a reset email on request and answers the same for unknown addresses', async () => {
     const editor = await t.createUser('editor');

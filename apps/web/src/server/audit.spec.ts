@@ -41,40 +41,53 @@ describe('scrub', () => {
 
 describe('audit entries', () => {
   it('stores what happened and never a secret passed by a careless caller', async () => {
-    await audit(t.deps, { id: 'u1', email: 'a@b.co' }, 'buffer_account.create', 'buffer_account', 'b1', { name: 'main', apiKey: 'sk-should-not-appear', keyLast4: '1234' });
+    await audit(t.scope, t.deps, { id: 'u1', email: 'a@b.co' }, 'buffer_account.create', 'buffer_account', 'b1', { name: 'main', apiKey: 'sk-should-not-appear', keyLast4: '1234' });
     const row = await t.prisma.auditLog.findFirstOrThrow();
     expect(row).toMatchObject({ actorId: 'u1', actorEmail: 'a@b.co', action: 'buffer_account.create', entity: 'buffer_account', entityId: 'b1' });
     expect(JSON.stringify(row.detail)).not.toContain('sk-should-not-appear');
     expect(row.detail).toMatchObject({ name: 'main', apiKey: REDACTED, keyLast4: '1234' });
   });
 
-  it('are written for invites, roles and resets, without links or tokens', async () => {
+  it('are written for invites and roles, without links or tokens, in the company', async () => {
     const admin = await t.createUser('admin');
     const other = await t.createUser('admin');
     const a = t.api(await t.signIn(admin));
     const inv = await a.post('/api/users/invites', { email: 'new@example.test', role: 'editor' });
     const token = new URL(inv.body.link).searchParams.get('token')!;
     await a.patch(`/api/users/${other.id}/role`, { role: 'editor' });
-    const reset = await a.post(`/api/users/${other.id}/reset-link`, {});
-    await a.post(`/api/users/${other.id}/disable`);
     await t.api().post('/api/invites/accept', { token, name: 'New', password: 'a long enough password' });
 
-    const actions = (await t.prisma.auditLog.findMany({ orderBy: { at: 'asc' } })).map((r) => r.action);
-    expect(actions).toEqual(['invite.create', 'user.role_change', 'user.reset_link', 'user.disable', 'invite.accept']);
-    const all = JSON.stringify(await t.prisma.auditLog.findMany());
+    const rows = await t.prisma.auditLog.findMany({ orderBy: { at: 'asc' } });
+    expect(rows.map((r) => r.action)).toEqual(['invite.create', 'member.role_change', 'invite.accept']);
+    expect(rows.every((r) => r.companyId === t.company.id)).toBe(true);
+    const all = JSON.stringify(rows);
     expect(all).not.toContain(token);
-    expect(all).not.toContain(new URL(reset.body.link).searchParams.get('token')!);
     expect(all).not.toContain('a long enough password');
     expect(all).not.toContain('accept-invite');
     const first = await t.prisma.auditLog.findFirstOrThrow({ where: { action: 'invite.create' } });
     expect(first.actorEmail).toBe(admin.email);
   });
 
+  it('keeps an account event (a password reset) out of every company\'s log', async () => {
+    const admin = await t.createUser('admin');
+    const editor = await t.createUser('editor');
+    await t.api().post('/api/auth/request-password-reset', { email: editor.email });
+    await new Promise((r) => setTimeout(r, 100));
+    const token = new URL(/https?:\/\/\S+/.exec(t.mailer.sent.at(-1)!.text)![0]).searchParams.get('token')!;
+    expect((await t.api().post('/api/auth/reset-password', { token, newPassword: 'a brand new password' })).status).toBe(200);
+    const rows = await t.prisma.auditLog.findMany();
+    expect(rows.length).toBeGreaterThan(0);
+    expect(rows.every((r) => r.companyId === null)).toBe(true);
+    expect(JSON.stringify(rows)).not.toContain(token);
+    const listed = await t.api(await t.signIn(admin)).get('/api/audit');
+    expect(listed.body.total).toBe(0);
+  });
+
   it('can be read by an admin, page by page and filtered', async () => {
     const admin = await t.createUser('admin');
     const a = t.api(await t.signIn(admin));
-    for (let i = 0; i < 5; i++) await audit(t.deps, admin, 'thing.happen', 'thing', String(i));
-    await audit(t.deps, admin, 'other.happen');
+    for (let i = 0; i < 5; i++) await audit(t.scope, t.deps, admin, 'thing.happen', 'thing', String(i));
+    await audit(t.scope, t.deps, admin, 'other.happen');
     const page = await a.get('/api/audit?pageSize=2&page=2');
     expect(page.status).toBe(200);
     expect(page.body).toMatchObject({ page: 2, pageSize: 2, total: 6 });

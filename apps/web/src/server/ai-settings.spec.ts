@@ -70,13 +70,13 @@ describe('ai settings', () => {
     expect(everything).not.toContain('SECRETSEARCH');
     for (const row of await t.prisma.aiProvider.findMany()) expect(row.keyCipher).not.toContain('SECRET');
 
-    const config = await getAiConfig(t.deps);
+    const config = await getAiConfig(t.scope, t.deps);
     expect(config.providers.find((p) => p.id === id)).toEqual({ id, kind: 'anthropic', baseUrl: 'https://api.anthropic.com', model: 'claude-y', apiKey: AI_KEY, tasks: ['draft', 'rewrite'] });
     expect(config.search).toEqual({ kind: 'brave', apiKey: SEARCH_KEY });
     expect(config.budget).toEqual({ monthlyLimitUsd: 25.5, spentUsd: 0 });
 
     await api.patch(`/api/settings/ai/providers/${id}`, { enabled: false });
-    expect((await getAiConfig(t.deps)).providers.map((p) => p.id)).not.toContain(id);
+    expect((await getAiConfig(t.scope, t.deps)).providers.map((p) => p.id)).not.toContain(id);
     expect((await api.delete(`/api/settings/ai/providers/${id}`)).status).toBe(200);
     expect(await t.prisma.aiProvider.count()).toBe(1);
   });
@@ -106,7 +106,7 @@ describe('ai settings', () => {
     const api = await admin();
     await api.put('/api/settings/ai/search', { kind: 'brave', apiKey: SEARCH_KEY });
     await api.put('/api/settings/ai/search', { kind: 'tavily' });
-    expect((await getAiConfig(t.deps)).search).toEqual({ kind: 'tavily', apiKey: SEARCH_KEY });
+    expect((await getAiConfig(t.scope, t.deps)).search).toEqual({ kind: 'tavily', apiKey: SEARCH_KEY });
 
     const first = await api.post('/api/settings/research/run');
     expect(first.status).toBe(202);
@@ -117,13 +117,13 @@ describe('ai settings', () => {
   });
 
   it('with no budget saved the AI limit is 0, and logged costs add to the month', async () => {
-    expect((await getAiConfig(t.deps)).budget).toEqual({ monthlyLimitUsd: 0, spentUsd: 0 });
-    const config = await getAiConfig(t.deps);
+    expect((await getAiConfig(t.scope, t.deps)).budget).toEqual({ monthlyLimitUsd: 0, spentUsd: 0 });
+    const config = await getAiConfig(t.scope, t.deps);
     config.log!({ costUsd: 0.25 });
     config.log!({ costUsd: 0.5 });
     config.log!({ note: 'no cost' });
     await config.flush();
-    expect((await getAiConfig(t.deps)).budget.spentUsd).toBeCloseTo(0.75);
+    expect((await getAiConfig(t.scope, t.deps)).budget.spentUsd).toBeCloseTo(0.75);
     const api = await admin();
     expect((await api.get('/api/settings/ai')).body.budget.spentUsd).toBeCloseTo(0.75);
   });
@@ -135,13 +135,13 @@ describe('ai settings', () => {
     const created = await api.post('/api/settings/ai/providers', provider({ inputPricePerMTok: 3, outputPricePerMTok: 15 }));
     expect(created.status).toBe(201);
     expect(created.body.provider).toMatchObject({ inputPricePerMTok: 3, outputPricePerMTok: 15 });
-    expect((await getAiConfig(t.deps)).providers[0]!.prices).toEqual({ 'claude-x': { inputPerMTok: 3, outputPerMTok: 15 } });
+    expect((await getAiConfig(t.scope, t.deps)).providers[0]!.prices).toEqual({ 'claude-x': { inputPerMTok: 3, outputPerMTok: 15 } });
     const id = created.body.provider.id;
     expect((await api.patch(`/api/settings/ai/providers/${id}`, { outputPricePerMTok: null })).status).toBe(400);
     expect((await api.patch(`/api/settings/ai/providers/${id}`, { inputPricePerMTok: null, outputPricePerMTok: null })).body.provider).toMatchObject({ inputPricePerMTok: null, outputPricePerMTok: null });
-    expect((await getAiConfig(t.deps)).providers[0]!.prices).toBeUndefined();
+    expect((await getAiConfig(t.scope, t.deps)).providers[0]!.prices).toBeUndefined();
 
-    const config = await getAiConfig(t.deps, { runId: 'run-1', actorId: 'u1' });
+    const config = await getAiConfig(t.scope, t.deps, { runId: 'run-1', actorId: 'u1' });
     config.log!({ at: '2026-11-18T09:00:00.000Z', kind: 'llm', provider: 'p', model: 'claude-x', task: 'draft', tokensIn: 10, tokensOut: 5, cost: 'unknown', ms: 120, ok: true });
     config.log!({ kind: 'llm', task: 'draft', tokensIn: null, tokensOut: null, cost: 0.4, ms: 5, ok: false, error: 'x'.repeat(900) });
     await config.flush();

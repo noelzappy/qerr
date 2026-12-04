@@ -5,10 +5,12 @@ import path from 'node:path';
 import { Hono, type Context } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { buildDeps } from './build-deps.js';
-import type { AppDeps, AppEnv, Deps } from './deps.js';
+import type { AppDeps, AppEnv, Deps, Member } from './deps.js';
 import { describeError, logger } from './log.js';
 import { HttpError } from './http.js';
-import { noStore, originCheck, requestBodyLimit, requestId, requireUser, securityHeaders, trustedClientIp } from './middleware.js';
+import { noStore, originCheck, requestBodyLimit, requestId, requireActiveCompany, requireMember, requireUser, securityHeaders, trustedClientIp } from './middleware.js';
+import { companyScope, membershipsOf } from './scope.js';
+import { activeOf, companyRoutes, sessionCompanyRoutes } from './routes/companies.js';
 import { refundAll, reserveAll, type RateLimiter } from './rate-limit.js';
 import { activityRoutes } from './routes/activity.js';
 import { aiSettingsRoutes } from './routes/ai-settings.js';
@@ -31,7 +33,7 @@ import { suggestRoutes } from './routes/suggest.js';
 import { userRoutes } from './routes/users.js';
 import { vaultRoutes } from './routes/vault.js';
 import { spaHandler } from './static.js';
-import { brandInfo } from './brand.js';
+import { brandInfo, readBrandInfo } from './brand.js';
 import { brandState, syncBrand } from './services/brand-settings.js';
 
 export function createAppAndDeps(input: AppDeps | Deps, options: { webDir?: string } = {}): { app: Hono<AppEnv>; deps: Deps } {
@@ -51,26 +53,45 @@ export function createAppAndDeps(input: AppDeps | Deps, options: { webDir?: stri
     }
   });
 
-  // What the web app shows before anyone signs in: the app's name and the brand (Settings, Brand, or the brand pack). Public on
-  // purpose: the sign-in page needs it, and it holds nothing that is not on the brand's own posts.
+  // What the web app shows: the app's name and the brand. Before sign-in, or without an active company, the configured pack's
+  // name (it holds nothing that is not on the demo's own posts); with one, that company's brand (Settings, Brand, or the pack).
   app.get('/api/app', async (c) => {
-    const state = await syncBrand(deps);
+    const member = await optionalMember(c);
+    if (!member || member.status !== 'active') {
+      const b = readBrandInfo();
+      return c.json({ appName: deps.config.appName, brand: { name: b.name, website: b.website, timezone: b.timezone, logo: null } });
+    }
+    const state = await syncBrand({ companyId: member.companyId }, deps);
     const b = brandInfo();
     const logo = b.logoMarkFile && !state.logosMissing ? `/brand/logo-mark.png?v=${encodeURIComponent(path.basename(state.dir))}` : null;
     return c.json({ appName: deps.config.appName, brand: { name: b.name, website: b.website, timezone: b.timezone, logo } });
   });
 
-  // The brand's logo mark for the web app's header. The address changes with the brand (?v=), so it may be cached.
-  app.get('/brand/logo-mark.png', (c) => {
+  // The active company's logo mark for the web app's header. The address changes with the brand (?v=), so it may be cached
+  // privately.
+  app.get('/brand/logo-mark.png', requireMember(deps), requireActiveCompany, async (c) => {
+    await syncBrand(companyScope(c), deps);
     const file = brandInfo().logoMarkFile;
     if (!file || brandState().logosMissing) return c.notFound();
-    return c.body(new Uint8Array(fs.readFileSync(file)), 200, { 'content-type': 'image/png', 'cache-control': 'public, max-age=3600' });
+    return c.body(new Uint8Array(fs.readFileSync(file)), 200, { 'content-type': 'image/png', 'cache-control': 'private, max-age=3600' });
   });
 
-  app.get('/api/me', requireUser(deps), (c) => {
-    const { id, email, name, role } = c.get('user');
-    return c.json({ user: { id, email, name, role } });
+  app.get('/api/me', requireUser(deps), async (c) => {
+    const { id, email, name } = c.get('user');
+    const companies = await membershipsOf(deps.prisma, id);
+    return c.json({ user: { id, email, name }, companies, active: activeOf(companies, c.get('session').activeCompanyId) });
   });
+
+  // The member of a request that may or may not be signed in (/api/app).
+  async function optionalMember(c: Context<AppEnv>) {
+    let member: Member | undefined;
+    try {
+      await requireMember(deps)(c, async () => { member = c.get('member'); });
+    } catch {
+      return undefined;
+    }
+    return member;
+  }
 
   // Rate limits (RATE_LIMIT, on in production). The address is the trusted one from trustedClientIp, never a raw header.
   const tooMany = (c: Context<AppEnv>, wait: number, what: string) =>
@@ -138,6 +159,11 @@ export function createAppAndDeps(input: AppDeps | Deps, options: { webDir?: stri
   });
   app.on(['GET', 'POST'], '/api/auth/*', (c) => deps.auth.handler(c.req.raw));
 
+  // Signed in, any company state: the person's companies and the session's choice.
+  app.route('/api/companies', companyRoutes(deps));
+  app.route('/api/session/company', sessionCompanyRoutes(deps));
+  // Every family below is a company route: each router starts with requireCompany (requireMember, requireActiveCompany and, where
+  // it needs one, requireRole), so a request with no company selected is 404 and one for a company that is not active is 403.
   app.route('/api/users', userRoutes(deps));
   app.route('/api/invites', inviteRoutes(deps));
   app.route('/api/audit', auditRoutes(deps));

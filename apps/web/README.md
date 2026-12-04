@@ -37,7 +37,6 @@ export APP_URL=http://localhost:3000
 export BETTER_AUTH_SECRET=$(openssl rand -hex 24)
 export APP_ENCRYPTION_KEY=$(openssl rand -base64 32)   # keep it: stored Buffer keys cannot be read without it
 export STORAGE_DRIVER=local
-export BOOTSTRAP_ADMIN_EMAIL=you@example.com
 export CHROME_PATH="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"   # macOS
 
 npm run build
@@ -47,9 +46,7 @@ npm start                                              # or `npm run dev` (reloa
 
 There is no `.env` loader: the variables must be in the process environment. Do not put real keys in a file in the
 repository. The server listens on `PORT` (default 3000) and answers `GET /healthz` with 200 and `{"ok":true}` once the
-database is reachable. On the first start with no users, the server logs one line, `bootstrap.admin_invite`, with an
-invite link for `BOOTSTRAP_ADMIN_EMAIL`. Open it, choose a name and a password, then sign in. Restarting does not make a
-second invite.
+database is reachable. Accounts belong to companies: a person is an owner, admin or editor of each company they are in, and works in one company at a time. Sign-up, which makes the first account and its company, and the staff app that approves companies are being built in this stage; until they land, a new deployment has no way to make its first account.
 
 Then, as an admin, go through the guided setup. After the first sign-in an admin whose brand was never saved lands on it
 (`/setup/<step>`); Home's setup steps open the matching step, and Settings stays the place to change things later:
@@ -291,10 +288,9 @@ person picks one to replace (it keeps its place, so posts that name its number g
 with the person's agreement (`copy`) the brand's own copy, "<name> (yours)", is made first, and only when the person also says so (`use`) is
 the copy published (its checks run) and made the look in use; an own look that was ready is published again so it stays ready. Posts already
 drawn keep their images. The audit log has each step (`look.duplicate`, `look.composition.add` or `look.composition.replace` with `toActive`,
-`look.publish`, `look.activate`; `look.create_blank`, `look.composition.add_blank`). **The scope rule:** every service function takes
-`{ brandId }` first (from `brandScope(c)`, the one place that decides it; a constant today) and every query filters on it, a row
-is found by (brandId, slug) or uuid and brandId, and no route reads a brandId from a request; `brandId` is a plain indexed
-column (not a foreign key, because the profile row exists only once Settings, Brand is saved). Limits per brand: 20 looks,
+`look.publish`, `look.activate`; `look.create_blank`, `look.composition.add_blank`). **The scope rule:** looks belong to a company like every
+other row (see "Companies and roles"): a look is found by (companyId, slug) or by uuid within the company, a composition carries its
+look's companyId (a composite foreign key), and no route reads a company id from a request. Limits per company: 20 looks,
 21 compositions per look (3 per kind), a look up to 256 KB. A look the installed engine refuses is left out of drawing and logged
 once (`look.skipped`) and the list marks it `needsAttention`. The active look can be edited like any other (every change is
 validated whole first; a design's edits still go through its draft, and publishing it runs the gate); only deleting it is refused
@@ -449,10 +445,9 @@ that names the variable, never its value.
 | `BETTER_AUTH_SECRET` | Session secret, 32 or more random characters |
 | `APP_ENCRYPTION_KEY` | Base64 of 32 random bytes; encrypts stored Buffer and AI keys |
 | `APP_ENCRYPTION_KEY_VERSION`, `APP_ENCRYPTION_KEY_OLD` | Key rotation: the current key's version (default 1) and older keys as `version:base64,version:base64` |
-| `BOOTSTRAP_ADMIN_EMAIL` | On first start with no users, makes an admin invite and logs its link once |
 | `BRAND_DIR` | The brand pack, a folder under `brands/` relative to the repository root, for example `brands/acme`. Default `brands/demo`. It must stay inside the repository; a blank value counts as unset. Read by the engine, the AI library and the app. The app uses it only until a brand is saved in Settings; after that it points `BRAND_DIR` at the folder it writes under `state/brand/`. |
 | `APP_NAME` | The name in page titles, emails and the sign-in page. Default: `Qerr`. |
-| `SEED_VAULT`, `SEED_SECRETS_B64` | `SEED_VAULT=0` turns off the automatic vault seed; `SEED_SECRETS_B64` is the one-time secrets seed, removed after the first start (see Seeding a new deployment) |
+| `SEED_VAULT`, `SEED_SECRETS_B64` | Read by the seed command (`npm run seed -- --company <slug>`): `SEED_VAULT=0` leaves the vault out; `SEED_SECRETS_B64` is the one-time secrets seed, removed after the run (see Seeding a new deployment) |
 | `TRUSTED_ORIGINS` | Extra origins allowed to make changes, comma separated (for the Vite dev server) |
 | `TRUSTED_PROXY_HOPS` | How many proxies in front of the app append to `X-Forwarded-For`, default 1 (Traefik on Dokploy). The client address is the Nth entry from the end; everything before it is caller-written and ignored. With no header the socket address is used. |
 | `RATE_LIMIT` | `on` or `off`. Default: on in production, off elsewhere. Set `on` to try the limits locally or in a spec. |
@@ -489,8 +484,7 @@ When `RATE_LIMIT` is on, each of these answers 429 with `Retry-After` once a buc
 | Invite lookup and accept | failures per address (token guessing) | 20 |
 | AI suggestions (`/api/suggest/*` POSTs) | every request, per person; at most 3 at once per person | 60 |
 
-The per-email buckets mean someone who knows an address can lock that person out of sign-in for 15 minutes; an admin
-can still make a reset link. Buckets are in memory and clear on restart. Test apps default to `RATE_LIMIT=off`; pass
+The per-email buckets mean someone who knows an address can lock that person out of sign-in for 15 minutes. Buckets are in memory and clear on restart. Test apps default to `RATE_LIMIT=off`; pass
 `createTestApp({ config: { RATE_LIMIT: 'on' } })` to test the limits.
 
 ### Email
@@ -499,7 +493,7 @@ Invite and password-reset emails go through the first transport that is configur
 
 1. **ZeptoMail** (primary): set `ZEPTOMAIL_API_KEY` and `MAIL_FROM`.
 2. **SMTP** (optional alternative): set `SMTP_HOST` (and `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`).
-3. **Neither:** nothing is sent, and the admin page shows the invite or reset link to copy.
+3. **Neither:** nothing is sent; the team page shows the invite link to copy, and a password reset cannot be sent.
 
 If both are set, ZeptoMail is used.
 
@@ -510,21 +504,22 @@ If both are set, ZeptoMail is used.
 | `MAIL_FROM_NAME` | Sender name. Default: the brand's name from the pack's `brand.json`. |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` | The SMTP alternative; port defaults to 587 |
 
-When a send fails, the invite or reset link is still created and returned. The response has `emailed: false` and
+When an invite's send fails, the invite link is still created and returned. The response has `emailed: false` and
 `emailFailed: true`, so the page can show "email not sent" next to the link. `emailed: false` without `emailFailed`
 means no transport is set up. The error from ZeptoMail carries the status and a short excerpt with the key removed.
 Every value placed in the HTML body (names, links, addresses) is escaped.
 
 ## Seeding a new deployment
 
-`src/server/seed.ts` runs at start-up, right after the bootstrap admin step. It only fills what is empty, so a second
-start changes nothing, and it logs counts, names and field paths, never a key (`seed.done {vault: 13, ...}` for the demo
+`src/server/seed.ts` seeds one company, run by hand on the server (it never runs on start-up: which company a seed is for is a
+person's decision): `npm run seed --workspace @qerr/web -- --company <slug or id>` (after `npm run build`). It only fills what is
+empty in that company, so a second run changes nothing, and it logs counts, names and field paths, never a key (`seed.done {vault: 13, ...}` for the demo
 pack; a start with nothing to do logs nothing).
 
 | Variable | What it does |
 |---|---|
-| (none; `SEED_VAULT=0` turns it off) | On a start where the vault has never held an item, imports the brand pack's `vault.json` (`brands/demo/vault.json` by default, invented facts only) and, when no research topics were ever saved, its `research.topics`. A marker setting (`seedVaultImportedAt`) records the import, so it never returns, even after every item is deleted. |
-| `SEED_SECRETS_B64` | Opt-in. Base64 of `{ bufferAccounts: [{ name, apiKey, keyExpiresAt?, organizationId?, captionLimits? }], routing: [{ network, account, channelId }], aiProviders: [{ kind, baseUrl?, model, apiKey, tasks, priceInPerMTok?, priceOutPerMTok? }], search?: { kind, apiKey }, aiMonthlyBudgetUsd? }`. Remove it after the first start (`seed.remove_env` reminds you). |
+| (none; `SEED_VAULT=0` turns it off) | On a run where the company's vault has never held an item, imports the brand pack's `vault.json` (`brands/demo/vault.json` by default, invented facts only) and, when no research topics were ever saved, its `research.topics`. A marker setting (`seedVaultImportedAt`) records the import, so it never returns, even after every item is deleted. |
+| `SEED_SECRETS_B64` | Opt-in. Base64 of `{ bufferAccounts: [{ name, apiKey, keyExpiresAt?, organizationId?, captionLimits? }], routing: [{ network, account, channelId }], aiProviders: [{ kind, baseUrl?, model, apiKey, tasks, priceInPerMTok?, priceOutPerMTok? }], search?: { kind, apiKey }, aiMonthlyBudgetUsd? }`. Remove it after the run (`seed.remove_env` reminds you). |
 
 The secrets go through the same service functions as the admin pages (`services/buffer-accounts.ts`,
 `services/routing.ts`, `services/ai-settings.ts`) and the same validators, so keys are encrypted with
@@ -570,30 +565,53 @@ An account whose key is missing is left out, and so is any route to it or to a n
 Options: `--anthropic-env <file>` (an env file with `AI_ANTHROPIC_API_KEY`), `--root <dir>` and `--out <file>` (for
 tests). See `deploy/README.md` section 4a for the deployment steps.
 
-## Roles
+## Companies and roles
 
-There are two roles, set on the invite and changeable by an admin. Every route checks the role on the server; the web app
-only hides what a role cannot do.
+Every row the app keeps for a brand (the vault, batches, posts, deliveries, Buffer accounts and routes, AI providers and
+calls, search, settings, the brand profile, looks, series, design references, activity, invites and the audit log) carries a
+`companyId`. A **membership** ties an account to a company with a role; one account may belong to several companies and works
+in one at a time, the session's **active company** (`sessions.activeCompanyId`), chosen with `POST /api/session/company`
+`{ companyId }` (404 for a company the person is not in, alike for an unknown one). `GET /api/companies` lists the person's
+companies with their role and the company's status; `GET /api/me` answers `{ user, companies, active }`.
+
+A company is `waiting`, `active`, `declined` or `disabled` (a CHECK constraint in the migration). Every company route sits
+behind `requireCompany(deps, ...roles)` (`src/server/middleware.ts`): no session 401; no active company, or one the person
+has left, 404 `{ error: 'Not found' }`; a waiting company 403 `{ error, waitlist: true }`; a declined or disabled one 403
+`{ error, status }`; a role the route does not allow 403. There is no company deletion.
+
+**The scope rule.** Server code reaches a company's rows only through `dbFor(deps, scope)` or `forCompany(prisma, companyId)`
+(`src/server/scope.ts`), a Prisma client extension that adds the company to the `where` of every read, update and delete and
+to the `data` of every create, and throws on a `companyId` that names another company. Children point at their parent with a
+composite foreign key on `(id, companyId)` (a post at its batch, a delivery at its post, a route at its account, a composition at
+its look), so a row cannot hang off another company's parent. `company-scope-lint.spec.ts` refuses `prisma.<companyModel>`
+outside `scope.ts` and raw SQL outside a short allowlist. Routes take the scope from the session's member
+(`companyScope(c)`), never from the request; jobs carry `companyId` in their payload. Stored files live under
+`<companyId>/<area>/<random>/...`.
 
 | Role | Can do |
 |---|---|
-| `admin` | Everything: users and invites, Buffer accounts, channel routing, AI and search settings, audit log, plus all editor work. Can schedule live and delete from Buffer on any batch. |
+| `owner` | Everything an admin can. An owner's role is not changed from the team page. |
+| `admin` | Everything in the company: members and invites, Buffer accounts, channel routing, AI and search settings, audit log, plus all editor work. Can schedule live and delete from Buffer on any batch. |
 | `editor` | The vault, batches, posts, review and approval, the plan, sending drafts, refreshing status, reading routing. Schedules live and deletes from Buffer only on batches they own. |
 
-Sign-up is closed: an account exists only through an invite (or the bootstrap invite). At least one active admin must
-remain.
+Roles are per company, set on the invite (admin or editor) and changeable by an owner or admin. Every route checks the role on
+the server; the web app only hides what a role cannot do. An account's own state (its password, `disabled`) is not any one
+company's, so no company page resets or disables an account; a password reset is audited as an account event (`companyId`
+null), which no company's audit log shows. Accounts come from invites to a company; sign-up, which makes an account with its
+own company, arrives later in this stage.
 
 ## Jobs
 
-Background work runs in pg-boss, started with the server (`src/server/jobs/`). Payloads hold ids only, never secrets. The
+Background work runs in pg-boss, started with the server (`src/server/jobs/`). Payloads hold ids only, never secrets; every payload but `refresh-sweep`'s carries the `companyId` the work belongs to, and
+the handler works through that company's scope. The
 handlers are plain functions (`src/server/jobs/handlers.ts`), so tests call them directly.
 
 | Job | Payload | Does |
 |---|---|---|
-| `render-post` | `{ postId }` | Renders the post's `design` block with the real design engine and Chrome into private storage under `renders/<random>/<batchId>/`. One at a time, one waiting job per post. Queued when a batch is imported and when a post's design changes. |
+| `render-post` | `{ companyId, postId }` | Renders the post's `design` block with the real design engine and Chrome into private storage under `renders/<random>/<batchId>/`. One at a time, one waiting job per post. Queued when a batch is imported and when a post's design changes. |
 | `send-batch` | `{ batchId, mode, actorId, planToken }` | Copies the media about to be sent to the public prefix, then runs the engine's push loop against Buffer as `draft` or `live`. Never retried: an unclear answer is stored as `unknown` for a person to resolve. |
 | `refresh-delivery` | `{ batchId }` | Lists scheduled and draft posts in each Buffer account and reconciles the deliveries. |
-| `refresh-sweep` | none | Cron, every 15 minutes: enqueues `refresh-delivery` for batches that have deliveries to check. |
+| `refresh-sweep` | none | Cron, every 15 minutes: for each active company, enqueues `refresh-delivery` for batches that have deliveries to check. |
 | `draft-batch` | `{ actorId, brief }` | Asks the AI for a batch and imports it as a draft batch owned by `actorId`, marked as an AI draft, with a render queued for each design (see AI, below). Queued by `POST /api/batches/ai-draft`. |
 | `research-run` | `{ actorId?, topics? }` | Calls the AI adapter (below). |
 | `redesign-batch` | `{ batchId, actorId, postIds? }` | The AI designer (below): composes a new design for each single post of the batch (or the ones named), keeping the words; one at a time per batch. Queued by `POST /api/batches/:id/redesign`, and run inside `draft-batch` when the brief's `design` is `ai`. |
@@ -682,7 +700,8 @@ characters are ever shown.
 - Posts are published to a network only through Buffer; the app does not talk to Instagram, LinkedIn, Facebook or X.
 - Chrome or Chromium is needed on the machine that runs the server, and rendering is one post at a time (a batch of seven takes
   about a minute on a laptop).
-- Without ZeptoMail or SMTP, invite and reset links are shown to the admin to copy rather than emailed.
+- Without ZeptoMail or SMTP, invite links are shown to the owner or admin to copy rather than emailed, and nobody can reset a
+  password (an account belongs to its person, so no company admin makes reset links).
 - Deleting a post from Buffer removes it there and marks the delivery deleted; a live send after a delete asks for the
   drafts to be sent again first.
 

@@ -6,6 +6,7 @@ import { decrypt, encrypt, last4 } from '../crypto.js';
 import type { Deps } from '../deps.js';
 import { bufferEngine, type EngineClient } from '../engine/buffer.js';
 import { badRequest, conflict } from '../http.js';
+import { dbFor, type CompanyScope } from '../scope.js';
 
 export interface EngineAccount {
   name: string;
@@ -30,10 +31,10 @@ const captionLimitsOf = (value: unknown): Record<string, number> => {
 // The accounts and routing the engine's push loop takes (see packages/engine/lib/accounts.ts), built from the database.
 // Keys are decrypted here and nowhere else;
 // never log or return the result.
-export async function loadAccountsConfig(deps: Pick<Deps, 'prisma' | 'config'>): Promise<AccountsConfig> {
+export async function loadAccountsConfig(scope: CompanyScope, deps: Pick<Deps, 'prisma' | 'config'>): Promise<AccountsConfig> {
   const [rows, routes] = await Promise.all([
-    deps.prisma.bufferAccount.findMany({ orderBy: { name: 'asc' } }),
-    deps.prisma.channelRoute.findMany({ include: { account: { select: { name: true } } } }),
+    dbFor(deps, scope).bufferAccount.findMany({ orderBy: { name: 'asc' } }),
+    dbFor(deps, scope).channelRoute.findMany({ include: { account: { select: { name: true } } } }),
   ]);
   const accounts = rows.map((a) => ({
     name: a.name,
@@ -150,11 +151,12 @@ export async function checkAccountInput(body: { name?: string; captionLimits?: R
 export const toDate = (v: string | null | undefined): Date | null | undefined => (v === undefined ? undefined : v === null ? null : new Date(v));
 
 // Validates, refuses a name already taken, and stores the key encrypted. The caller writes the audit entry.
-export async function createBufferAccount(deps: Pick<Deps, 'prisma' | 'config'>, body: z.infer<typeof createBufferAccountSchema>): Promise<BufferAccount> {
+export async function createBufferAccount(scope: CompanyScope, deps: Pick<Deps, 'prisma' | 'config'>, body: z.infer<typeof createBufferAccountSchema>): Promise<BufferAccount> {
   await checkAccountInput(body);
-  if (await deps.prisma.bufferAccount.findUnique({ where: { name: body.name } })) throw conflict('An account with this name already exists');
-  return deps.prisma.bufferAccount.create({
+  if (await dbFor(deps, scope).bufferAccount.findUnique({ where: { companyId_name: { companyId: scope.companyId, name: body.name } } })) throw conflict('An account with this name already exists');
+  return dbFor(deps, scope).bufferAccount.create({
     data: {
+      companyId: scope.companyId,
       name: body.name,
       keyCipher: encrypt(body.apiKey, deps.config.keyring),
       keyVersion: deps.config.keyring.currentVersion,

@@ -9,9 +9,9 @@
 // shipped look). The ACTIVE look is a pointer on the brand's profile
 // (BrandProfile.activeLookRef), not a flag on a row. Every post is drawn by a look; a brand starts on the shipped Clean look.
 //
-// TENANCY. Every exported function of the service takes a scope first, `{ brandId }`, and every query filters on it. The scope
-// comes from brandScope(c), the one place that decides it (today a constant); no route reads a brandId from a request. A row is
-// found by (brandId, slug) or by uuid AND brandId, so another brand's rows are invisible even to someone who knows a uuid.
+// TENANCY. Every exported function of the service takes a CompanyScope first and reaches the database only through
+// dbFor(deps, scope) (scope.ts), which adds the company to every query. The scope comes from companyScope(c) (the session's
+// company); no route reads a company id from a request. Another company's rows are invisible even to someone who knows a uuid.
 //
 // DRAFTS. A composition's `definition` is what is drawn; `draft` holds unpublished edits and never affects drawing. A draft is
 // stored only if the WHOLE look validates with it swapped in, and moves into `definition` by publishComposition once the gate
@@ -24,27 +24,16 @@ import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import { Prisma, type BrandLook, type BrandLookComposition } from '@prisma/client';
-import type { Context } from 'hono';
 import { audit, type AuditActor } from '../audit.js';
-import type { AppEnv, Deps } from '../deps.js';
+import type { Deps } from '../deps.js';
 import { engineImport } from '../engine/root.js';
 import { badRequest, conflict, notFound } from '../http.js';
 import { logger } from '../log.js';
+import { dbFor, type CompanyScope } from '../scope.js';
 
 export type Json = Record<string, unknown>;
 const isObj = (v: unknown): v is Json => !!v && typeof v === 'object' && !Array.isArray(v);
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
-
-// ---- scope ---------------------------------------------------------------------------------------------------------------
-
-export interface LookScope { brandId: string }
-// The id of the one brand today: BrandProfile.id.
-export const DEFAULT_BRAND_ID = 'brand';
-// THE place that says which brand a request works for. Today a constant; with several customers it reads the session.
-// Never from the request's body, query or path.
-export function brandScope(_c?: Context<AppEnv>): LookScope {
-  return { brandId: DEFAULT_BRAND_ID };
-}
 
 // ---- the engine ----------------------------------------------------------------------------------------------------------
 
@@ -171,7 +160,7 @@ export interface GateCheck { name: string; passed: boolean; message?: string }
 // What a gate run leaves on a composition (and, summed up, on a look): the engine it ran under, the hash of exactly what it
 // checked, when, whether it passed, and each check.
 export interface GateRecord { engineVersion: string; definitionHash: string; at: string; passed: boolean; checks: GateCheck[] }
-export interface GateInput { scope: LookScope; look: Json; kind: string; composition: Json; definitionHash: string }
+export interface GateInput { scope: CompanyScope; look: Json; kind: string; composition: Json; definitionHash: string }
 // THE HOOK for the checks one composition must pass before it replaces what is drawn. By default (gateMany below): the look validates, and when a
 // renderer is connected the composition is drawn with sample, stress and minimal copy under the engine's own page checks (fit, contrast,
 // emptiness, scale, levels, grid). Tests inject their own per composition.
@@ -192,7 +181,7 @@ export const validationGate = (engine: Pick<EngineLook, 'validateLook'>): RunGat
 
 export interface PreviewSample { kind: string; ok: boolean; image?: string; error?: string; warnings: string[] }
 // `userId` (the signed-in person) keys the render queue, so a newer request from the same person for the same look replaces an older one still waiting.
-export interface PreviewRequest { scope: LookScope; look: Json; kinds: string[]; userId?: string }
+export interface PreviewRequest { scope: CompanyScope; look: Json; kinds: string[]; userId?: string }
 // One design of a look drawn on its own, for the design editor: the copy to draw it with (the post's sample words, the longest the design
 // accepts, or only what it needs), and the rectangle of every element that has an address (its data-el path) so the editor can put its
 // handles where the page put the element.
@@ -200,7 +189,7 @@ export type PreviewScenario = 'sample' | 'stress' | 'minimal';
 export const SCENARIOS: readonly PreviewScenario[] = ['sample', 'stress', 'minimal'];
 export interface CompositionRect { el: string; x: number; y: number; w: number; h: number; rot?: number }
 export interface CompositionPreviewRequest {
-  scope: LookScope;
+  scope: CompanyScope;
   // the whole look with the composition to draw in place; `kind` and `index` (among ALL the look's compositions of the kind) pick it
   look: Json; kind: string; index: number; scenario: PreviewScenario; withRects: boolean; userId?: string;
 }
@@ -208,10 +197,10 @@ export interface CompositionPreview { image?: string; rects?: CompositionRect[];
 // The render checks of one look: each target is one composition (kind, index among the look's compositions of the kind, in the `look` given), drawn with
 // sample, stress and minimal copy; the answer holds the checks of each, in the same order. A target the renderer did not get to is a failed check.
 export interface GateTarget { kind: string; index: number }
-export interface GateRenderRequest { scope: LookScope; look: Json; targets: GateTarget[]; userId?: string }
+export interface GateRenderRequest { scope: CompanyScope; look: Json; targets: GateTarget[]; userId?: string }
 // Every design of one kind of the active look, drawn with the sample copy, for the post editor's Design choice (thumbnails). In the order of
 // lookBrief (the variant a post names is the index).
-export interface DesignSamplesRequest { scope: LookScope; look: Json; kind: string; userId?: string }
+export interface DesignSamplesRequest { scope: CompanyScope; look: Json; kind: string; userId?: string }
 export interface DesignSample { index: number; ok: boolean; image?: string; error?: string }
 export interface LookRenderer {
   // One picture per kind the look has a composition for (or the kinds asked for), with the checks' warnings. `superseded` when a newer
@@ -270,9 +259,9 @@ export function createLooks(deps: Pick<Deps, 'prisma'>, options: LookOptions = {
   const shippedById = async (id: string) => (await shipped()).find((l) => l.id === id) ?? null;
 
   // The rows of one own look of this brand, by slug; null when this brand has none (another brand's slug is invisible).
-  const findRow = (scope: LookScope, slug: string): Promise<Row | null> =>
-    prisma.brandLook.findFirst({ where: { brandId: scope.brandId, slug }, include: { compositions: true } });
-  const needRow = async (scope: LookScope, slug: string): Promise<Row> => {
+  const findRow = (scope: CompanyScope, slug: string): Promise<Row | null> =>
+    dbFor(deps, scope).brandLook.findFirst({ where: { companyId: scope.companyId, slug }, include: { compositions: true } });
+  const needRow = async (scope: CompanyScope, slug: string): Promise<Row> => {
     const r = SLUG.test(slug) ? await findRow(scope, slug) : null;
     if (!r) throw notFound('Look not found');
     return r;
@@ -284,15 +273,15 @@ export function createLooks(deps: Pick<Deps, 'prisma'>, options: LookOptions = {
   };
 
   // The brand's look: the profile's pointer, or, while the brand is not saved, the look the configured pack draws with.
-  const activeRefOf = async (scope: LookScope): Promise<string> =>
-    (await prisma.brandProfile.findUnique({ where: { id: scope.brandId }, select: { activeLookRef: true } }))?.activeLookRef ?? packLookRef();
+  const activeRefOf = async (scope: CompanyScope): Promise<string> =>
+    (await dbFor(deps, scope).brandProfile.findUnique({ where: { companyId: scope.companyId }, select: { activeLookRef: true } }))?.activeLookRef ?? packLookRef();
   // The active look can be edited like any other (each change is validated whole before it is stored, and a design's edits still go
   // through its draft and the gate); only removing it is refused, since the brand would be left drawing nothing. What an edit
   // changes: posts drawn from then on use the look as it is. Images already made are stored files and stay as they were; a post is
   // drawn again only when someone changes its design or asks for it. A post that names a design by number (`variant`) keeps the
   // number, so moving, switching off or removing a design of that kind can change which design the number names, or leave it
   // out of range (the next render of that post then says so).
-  const refuseRemovingActive = async (scope: LookScope, row: Row) => {
+  const refuseRemovingActive = async (scope: CompanyScope, row: Row) => {
     if ((await activeRefOf(scope)) === formatRef('own', row.slug)) throw conflict('This look is in use, so it cannot be removed. Switch to another look first');
   };
 
@@ -353,7 +342,7 @@ export function createLooks(deps: Pick<Deps, 'prisma'>, options: LookOptions = {
 
   // The full look a ref names (settings and enabled compositions, in order) as the engine reads it, or null: unknown, another
   // brand's, or one this engine refuses (then it is left out and logged once, like a layout that no longer validates).
-  async function resolveLook(scope: LookScope, ref: string): Promise<{ ref: string; source: 'shipped' | 'own'; look: Json } | null> {
+  async function resolveLook(scope: CompanyScope, ref: string): Promise<{ ref: string; source: 'shipped' | 'own'; look: Json } | null> {
     const p = parseRef(ref);
     if (!p) return null;
     if (p.source === 'shipped') { const l = await shippedById(p.id); return l ? { ref, source: 'shipped', look: l } : null; }
@@ -362,12 +351,12 @@ export function createLooks(deps: Pick<Deps, 'prisma'>, options: LookOptions = {
     const eng = await lookEngine();
     const look = await assemble(row);
     const problems = row.engineSchema !== eng.LOOK_SCHEMA ? [`written for look schema ${row.engineSchema}; this engine reads schema ${eng.LOOK_SCHEMA}`] : eng.validateLook(look, 'look');
-    if (problems.length) { logOnce(`${scope.brandId}:${row.slug}:${row.updatedAt.toISOString()}`, 'look.skipped', { slug: row.slug, problems: problems.slice(0, 5) }); return null; }
+    if (problems.length) { logOnce(`${scope.companyId}:${row.slug}:${row.updatedAt.toISOString()}`, 'look.skipped', { slug: row.slug, problems: problems.slice(0, 5) }); return null; }
     return { ref, source: 'own', look };
   }
 
   // What a preview draws: a reference's look (shipped, or own with its drafts left out), or a look sent whole (checked first).
-  async function previewTarget(scope: LookScope, input: { ref?: string; look?: unknown }): Promise<{ look: Json; hash: string }> {
+  async function previewTarget(scope: CompanyScope, input: { ref?: string; look?: unknown }): Promise<{ look: Json; hash: string }> {
     const eng = await lookEngine();
     if ((input.ref === undefined) === (input.look === undefined)) throw badRequest('Send either ref or look');
     let look: Json;
@@ -390,7 +379,7 @@ export function createLooks(deps: Pick<Deps, 'prisma'>, options: LookOptions = {
   // What a one-design preview draws: a look (by reference, with every composition whether enabled or not, or sent whole) with the
   // composition `kind`/`index` replaced by `draft` when one is given. Problems come back as details, never thrown, so the editor can keep
   // showing its sketch while a draft is unfinished.
-  async function compositionPreviewTarget(scope: LookScope, input: { ref?: string; look?: unknown; kind: string; index: number; draft?: unknown }) {
+  async function compositionPreviewTarget(scope: CompanyScope, input: { ref?: string; look?: unknown; kind: string; index: number; draft?: unknown }) {
     const eng = await lookEngine();
     if (!eng.KINDS.includes(input.kind)) throw badRequest(`Unknown kind of post: ${input.kind.slice(0, 20)}`);
     if ((input.ref === undefined) === (input.look === undefined)) throw badRequest('Send either ref or look');
@@ -421,7 +410,7 @@ export function createLooks(deps: Pick<Deps, 'prisma'>, options: LookOptions = {
   }
 
   // What is wrong with a draft of one composition once swapped into its look, nothing stored: path-prefixed details.
-  async function draftProblems(scope: LookScope, slug: string, compId: string, draft: unknown) {
+  async function draftProblems(scope: CompanyScope, slug: string, compId: string, draft: unknown) {
     const row = await needRow(scope, slug);
     const comp = needComp(row, compId);
     if (!isObj(draft)) throw badRequest('A draft must be an object');
@@ -431,13 +420,13 @@ export function createLooks(deps: Pick<Deps, 'prisma'>, options: LookOptions = {
     return { problems: problemDetails(aboutComposition(await problemsOf(await assemble(row, { all: true, swap: { id: comp.id, definition: draft } })), at)) };
   }
 
-  async function activeLook(scope: LookScope) {
+  async function activeLook(scope: CompanyScope) {
     return resolveLook(scope, await activeRefOf(scope));
   }
 
-  async function listLooks(scope: LookScope) {
+  async function listLooks(scope: CompanyScope) {
     const eng = await lookEngine();
-    const rows = await prisma.brandLook.findMany({ where: { brandId: scope.brandId }, include: { compositions: true }, orderBy: [{ position: 'asc' }, { createdAt: 'asc' }], take: 100 });
+    const rows = await dbFor(deps, scope).brandLook.findMany({ where: { companyId: scope.companyId }, include: { compositions: true }, orderBy: [{ position: 'asc' }, { createdAt: 'asc' }], take: 100 });
     return {
       activeRef: await activeRefOf(scope),
       shipped: (await shipped()).map((l) => shippedView(l, eng)),
@@ -446,7 +435,7 @@ export function createLooks(deps: Pick<Deps, 'prisma'>, options: LookOptions = {
   }
 
   // One look in full. An own look comes with its drafts and gate records; a shipped look with its compositions as they are.
-  async function getLook(scope: LookScope, ref: string) {
+  async function getLook(scope: CompanyScope, ref: string) {
     const p = parseRef(ref);
     if (!p) throw badRequest('That is not a look reference (shipped:<id> or own:<slug>)');
     const eng = await lookEngine();
@@ -459,21 +448,21 @@ export function createLooks(deps: Pick<Deps, 'prisma'>, options: LookOptions = {
   }
 
   // The kinds, variants, fields and budgets of the active look, for the post editor and the AI; null when no look is active.
-  async function lookBriefs(scope: LookScope): Promise<({ ref: string } & LookBrief) | null> {
+  async function lookBriefs(scope: CompanyScope): Promise<({ ref: string } & LookBrief) | null> {
     const a = await activeLook(scope);
     return a ? { ref: a.ref, ...(await lookEngine()).lookBrief(a.look) } : null;
   }
 
   // What goes into the brand pack's brand.json "looks": the active look, whole, or null (see packWithLook).
-  async function lookForPack(scope: LookScope): Promise<Json | null> {
+  async function lookForPack(scope: CompanyScope): Promise<Json | null> {
     return (await activeLook(scope))?.look ?? null;
   }
 
   // ---- looks ----
 
-  async function freeSlug(scope: LookScope, wanted: string): Promise<string> {
+  async function freeSlug(scope: CompanyScope, wanted: string): Promise<string> {
     const base = slugify(wanted) || 'look';
-    const taken = new Set((await prisma.brandLook.findMany({ where: { brandId: scope.brandId, slug: { startsWith: base } }, select: { slug: true } })).map((r) => r.slug));
+    const taken = new Set((await dbFor(deps, scope).brandLook.findMany({ where: { companyId: scope.companyId, slug: { startsWith: base } }, select: { slug: true } })).map((r) => r.slug));
     for (const l of await shipped()) taken.add(String(l.id));
     for (const r of RESERVED_SLUGS) taken.add(r);
     if (!taken.has(base)) return base;
@@ -482,7 +471,7 @@ export function createLooks(deps: Pick<Deps, 'prisma'>, options: LookOptions = {
   }
 
   // The slug asked for (refused when taken or reserved), or a free one derived from the name.
-  async function chosenSlug(scope: LookScope, name: string, wanted?: string): Promise<string> {
+  async function chosenSlug(scope: CompanyScope, name: string, wanted?: string): Promise<string> {
     if (wanted === undefined) return freeSlug(scope, name);
     if (!SLUG.test(wanted)) throw badRequest('A look id is lowercase letters, digits and - only (up to 40, starting with a letter or digit)');
     if (RESERVED_SLUGS.includes(wanted) || (await shippedById(wanted)) || await findRow(scope, wanted)) throw conflict(`A look with the id "${wanted}" exists already; choose another id`);
@@ -491,7 +480,7 @@ export function createLooks(deps: Pick<Deps, 'prisma'>, options: LookOptions = {
 
   // A deep copy of a shipped look or of one of this brand's own looks, as a draft of this brand's own, with new ids (createBlankLook starts
   // one from the engine's blank starter instead).
-  async function duplicateLook(scope: LookScope, actor: Actor, sourceRef: string, opts: { name?: string; slug?: string } = {}) {
+  async function duplicateLook(scope: CompanyScope, actor: Actor, sourceRef: string, opts: { name?: string; slug?: string } = {}) {
     const eng = await lookEngine();
     const p = parseRef(sourceRef);
     if (!p) throw badRequest('That is not a look reference (shipped:<id> or own:<slug>)');
@@ -507,7 +496,7 @@ export function createLooks(deps: Pick<Deps, 'prisma'>, options: LookOptions = {
       settings = clone(isObj(src.definition) ? src.definition : {});
       comps = (await sorted(src.compositions)).map((c) => ({ kind: c.kind, name: c.name, definition: clone(c.definition as Json), enabled: c.enabled }));
     }
-    if (await prisma.brandLook.count({ where: { brandId: scope.brandId } }) >= eng.MAX_LOOKS) throw conflict(`Keep at most ${eng.MAX_LOOKS} looks; remove one first`);
+    if (await dbFor(deps, scope).brandLook.count({ where: { companyId: scope.companyId } }) >= eng.MAX_LOOKS) throw conflict(`Keep at most ${eng.MAX_LOOKS} looks; remove one first`);
     if (comps.length > eng.LIMITS.compositions) throw conflict(`A look has at most ${eng.LIMITS.compositions} compositions`);
     const name = (opts.name ?? `${String(settings.name).slice(0, eng.LIMITS.name - 7)} (copy)`).trim();
     if (!name || name.length > eng.LIMITS.name) throw badRequest(`A look's name is 1 to ${eng.LIMITS.name} characters`);
@@ -516,18 +505,18 @@ export function createLooks(deps: Pick<Deps, 'prisma'>, options: LookOptions = {
     const full = { ...definition, compositions: comps.map((c) => c.definition) };
     if (JSON.stringify(full).length > eng.LIMITS.definitionBytes) throw badRequest(`The look is larger than ${eng.LIMITS.definitionBytes / 1024} KB`);
     await checked(full, 'The copy is not valid');
-    const position = (await prisma.brandLook.aggregate({ where: { brandId: scope.brandId }, _max: { position: true } }))._max.position ?? -1;
+    const position = (await dbFor(deps, scope).brandLook.aggregate({ where: { companyId: scope.companyId }, _max: { position: true } }))._max.position ?? -1;
     const next: Record<string, number> = {};
     try {
-      const row = await prisma.brandLook.create({
+      const row = await dbFor(deps, scope).brandLook.create({
         data: {
-          brandId: scope.brandId, slug, name, definition: definition as Prisma.InputJsonValue, origin: sourceRef, engineSchema: eng.LOOK_SCHEMA, status: 'draft',
+          companyId: scope.companyId, slug, name, definition: definition as Prisma.InputJsonValue, origin: sourceRef, engineSchema: eng.LOOK_SCHEMA, status: 'draft',
           position: position + 1, createdById: actor.id, updatedById: actor.id,
-          compositions: { create: comps.map((c) => ({ brandId: scope.brandId, kind: c.kind, position: (next[c.kind] = (next[c.kind] ?? -1) + 1), name: c.name, definition: c.definition as Prisma.InputJsonValue, enabled: c.enabled })) },
+          compositions: { create: comps.map((c) => ({ kind: c.kind, position: (next[c.kind] = (next[c.kind] ?? -1) + 1), name: c.name, definition: c.definition as Prisma.InputJsonValue, enabled: c.enabled })) },
         },
         include: { compositions: true },
       });
-      await audit(deps, actor, 'look.duplicate', 'look', row.id, { look: slug, origin: sourceRef });
+      await audit(scope, deps, actor, 'look.duplicate', 'look', row.id, { look: slug, origin: sourceRef });
       return ownView(row, true);
     } catch (e) {
       if ((e as { code?: string }).code === 'P2002') throw conflict(`A look with the id "${slug}" exists already; choose another id`);
@@ -537,7 +526,7 @@ export function createLooks(deps: Pick<Deps, 'prisma'>, options: LookOptions = {
 
   // The look's own settings (everything but its compositions), checked together with the compositions it has. The id, origin
   // and schema are the stored ones and cannot be changed here.
-  async function updateLookSettings(scope: LookScope, actor: Actor, slug: string, settings: Json) {
+  async function updateLookSettings(scope: CompanyScope, actor: Actor, slug: string, settings: Json) {
     const eng = await lookEngine();
     const row = await needRow(scope, slug);
     if (!isObj(settings)) throw badRequest('The settings must be an object');
@@ -547,41 +536,41 @@ export function createLooks(deps: Pick<Deps, 'prisma'>, options: LookOptions = {
     const full = { ...definition, compositions: (await assemble(row, { all: true })).compositions };
     if (JSON.stringify(full).length > eng.LIMITS.definitionBytes) throw badRequest(`The look is larger than ${eng.LIMITS.definitionBytes / 1024} KB`);
     await checked(full);
-    const updated = await prisma.brandLook.update({
+    const updated = await dbFor(deps, scope).brandLook.update({
       where: { id: row.id }, include: { compositions: true },
       data: { name: String(definition.name), definition: definition as Prisma.InputJsonValue, engineSchema: eng.LOOK_SCHEMA, updatedById: actor.id, ...stale },
     });
-    await audit(deps, actor, 'look.update', 'look', row.id, { look: slug });
+    await audit(scope, deps, actor, 'look.update', 'look', row.id, { look: slug });
     return ownView(updated, true);
   }
 
-  async function deleteLook(scope: LookScope, actor: Actor, slug: string) {
+  async function deleteLook(scope: CompanyScope, actor: Actor, slug: string) {
     const row = await needRow(scope, slug);
     await refuseRemovingActive(scope, row);
-    await prisma.brandLook.delete({ where: { id: row.id } });
-    await audit(deps, actor, 'look.delete', 'look', row.id, { look: slug });
+    await dbFor(deps, scope).brandLook.delete({ where: { id: row.id } });
+    await audit(scope, deps, actor, 'look.delete', 'look', row.id, { look: slug });
   }
 
   // ---- compositions ----
 
   // Stores unpublished edits of one composition. They must make the whole look valid; they never change what is drawn.
-  async function saveCompositionDraft(scope: LookScope, actor: Actor, slug: string, compId: string, draft: unknown) {
+  async function saveCompositionDraft(scope: CompanyScope, actor: Actor, slug: string, compId: string, draft: unknown) {
     const row = await needRow(scope, slug);
     const comp = needComp(row, compId);
     if (!isObj(draft)) throw badRequest('A draft must be an object');
     if (draft.kind !== comp.kind) throw badRequest(`A composition keeps its kind (${comp.kind}); add another composition for another kind`);
     await checked(await assemble(row, { all: true, swap: { id: comp.id, definition: draft } }), 'The draft is not valid');
-    await prisma.brandLookComposition.update({ where: { id: comp.id }, data: { draft: clone(draft) as Prisma.InputJsonValue } });
-    await audit(deps, actor, 'look.composition.draft', 'look', row.id, { look: slug, composition: comp.id });
+    await dbFor(deps, scope).brandLookComposition.update({ where: { id: comp.id }, data: { draft: clone(draft) as Prisma.InputJsonValue } });
+    await audit(scope, deps, actor, 'look.composition.draft', 'look', row.id, { look: slug, composition: comp.id });
     return ownView((await findRow(scope, slug))!, true);
   }
 
-  async function discardCompositionDraft(scope: LookScope, actor: Actor, slug: string, compId: string) {
+  async function discardCompositionDraft(scope: CompanyScope, actor: Actor, slug: string, compId: string) {
     const row = await needRow(scope, slug);
     const comp = needComp(row, compId);
     if (comp.draft === null) throw conflict('There is no draft to discard');
-    await prisma.brandLookComposition.update({ where: { id: comp.id }, data: { draft: Prisma.DbNull } });
-    await audit(deps, actor, 'look.composition.discard', 'look', row.id, { look: slug, composition: comp.id });
+    await dbFor(deps, scope).brandLookComposition.update({ where: { id: comp.id }, data: { draft: Prisma.DbNull } });
+    await audit(scope, deps, actor, 'look.composition.discard', 'look', row.id, { look: slug, composition: comp.id });
     return ownView((await findRow(scope, slug))!, true);
   }
 
@@ -589,7 +578,7 @@ export function createLooks(deps: Pick<Deps, 'prisma'>, options: LookOptions = {
   // The checks of `comps` (compositions of `look`, found by identity: the very objects the look holds) as gate records: the look validates,
   // then, when a renderer is connected, each composition is drawn with sample, stress and minimal copy (one Chrome run for all of them).
   // An injected `runGate` (tests) replaces all of it, one call per composition.
-  const gateMany = async (scope: LookScope, look: Json, comps: Array<{ kind: string; definition: unknown }>, userId?: string): Promise<GateRecord[]> => {
+  const gateMany = async (scope: CompanyScope, look: Json, comps: Array<{ kind: string; definition: unknown }>, userId?: string): Promise<GateRecord[]> => {
     const eng = await lookEngine();
     if (options.runGate) {
       return Promise.all(comps.map(async (c) => options.runGate!({ scope, look, kind: c.kind, composition: c.definition as Json, definitionHash: await compHash(c.definition) })));
@@ -608,11 +597,11 @@ export function createLooks(deps: Pick<Deps, 'prisma'>, options: LookOptions = {
     });
     return base;
   };
-  const gateOf = async (scope: LookScope, look: Json, comp: { kind: string; definition: unknown }, userId?: string) => (await gateMany(scope, look, [comp], userId))[0]!;
+  const gateOf = async (scope: CompanyScope, look: Json, comp: { kind: string; definition: unknown }, userId?: string) => (await gateMany(scope, look, [comp], userId))[0]!;
 
   // Moves the draft into the definition once the whole look is valid with it and the gate passes. A failed gate is recorded on
   // the composition and the draft stays.
-  async function publishComposition(scope: LookScope, actor: Actor, slug: string, compId: string) {
+  async function publishComposition(scope: CompanyScope, actor: Actor, slug: string, compId: string) {
     const row = await needRow(scope, slug);
     const comp = needComp(row, compId);
     if (!isObj(comp.draft)) throw conflict('There is no draft to publish');
@@ -620,20 +609,20 @@ export function createLooks(deps: Pick<Deps, 'prisma'>, options: LookOptions = {
     await checked(look, 'The draft is not valid');
     const gate = await gateOf(scope, look, { kind: comp.kind, definition: comp.draft }, actor.id);
     if (!gate.passed) {
-      await prisma.brandLookComposition.update({ where: { id: comp.id }, data: { gate: gate as unknown as Prisma.InputJsonValue } });
+      await dbFor(deps, scope).brandLookComposition.update({ where: { id: comp.id }, data: { gate: gate as unknown as Prisma.InputJsonValue } });
       throw badRequest('The checks did not pass, so the draft was not published', gate.checks.filter((c) => !c.passed).map((c) => ({ path: c.name, message: c.message ?? c.name })));
     }
-    await prisma.$transaction([
-      prisma.brandLookComposition.update({ where: { id: comp.id }, data: { definition: comp.draft as Prisma.InputJsonValue, name: String(comp.draft.name ?? comp.name), draft: Prisma.DbNull, gate: gate as unknown as Prisma.InputJsonValue } }),
-      prisma.brandLook.update({ where: { id: row.id }, data: { ...stale, updatedById: actor.id } }),
+    await dbFor(deps, scope).$transaction([
+      dbFor(deps, scope).brandLookComposition.update({ where: { id: comp.id }, data: { definition: comp.draft as Prisma.InputJsonValue, name: String(comp.draft.name ?? comp.name), draft: Prisma.DbNull, gate: gate as unknown as Prisma.InputJsonValue } }),
+      dbFor(deps, scope).brandLook.update({ where: { id: row.id }, data: { ...stale, updatedById: actor.id } }),
     ]);
-    await audit(deps, actor, 'look.composition.publish', 'look', row.id, { look: slug, composition: comp.id });
+    await audit(scope, deps, actor, 'look.composition.publish', 'look', row.id, { look: slug, composition: comp.id });
     return ownView((await findRow(scope, slug))!, true);
   }
 
   // The `index`th composition of `kind` of a shipped look or of one of this brand's own looks (all of its compositions, enabled or not, in
   // order), as a fresh copy, with the look's name.
-  async function sourceComposition(scope: LookScope, sourceRef: string, kind: string, index: number): Promise<{ definition: Json; lookName: string }> {
+  async function sourceComposition(scope: CompanyScope, sourceRef: string, kind: string, index: number): Promise<{ definition: Json; lookName: string }> {
     const p = parseRef(sourceRef);
     if (!p) throw badRequest('That is not a look reference (shipped:<id> or own:<slug>)');
     let list: Json[], lookName: string;
@@ -656,7 +645,7 @@ export function createLooks(deps: Pick<Deps, 'prisma'>, options: LookOptions = {
   // as the look would draw it (validation, and with a renderer sample, stress and minimal copy). It is stored with its gate record and switched
   // on only when the gate passed; one that did not pass is kept switched off, so the person can open it in the design editor (whose draft and
   // publish go through the gate again) and nothing unchecked is drawn.
-  async function insertComposition(scope: LookScope, actor: Actor, row: Row, definition: Json, what: { action: string; detail: Json }) {
+  async function insertComposition(scope: CompanyScope, actor: Actor, row: Row, definition: Json, what: { action: string; detail: Json }) {
     const eng = await lookEngine();
     const kind = String(definition.kind);
     const sameKind = row.compositions.filter((c) => c.kind === kind);
@@ -667,22 +656,22 @@ export function createLooks(deps: Pick<Deps, 'prisma'>, options: LookOptions = {
     const drawn = await assemble(row);
     const gate = await gateOf(scope, { ...drawn, compositions: [...(drawn.compositions as Json[]), definition] }, { kind, definition }, actor.id);
     const position = Math.max(-1, ...sameKind.map((c) => c.position)) + 1;
-    const created = await prisma.brandLookComposition.create({ data: { lookId: row.id, brandId: scope.brandId, kind, position, name: String(definition.name), definition: definition as Prisma.InputJsonValue, enabled: gate.passed, gate: gate as unknown as Prisma.InputJsonValue } });
-    await prisma.brandLook.update({ where: { id: row.id }, data: { ...stale, updatedById: actor.id } });
-    await audit(deps, actor, what.action, 'look', row.id, { look: row.slug, composition: created.id, passed: gate.passed, ...what.detail });
+    const created = await dbFor(deps, scope).brandLookComposition.create({ data: { lookId: row.id, companyId: scope.companyId, kind, position, name: String(definition.name), definition: definition as Prisma.InputJsonValue, enabled: gate.passed, gate: gate as unknown as Prisma.InputJsonValue } });
+    await dbFor(deps, scope).brandLook.update({ where: { id: row.id }, data: { ...stale, updatedById: actor.id } });
+    await audit(scope, deps, actor, what.action, 'look', row.id, { look: row.slug, composition: created.id, passed: gate.passed, ...what.detail });
     return { look: await ownView((await findRow(scope, row.slug))!, true), added: addedOf(created.id, gate) };
   }
   const addedOf = (id: string, gate: GateRecord) => ({ id, enabled: gate.passed, passed: gate.passed, ...(gate.passed ? {} : { message: gate.checks.find((k) => !k.passed)?.message ?? 'The checks did not pass' }) });
 
   // Copies one composition (the `index`th of `kind`) of a shipped look or of one of this brand's own looks into this look.
-  async function addCompositionFrom(scope: LookScope, actor: Actor, slug: string, from: { sourceRef: string; kind: string; index: number }) {
+  async function addCompositionFrom(scope: CompanyScope, actor: Actor, slug: string, from: { sourceRef: string; kind: string; index: number }) {
     const row = await needRow(scope, slug);
     const { definition } = await sourceComposition(scope, from.sourceRef, from.kind, from.index);
     return insertComposition(scope, actor, row, definition, { action: 'look.composition.add', detail: { from: from.sourceRef, kind: from.kind, index: from.index } });
   }
 
   // "Add a blank design": the engine starter's plain composition of `kind`, added to this look like any new composition.
-  async function addBlankComposition(scope: LookScope, actor: Actor, slug: string, kind: string) {
+  async function addBlankComposition(scope: CompanyScope, actor: Actor, slug: string, kind: string) {
     const eng = await lookEngine();
     if (!eng.KINDS.includes(kind)) throw badRequest(`Unknown kind of post: ${String(kind).slice(0, 20)}`);
     const row = await needRow(scope, slug);
@@ -693,26 +682,26 @@ export function createLooks(deps: Pick<Deps, 'prisma'>, options: LookOptions = {
 
   // A look started blank: the engine's starter (neutral settings in the brand's own fonts and colours, one plain composition per kind) as a
   // draft of this brand's own, under the name given and a slug derived from it (or the one given).
-  async function createBlankLook(scope: LookScope, actor: Actor, opts: { name: string; slug?: string }) {
+  async function createBlankLook(scope: CompanyScope, actor: Actor, opts: { name: string; slug?: string }) {
     const eng = await lookEngine();
     const name = String(opts.name ?? '').trim();
     if (!name || name.length > eng.LIMITS.name) throw badRequest(`A look's name is 1 to ${eng.LIMITS.name} characters`);
-    if (await prisma.brandLook.count({ where: { brandId: scope.brandId } }) >= eng.MAX_LOOKS) throw conflict(`Keep at most ${eng.MAX_LOOKS} looks; remove one first`);
+    if (await dbFor(deps, scope).brandLook.count({ where: { companyId: scope.companyId } }) >= eng.MAX_LOOKS) throw conflict(`Keep at most ${eng.MAX_LOOKS} looks; remove one first`);
     const slug = await chosenSlug(scope, name, opts.slug);
     const { compositions, ...definition } = (await starterEngine()).starterLook({ id: slug, name }) as Json & { compositions: Json[] };
     await checked({ ...definition, compositions }, 'The blank look is not valid');
-    const position = (await prisma.brandLook.aggregate({ where: { brandId: scope.brandId }, _max: { position: true } }))._max.position ?? -1;
+    const position = (await dbFor(deps, scope).brandLook.aggregate({ where: { companyId: scope.companyId }, _max: { position: true } }))._max.position ?? -1;
     const next: Record<string, number> = {};
     try {
-      const row = await prisma.brandLook.create({
+      const row = await dbFor(deps, scope).brandLook.create({
         data: {
-          brandId: scope.brandId, slug, name, definition: definition as Prisma.InputJsonValue, origin: 'starter', engineSchema: eng.LOOK_SCHEMA, status: 'draft',
+          companyId: scope.companyId, slug, name, definition: definition as Prisma.InputJsonValue, origin: 'starter', engineSchema: eng.LOOK_SCHEMA, status: 'draft',
           position: position + 1, createdById: actor.id, updatedById: actor.id,
-          compositions: { create: compositions.map((c) => ({ brandId: scope.brandId, kind: String(c.kind), position: (next[String(c.kind)] = (next[String(c.kind)] ?? -1) + 1), name: String(c.name), definition: c as Prisma.InputJsonValue, enabled: true })) },
+          compositions: { create: compositions.map((c) => ({ kind: String(c.kind), position: (next[String(c.kind)] = (next[String(c.kind)] ?? -1) + 1), name: String(c.name), definition: c as Prisma.InputJsonValue, enabled: true })) },
         },
         include: { compositions: true },
       });
-      await audit(deps, actor, 'look.create_blank', 'look', row.id, { look: slug });
+      await audit(scope, deps, actor, 'look.create_blank', 'look', row.id, { look: slug });
       return ownView(row, true);
     } catch (e) {
       if ((e as { code?: string }).code === 'P2002') throw conflict(`A look with the id "${slug}" exists already; choose another id`);
@@ -725,7 +714,7 @@ export function createLooks(deps: Pick<Deps, 'prisma'>, options: LookOptions = {
   type Base = { ref: string; name: string; shipped: boolean; status?: string; settings: Json; comps: Array<{ kind: string; name: string; enabled: boolean; definition: Json }>; row?: Row };
   // The look a reference names, as "Add to my look" builds on it: its settings and every composition (enabled or not) in order. A shipped
   // look is given the origin its copy would have, so the panel can send it whole to the preview route.
-  async function baseOf(scope: LookScope, ref: string): Promise<Base | null> {
+  async function baseOf(scope: CompanyScope, ref: string): Promise<Base | null> {
     const p = parseRef(ref);
     if (!p) return null;
     if (p.source === 'shipped') {
@@ -765,7 +754,7 @@ export function createLooks(deps: Pick<Deps, 'prisma'>, options: LookOptions = {
   // brand's own copy is made first, under `copyName`), its designs of the kind (to pick one to replace when the kind is full), and the look the
   // design would be drawn in (`candidate`, with the design at `candidateIndex` among its compositions of the kind) for the preview-design route.
   // `typefaces` says plainly that a design brings no typefaces: a composition names the look's font and colour roles only.
-  async function addDesignPlan(scope: LookScope, input: { source: string; kind: string; index: number; replace?: number }) {
+  async function addDesignPlan(scope: CompanyScope, input: { source: string; kind: string; index: number; replace?: number }) {
     const eng = await lookEngine();
     if (!eng.KINDS.includes(input.kind)) throw badRequest(`Unknown kind of post: ${String(input.kind).slice(0, 20)}`);
     const { definition, lookName } = await sourceComposition(scope, input.source, input.kind, input.index);
@@ -787,15 +776,15 @@ export function createLooks(deps: Pick<Deps, 'prisma'>, options: LookOptions = {
   // so `copy: true` (the person agreed) makes the brand's own copy first, "<name> (yours)", and the design goes into the copy; with `use: true`
   // (agreed too) the copy is published (its checks run) and becomes the look in use. An own look that was ready is published again, so it
   // stays ready. Posts already drawn keep their images. Each step is in the audit log.
-  async function addDesignToActive(scope: LookScope, actor: Actor, input: { source: string; kind: string; index: number; replace?: number; copy?: boolean; use?: boolean }) {
+  async function addDesignToActive(scope: CompanyScope, actor: Actor, input: { source: string; kind: string; index: number; replace?: number; copy?: boolean; use?: boolean }) {
     const eng = await lookEngine();
-    if (!(await prisma.brandProfile.findUnique({ where: { id: scope.brandId }, select: { id: true } }))) throw conflict('Save the brand in Settings, Brand first');
+    if (!(await dbFor(deps, scope).brandProfile.findUnique({ where: { companyId: scope.companyId }, select: { companyId: true } }))) throw conflict('Save the brand in Settings, Brand first');
     const plan = await addDesignPlan(scope, input);
     if (!plan.target) throw conflict('This engine cannot read the look in use; open it and fix what is listed first');
     if (plan.source.ref === plan.target.ref) throw conflict('That design is already in the look in use; duplicate it on the look\'s page instead');
     if (plan.full && input.replace === undefined) throw conflict(`The look in use already has ${eng.LIMITS.perKind} ${input.kind} designs; choose one to replace`);
     if (plan.target.shipped && !input.copy) throw conflict(`${plan.target.name} is a look we ship and is read only; agree to make your own copy first`);
-    if (plan.target.shipped && await prisma.brandLook.count({ where: { brandId: scope.brandId } }) >= eng.MAX_LOOKS) throw conflict(`Keep at most ${eng.MAX_LOOKS} looks; remove one first`);
+    if (plan.target.shipped && await dbFor(deps, scope).brandLook.count({ where: { companyId: scope.companyId } }) >= eng.MAX_LOOKS) throw conflict(`Keep at most ${eng.MAX_LOOKS} looks; remove one first`);
     const base = (await baseOf(scope, plan.target.ref))!;
     const { definition } = await sourceComposition(scope, input.source, input.kind, input.index);
     const cand = candidateOf(base, definition, input.kind, input.replace ?? null);
@@ -811,19 +800,19 @@ export function createLooks(deps: Pick<Deps, 'prisma'>, options: LookOptions = {
     let compId: string;
     try {
       if (replaced) {
-        await prisma.brandLookComposition.update({ where: { id: replaced.id }, data: { definition: definition as Prisma.InputJsonValue, name: String(definition.name), draft: Prisma.DbNull, enabled: true, gate: gate as unknown as Prisma.InputJsonValue } });
+        await dbFor(deps, scope).brandLookComposition.update({ where: { id: replaced.id }, data: { definition: definition as Prisma.InputJsonValue, name: String(definition.name), draft: Prisma.DbNull, enabled: true, gate: gate as unknown as Prisma.InputJsonValue } });
         compId = replaced.id;
       } else {
         const position = Math.max(-1, ...row.compositions.filter((c) => c.kind === input.kind).map((c) => c.position)) + 1;
-        compId = (await prisma.brandLookComposition.create({ data: { lookId: row.id, brandId: scope.brandId, kind: input.kind, position, name: String(definition.name), definition: definition as Prisma.InputJsonValue, enabled: true, gate: gate as unknown as Prisma.InputJsonValue } })).id;
+        compId = (await dbFor(deps, scope).brandLookComposition.create({ data: { lookId: row.id, companyId: scope.companyId, kind: input.kind, position, name: String(definition.name), definition: definition as Prisma.InputJsonValue, enabled: true, gate: gate as unknown as Prisma.InputJsonValue } })).id;
       }
-      await prisma.brandLook.update({ where: { id: row.id }, data: { ...stale, updatedById: actor.id } });
+      await dbFor(deps, scope).brandLook.update({ where: { id: row.id }, data: { ...stale, updatedById: actor.id } });
     } catch (e) {
       // a copy made for this design is not left behind half done
-      if (base.shipped) await prisma.brandLook.delete({ where: { id: row.id } }).catch(() => undefined);
+      if (base.shipped) await dbFor(deps, scope).brandLook.delete({ where: { id: row.id } }).catch(() => undefined);
       throw e;
     }
-    await audit(deps, actor, replaced ? 'look.composition.replace' : 'look.composition.add', 'look', row.id, {
+    await audit(scope, deps, actor, replaced ? 'look.composition.replace' : 'look.composition.add', 'look', row.id, {
       look: row.slug, composition: compId, from: input.source, kind: input.kind, index: input.index, passed: true, toActive: true,
       ...(replaced ? { replaced: replaced.name } : {}), ...(base.shipped ? { copiedFrom: plan.target.ref } : {}),
     });
@@ -840,37 +829,37 @@ export function createLooks(deps: Pick<Deps, 'prisma'>, options: LookOptions = {
     return { look: await ownView((await findRow(scope, row.slug))!, true), activeRef: await activeRefOf(scope), copied: base.shipped, used, published, ...(publishProblems.length ? { publishProblems } : {}) };
   }
 
-  async function setCompositionEnabled(scope: LookScope, actor: Actor, slug: string, compId: string, enabled: boolean) {
+  async function setCompositionEnabled(scope: CompanyScope, actor: Actor, slug: string, compId: string, enabled: boolean) {
     const row = await needRow(scope, slug);
     const comp = needComp(row, compId);
     if (comp.enabled !== enabled) {
       if (!enabled && row.compositions.filter((c) => c.enabled && c.id !== comp.id).length === 0) throw conflict('A look keeps at least one composition switched on');
-      await prisma.$transaction([
-        prisma.brandLookComposition.update({ where: { id: comp.id }, data: { enabled } }),
-        prisma.brandLook.update({ where: { id: row.id }, data: { ...stale, updatedById: actor.id } }),
+      await dbFor(deps, scope).$transaction([
+        dbFor(deps, scope).brandLookComposition.update({ where: { id: comp.id }, data: { enabled } }),
+        dbFor(deps, scope).brandLook.update({ where: { id: row.id }, data: { ...stale, updatedById: actor.id } }),
       ]);
-      await audit(deps, actor, 'look.composition.enable', 'look', row.id, { look: slug, composition: comp.id, enabled });
+      await audit(scope, deps, actor, 'look.composition.enable', 'look', row.id, { look: slug, composition: comp.id, enabled });
     }
     return ownView((await findRow(scope, slug))!, true);
   }
 
   // Puts the compositions of one kind in the given order (every id of that kind exactly once); positions become 0, 1, 2...
-  async function reorderCompositions(scope: LookScope, actor: Actor, slug: string, kind: string, ids: string[]) {
+  async function reorderCompositions(scope: CompanyScope, actor: Actor, slug: string, kind: string, ids: string[]) {
     const row = await needRow(scope, slug);
     const ofKind = row.compositions.filter((c) => c.kind === kind);
     if (ids.length !== ofKind.length || new Set(ids).size !== ids.length || !ids.every((id) => ofKind.some((c) => c.id === id))) throw badRequest(`List every ${String(kind).slice(0, 20)} composition of this look exactly once`);
     // Two passes, because (look, kind, position) is unique: out of the way first, then into place.
-    await prisma.$transaction([
-      ...ids.map((id, i) => prisma.brandLookComposition.update({ where: { id }, data: { position: -(i + 1) } })),
-      ...ids.map((id, i) => prisma.brandLookComposition.update({ where: { id }, data: { position: i } })),
-      prisma.brandLook.update({ where: { id: row.id }, data: { ...stale, updatedById: actor.id } }),
+    await dbFor(deps, scope).$transaction([
+      ...ids.map((id, i) => dbFor(deps, scope).brandLookComposition.update({ where: { id }, data: { position: -(i + 1) } })),
+      ...ids.map((id, i) => dbFor(deps, scope).brandLookComposition.update({ where: { id }, data: { position: i } })),
+      dbFor(deps, scope).brandLook.update({ where: { id: row.id }, data: { ...stale, updatedById: actor.id } }),
     ]);
-    await audit(deps, actor, 'look.composition.reorder', 'look', row.id, { look: slug, kind });
+    await audit(scope, deps, actor, 'look.composition.reorder', 'look', row.id, { look: slug, kind });
     return ownView((await findRow(scope, slug))!, true);
   }
 
   // Moves one composition to a place (0 = first) among those of its kind.
-  async function moveComposition(scope: LookScope, actor: Actor, slug: string, compId: string, position: number) {
+  async function moveComposition(scope: CompanyScope, actor: Actor, slug: string, compId: string, position: number) {
     const row = await needRow(scope, slug);
     const comp = needComp(row, compId);
     const ids = (await sorted(row.compositions)).filter((c) => c.kind === comp.kind).map((c) => c.id).filter((id) => id !== comp.id);
@@ -879,16 +868,16 @@ export function createLooks(deps: Pick<Deps, 'prisma'>, options: LookOptions = {
   }
 
   // Removes a composition, never the last one of its kind (switch it off, or add another first).
-  async function removeComposition(scope: LookScope, actor: Actor, slug: string, compId: string) {
+  async function removeComposition(scope: CompanyScope, actor: Actor, slug: string, compId: string) {
     const row = await needRow(scope, slug);
     const comp = needComp(row, compId);
     if (row.compositions.filter((c) => c.kind === comp.kind).length <= 1) throw conflict(`This is the only ${comp.kind} composition; switch it off, or add another first`);
     if (comp.enabled && row.compositions.filter((c) => c.enabled && c.id !== comp.id).length === 0) throw conflict('A look keeps at least one composition switched on');
-    await prisma.$transaction([
-      prisma.brandLookComposition.delete({ where: { id: comp.id } }),
-      prisma.brandLook.update({ where: { id: row.id }, data: { ...stale, updatedById: actor.id } }),
+    await dbFor(deps, scope).$transaction([
+      dbFor(deps, scope).brandLookComposition.delete({ where: { id: comp.id } }),
+      dbFor(deps, scope).brandLook.update({ where: { id: row.id }, data: { ...stale, updatedById: actor.id } }),
     ]);
-    await audit(deps, actor, 'look.composition.remove', 'look', row.id, { look: slug, composition: comp.id });
+    await audit(scope, deps, actor, 'look.composition.remove', 'look', row.id, { look: slug, composition: comp.id });
     return ownView((await findRow(scope, slug))!, true);
   }
 
@@ -896,7 +885,7 @@ export function createLooks(deps: Pick<Deps, 'prisma'>, options: LookOptions = {
 
   // Runs the checks of every enabled composition of an own look (validation, then the render checks) and stores a record on each; a
   // composition whose definition changed since keeps no stale record. Returns the look as the panel reads it.
-  async function gateLook(scope: LookScope, actor: Actor, slug: string) {
+  async function gateLook(scope: CompanyScope, actor: Actor, slug: string) {
     const row = await needRow(scope, slug);
     const drawn = await assemble(row);
     const enabled = await sorted(row.compositions.filter((c) => c.enabled));
@@ -904,14 +893,14 @@ export function createLooks(deps: Pick<Deps, 'prisma'>, options: LookOptions = {
     await checked(drawn, 'The look is not valid, so it cannot be checked');
     const list = Array.isArray(drawn.compositions) ? (drawn.compositions as unknown[]) : [];
     const records = await gateMany(scope, drawn, enabled.map((c, i) => ({ kind: c.kind, definition: list[i] })), actor.id);
-    await prisma.$transaction(enabled.map((c, i) => prisma.brandLookComposition.update({ where: { id: c.id }, data: { gate: records[i] as unknown as Prisma.InputJsonValue } })));
-    await audit(deps, actor, 'look.gate', 'look', row.id, { look: slug, passed: records.filter((r) => r.passed).length, failed: records.filter((r) => !r.passed).length });
+    await dbFor(deps, scope).$transaction(enabled.map((c, i) => dbFor(deps, scope).brandLookComposition.update({ where: { id: c.id }, data: { gate: records[i] as unknown as Prisma.InputJsonValue } })));
+    await audit(scope, deps, actor, 'look.gate', 'look', row.id, { look: slug, passed: records.filter((r) => r.passed).length, failed: records.filter((r) => !r.passed).length });
     return ownView((await findRow(scope, slug))!, true);
   }
 
   // Marks the look ready: the whole look validates as it is drawn, no enabled composition has an invalid pending draft, and every
   // enabled composition has a passing gate record for exactly its current definition (the checks are run now for any that lacks one).
-  async function publishLook(scope: LookScope, actor: Actor, slug: string) {
+  async function publishLook(scope: CompanyScope, actor: Actor, slug: string) {
     const eng = await lookEngine();
     const row = await needRow(scope, slug);
     const drawn = await assemble(row);
@@ -934,7 +923,7 @@ export function createLooks(deps: Pick<Deps, 'prisma'>, options: LookOptions = {
       const fresh = await gateMany(scope, drawn, missing.map((x) => ({ kind: x.c.kind, definition: list[x.i] })), actor.id);
       for (const [n, x] of missing.entries()) {
         records[x.i] = fresh[n]!;
-        await prisma.brandLookComposition.update({ where: { id: x.c.id }, data: { gate: fresh[n] as unknown as Prisma.InputJsonValue } });
+        await dbFor(deps, scope).brandLookComposition.update({ where: { id: x.c.id }, data: { gate: fresh[n] as unknown as Prisma.InputJsonValue } });
       }
     }
     const checks: GateCheck[] = enabled.map((c, i) => {
@@ -943,15 +932,15 @@ export function createLooks(deps: Pick<Deps, 'prisma'>, options: LookOptions = {
     });
     if (checks.some((c) => !c.passed)) throw badRequest('The checks did not pass, so the look was not published', checks.filter((c) => !c.passed).map((c) => ({ path: c.name, message: c.message ?? 'did not pass' })));
     const record: GateRecord = { engineVersion: engineVersion(), definitionHash: eng.lookHash(drawn), at: new Date().toISOString(), passed: true, checks };
-    await prisma.brandLook.update({ where: { id: row.id }, data: { status: 'ready', gate: record as unknown as Prisma.InputJsonValue, engineSchema: eng.LOOK_SCHEMA, updatedById: actor.id } });
-    await audit(deps, actor, 'look.publish', 'look', row.id, { look: slug });
+    await dbFor(deps, scope).brandLook.update({ where: { id: row.id }, data: { status: 'ready', gate: record as unknown as Prisma.InputJsonValue, engineSchema: eng.LOOK_SCHEMA, updatedById: actor.id } });
+    await audit(scope, deps, actor, 'look.publish', 'look', row.id, { look: slug });
     return ownView((await findRow(scope, slug))!, true);
   }
 
   // Makes a look the brand's active one. Only a shipped look or one of the brand's own looks that is ready. The brand pack follows on
   // the next syncBrand (the caller runs it).
-  async function setActiveLook(scope: LookScope, actor: Actor, ref: string) {
-    const profile = await prisma.brandProfile.findUnique({ where: { id: scope.brandId }, select: { activeLookRef: true } });
+  async function setActiveLook(scope: CompanyScope, actor: Actor, ref: string) {
+    const profile = await dbFor(deps, scope).brandProfile.findUnique({ where: { companyId: scope.companyId }, select: { activeLookRef: true } });
     if (!profile) throw conflict('Save the brand in Settings, Brand first');
     const p = parseRef(ref);
     if (!p) throw badRequest('That is not a look reference (shipped:<id> or own:<slug>)');
@@ -960,8 +949,8 @@ export function createLooks(deps: Pick<Deps, 'prisma'>, options: LookOptions = {
       if (row.status !== 'ready') throw conflict('Publish the look before it is used');
     }
     if (!(await resolveLook(scope, ref))) throw p.source === 'shipped' ? notFound('Look not found') : conflict('This engine cannot read this look; open it and fix what is listed first');
-    await prisma.brandProfile.update({ where: { id: scope.brandId }, data: { activeLookRef: ref, updatedById: actor.id } });
-    await audit(deps, actor, 'look.activate', 'look', null, { ref, was: profile.activeLookRef });
+    await dbFor(deps, scope).brandProfile.update({ where: { companyId: scope.companyId }, data: { activeLookRef: ref, updatedById: actor.id } });
+    await audit(scope, deps, actor, 'look.activate', 'look', null, { ref, was: profile.activeLookRef });
     return { activeRef: ref };
   }
 

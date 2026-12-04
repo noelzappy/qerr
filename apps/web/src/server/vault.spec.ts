@@ -75,9 +75,9 @@ describe('vault: trust rule', () => {
   });
 
   it('createVaultItemFromSystem always writes unconfirmed', async () => {
-    const item = await createVaultItemFromSystem(t.deps, { kind: 'news', title: 'Found by AI', body: 'x', sourceUrl: 'https://example.com/a' });
+    const item = await createVaultItemFromSystem(t.scope, t.deps, { kind: 'news', title: 'Found by AI', body: 'x', sourceUrl: 'https://example.com/a' });
     expect(item).toMatchObject({ status: 'unconfirmed', confirmedById: null, confirmedAt: null, createdById: null });
-    const forced = await createVaultItemFromSystem(t.deps, { kind: 'news', title: 'Sneaky', status: 'confirmed', confirmedById: 'x' } as never);
+    const forced = await createVaultItemFromSystem(t.scope, t.deps, { kind: 'news', title: 'Sneaky', status: 'confirmed', confirmedById: 'x' } as never);
     expect(forced.status).toBe('unconfirmed');
     expect(forced.confirmedById).toBeNull();
   });
@@ -147,7 +147,7 @@ describe('vault: stale figures', () => {
     expect((await editorApi.get('/api/vault?stale=true')).body.items.map((i: any) => i.title).sort()).toEqual(['Expired', 'Old', 'Past event']);
     expect((await editorApi.get('/api/vault?stale=false')).body.total).toBe(2);
 
-    await t.prisma.appSetting.create({ data: { key: 'staleFigureDays', value: 60 } });
+    await t.db.companySetting.create({ data: { companyId: t.company.id, key: 'staleFigureDays', value: 60 } });
     expect((await editorApi.get(`/api/vault/${recorded.id}`)).body.item.stale).toBe(true);
     expect(staleInfo({ kind: 'figure', status: 'confirmed', recordedAt: new Date(now.getTime() - 10 * DAY) }, now, 60).stale).toBe(false);
   });
@@ -207,7 +207,7 @@ describe('vault: files', () => {
     expect(first.body.item).toMatchObject({ hasFile: true, contentType: 'image/png', size: PNG.length, fileName: 'My_Team_Photo.png' });
     expect(first.body.item.fileKey).toBeUndefined();
     const row = await t.prisma.vaultItem.findUniqueOrThrow({ where: { id: item.id } });
-    expect(row.fileKey).toMatch(new RegExp(`^vault/[A-Za-z0-9_-]{43}/${item.id}/[0-9a-f]{16}-My_Team_Photo\\.png$`));
+    expect(row.fileKey).toMatch(new RegExp(`^${t.company.id}/vault/[A-Za-z0-9_-]{43}/${item.id}/[0-9a-f]{16}-My_Team_Photo\\.png$`));
     expect(t.storage.objects.has(row.fileKey!)).toBe(true);
 
     const url = await editorApi.get(`/api/vault/${item.id}/file-url`);
@@ -234,7 +234,7 @@ describe('vault: files', () => {
     const second = await keyOf(item.id);
     await editorApi.post(`/api/vault/${other.id}/file`, upload(PNG, 'a.png'));
     const third = await keyOf(other.id);
-    const segment = (k: string) => k.split('/')[1];
+    const segment = (k: string) => k.split('/')[2];
     for (const k of [first, second, third]) expect(segment(k)).toMatch(/^[A-Za-z0-9_-]{43}$/);
     expect(new Set([segment(first), segment(second), segment(third)]).size).toBe(3);
     // The same bytes under the same name are not a new file: the key, the confirmation and the approvals stay.
@@ -251,7 +251,7 @@ describe('vault: files', () => {
     // A different file replaces it and the old object is removed.
     await editorApi.post(`/api/vault/${item.id}/file`, upload(JPG, 'new.jpg', 'image/jpeg'));
     expect(t.storage.objects.has(oldKey)).toBe(false);
-    expect((await t.prisma.vaultItem.findUniqueOrThrow({ where: { id: item.id } })).fileKey).toMatch(/^vault\/[A-Za-z0-9_-]{43}\//);
+    expect((await t.prisma.vaultItem.findUniqueOrThrow({ where: { id: item.id } })).fileKey).toMatch(new RegExp(`^${t.company.id}/vault/[A-Za-z0-9_-]{43}/`));
   });
 
   it('accepts webp and gif, and refuses other bytes, empty files, oversize files and non-image items', async () => {
@@ -385,7 +385,7 @@ describe('vault: brand graphics and cut-outs', () => {
   it('refuses to delete a graphic a post or a look design still draws, and deletes it once nothing does', async () => {
     const { editorApi } = await users();
     const g = (await editorApi.post('/api/vault', { kind: 'photo', title: 'Leaf mark', role: 'graphic' })).body.item;
-    const look = await t.prisma.brandLook.create({ data: { slug: 'with-leaf', name: 'With leaf', definition: { note: `vault:${g.id}` }, origin: 'own:with-leaf', engineSchema: 1 } });
+    const look = await t.db.brandLook.create({ data: { companyId: t.company.id, slug: 'with-leaf', name: 'With leaf', definition: { note: `vault:${g.id}` }, origin: 'own:with-leaf', engineSchema: 1 } });
     const res = await editorApi.delete(`/api/vault/${g.id}`);
     expect(res.status).toBe(409);
     expect(res.body.error).toMatch(/1 look design/);

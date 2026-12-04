@@ -34,14 +34,15 @@ describe('invite flow', () => {
     const cookies = await t.signIn({ email: 'new@example.test', password: 'a long enough password' });
     const me = await t.api(cookies).get('/api/me');
     expect(me.status).toBe(200);
-    expect(me.body.user).toMatchObject({ email: 'new@example.test', name: 'Ama Mensah', role: 'editor' });
+    expect(me.body.user).toMatchObject({ email: 'new@example.test', name: 'Ama Mensah' });
+    expect(me.body.active).toMatchObject({ id: t.company.id, role: 'editor' });
   });
 
   it('creates an admin when the invite says admin', async () => {
     const { token } = await invite('boss@example.test', 'admin');
     await t.api().post('/api/invites/accept', { token, name: 'Boss', password: 'a long enough password' });
     const cookies = await t.signIn({ email: 'boss@example.test', password: 'a long enough password' });
-    expect((await t.api(cookies).get('/api/me')).body.user.role).toBe('admin');
+    expect((await t.api(cookies).get('/api/me')).body.active).toMatchObject({ id: t.company.id, role: 'admin' });
   });
 
   it('stores only a hash of the token and never returns it in lists', async () => {

@@ -28,6 +28,7 @@ import {
 } from './looks.js';
 import { submit } from './render-queue.js';
 import { BUSY_MESSAGE } from './render-limit.js';
+import { dbFor, type CompanyScope } from '../scope.js';
 
 type Json = Record<string, unknown>;
 const isObj = (v: unknown): v is Json => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -86,10 +87,10 @@ function brandKeyOf(root: string, dir: string): string {
 
 interface BrandForLook { brand: Json; key: string; placeholderLogo: boolean }
 // The brand in force with `look` as its design direction. A shipped look is drawn as a copy of itself, as a brand carries it.
-async function brandFor(deps: Deps, look: Json): Promise<BrandForLook> {
+async function brandFor(scope: CompanyScope, deps: Deps, look: Json): Promise<BrandForLook> {
   const { brand: eb } = await modules();
   const engine = await pipelineEngine();
-  await syncBrand(deps);
+  await syncBrand(scope, deps);
   const state = brandState();
   const base = eb.loadBrand({ root: engine.root, file: path.join(engine.root, state.dir, 'brand.json') });
   const own = look.origin === 'shipped' ? { ...look, origin: `copy:shipped:${String(look.id)}` } : look;
@@ -108,10 +109,10 @@ const BUSY = /another design run is already using chrome/i;
 const waitError = (status: 'expired' | 'busy'): string => (status === 'busy' ? BUSY_MESSAGE : 'The picture waited too long for its turn. Try again');
 
 // Draws each job with ONE Chrome. `stop()` (checked before each picture) ends the run early: the rest are `skipped`.
-async function drawJobs(deps: Deps, look: Json, jobs: DrawJob[], opts: { brandId: string; withRects: boolean; stop?: () => boolean; brand?: BrandForLook }): Promise<Array<Drawn | null>> {
+async function drawJobs(scope: CompanyScope, deps: Deps, look: Json, jobs: DrawJob[], opts: { withRects: boolean; stop?: () => boolean; brand?: BrandForLook }): Promise<Array<Drawn | null>> {
   const { chrome, render, spec } = await modules();
   const engine = await pipelineEngine();
-  const bl = opts.brand ?? await brandFor(deps, look);
+  const bl = opts.brand ?? await brandFor(scope, deps, look);
   const eng = (await lookEngine()) as unknown as { lookBrief(l: unknown): LookBrief } & EngineLookGraphics;
   const briefs = eng.lookBrief(look);
   const runDir = path.join(engine.root, 'out', 'look-render', randomUUID());
@@ -125,7 +126,7 @@ async function drawJobs(deps: Deps, look: Json, jobs: DrawJob[], opts: { brandId
       placed.set(key, (async () => {
         const need = eng.lookCompositionGraphics(look, kind, index);
         if (!need?.refs.length) return { graphics: [] };
-        const r = await loadGraphics(deps, [{ page: null, ...need }], { runDir, brandId: opts.brandId, start: 1000 * placed.size });
+        const r = await loadGraphics(scope, deps, [{ page: null, ...need }], { runDir, start: 1000 * placed.size });
         return r.problems.length ? { error: r.problems.join('; ').slice(0, 600) } : { graphics: r.lists[0] ?? [] };
       })());
     }
@@ -251,13 +252,13 @@ async function drawOne(
 
 // What a look's pictures depend on in the vault: the state of every brand graphic its designs place (found, deleted, its role, its file),
 // so a sample drawn before a graphic was changed, removed or given its file is not shown again. '' when the look places none.
-async function graphicsKey(deps: Deps, look: Json, brandId: string): Promise<string> {
+async function graphicsKey(scope: CompanyScope, deps: Deps, look: Json): Promise<string> {
   const eng = (await lookEngine()) as unknown as EngineLookGraphics;
   const refs = [...new Set((Array.isArray(look.compositions) ? look.compositions : []).flatMap((c) => eng.compositionGraphicRefs(c)))].sort();
   if (!refs.length) return '';
-  const items = await deps.prisma.vaultItem.findMany({
-    where: { id: { in: refs }, brandId }, orderBy: { id: 'asc' },
-    select: { id: true, brandId: true, kind: true, role: true, tintable: true, fileKey: true, contentType: true, deletedAt: true, updatedAt: true },
+  const items = await dbFor(deps, scope).vaultItem.findMany({
+    where: { id: { in: refs } }, orderBy: { id: 'asc' },
+    select: { id: true, companyId: true, kind: true, role: true, tintable: true, fileKey: true, contentType: true, deletedAt: true, updatedAt: true },
   });
   return createHash('sha256').update(JSON.stringify([refs, items])).digest('hex').slice(0, 16);
 }
@@ -289,8 +290,8 @@ export function createLookRenderer(deps: Deps): LookRenderer {
       const briefs = eng.lookBrief(req.look);
       const kinds = req.kinds.filter((k) => briefs.kinds[k]?.variants.length);
       const samples = new Map<string, PreviewSample>();
-      const bl = await brandFor(deps, req.look);
-      const gk = await graphicsKey(deps, req.look, req.scope.brandId);
+      const bl = await brandFor(req.scope, deps, req.look);
+      const gk = await graphicsKey(req.scope, deps, req.look);
       const keyOf = (k: string) => `${hash}|${bl.key}|${gk}|${k}`;
       const todo: string[] = [];
       for (const k of kinds) {
@@ -299,8 +300,8 @@ export function createLookRenderer(deps: Deps): LookRenderer {
         else todo.push(k);
       }
       if (todo.length) {
-        const run = await submit({ brandId: req.scope.brandId, class: 'preview', supersedeKey: `samples:${who(req.userId)}:${lookId(req.look)}`, deadline: Date.now() + PREVIEW_WAIT_MS },
-          () => drawJobs(deps, req.look, todo.map((kind) => ({ kind, index: 0, scenario: 'sample' as const, anyVariant: true })), { brandId: req.scope.brandId, withRects: false, brand: bl }));
+        const run = await submit({ brandId: req.scope.companyId, /* Task 3 renames brandId to companyId */ class: 'preview', supersedeKey: `samples:${who(req.userId)}:${lookId(req.look)}`, deadline: Date.now() + PREVIEW_WAIT_MS },
+          () => drawJobs(req.scope, deps, req.look, todo.map((kind) => ({ kind, index: 0, scenario: 'sample' as const, anyVariant: true })), { withRects: false, brand: bl }));
         if (run.status === 'superseded') return { samples: [], superseded: true };
         if (run.status !== 'done') {
           for (const k of todo) samples.set(k, { kind: k, ok: false, error: waitError(run.status), warnings: [] });
@@ -320,8 +321,8 @@ export function createLookRenderer(deps: Deps): LookRenderer {
       const hash = eng.lookHash(req.look);
       const count = eng.lookBrief(req.look).kinds[req.kind]?.variants.length ?? 0;
       if (!count) return { designs: [] };
-      const bl = await brandFor(deps, req.look);
-      const gk = await graphicsKey(deps, req.look, req.scope.brandId);
+      const bl = await brandFor(req.scope, deps, req.look);
+      const gk = await graphicsKey(req.scope, deps, req.look);
       const keyOf = (i: number) => `${hash}|${bl.key}|${gk}|${req.kind}#${i}`;
       const got = new Map<number, DesignSample>();
       const todo: number[] = [];
@@ -331,8 +332,8 @@ export function createLookRenderer(deps: Deps): LookRenderer {
         else todo.push(i);
       }
       if (todo.length) {
-        const run = await submit({ brandId: req.scope.brandId, class: 'preview', supersedeKey: `designs:${who(req.userId)}:${lookId(req.look)}:${req.kind}`, deadline: Date.now() + PREVIEW_WAIT_MS },
-          () => drawJobs(deps, req.look, todo.map((index) => ({ kind: req.kind, index, scenario: 'sample' as const })), { brandId: req.scope.brandId, withRects: false, brand: bl }));
+        const run = await submit({ brandId: req.scope.companyId, /* Task 3 renames brandId to companyId */ class: 'preview', supersedeKey: `designs:${who(req.userId)}:${lookId(req.look)}:${req.kind}`, deadline: Date.now() + PREVIEW_WAIT_MS },
+          () => drawJobs(req.scope, deps, req.look, todo.map((index) => ({ kind: req.kind, index, scenario: 'sample' as const })), { withRects: false, brand: bl }));
         if (run.status === 'superseded') return { designs: [], superseded: true };
         todo.forEach((i, n) => {
           if (run.status !== 'done') { got.set(i, { index: i, ok: false, error: waitError(run.status) }); return; }
@@ -345,8 +346,8 @@ export function createLookRenderer(deps: Deps): LookRenderer {
     },
 
     async previewComposition(req: CompositionPreviewRequest): Promise<CompositionPreview> {
-      const run = await submit({ brandId: req.scope.brandId, class: 'preview', supersedeKey: `design:${who(req.userId)}:${lookId(req.look)}`, deadline: Date.now() + PREVIEW_WAIT_MS },
-        () => drawJobs(deps, req.look, [{ kind: req.kind, index: req.index, scenario: req.scenario }], { brandId: req.scope.brandId, withRects: req.withRects }));
+      const run = await submit({ brandId: req.scope.companyId, /* Task 3 renames brandId to companyId */ class: 'preview', supersedeKey: `design:${who(req.userId)}:${lookId(req.look)}`, deadline: Date.now() + PREVIEW_WAIT_MS },
+        () => drawJobs(req.scope, deps, req.look, [{ kind: req.kind, index: req.index, scenario: req.scenario }], { withRects: req.withRects }));
       if (run.status === 'superseded') return { superseded: true };
       if (run.status !== 'done') return { error: waitError(run.status) };
       const d = run.value[0];
@@ -359,8 +360,8 @@ export function createLookRenderer(deps: Deps): LookRenderer {
       const jobs = req.targets.flatMap((t) => scenarios.map((scenario) => ({ kind: t.kind, index: t.index, scenario })));
       const unfinished = (why: string): GateCheck[][] => req.targets.map(() => scenarios.map((s) => ({ name: `render:${s}`, passed: false, message: why })));
       const startedAt = Date.now();
-      const run = await submit({ brandId: req.scope.brandId, class: 'gate', supersedeKey: `gate:${who(req.userId)}:${lookId(req.look)}`, deadline: startedAt + GATE_WAIT_MS },
-        () => { const t0 = Date.now(); return drawJobs(deps, req.look, jobs, { brandId: req.scope.brandId, withRects: false, stop: () => Date.now() - t0 > GATE_RUN_MS }); });
+      const run = await submit({ brandId: req.scope.companyId, /* Task 3 renames brandId to companyId */ class: 'gate', supersedeKey: `gate:${who(req.userId)}:${lookId(req.look)}`, deadline: startedAt + GATE_WAIT_MS },
+        () => { const t0 = Date.now(); return drawJobs(req.scope, deps, req.look, jobs, { withRects: false, stop: () => Date.now() - t0 > GATE_RUN_MS }); });
       if (run.status === 'superseded') return unfinished('A newer check of this look replaced this one');
       if (run.status === 'busy') return unfinished('The server is busy drawing other pictures. Run the checks again in a moment');
       if (run.status !== 'done') return unfinished('The checks waited too long for their turn. Run them again');

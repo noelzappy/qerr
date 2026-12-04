@@ -176,25 +176,26 @@ Then delete the code compositions and per-direction `tokens.ts`.
 ## 4. Database and API (tenancy-ready)
 ```
 model BrandLook {
-  id uuid, brandId String (owner; today always "brand" = BrandProfile.id), slug, name,
+  id uuid, companyId String (the owning company, a foreign key), slug, name,
   definition Json (the look without compositions), origin ("shipped:<id>" | "own:<slug>" + engineSchema),
   engineSchema Int, status ("draft"|"ready"), gate Json?, position, createdBy/updatedBy, timestamps,
-  @@unique([brandId, slug]), @@index([brandId, position]) }
+  @@unique([companyId, slug]), @@unique([id, companyId]), @@index([companyId, position]) }
 model BrandLookComposition {
-  id, lookId → BrandLook (cascade), brandId (denormalised), kind, position, name, definition Json, draft Json?,
-  enabled Boolean, gate Json?, timestamps, @@unique([lookId, kind, position]), @@index([brandId]) }
+  id, (lookId, companyId) → BrandLook(id, companyId) (cascade), companyId, kind, position, name, definition Json, draft Json?,
+  enabled Boolean, gate Json?, timestamps, @@unique([lookId, kind, position]), @@index([companyId]) }
 ```
 - The ACTIVE look is a pointer on the brand's settings (`activeLookRef`), not a boolean per row.
 - Look reference format everywhere: `shipped:<id>` or `own:<slug>`.
 - Shipped looks are never rows: engine data, global, read-only.
 - "Customise"/duplicate = deep copy into the caller's brand with new ids; source may be `shipped:*` or the caller's own.
 - `draft` holds unpublished edits; `definition` changes only when the gate passes.
-- Every service function takes `{ brandId }` (from the session; today a constant) and every query filters on it; routes
-  never accept a brandId from the request; lookups by (brandId, slug) or uuid + brand check.
+- Every service function takes the company scope `{ companyId }` (from the session's active company) and every query goes
+  through the scoped client (`src/server/scope.ts`); routes never accept a company id from the request; lookups by
+  (companyId, slug) or uuid within the company.
 - Limits per brand: number of looks, compositions per look, definition size (256 KB), gate runs per hour.
 - Caches content-addressed: hash(engine version, look, composition, brand palette+fonts hash, copy scenario, size),
-  stored under a per-brand prefix. Pack path `state/brands/<brandId>/<hash>`.
-- Render queue interface (implemented over the existing lock today): `{ brandId, class: post|preview|gate,
+  stored under a per-brand prefix. Pack path `state/brands/<companyId>/<hash>`.
+- Render queue interface (implemented over the existing lock today): `{ companyId, class: post|preview|gate,
   supersedeKey, deadline }` — posts first, previews next, gate last; a newer preview replaces a queued older one.
 - A stored look a newer engine refuses is left out and logged; the brand falls back to the look's origin; panel flags it.
 

@@ -21,7 +21,8 @@ import type { Deps } from '../deps.js';
 import { badRequest } from '../http.js';
 import { engineImport } from '../engine/root.js';
 import { logger, describeError } from '../log.js';
-import { brandScope, looksFor, packWithLook } from './looks.js';
+import { looksFor, packWithLook } from './looks.js';
+import { dbFor, type CompanyScope } from '../scope.js';
 
 interface EngineCore { ROOT: string; DEFAULT_BRAND_DIR: string; brandDir(opts?: { root?: string; env?: Record<string, string | undefined> }): string }
 interface EngineBrand {
@@ -538,10 +539,10 @@ export interface BrandSnapshot {
   references: DesignReference[];
 }
 
-export async function loadSnapshot(deps: Deps): Promise<BrandSnapshot> {
+export async function loadSnapshot(scope: CompanyScope, deps: Deps): Promise<BrandSnapshot> {
   const [profile, references] = await Promise.all([
-    deps.prisma.brandProfile.findUnique({ where: { id: 'brand' } }),
-    deps.prisma.designReference.findMany({ where: { enabled: true, status: 'ready', brief: { not: null } }, orderBy: { createdAt: 'asc' }, take: 24 }),
+    dbFor(deps, scope).brandProfile.findUnique({ where: { companyId: scope.companyId } }),
+    dbFor(deps, scope).designReference.findMany({ where: { enabled: true, status: 'ready', brief: { not: null } }, orderBy: { createdAt: 'asc' }, take: 24 }),
   ]);
   return { profile, references };
 }
@@ -653,7 +654,7 @@ class BrandNotValid extends Error {
 
 // `draft` makes the pack for settings that are not saved (see draftBrandDir): the saved profile's uploads with these settings, or,
 // when nothing is saved, the configured pack.
-async function materialise(deps: Deps, snap: BrandSnapshot, draft?: { settings: BrandSettings }): Promise<BrandState> {
+async function materialise(scope: CompanyScope, deps: Deps, snap: BrandSnapshot, draft?: { settings: BrandSettings }): Promise<BrandState> {
   const key = snapshotKey(snap);
   const refs = briefs(snap.references);
   if (!draft && !snap.profile && !refs.length) return { dir: CONFIGURED_BRAND_DIR, logosMissing: false, source: 'pack', key };
@@ -687,7 +688,7 @@ async function materialise(deps: Deps, snap: BrandSnapshot, draft?: { settings: 
   }
   if (refs.length) brand.references = refs;
   // The active look (Settings, Looks), written as `looks` with style.direction naming it, (packWithLook, looks.ts).
-  if (snap.profile?.activeLookRef) brand = packWithLook(brand, await looksFor(deps).lookForPack(brandScope()));
+  if (snap.profile?.activeLookRef) brand = packWithLook(brand, await looksFor(deps).lookForPack(scope));
   brand = withoutUnreadContrast(brand);
   const problems = brandProblems(brand);
   if (problems.length) throw new BrandNotValid(problems, draft ? 'The brand is not valid' : 'The saved brand is not valid');
@@ -698,9 +699,9 @@ async function materialise(deps: Deps, snap: BrandSnapshot, draft?: { settings: 
 // A pack folder for settings that are not saved, written the way a saved brand is (same hash-named folders, reused when the same,
 // removed after an hour). BRAND_DIR is not touched: whoever renders with it points BRAND_DIR at `dir` for the time it draws.
 // `logosMissing` is true when a saved brand has no logos yet (nothing can be drawn).
-export async function draftBrandDir(deps: Deps, settings: BrandSettings): Promise<{ dir: string; logosMissing: boolean }> {
+export async function draftBrandDir(scope: CompanyScope, deps: Deps, settings: BrandSettings): Promise<{ dir: string; logosMissing: boolean }> {
   try {
-    const made = await materialise(deps, await loadSnapshot(deps), { settings });
+    const made = await materialise(scope, deps, await loadSnapshot(scope, deps), { settings });
     return { dir: made.dir, logosMissing: made.logosMissing };
   } catch (e) {
     if (e instanceof BrandNotValid) throw badRequest('The brand is not valid', e.problems);
@@ -712,12 +713,12 @@ let syncing: Promise<BrandState> | null = null;
 
 // Makes BRAND_DIR match the database. Cheap when nothing changed (two small queries). A brand that cannot be written leaves the
 // last good one in place and is logged.
-export function syncBrand(deps: Deps): Promise<BrandState> {
+export function syncBrand(scope: CompanyScope, deps: Deps): Promise<BrandState> {
   syncing ??= (async () => {
     try {
-      const snap = await loadSnapshot(deps);
+      const snap = await loadSnapshot(scope, deps);
       if (snapshotKey(snap) === state.key && process.env.BRAND_DIR === state.dir) return state;
-      const next = await materialise(deps, snap);
+      const next = await materialise(scope, deps, snap);
       point(next);
       return next;
     } catch (e) {

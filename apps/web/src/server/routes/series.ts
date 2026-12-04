@@ -9,20 +9,20 @@
 import { Hono } from 'hono';
 import type { AppEnv, Deps } from '../deps.js';
 import { readJson } from '../http.js';
-import { requireRole, requireUser } from '../middleware.js';
-import { brandScope } from '../services/looks.js';
+import { requireCompany } from '../middleware.js';
 import { seriesFor, seriesInput, seriesPatch } from '../services/series.js';
+import { companyScope } from '../scope.js';
 
 export function seriesSettingsRoutes(deps: Deps): Hono<AppEnv> {
   const app = new Hono<AppEnv>();
-  app.use('*', requireUser(deps), requireRole('admin'));
+  app.use('*', ...requireCompany(deps, 'owner', 'admin'));
   const series = seriesFor(deps);
 
-  app.get('/', async (c) => c.json(await series.list(brandScope(c))));
-  app.post('/', async (c) => c.json({ series: await series.create(brandScope(c), c.get('user'), await readJson(c, seriesInput)) }, 201));
-  app.patch('/:id', async (c) => c.json({ series: await series.update(brandScope(c), c.get('user'), c.req.param('id'), await readJson(c, seriesPatch)) }));
+  app.get('/', async (c) => c.json(await series.list(companyScope(c))));
+  app.post('/', async (c) => c.json({ series: await series.create(companyScope(c), c.get('user'), await readJson(c, seriesInput)) }, 201));
+  app.patch('/:id', async (c) => c.json({ series: await series.update(companyScope(c), c.get('user'), c.req.param('id'), await readJson(c, seriesPatch)) }));
   app.delete('/:id', async (c) => {
-    await series.remove(brandScope(c), c.get('user'), c.req.param('id'));
+    await series.remove(companyScope(c), c.get('user'), c.req.param('id'));
     return c.json({ ok: true });
   });
   return app;
@@ -30,8 +30,8 @@ export function seriesSettingsRoutes(deps: Deps): Hono<AppEnv> {
 
 export function seriesReadRoutes(deps: Deps): Hono<AppEnv> {
   const app = new Hono<AppEnv>();
-  app.use('*', requireUser(deps), requireRole('admin', 'editor'));
+  app.use('*', ...requireCompany(deps));
   const series = seriesFor(deps);
-  app.get('/', async (c) => c.json({ series: (await series.list(brandScope(c))).series }));
+  app.get('/', async (c) => c.json({ series: (await series.list(companyScope(c))).series }));
   return app;
 }

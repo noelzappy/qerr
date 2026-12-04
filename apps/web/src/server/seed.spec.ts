@@ -60,7 +60,7 @@ describe('seed: vault', () => {
   it('imports the seed file onto the real model, as confirmed by the owner, and saves the research topics', async () => {
     const file = JSON.parse(fs.readFileSync(await defaultVaultFile(), 'utf8'));
     const { lines, log } = capture();
-    await runSeed(deps(), {}, log);
+    await runSeed(t.scope, deps(), {}, log);
     expect(done(lines)).toMatchObject({ vault: file.vault.length, researchTopics: file.research.topics.length, bufferAccounts: 0 });
 
     const rows = await t.prisma.vaultItem.findMany({ orderBy: { createdAt: 'asc' } });
@@ -99,44 +99,44 @@ describe('seed: vault', () => {
 
   it('is idempotent and never touches a vault that already has items', async () => {
     const first = capture();
-    await runSeed(deps(), {}, first.log);
+    await runSeed(t.scope, deps(), {}, first.log);
     const before = await t.prisma.vaultItem.count();
     const second = capture();
-    await runSeed(deps(), {}, second.log);
+    await runSeed(t.scope, deps(), {}, second.log);
     expect(second.lines).toHaveLength(0);
     expect(await t.prisma.vaultItem.count()).toBe(before);
     expect(await t.prisma.auditLog.count({ where: { action: 'seed.vault_import' } })).toBe(before);
 
     await t.reset();
-    await t.prisma.vaultItem.create({ data: { kind: 'fact', title: 'Mine', body: 'x' } });
+    await t.db.vaultItem.create({ data: { companyId: t.company.id, kind: 'fact', title: 'Mine', body: 'x' } });
     const third = capture();
-    await runSeed(deps(), {}, third.log);
+    await runSeed(t.scope, deps(), {}, third.log);
     expect(await t.prisma.vaultItem.count()).toBe(1);
   });
 
   it('keeps research topics an admin already saved, even an empty list', async () => {
-    await t.prisma.appSetting.create({ data: { key: 'researchTopics', value: [] } });
-    await runSeed(deps(), {}, capture().log);
-    expect((await t.prisma.appSetting.findUnique({ where: { key: 'researchTopics' } }))!.value).toEqual([]);
+    await t.db.companySetting.create({ data: { companyId: t.company.id, key: 'researchTopics', value: [] } });
+    await runSeed(t.scope, deps(), {}, capture().log);
+    expect((await t.db.companySetting.findUnique({ where: { companyId_key: { companyId: t.company.id, key: 'researchTopics' } } }))!.value).toEqual([]);
   });
 
   it('runs by default on an empty vault, and SEED_VAULT=0 turns it off', async () => {
     const off = capture();
-    expect(await runSeed(deps(), { SEED_VAULT: '0' }, off.log)).toBeNull();
+    expect(await runSeed(t.scope, deps(), { SEED_VAULT: '0' }, off.log)).toBeNull();
     expect(off.lines).toHaveLength(0);
     expect(await t.prisma.vaultItem.count()).toBe(0);
-    await runSeed(deps(), {}, capture().log);
+    await runSeed(t.scope, deps(), {}, capture().log);
     expect(await t.prisma.vaultItem.count()).toBeGreaterThan(0);
   });
 
   it('never brings the seed back once it has run, even after every item is deleted', async () => {
-    await runSeed(deps(), {}, capture().log);
+    await runSeed(t.scope, deps(), {}, capture().log);
     await t.prisma.vaultItem.deleteMany();
-    await t.prisma.appSetting.deleteMany({ where: { key: 'researchTopics' } });
+    await t.db.companySetting.deleteMany({ where: { key: 'researchTopics' } });
     const { lines, log } = capture();
-    await runSeed(deps(), {}, log);
+    await runSeed(t.scope, deps(), {}, log);
     expect(await t.prisma.vaultItem.count()).toBe(0);
-    expect(await t.prisma.appSetting.findUnique({ where: { key: 'researchTopics' } })).toBeNull();
+    expect(await t.db.companySetting.findUnique({ where: { companyId_key: { companyId: t.company.id, key: 'researchTopics' } } })).toBeNull();
     expect(lines).toHaveLength(0);
   });
 
@@ -146,7 +146,7 @@ describe('seed: vault', () => {
       const file = path.join(dir, 'v.json');
       fs.writeFileSync(file, JSON.stringify({ vault: [{ kind: 'weird', title: 'x', status: 'confirmed' }] }));
       const { lines, log } = capture();
-      await runSeed(deps(), {}, log, { vaultFile: file });
+      await runSeed(t.scope, deps(), {}, log, { vaultFile: file });
       expect(lines.find((l) => l.event === 'seed.invalid')!.fields).toMatchObject({ part: 'vault', field: 'vault.0.kind' });
       expect(await t.prisma.vaultItem.count()).toBe(0);
     } finally {
@@ -156,7 +156,7 @@ describe('seed: vault', () => {
 
   it('logs the reminder to remove the secrets variable, and only then', async () => {
     const { lines, log } = capture();
-    await runSeed(deps(), { SEED_VAULT: '0', SEED_SECRETS_B64: secrets() }, log);
+    await runSeed(t.scope, deps(), { SEED_VAULT: '0', SEED_SECRETS_B64: secrets() }, log);
     const reminder = lines.find((l) => l.event === 'seed.remove_env')!;
     expect(String(reminder.fields!.message)).toContain('SEED_SECRETS_B64');
   });
@@ -166,21 +166,21 @@ describe('seed: search key from the environment', () => {
   it('saves a Brave key set directly in the environment once, encrypted, and never logs it', async () => {
     const KEY = 'brave-env-key-0123456789abcdef';
     const { lines, log } = capture();
-    await runSeed(deps(), { SEED_VAULT: '0', BRAVE_SEARCH_API_KEY: KEY }, log);
-    const row = await t.prisma.searchSetting.findUnique({ where: { id: 'search' } });
+    await runSeed(t.scope, deps(), { SEED_VAULT: '0', BRAVE_SEARCH_API_KEY: KEY }, log);
+    const row = await t.prisma.searchSetting.findUnique({ where: { companyId: t.company.id } });
     expect(row?.kind).toBe('brave');
     expect(JSON.stringify(row)).not.toContain(KEY);
     expect(JSON.stringify(lines)).not.toContain(KEY);
     // a second start, or a changed variable, does not replace a saved setting
-    await runSeed(deps(), { SEED_VAULT: '0', BRAVE_SEARCH_API_KEY: 'another-key-0123456789abcdef' }, capture().log);
-    expect((await t.prisma.searchSetting.findUnique({ where: { id: 'search' } }))?.updatedAt).toEqual(row?.updatedAt);
+    await runSeed(t.scope, deps(), { SEED_VAULT: '0', BRAVE_SEARCH_API_KEY: 'another-key-0123456789abcdef' }, capture().log);
+    expect((await t.prisma.searchSetting.findUnique({ where: { companyId: t.company.id } }))?.updatedAt).toEqual(row?.updatedAt);
   });
 });
 
 describe('seed: secrets', () => {
   it('creates accounts, routes, the provider, search and budget; keys are encrypted and appear nowhere', async () => {
     const { lines, log } = capture();
-    await runSeed(deps(), { SEED_VAULT: '0', SEED_SECRETS_B64: secrets() }, log);
+    await runSeed(t.scope, deps(), { SEED_VAULT: '0', SEED_SECRETS_B64: secrets() }, log);
     expect(done(lines)).toEqual({ vault: 0, researchTopics: 0, bufferAccounts: 2, routes: 4, aiProviders: 1, search: 1, budget: 1 });
 
     const accounts = await t.prisma.bufferAccount.findMany({ orderBy: { name: 'asc' } });
@@ -194,13 +194,13 @@ describe('seed: secrets', () => {
     expect(accounts[0]!.captionLimits).toEqual({ x: 280 });
 
     // the same decryption the app uses reads the keys back
-    const cfg = await loadAccountsConfig(deps());
+    const cfg = await loadAccountsConfig(t.scope, deps());
     expect(cfg.accounts.map((a) => [a.name, a.apiKey])).toEqual([['main', MAIN_KEY], ['second', SECOND_KEY]]);
     expect(cfg.routing).toEqual({
       x: { account: 'second', channelId: 'chan-x' }, linkedin: { account: 'main', channelId: 'chan-li' },
       facebook: { account: 'main', channelId: 'chan-fb' }, instagram: { account: 'main', channelId: 'chan-ig' },
     });
-    const ai = await getAiConfig(deps());
+    const ai = await getAiConfig(t.scope, deps());
     expect(ai.providers).toHaveLength(1);
     expect(ai.providers[0]).toMatchObject({ kind: 'anthropic', baseUrl: 'https://api.anthropic.com', model: 'claude-sonnet-5-5', apiKey: AI_KEY, tasks: ['draft', 'research', 'rewrite'] });
     expect(ai.providers[0]!.prices).toEqual({ 'claude-sonnet-5-5': { inputPerMTok: 3, outputPerMTok: 15 } });
@@ -216,15 +216,15 @@ describe('seed: secrets', () => {
   });
 
   it('a second start with the same environment changes nothing', async () => {
-    await runSeed(deps(), { SEED_VAULT: '0', SEED_SECRETS_B64: secrets() }, capture().log);
+    await runSeed(t.scope, deps(), { SEED_VAULT: '0', SEED_SECRETS_B64: secrets() }, capture().log);
     const snapshot = async () => JSON.stringify([
       await t.prisma.bufferAccount.findMany({ orderBy: { name: 'asc' } }), await t.prisma.channelRoute.findMany({ orderBy: { network: 'asc' } }),
-      await t.prisma.aiProvider.findMany(), await t.prisma.searchSetting.findMany(), await t.prisma.appSetting.findMany({ orderBy: { key: 'asc' } }),
+      await t.prisma.aiProvider.findMany(), await t.prisma.searchSetting.findMany(), await t.db.companySetting.findMany({ orderBy: { key: 'asc' } }),
       await t.prisma.vaultItem.count(), await t.prisma.auditLog.count(),
     ]);
     const before = await snapshot();
     const { lines, log } = capture();
-    await runSeed(deps(), { SEED_VAULT: '0', SEED_SECRETS_B64: secrets() }, log);
+    await runSeed(t.scope, deps(), { SEED_VAULT: '0', SEED_SECRETS_B64: secrets() }, log);
     expect(done(lines)).toEqual({ vault: 0, researchTopics: 0, bufferAccounts: 0, routes: 0, aiProviders: 0, search: 0, budget: 0 });
     expect(await snapshot()).toBe(before);
   });
@@ -239,13 +239,13 @@ describe('seed: secrets', () => {
     await api.put('/api/settings/ai/budget', { monthlyBudgetUsd: 5 });
 
     const { lines, log } = capture();
-    await runSeed(deps(), { SEED_VAULT: '0', SEED_SECRETS_B64: secrets() }, log);
+    await runSeed(t.scope, deps(), { SEED_VAULT: '0', SEED_SECRETS_B64: secrets() }, log);
     expect(done(lines)).toEqual({ vault: 0, researchTopics: 0, bufferAccounts: 1, routes: 3, aiProviders: 0, search: 1, budget: 0 });
-    const cfg = await loadAccountsConfig(deps());
+    const cfg = await loadAccountsConfig(t.scope, deps());
     expect(cfg.accounts.find((a) => a.name === 'main')!.apiKey).toBe(existingKey);
     expect(cfg.routing.x).toEqual({ account: 'main', channelId: 'chan-existing' });
     expect(await t.prisma.aiProvider.count()).toBe(1);
-    expect((await t.prisma.appSetting.findUnique({ where: { key: 'monthlyBudgetUsd' } }))!.value).toBe(5);
+    expect((await t.db.companySetting.findUnique({ where: { companyId_key: { companyId: t.company.id, key: 'monthlyBudgetUsd' } } }))!.value).toBe(5);
     expect(await leaks(lines)).toEqual([]);
   });
 
@@ -259,7 +259,7 @@ describe('seed: secrets', () => {
       aiMonthlyBudgetUsd: -4,
     });
     const { lines, log } = capture();
-    await runSeed(deps(), { SEED_VAULT: '0', SEED_SECRETS_B64: raw }, log);
+    await runSeed(t.scope, deps(), { SEED_VAULT: '0', SEED_SECRETS_B64: raw }, log);
     const invalid = lines.filter((l) => l.event === 'seed.invalid').map((l) => `${l.fields!.part}:${l.fields!.field}`);
     expect(invalid).toEqual(expect.arrayContaining([
       'bufferAccounts:bufferAccounts.1.name', 'bufferAccounts:bufferAccounts.2.apiKey', 'aiProviders:aiProviders.0.kind',
@@ -273,10 +273,10 @@ describe('seed: secrets', () => {
 
   it('reports a value that is not base64 JSON, and a field that does not belong', async () => {
     const a = capture();
-    await runSeed(deps(), { SEED_VAULT: '0', SEED_SECRETS_B64: '!!!not-json!!!' }, a.log);
+    await runSeed(t.scope, deps(), { SEED_VAULT: '0', SEED_SECRETS_B64: '!!!not-json!!!' }, a.log);
     expect(a.lines.find((l) => l.event === 'seed.invalid')!.fields).toMatchObject({ part: 'secrets', field: 'SEED_SECRETS_B64' });
     const b = capture();
-    await runSeed(deps(), { SEED_VAULT: '0', SEED_SECRETS_B64: b64({ bufferAccount: [] }) }, b.log);
+    await runSeed(t.scope, deps(), { SEED_VAULT: '0', SEED_SECRETS_B64: b64({ bufferAccount: [] }) }, b.log);
     expect(b.lines.some((l) => l.event === 'seed.invalid' && l.fields!.part === 'secrets')).toBe(true);
     expect(await t.prisma.bufferAccount.count()).toBe(0);
   });

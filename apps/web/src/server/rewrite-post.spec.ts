@@ -33,10 +33,10 @@ async function setup(opts: { tasks?: string[]; budget?: number | null; approved?
   if (opts.budget !== null) await admin.put('/api/settings/ai/budget', { monthlyBudgetUsd: opts.budget ?? 5 });
   const editorUser = await t.createUser('editor');
   const editor = t.api(await t.signIn(editorUser));
-  const batch = await t.prisma.batch.create({ data: { name: 'dec', title: 'December', timezone: 'UTC', defaultTime: '10:00', defaultNetworks: ['x', 'instagram'], periodStart: '2026-12-01', periodEnd: '2026-12-31', ownerId: editorUser.id } });
-  const fact = await t.prisma.vaultItem.create({ data: { kind: 'fact', title: 'Fact', body: 'b', status: 'confirmed' } });
-  const post = await t.prisma.post.create({
-    data: {
+  const batch = await t.db.batch.create({ data: { companyId: t.company.id, name: 'dec', title: 'December', timezone: 'UTC', defaultTime: '10:00', defaultNetworks: ['x', 'instagram'], periodStart: '2026-12-01', periodEnd: '2026-12-31', ownerId: editorUser.id } });
+  const fact = await t.db.vaultItem.create({ data: { companyId: t.company.id, kind: 'fact', title: 'Fact', body: 'b', status: 'confirmed' } });
+  const post = await t.db.post.create({
+    data: { companyId: t.company.id,
       batchId: batch.id, postKey: 'p1', position: 1, title: 'Plans', date: '2026-12-02', time: '10:00', caption: 'Old words about plans.',
       sources: opts.withFact === false ? [] : [fact.id],
       ...(opts.approved ? { status: 'approved', approvedById: editorUser.id, approvedAt: new Date() } : {}),
@@ -135,7 +135,7 @@ describe('POST /api/posts/:id/rewrite', () => {
     await refuse(s.editor, s.post.id, 409, /no monthly AI budget/);
     await t.reset();
     s = await setup({ budget: 0.01 });
-    await t.prisma.aiCall.create({ data: { at: t.deps.now(), kind: 'llm', task: 'rewrite', model: 'm', costUsd: 0.02 } });
+    await t.db.aiCall.create({ data: { companyId: t.company.id, at: t.deps.now(), kind: 'llm', task: 'rewrite', model: 'm', costUsd: 0.02 } });
     await refuse(s.editor, s.post.id, 409, /budget is used up/);
 
     // nothing to work from

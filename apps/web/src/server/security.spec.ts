@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createAppAndDeps } from './app.js';
+import { dbFor } from './scope.js';
 import { createTestApp, TEST_ORIGIN, type TestApp } from './testing.js';
 
 let t: TestApp;
@@ -138,7 +139,7 @@ describe('request handling', () => {
   it('hides internals when something breaks', async () => {
     const admin = await t.createUser('admin');
     const cookies = await t.signIn(admin);
-    const spy = vi.spyOn(t.prisma.user, 'findMany').mockRejectedValue(new Error('boom postgresql://user:hunter2@db:5432/x'));
+    const spy = vi.spyOn(dbFor(t.deps, t.scope).membership, 'findMany').mockRejectedValue(new Error('boom postgresql://user:hunter2@db:5432/x'));
     const quiet = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
     try {
       const res = await t.api(cookies).get('/api/users');

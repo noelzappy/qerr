@@ -13,6 +13,7 @@ import type { Deps } from '../deps.js';
 import { pipelineEngine } from '../engine/pipeline.js';
 import { assertInside, safeFileName } from './post-model.js';
 import { screenFraming } from './screen-framing.js';
+import { dbFor, type CompanyScope } from '../scope.js';
 
 type Json = Record<string, unknown>;
 const isObj = (v: unknown): v is Json => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -71,13 +72,13 @@ const insideAssets = (file: string): boolean => {
 // A post drawn by the brand's look: the composition that will draw it may draw a phone (or a tablet) round its picture (designScreenNeeds); then
 // the picture is a screen, a bare phone screenshot or a framed capture, never a desktop screenshot and never a photo. A portrait picture
 // (avatar) and the pictures of a row are photos.
-async function screenProblems(deps: Pick<Deps, 'prisma' | 'storage'>, design: unknown): Promise<string[]> {
+async function screenProblems(scope: CompanyScope, deps: Pick<Deps, 'prisma' | 'storage'>, design: unknown): Promise<string[]> {
   const engine = await pipelineEngine();
   const devices = engine.designScreenNeeds(withoutVaultIds(design), { root: engine.root });
   const pages = isObj(design) ? pagesOf(design) : [];
   const deviceOf = (node: Json): string | null => devices.find((d) => (d.page === null ? node === design : node === pages[d.page]))?.device ?? null;
   const out: string[] = [];
-  for (const { node, item } of await photosOfDesign(deps, design)) {
+  for (const { node, item } of await photosOfDesign(scope, deps, design)) {
     if (!item) continue;
     const where = nodeName(design, node);
     if (node !== design && !pages.includes(node)) {
@@ -86,7 +87,7 @@ async function screenProblems(deps: Pick<Deps, 'prisma' | 'storage'>, design: un
     }
     const device = deviceOf(node);
     if (device) {
-      const kind = item.kind === 'screen' ? await screenFraming(deps, item) : null;
+      const kind = item.kind === 'screen' ? await screenFraming(scope, deps, item) : null;
       if (item.kind !== 'screen') out.push(`${where}: this design draws a ${device} round a screenshot of the app, and "${item.title}" is a photo. Pick a screen from Pictures, or another design`);
       else if (kind === 'desktop') out.push(`${where}: "${item.title}" is a desktop screenshot, but this design draws a ${device} round a ${device} screenshot. Pick a ${device} screenshot (with or without the ${device} drawn round it)`);
       continue;
@@ -97,7 +98,9 @@ async function screenProblems(deps: Pick<Deps, 'prisma' | 'storage'>, design: un
 
 // Every problem with a design block a person typed: the engine's validators plus our rule about where pictures may come from.
 // With deps it also checks the kind of each screen picture against the layout (screenProblems).
-export async function designProblems(design: unknown, deps?: Pick<Deps, 'prisma' | 'storage'>): Promise<string[]> {
+export async function designProblems(design: unknown, deps?: Pick<Deps, 'prisma' | 'storage'>, scope?: CompanyScope): Promise<string[]> {
+  // The vault checks need both; deps without a company would skip them silently.
+  if (deps && !scope) throw new Error('designProblems needs the company scope with deps');
   const engine = await pipelineEngine();
   const problems = engine.designBlockProblems(withoutVaultIds(design), { root: engine.root });
   designNodes(design).forEach((node) => {
@@ -117,7 +120,7 @@ export async function designProblems(design: unknown, deps?: Pick<Deps, 'prisma'
     // names their files, so no path from a request reaches the renderer this way.
     if ('graphics' in node) problems.push(`${where}: graphics is filled in from the look's brand graphics when the images are made; leave it out`);
   });
-  if (deps && !problems.length) problems.push(...(await screenProblems(deps, design)));
+  if (deps && scope && !problems.length) problems.push(...(await screenProblems(scope, deps, design)));
   return problems;
 }
 
@@ -130,13 +133,13 @@ export interface DesignPhoto {
 }
 
 // The vault photos a design uses: by vaultItemId, or by an image file name that exactly one photo has.
-export async function photosOfDesign(deps: Pick<Deps, 'prisma'>, design: unknown): Promise<DesignPhoto[]> {
+export async function photosOfDesign(scope: CompanyScope, deps: Pick<Deps, 'prisma'>, design: unknown): Promise<DesignPhoto[]> {
   const out: DesignPhoto[] = [];
   const nodes = designNodes(design);
   const names = nodes.filter((n) => typeof n.image === 'string' && !n.vaultItemId).map((n) => path.posix.basename(n.image as string));
   const ids = nodes.map((n) => n.vaultItemId).filter((v): v is string => typeof v === 'string');
   if (!ids.length && !names.length) return out;
-  const items = await deps.prisma.vaultItem.findMany({
+  const items = await dbFor(deps, scope).vaultItem.findMany({
     where: { OR: [{ id: { in: ids.filter((i) => /^[0-9a-f-]{36}$/i.test(i)) } }, { kind: { in: ['photo', 'screen'] }, fileName: { in: names }, deletedAt: null }] },
   });
   for (const node of nodes) {
@@ -185,9 +188,9 @@ export interface SpecGraphic { ref: string; image: string; tintable: boolean }
 
 // Why a vault item cannot be placed by a design, in words that name the design and the graphic; null when it can. A picture is not held
 // to being confirmed to be drawn (as a post's own photo is not); approval checks what goes out.
-export function graphicProblem(design: string, ref: string, item: VaultItem | undefined, brandId: string): string | null {
+export function graphicProblem(design: string, ref: string, item: VaultItem | undefined, companyId: string): string | null {
   const d = `The design "${design}"`;
-  if (!item || item.brandId !== brandId) return `${d} places a brand graphic that is not in Pictures (id ${ref}). It may have been removed for good: choose another graphic for this design in Settings, Looks`;
+  if (!item || item.companyId !== companyId) return `${d} places a brand graphic that is not in Pictures (id ${ref}). It may have been removed for good: choose another graphic for this design in Settings, Looks`;
   const g = `"${item.title}"`;
   if (item.deletedAt) return `${d} places the brand graphic ${g}, which was deleted from Pictures. Restore it, or choose another graphic for this design in Settings, Looks`;
   if (item.kind !== 'photo' || !(GRAPHIC_ROLES as readonly string[]).includes(item.role)) {
@@ -201,17 +204,17 @@ export function graphicProblem(design: string, ref: string, item: VaultItem | un
 // Loads and checks every item the needs name and copies each usable file once into the run. -> the problems (none when every graphic
 // can be placed; nothing is copied otherwise), and per need the graphics list for its spec.
 export async function loadGraphics(
-  deps: Pick<Deps, 'prisma' | 'storage'>, needs: GraphicNeed[], o: { runDir: string; brandId: string; start?: number },
+  scope: CompanyScope, deps: Pick<Deps, 'prisma' | 'storage'>, needs: GraphicNeed[], o: { runDir: string; start?: number },
 ): Promise<{ problems: string[]; lists: SpecGraphic[][] }> {
   const refs = [...new Set(needs.flatMap((n) => n.refs))];
   if (!refs.length) return { problems: [], lists: needs.map(() => []) };
-  // only this brand's items: another brand's is "not in Pictures", like one that does not exist
-  const items = await deps.prisma.vaultItem.findMany({ where: { id: { in: refs }, brandId: o.brandId } });
+  // only this company's items (the scope): another company's is "not in Pictures", like one that does not exist
+  const items = await dbFor(deps, scope).vaultItem.findMany({ where: { id: { in: refs } } });
   const byId = new Map(items.map((i) => [i.id, i]));
   const problems: string[] = [];
   for (const need of needs) {
     for (const ref of need.refs) {
-      const why = graphicProblem(need.name, ref, byId.get(ref), o.brandId);
+      const why = graphicProblem(need.name, ref, byId.get(ref), scope.companyId);
       if (why) problems.push(need.page === null ? why : `Page ${need.page + 1}: ${why}`);
     }
   }
@@ -234,11 +237,11 @@ export async function loadGraphics(
 // The graphics the brand's active look places on a post design, for the composition the engine will draw it with (the brand pack in
 // force), copied into the run and set on the spec (on the post, or on each carousel page that places one). `spec` is the run's private
 // copy and is changed in place. -> the problems (nothing is set then).
-export async function attachGraphics(deps: Pick<Deps, 'prisma' | 'storage'>, spec: Json, o: { runDir: string; brandId: string }): Promise<string[]> {
+export async function attachGraphics(scope: CompanyScope, deps: Pick<Deps, 'prisma' | 'storage'>, spec: Json, o: { runDir: string }): Promise<string[]> {
   const engine = await pipelineEngine();
   const needs = engine.designGraphicNeeds(withoutVaultIds(spec), { root: engine.root });
   if (!needs.length) return [];
-  const { problems, lists } = await loadGraphics(deps, needs, o);
+  const { problems, lists } = await loadGraphics(scope, deps, needs, o);
   if (problems.length) return problems;
   const pages = pagesOf(spec);
   needs.forEach((need, i) => {

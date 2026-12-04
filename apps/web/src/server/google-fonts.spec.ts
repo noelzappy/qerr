@@ -67,7 +67,7 @@ async function admin() { return t.api(await t.signIn(await t.createUser('admin')
 const pick = (api: Awaited<ReturnType<typeof admin>>, body: Record<string, unknown>) => api.post('/api/settings/brand/google-font', body);
 const nothingStored = async () => {
   expect(t.storage.objects.size).toBe(0);
-  expect(await t.prisma.brandProfile.findUnique({ where: { id: 'brand' } })).toBeNull();
+  expect(await t.prisma.brandProfile.findUnique({ where: { companyId: t.company.id } })).toBeNull();
   expect(await t.prisma.auditLog.count({ where: { action: 'brand.font.google' } })).toBe(0);
 };
 
@@ -255,7 +255,7 @@ describe('POST /api/settings/brand/google-font', () => {
     expect(filesOf('mono')).toHaveLength(4);
     // the preview (and the profile's font key) is the regular weight's latin file
     expect((await api.get('/api/settings/brand/font/body')).status).toBe(200);
-    const fontKey = (await t.prisma.brandProfile.findUniqueOrThrow({ where: { id: 'brand' } })).fontKey!;
+    const fontKey = (await t.prisma.brandProfile.findUniqueOrThrow({ where: { companyId: t.company.id } })).fontKey!;
     expect(t.storage.objects.get(fontKey)!.body.equals(fileFor('latin', '400'))).toBe(true);
     // the same family for the labels gets a name of its own, so the two sets of files never mix; labels are drawn at 500
     const label = await pick(api, { role: 'label', family: 'Inter', weight: 600 });
@@ -288,7 +288,7 @@ describe('POST /api/settings/brand/google-font', () => {
     await t.storage.putObject(keys[1]!, fileFor('latin-ext', '600'), 'font/woff2');
     const settings = (await api.get('/api/settings/brand')).body.settings;
     const admin1 = await t.prisma.user.findFirstOrThrow();
-    await t.prisma.brandProfile.create({ data: {
+    await t.db.brandProfile.create({ data: { companyId: t.company.id, 
       settings: { ...settings, style: { ...settings.style, type: { ...settings.style.type, display: { ...settings.style.type.display, font: 'own' } } } },
       assets: { display: { key: keys[0], family: 'Fraunces', files: [{ key: keys[0], range: RANGE_LATIN }, { key: keys[1], range: RANGE_EXT }], source: { kind: 'google', family: 'Fraunces', weight: 600 } } },
       updatedById: admin1.id,
@@ -322,7 +322,7 @@ describe('POST /api/settings/brand/google-font', () => {
     expect(res.status).toBe(200);
     expect(res.body.fontSources.body).toBeNull();
     for (const k of googleKeys) expect(t.storage.objects.has(k)).toBe(false);
-    expect((await t.prisma.brandProfile.findUniqueOrThrow({ where: { id: 'brand' } })).assets).toEqual({});
+    expect((await t.prisma.brandProfile.findUniqueOrThrow({ where: { companyId: t.company.id } })).assets).toEqual({});
     expect(activeBrand().font.family).toBe('Inter');
   });
 

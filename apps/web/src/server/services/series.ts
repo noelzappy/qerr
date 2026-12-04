@@ -4,7 +4,7 @@
 // the enabled ones into a batch; the post editor assigns a post to one. The series never reaches the render: a post of a series is an
 // ordinary post whose label (or tag) holds the mark's words (AGENTS.md rule 11).
 //
-// TENANCY as in services/looks.ts: every function takes a scope `{ brandId }` from brandScope(c), and every query filters on it.
+// TENANCY as in services/looks.ts: every function takes a CompanyScope from companyScope(c) and queries through dbFor(deps, scope).
 // NUMBERS are worked out, never stored on the series: the next number is one more than the highest a live post of the series carries, or the
 // series' firstNumber when none does.
 import type { BrandSeries, Prisma } from '@prisma/client';
@@ -13,8 +13,9 @@ import { audit, type AuditActor } from '../audit.js';
 import type { Deps } from '../deps.js';
 import { engineImport } from '../engine/root.js';
 import { badRequest, conflict, notFound } from '../http.js';
-import { looksFor, type LookBrief, type LookScope } from './looks.js';
+import { looksFor, type LookBrief } from './looks.js';
 import { slugify } from './post-model.js';
+import { dbFor, type CompanyScope } from '../scope.js';
 
 export interface EngineSeries {
   seriesProblems(s: unknown, where?: string, opts?: { brief?: LookBrief }): string[];
@@ -76,18 +77,17 @@ const toEngine = (r: Pick<BrandSeries, 'slug' | 'name' | 'kind' | 'variants' | '
 });
 
 export function createSeries(deps: Pick<Deps, 'prisma'>) {
-  const { prisma } = deps;
   const looks = looksFor(deps);
 
-  async function active(scope: LookScope): Promise<({ ref: string } & LookBrief) | null> {
+  async function active(scope: CompanyScope): Promise<({ ref: string } & LookBrief) | null> {
     return looks.lookBriefs(scope);
   }
 
   // The next number of each series: one more than the highest a live (not removed) post carries, else its first number.
-  async function numbers(scope: LookScope, rows: BrandSeries[]): Promise<Map<string, { next: number; posts: number }>> {
+  async function numbers(scope: CompanyScope, rows: BrandSeries[]): Promise<Map<string, { next: number; posts: number }>> {
     const out = new Map<string, { next: number; posts: number }>();
     if (!rows.length) return out;
-    const agg = await prisma.post.groupBy({ by: ['seriesId'], where: { seriesId: { in: rows.map((r) => r.id) }, status: { not: 'removed' } }, _max: { seriesNumber: true }, _count: { _all: true } });
+    const agg = await dbFor(deps, scope).post.groupBy({ by: ['seriesId'], where: { seriesId: { in: rows.map((r) => r.id) }, status: { not: 'removed' } }, _max: { seriesNumber: true }, _count: { _all: true } });
     for (const r of rows) {
       const a = agg.find((x) => x.seriesId === r.id);
       out.set(r.id, { next: Math.max(r.firstNumber, (a?._max.seriesNumber ?? 0) + 1), posts: a?._count._all ?? 0 });
@@ -96,11 +96,11 @@ export function createSeries(deps: Pick<Deps, 'prisma'>) {
     return out;
   }
 
-  async function rowsOf(scope: LookScope) {
-    return prisma.brandSeries.findMany({ where: { brandId: scope.brandId }, orderBy: [{ position: 'asc' }, { createdAt: 'asc' }], take: 50 });
+  async function rowsOf(scope: CompanyScope) {
+    return dbFor(deps, scope).brandSeries.findMany({ where: { companyId: scope.companyId }, orderBy: [{ position: 'asc' }, { createdAt: 'asc' }], take: 50 });
   }
 
-  async function views(scope: LookScope, rows: BrandSeries[]): Promise<SeriesView[]> {
+  async function views(scope: CompanyScope, rows: BrandSeries[]): Promise<SeriesView[]> {
     const eng = await seriesEngine();
     const look = await active(scope);
     const n = await numbers(scope, rows);
@@ -118,7 +118,7 @@ export function createSeries(deps: Pick<Deps, 'prisma'>) {
     });
   }
 
-  async function list(scope: LookScope) {
+  async function list(scope: CompanyScope) {
     const eng = await seriesEngine();
     const look = await active(scope);
     return {
@@ -129,14 +129,14 @@ export function createSeries(deps: Pick<Deps, 'prisma'>) {
     };
   }
 
-  async function needRow(scope: LookScope, id: string) {
-    const row = /^[0-9a-f-]{36}$/i.test(id) ? await prisma.brandSeries.findFirst({ where: { id, brandId: scope.brandId } }) : null;
+  async function needRow(scope: CompanyScope, id: string) {
+    const row = /^[0-9a-f-]{36}$/i.test(id) ? await dbFor(deps, scope).brandSeries.findFirst({ where: { id, companyId: scope.companyId } }) : null;
     if (!row) throw notFound('Series not found');
     return row;
   }
 
   // The engine's verdict on a series as it would be stored: refused (400 with every problem) unless a look is in use and draws it.
-  async function check(scope: LookScope, s: { name: string; kind: string; variants: number[]; mark?: string | null; markField: string; cadence: string; weekday?: number | null; firstNumber: number }, slug: string) {
+  async function check(scope: CompanyScope, s: { name: string; kind: string; variants: number[]; mark?: string | null; markField: string; cadence: string; weekday?: number | null; firstNumber: number }, slug: string) {
     const eng = await seriesEngine();
     const look = await active(scope);
     if (!look) throw badRequest('Series are drawn by a look. Choose a look in Settings, Looks first');
@@ -146,29 +146,29 @@ export function createSeries(deps: Pick<Deps, 'prisma'>) {
     return { mark, lookRef: s.variants.length ? look.ref : null };
   }
 
-  async function freeSlug(scope: LookScope, name: string): Promise<string> {
+  async function freeSlug(scope: CompanyScope, name: string): Promise<string> {
     const base = slugify(name).slice(0, 36) || 'series';
-    const taken = new Set((await prisma.brandSeries.findMany({ where: { brandId: scope.brandId, slug: { startsWith: base } }, select: { slug: true } })).map((r) => r.slug));
+    const taken = new Set((await dbFor(deps, scope).brandSeries.findMany({ where: { companyId: scope.companyId, slug: { startsWith: base } }, select: { slug: true } })).map((r) => r.slug));
     if (!taken.has(base)) return base;
     for (let i = 2; i < 100; i++) if (!taken.has(`${base}-${i}`)) return `${base}-${i}`;
     throw conflict('Too many series with this name');
   }
 
-  async function create(scope: LookScope, actor: AuditActor & { id: string }, input: SeriesInput) {
+  async function create(scope: CompanyScope, actor: AuditActor & { id: string }, input: SeriesInput) {
     const eng = await seriesEngine();
-    const count = await prisma.brandSeries.count({ where: { brandId: scope.brandId } });
+    const count = await dbFor(deps, scope).brandSeries.count({ where: { companyId: scope.companyId } });
     if (count >= eng.SERIES_LIMITS.perBrand) throw conflict(`A brand has at most ${eng.SERIES_LIMITS.perBrand} series`);
     const slug = await freeSlug(scope, input.name);
     const { mark, lookRef } = await check(scope, input, slug);
-    const row = await prisma.brandSeries.create({ data: {
-      brandId: scope.brandId, slug, name: input.name, kind: input.kind, variants: input.variants, lookRef, mark, markField: input.markField,
+    const row = await dbFor(deps, scope).brandSeries.create({ data: {
+      companyId: scope.companyId, slug, name: input.name, kind: input.kind, variants: input.variants, lookRef, mark, markField: input.markField,
       cadence: input.cadence, weekday: input.weekday ?? null, firstNumber: input.firstNumber, enabled: input.enabled, position: count, createdById: actor.id, updatedById: actor.id,
     } });
-    await audit(deps, actor, 'series.create', 'series', row.id, { slug, kind: row.kind, cadence: row.cadence });
+    await audit(scope, deps, actor, 'series.create', 'series', row.id, { slug, kind: row.kind, cadence: row.cadence });
     return (await views(scope, [row]))[0]!;
   }
 
-  async function update(scope: LookScope, actor: AuditActor & { id: string }, id: string, patch: z.infer<typeof seriesPatch>) {
+  async function update(scope: CompanyScope, actor: AuditActor & { id: string }, id: string, patch: z.infer<typeof seriesPatch>) {
     const row = await needRow(scope, id);
     const next = {
       name: patch.name ?? row.name, kind: patch.kind ?? row.kind,
@@ -184,20 +184,20 @@ export function createSeries(deps: Pick<Deps, 'prisma'>) {
     const checked = onlyPlacing ? { mark: row.mark, lookRef: row.lookRef } : await check(scope, { ...next, variants: judged }, row.slug);
     const data: Prisma.BrandSeriesUpdateInput = { updatedById: actor.id, ...(patch.enabled !== undefined ? { enabled: patch.enabled } : {}), ...(patch.position !== undefined ? { position: patch.position } : {}) };
     if (!onlyPlacing) Object.assign(data, { name: next.name, kind: next.kind, variants: next.variants, mark: checked.mark, lookRef: !next.variants.length ? null : judged.length ? checked.lookRef : row.lookRef, markField: next.markField, cadence: next.cadence, weekday: next.weekday, firstNumber: next.firstNumber });
-    const saved = await prisma.brandSeries.update({ where: { id: row.id }, data });
-    await audit(deps, actor, 'series.update', 'series', row.id, { slug: row.slug, fields: Object.keys(patch) });
+    const saved = await dbFor(deps, scope).brandSeries.update({ where: { id: row.id }, data });
+    await audit(scope, deps, actor, 'series.update', 'series', row.id, { slug: row.slug, fields: Object.keys(patch) });
     return (await views(scope, [saved]))[0]!;
   }
 
   // Its posts stay as they are (their words and pictures); they are no longer linked to a series.
-  async function remove(scope: LookScope, actor: AuditActor & { id: string }, id: string) {
+  async function remove(scope: CompanyScope, actor: AuditActor & { id: string }, id: string) {
     const row = await needRow(scope, id);
-    await prisma.brandSeries.delete({ where: { id: row.id } });
-    await audit(deps, actor, 'series.delete', 'series', row.id, { slug: row.slug });
+    await dbFor(deps, scope).brandSeries.delete({ where: { id: row.id } });
+    await audit(scope, deps, actor, 'series.delete', 'series', row.id, { slug: row.slug });
   }
 
   // The enabled series as the AI drafter reads them, each with its next number; the chosen designs only when they belong to the look in use.
-  async function forDrafting(scope: LookScope): Promise<EngineSeriesShape[]> {
+  async function forDrafting(scope: CompanyScope): Promise<EngineSeriesShape[]> {
     const look = await active(scope);
     if (!look) return [];
     const rows = (await rowsOf(scope)).filter((r) => r.enabled);
@@ -206,15 +206,15 @@ export function createSeries(deps: Pick<Deps, 'prisma'>) {
   }
 
   // Slug -> id of the brand's series, for an import that names series by slug.
-  async function bySlug(scope: LookScope, slugs: string[]): Promise<Map<string, string>> {
+  async function bySlug(scope: CompanyScope, slugs: string[]): Promise<Map<string, string>> {
     const unique = [...new Set(slugs)];
     if (!unique.length) return new Map();
-    const rows = await prisma.brandSeries.findMany({ where: { brandId: scope.brandId, slug: { in: unique } }, select: { id: true, slug: true } });
+    const rows = await dbFor(deps, scope).brandSeries.findMany({ where: { companyId: scope.companyId, slug: { in: unique } }, select: { id: true, slug: true } });
     return new Map(rows.map((r) => [r.slug, r.id]));
   }
 
   // A series a post may be put in: one of the brand's. -> the row (null for none).
-  async function forPost(scope: LookScope, id: string | null | undefined) {
+  async function forPost(scope: CompanyScope, id: string | null | undefined) {
     if (!id) return null;
     return needRow(scope, id);
   }

@@ -14,8 +14,8 @@ import { describeError, logger } from '../log.js';
 import { HttpError } from '../http.js';
 import { problemsOf, type StagedPost } from './batches.js';
 import { attachGraphics, copyVaultFile, photosOfDesign, withoutVaultIds } from './design-images.js';
-import { DEFAULT_BRAND_ID } from './looks.js';
 import { assertInside } from './post-model.js';
+import { dbFor, type CompanyScope } from '../scope.js';
 
 type Json = Record<string, unknown>;
 export const PREVIEW_SIZES = ['feed'] as const;
@@ -32,9 +32,9 @@ export interface DesignPreviewResult {
 }
 
 // The problems saving a post with this design would report, with the same words (the post is a stand-in; only its design counts).
-export async function designPreviewProblems(design: Json, deps?: Pick<Deps, 'prisma' | 'storage'>): Promise<string[]> {
+export async function designPreviewProblems(design: Json, deps?: Pick<Deps, 'prisma' | 'storage'>, scope?: CompanyScope): Promise<string[]> {
   const staged: StagedPost = { postKey: 'preview', title: 'Preview', date: '2030-01-01', time: '09:00', caption: 'Preview', networks: {}, design, sources: [], warnings: [] };
-  const problems = await problemsOf({ name: 'preview', timezone: 'UTC', defaultTime: '09:00', defaultNetworks: ['instagram'] }, [staged], deps);
+  const problems = await problemsOf({ name: 'preview', timezone: 'UTC', defaultTime: '09:00', defaultNetworks: ['instagram'] }, [staged], deps, scope);
   // Saving words each problem "post <id>: design: ..."; here there is no post, so the stand-in's id is left off.
   return problems.map((p) => p.replace(/^post preview: /, ''));
 }
@@ -47,12 +47,13 @@ function sizeFor(design: Json, wanted: string): string {
 }
 
 export async function previewDesign(
+  scope: CompanyScope,
   deps: Deps,
   design: Json,
   // `render` replaces the engine's renderer (tests only; the route never passes it).
   opts: { size?: string; lock: <T>(fn: () => Promise<T>) => Promise<T>; render?: (options: Record<string, unknown>) => Promise<RenderResult> },
 ): Promise<DesignPreviewResult> {
-  const problems = await designPreviewProblems(design, deps);
+  const problems = await designPreviewProblems(design, deps, scope);
   if (problems.length) throw new HttpError(422, 'The post is not valid', problems);
 
   const engine = await pipelineEngine();
@@ -64,14 +65,14 @@ export async function previewDesign(
       const spec = structuredClone(design) as Json;
       await fs.mkdir(path.join(runDir, 'in'), { recursive: true });
       let n = 0;
-      for (const photo of await photosOfDesign(deps, spec)) {
+      for (const photo of await photosOfDesign(scope, deps, spec)) {
         if (!photo.item) return { ok: false, size, error: 'This design uses a picture that is no longer in Facts', warnings: [], notes: [] };
         if (!photo.vaultItemId) continue; // matched by file name only: the repository file is what the design names
         if (photo.item.deletedAt || !photo.item.fileKey) return { ok: false, size, error: `The picture "${photo.item.title}" was deleted or has no file`, warnings: [], notes: [] };
         photo.node.image = await copyVaultFile(deps, photo.item, runDir, ++n);
       }
       // The brand graphics and cut-outs the active look's chosen composition places, from the vault (never from the request).
-      const graphicIssues = await attachGraphics(deps, spec, { runDir, brandId: DEFAULT_BRAND_ID });
+      const graphicIssues = await attachGraphics(scope, deps, spec, { runDir });
       if (graphicIssues.length) return { ok: false, size, error: graphicIssues.join('; '), warnings: [], notes: [] };
       const render = opts.render ?? ((o: Record<string, unknown>) => engine.renderDesignBlock(o));
       const r = await render({

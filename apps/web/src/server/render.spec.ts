@@ -43,20 +43,20 @@ describe('render job without Chrome', () => {
 
   it('marks a post with no design as not needing a render', async () => {
     const { post } = await postWith(undefined);
-    await renderPost(t.deps, { postId: post.id });
+    await renderPost(t.deps, { companyId: t.company.id, postId: post.id });
     expect((await t.prisma.post.findUniqueOrThrow({ where: { id: post.id } })).renderStatus).toBe('none');
   });
 
   it('ignores a removed post and an unknown id', async () => {
     const { post } = await postWith(PHOTO_DESIGN, { status: 'removed' });
-    await renderPost(t.deps, { postId: post.id });
-    await renderPost(t.deps, { postId: '00000000-0000-4000-8000-000000000000' });
+    await renderPost(t.deps, { companyId: t.company.id, postId: post.id });
+    await renderPost(t.deps, { companyId: t.company.id, postId: '00000000-0000-4000-8000-000000000000' });
     expect((await t.prisma.post.findUniqueOrThrow({ where: { id: post.id } })).renderStatus).toBe('queued');
   });
 
   it('fails clearly for a design the engine rejects', async () => {
     const { post } = await postWith({ template: 'nonsense' });
-    await renderPost(t.deps, { postId: post.id });
+    await renderPost(t.deps, { companyId: t.company.id, postId: post.id });
     const row = await t.prisma.post.findUniqueOrThrow({ where: { id: post.id } });
     expect(row.renderStatus).toBe('failed');
     expect(row.renderError).toContain('The design is not valid');
@@ -66,18 +66,18 @@ describe('render job without Chrome', () => {
 
   it('refuses a design picture outside design/assets before Chrome is touched', async () => {
     const { post } = await postWith({ ...PHOTO_DESIGN, image: '../../etc/photo.jpg' });
-    await renderPost(t.deps, { postId: post.id });
+    await renderPost(t.deps, { companyId: t.company.id, postId: post.id });
     expect((await t.prisma.post.findUniqueOrThrow({ where: { id: post.id } })).renderError).toContain('must be a file under design/assets/');
   });
 
   it('fails when a vault photo is missing or was deleted, and leaves no temporary files', async () => {
     const editor = await t.createUser('editor');
-    const photo = await t.prisma.vaultItem.create({ data: { kind: 'photo', title: 'Gone', body: '', status: 'confirmed', fileKey: 'vault/gone.jpg', fileName: 'gone.jpg', contentType: 'image/jpeg', size: 1, licence: 'own', deletedAt: new Date(), createdById: editor.id } });
+    const photo = await t.db.vaultItem.create({ data: { companyId: t.company.id, kind: 'photo', title: 'Gone', body: '', status: 'confirmed', fileKey: 'vault/gone.jpg', fileName: 'gone.jpg', contentType: 'image/jpeg', size: 1, licence: 'own', deletedAt: new Date(), createdById: editor.id } });
     const { post } = await postWith({ ...PHOTO_DESIGN, vaultItemId: photo.id });
-    await renderPost(t.deps, { postId: post.id });
+    await renderPost(t.deps, { companyId: t.company.id, postId: post.id });
     expect((await t.prisma.post.findUniqueOrThrow({ where: { id: post.id } })).renderError).toContain('was deleted or has no file');
     await t.prisma.post.update({ where: { id: post.id }, data: { design: { ...PHOTO_DESIGN, vaultItemId: '33333333-3333-4333-8333-333333333333' }, renderStatus: 'queued' } });
-    await renderPost(t.deps, { postId: post.id });
+    await renderPost(t.deps, { companyId: t.company.id, postId: post.id });
     expect((await t.prisma.post.findUniqueOrThrow({ where: { id: post.id } })).renderError).toContain('that is not in the vault');
     expect(runDirs()).toEqual([]);
   });
@@ -85,7 +85,7 @@ describe('render job without Chrome', () => {
   it('reports a missing Chrome as a failed render and cleans up after itself', async () => {
     process.env.CHROME_PATH = '/nonexistent/chrome';
     const { post } = await postWith(PHOTO_DESIGN);
-    await renderPost(t.deps, { postId: post.id });
+    await renderPost(t.deps, { companyId: t.company.id, postId: post.id });
     const row = await t.prisma.post.findUniqueOrThrow({ where: { id: post.id } });
     expect(row.renderStatus).toBe('failed');
     expect(row.renderError).toContain('Neither Google Chrome nor Chromium was found');
@@ -131,8 +131,8 @@ describe.skipIf(!chromeAvailable)('render job with real Chrome', () => {
     const photoBytes = fs.readFileSync(coverFile);
     const ext = path.extname(coverFile).toLowerCase(), coverType = ext === '.webp' ? 'image/webp' : ext === '.png' ? 'image/png' : 'image/jpeg';
     const editor = await t.createUser('editor');
-    const photo = await t.prisma.vaultItem.create({
-      data: { kind: 'photo', title: 'Cover', body: '', status: 'confirmed', fileKey: `vault/cover${ext}`, fileName: `cover${ext}`, contentType: coverType, size: photoBytes.length, licence: 'own', createdById: editor.id },
+    const photo = await t.db.vaultItem.create({
+      data: { companyId: t.company.id, kind: 'photo', title: 'Cover', body: '', status: 'confirmed', fileKey: `vault/cover${ext}`, fileName: `cover${ext}`, contentType: coverType, size: photoBytes.length, licence: 'own', createdById: editor.id },
     });
     await t.storage.putObject(`vault/cover${ext}`, photoBytes, coverType);
     design.pages[0].vaultItemId = photo.id;
@@ -142,7 +142,7 @@ describe.skipIf(!chromeAvailable)('render job with real Chrome', () => {
     const kept = (posts[0]!.media as unknown as Array<Record<string, unknown>>)[0]!;
     await t.prisma.post.update({ where: { id: posts[0]!.id }, data: { media: [{ ...old, source: 'render', renderSize: 'feed', slide: 0 }, kept] as never } });
 
-    await renderPost(t.deps, { postId: posts[0]!.id });
+    await renderPost(t.deps, { companyId: t.company.id, postId: posts[0]!.id });
 
     const row = await t.prisma.post.findUniqueOrThrow({ where: { id: posts[0]!.id } });
     expect(row.renderError).toBeNull();
@@ -152,14 +152,14 @@ describe.skipIf(!chromeAvailable)('render job with real Chrome', () => {
     expect(rendered).toHaveLength(7);
     expect(rendered.map((m) => m.slide)).toEqual([0, 1, 2, 3, 4, 5, 6]);
     for (const m of rendered) {
-      expect(m.key).toMatch(new RegExp(`^renders/[A-Za-z0-9_-]{43}/${batch.id}/01-savings-sense/feed-${m.rel.replace(/\./g, '\\.')}$`));
+      expect(m.key).toMatch(new RegExp(`^${t.company.id}/renders/[A-Za-z0-9_-]{43}/${batch.id}/01-savings-sense/feed-${m.rel.replace(/\./g, '\\.')}$`));
       expect(m.contentType).toBe('image/jpeg');
       const bytes = await t.storage.getObject(m.key);
       expect(bytes[0]).toBe(0xff);
       expect(createHash('sha256').update(bytes).digest('hex')).toBe(m.sha256);
       expect(bytes.length).toBe(m.size);
     }
-    expect(new Set(rendered.map((m) => m.key.split('/')[1])).size).toBe(rendered.length);
+    expect(new Set(rendered.map((m) => m.key.split('/')[2])).size).toBe(rendered.length);
     // The hand upload stays; the old render is gone from the post and from the bucket.
     expect(media.filter((m) => m.source === 'upload').map((m) => m.rel)).toEqual(['hand.jpg']);
     expect(t.storage.objects.has(old.key)).toBe(false);

@@ -86,8 +86,8 @@ describe('buffer accounts: the key never leaves', () => {
   it('loadAccountsConfig returns the engine shape with the decrypted key', async () => {
     const { api } = await admin();
     const a = await newAccount(api, { organizationId: 'org1', captionLimits: { x: 250 } });
-    await t.prisma.channelRoute.create({ data: { network: 'x', accountId: a.id, channelId: 'ch-x' } });
-    const cfg = await loadAccountsConfig(t.deps);
+    await t.db.channelRoute.create({ data: { companyId: t.company.id, network: 'x', accountId: a.id, channelId: 'ch-x' } });
+    const cfg = await loadAccountsConfig(t.scope, t.deps);
     expect(cfg).toEqual({
       accounts: [{ name: 'main', apiKey: KEY, organizationId: 'org1', captionLimits: { x: 250 } }],
       routing: { x: { account: 'main', channelId: 'ch-x' } },
@@ -136,15 +136,15 @@ describe('buffer accounts: delete and rename', () => {
   it('refuses to delete an account that routing or deliveries use, and says which', async () => {
     const { api, user } = await admin();
     const a = await newAccount(api);
-    await t.prisma.channelRoute.create({ data: { network: 'instagram', accountId: a.id, channelId: 'c1' } });
+    await t.db.channelRoute.create({ data: { companyId: t.company.id, network: 'instagram', accountId: a.id, channelId: 'c1' } });
     const routed = await api.delete(`/api/buffer-accounts/${a.id}`);
     expect(routed.status).toBe(409);
     expect(routed.body.error).toContain('instagram');
     await t.prisma.channelRoute.deleteMany();
 
-    const batch = await t.prisma.batch.create({ data: { name: 'b', title: 'b', timezone: 'UTC', defaultTime: '10:00', defaultNetworks: [], ownerId: user.id } });
-    const post = await t.prisma.post.create({ data: { batchId: batch.id, postKey: 'p1', position: 1, title: 't', date: '2026-12-01', time: '10:00', caption: 'c' } });
-    await t.prisma.delivery.create({ data: { postId: post.id, network: 'x', account: 'main', channelId: 'c', mode: 'draft', status: 'created', hash: 'h', dueAt: new Date() } });
+    const batch = await t.db.batch.create({ data: { companyId: t.company.id, name: 'b', title: 'b', timezone: 'UTC', defaultTime: '10:00', defaultNetworks: [], ownerId: user.id } });
+    const post = await t.db.post.create({ data: { companyId: t.company.id, batchId: batch.id, postKey: 'p1', position: 1, title: 't', date: '2026-12-01', time: '10:00', caption: 'c' } });
+    await t.db.delivery.create({ data: { companyId: t.company.id, postId: post.id, network: 'x', account: 'main', channelId: 'c', mode: 'draft', status: 'created', hash: 'h', dueAt: new Date() } });
     const delivered = await api.delete(`/api/buffer-accounts/${a.id}`);
     expect(delivered.status).toBe(409);
     expect(delivered.body.error).toContain('1 delivery');

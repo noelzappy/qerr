@@ -116,7 +116,7 @@ describe('importing an engine batch', () => {
 
   it('keeps known vault sources and turns unknown ones into warnings', async () => {
     const { api, user } = await t.signedIn('editor');
-    const item = await t.prisma.vaultItem.create({ data: { kind: 'fact', title: 'A fact', body: 'b', status: 'confirmed', createdById: user.id } });
+    const item = await t.db.vaultItem.create({ data: { companyId: t.company.id, kind: 'fact', title: 'A fact', body: 'b', status: 'confirmed', createdById: user.id } });
     const unknown = '11111111-1111-4111-8111-111111111111';
     const raw = { name: 'src', timezone: 'UTC', defaultTime: '09:00', mediaRoot: 'm', posts: [{ id: 'p1', date: '2027-04-01', caption: 'Post', sources: [item.id, unknown], warnings: ['Check the figure'] }] };
     const res = await api.post('/api/batches/import', { json: raw });
@@ -230,7 +230,7 @@ describe('post keys that are only dots', () => {
     expect(res.body.blockers.join(' ')).toContain('cannot be used for files');
     const { renderPost } = await import('./services/render.js');
     await t.prisma.post.update({ where: { id: posts[0]!.id }, data: { design: { template: 'post', kind: 'photo', headline: 'Hi *x*', image: 'design/assets/photos/cocoa-pods.jpg' } } });
-    await renderPost(t.deps, { postId: posts[0]!.id });
+    await renderPost(t.deps, { companyId: t.company.id, postId: posts[0]!.id });
     expect((await t.prisma.post.findUniqueOrThrow({ where: { id: posts[0]!.id } })).renderStatus).toBe('failed');
   });
 });
@@ -271,7 +271,7 @@ describe('listing, reading, changing and deleting', () => {
   it('keeps the timing of a batch that is already in Buffer', async () => {
     const { api, user } = await t.signedIn('editor');
     const { batch, posts } = await seedBatch(t, user, { posts: [{ key: 'a', status: 'approved' }] });
-    await t.prisma.delivery.create({ data: { postId: posts[0]!.id, network: 'x', account: 'a', channelId: 'c', mode: 'draft', status: 'created', hash: 'h', dueAt: new Date() } });
+    await t.db.delivery.create({ data: { companyId: t.company.id, postId: posts[0]!.id, network: 'x', account: 'a', channelId: 'c', mode: 'draft', status: 'created', hash: 'h', dueAt: new Date() } });
     expect((await api.patch(`/api/batches/${batch.id}`, { defaultTime: '10:00' })).status).toBe(409);
     expect((await api.patch(`/api/batches/${batch.id}`, { title: 'Still fine' })).status).toBe(200);
   });
@@ -288,12 +288,20 @@ describe('listing, reading, changing and deleting', () => {
     const again = await seedBatch(t, owner.user, { posts: [{ key: 'a' }] });
     expect((await admin.api.delete(`/api/batches/${again.batch.id}`)).status).toBe(200);
     expect((await t.prisma.auditLog.findMany({ where: { action: 'batch.delete' } })).length).toBe(2);
+    // the company's owner too; an admin of another company is no admin here
+    const companyOwner = await t.signedIn('owner');
+    const third = await seedBatch(t, owner.user, { posts: [{ key: 'a' }] });
+    const elsewhere = await t.makeCompany();
+    const outsider = await t.createUser('editor', { company: null });
+    await t.addMember(elsewhere, outsider, 'admin');
+    expect((await t.api(await t.asMember(outsider, elsewhere)).delete(`/api/batches/${third.batch.id}`)).status).toBe(404);
+    expect((await companyOwner.api.delete(`/api/batches/${third.batch.id}`)).status).toBe(200);
   });
 
   it('refuses to delete a batch that has anything in Buffer, even an unclear send', async () => {
     const { api, user } = await t.signedIn('editor');
     const { batch, posts } = await seedBatch(t, user, { posts: [{ key: 'a' }] });
-    await t.prisma.delivery.create({ data: { postId: posts[0]!.id, network: 'x', account: 'a', channelId: 'c', mode: 'draft', status: 'unknown', hash: 'h', dueAt: new Date() } });
+    await t.db.delivery.create({ data: { companyId: t.company.id, postId: posts[0]!.id, network: 'x', account: 'a', channelId: 'c', mode: 'draft', status: 'unknown', hash: 'h', dueAt: new Date() } });
     const res = await api.delete(`/api/batches/${batch.id}`);
     expect(res.status).toBe(409);
     expect(await t.prisma.batch.count()).toBe(1);

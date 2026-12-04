@@ -1,6 +1,6 @@
 // Admin only: the brand's looks (Settings, Looks). Mounted at /api/settings/looks. A look is a whole way of composing a post, as
 // data (packages/engine/lib/design/look.ts); services/looks.ts says what each call does. A look is named by a reference,
-// `shipped:<id>` (the engine's own, read only) or `own:<slug>`; the brand is never taken from a request (brandScope).
+// `shipped:<id>` (the engine's own, read only) or `own:<slug>`; the company is never taken from a request (companyScope).
 //
 //   GET    /                                 the looks (shipped, own), the active reference, the engine catalogue and the limits
 //   GET    /:ref                             one look in full (an own look with its drafts and gate records)
@@ -37,9 +37,10 @@ import { z } from 'zod';
 import type { AppEnv, Deps } from '../deps.js';
 import { engineImport } from '../engine/root.js';
 import { badRequest, notFound, readJson } from '../http.js';
-import { requireRole, requireUser } from '../middleware.js';
+import { requireCompany } from '../middleware.js';
 import { syncBrand } from '../services/brand-settings.js';
-import { brandScope, fontFamilies, lookEngine, looksFor, lookCatalogue, lookLimits, lookRenderer, PREVIEW_UNAVAILABLE, SLUG, type CompositionRect } from '../services/looks.js';
+import { fontFamilies, lookEngine, looksFor, lookCatalogue, lookLimits, lookRenderer, PREVIEW_UNAVAILABLE, SLUG, type CompositionRect } from '../services/looks.js';
+import { companyScope } from '../scope.js';
 
 // The engine's shipped font files, by the library's own list (design/fonts/library.json): `${family}/${file}` -> the file on disk. A request's
 // words are only ever looked up here; no part of a request becomes a path.
@@ -77,11 +78,11 @@ const activeBody = z.object({ ref }).strict();
 
 export function looksBriefRoute(deps: Deps): Hono<AppEnv> {
   const app = new Hono<AppEnv>();
-  app.use('*', requireUser(deps));
+  app.use('*', ...requireCompany(deps));
   // The active look's kinds, variants, fields and budgets (lookBrief), or { look: null } when the engine cannot read it.
   app.get('/brief', async (c) => {
-    await syncBrand(deps);
-    return c.json({ look: await looksFor(deps).lookBriefs(brandScope(c)) });
+    await syncBrand(companyScope(c), deps);
+    return c.json({ look: await looksFor(deps).lookBriefs(companyScope(c)) });
   });
   // A picture of each design of one kind of the active look (sample copy), for the post editor's Design choice: { ref, designs: [{ index, ok,
   // image?, error? }] }, { ref: null, designs: [] } with no look, 501 without a renderer (the editor then names the designs).
@@ -91,10 +92,10 @@ export function looksBriefRoute(deps: Deps): Hono<AppEnv> {
     if (!eng.KINDS.includes(kind)) throw badRequest(`Unknown kind of post: ${kind.slice(0, 20)}`);
     const r = lookRenderer();
     if (!r?.designSamples) return c.json({ error: PREVIEW_UNAVAILABLE }, 501);
-    await syncBrand(deps);
-    const active = await looksFor(deps).activeLook(brandScope(c));
+    await syncBrand(companyScope(c), deps);
+    const active = await looksFor(deps).activeLook(companyScope(c));
     if (!active) return c.json({ ref: null, designs: [] });
-    const answer = await r.designSamples({ scope: brandScope(c), look: active.look, kind, userId: c.get('user').id });
+    const answer = await r.designSamples({ scope: companyScope(c), look: active.look, kind, userId: c.get('user').id });
     if (answer.superseded) return c.json({ ref: active.ref, designs: [], superseded: true });
     return c.json({
       ref: active.ref,
@@ -106,30 +107,30 @@ export function looksBriefRoute(deps: Deps): Hono<AppEnv> {
 
 export function lookRoutes(deps: Deps): Hono<AppEnv> {
   const app = new Hono<AppEnv>();
-  app.use('*', requireUser(deps), requireRole('admin'));
+  app.use('*', ...requireCompany(deps, 'owner', 'admin'));
   const looks = looksFor(deps);
   const slugOf = (c: { req: { param(n: string): string } }) => c.req.param('slug');
 
   app.get('/', async (c) => {
-    const list = await looks.listLooks(brandScope(c));
+    const list = await looks.listLooks(companyScope(c));
     return c.json({ ...list, catalogue: await lookCatalogue(), limits: await lookLimits(), fonts: await fontFamilies() });
   });
 
   app.post('/duplicate', async (c) => {
     const body = await readJson(c, duplicateBody);
-    return c.json({ look: await looks.duplicateLook(brandScope(c), c.get('user'), body.source, { name: body.name, slug: body.slug }) }, 201);
+    return c.json({ look: await looks.duplicateLook(companyScope(c), c.get('user'), body.source, { name: body.name, slug: body.slug }) }, 201);
   });
 
   app.post('/blank', async (c) => {
     const body = await readJson(c, blankBody);
-    return c.json({ look: await looks.createBlankLook(brandScope(c), c.get('user'), { name: body.name, slug: body.slug }) }, 201);
+    return c.json({ look: await looks.createBlankLook(companyScope(c), c.get('user'), { name: body.name, slug: body.slug }) }, 201);
   });
 
   // "Add to my look": what it would do (the look in use, a copy to make, the designs to replace, the look to preview the design in), then do it.
-  app.post('/add-design/plan', async (c) => c.json(await looks.addDesignPlan(brandScope(c), await readJson(c, planBody))));
+  app.post('/add-design/plan', async (c) => c.json(await looks.addDesignPlan(companyScope(c), await readJson(c, planBody))));
   app.post('/add-design', async (c) => {
-    const r = await looks.addDesignToActive(brandScope(c), c.get('user'), await readJson(c, addToActiveBody));
-    await syncBrand(deps);
+    const r = await looks.addDesignToActive(companyScope(c), c.get('user'), await readJson(c, addToActiveBody));
+    await syncBrand(companyScope(c), deps);
     return c.json(r, 201);
   });
 
@@ -142,11 +143,11 @@ export function lookRoutes(deps: Deps): Hono<AppEnv> {
     const r = lookRenderer();
     if (!r) return c.json({ error: PREVIEW_UNAVAILABLE }, 501);
     const body = await readJson(c, previewBody);
-    const target = await looks.previewTarget(brandScope(c), body);
+    const target = await looks.previewTarget(companyScope(c), body);
     const eng = await lookEngine();
     const bad = (body.kinds ?? []).find((k) => !eng.KINDS.includes(k));
     if (bad) throw badRequest(`Unknown kind of post: ${bad.slice(0, 20)}`);
-    const answer = await r.preview({ scope: brandScope(c), look: target.look, kinds: body.kinds ?? eng.KINDS, userId: c.get('user').id });
+    const answer = await r.preview({ scope: companyScope(c), look: target.look, kinds: body.kinds ?? eng.KINDS, userId: c.get('user').id });
     return c.json({ hash: target.hash, samples: answer.samples, ...(answer.superseded ? { superseded: true } : {}) });
   });
 
@@ -158,10 +159,10 @@ export function lookRoutes(deps: Deps): Hono<AppEnv> {
     const r = lookRenderer();
     if (!r?.previewComposition) return c.json({ error: PREVIEW_UNAVAILABLE }, 501);
     const body = await readJson(c, designPreviewBody);
-    const target = await looks.compositionPreviewTarget(brandScope(c), body);
+    const target = await looks.compositionPreviewTarget(companyScope(c), body);
     // an unfinished draft is not drawn: the editor shows what is wrong and keeps its sketch
     if (target.problems.length) return c.json({ hash: '', rects: [], warnings: [], problems: target.problems });
-    const answer = await r.previewComposition({ scope: brandScope(c), look: target.look, kind: body.kind, index: target.index, scenario: body.scenario, withRects: body.withRects, userId: c.get('user').id });
+    const answer = await r.previewComposition({ scope: companyScope(c), look: target.look, kind: body.kind, index: target.index, scenario: body.scenario, withRects: body.withRects, userId: c.get('user').id });
     // a newer request from the same person for this look replaced this one while it waited: the editor keeps what it has
     if (answer.superseded) return c.json({ hash: target.hash, rects: [], warnings: [], problems: [], superseded: true });
     return c.json({
@@ -172,59 +173,59 @@ export function lookRoutes(deps: Deps): Hono<AppEnv> {
 
   app.put('/active', async (c) => {
     const body = await readJson(c, activeBody);
-    const r = await looks.setActiveLook(brandScope(c), c.get('user'), body.ref);
-    await syncBrand(deps);
+    const r = await looks.setActiveLook(companyScope(c), c.get('user'), body.ref);
+    await syncBrand(companyScope(c), deps);
     return c.json(r);
   });
 
   app.put('/:slug/settings', async (c) => {
     const { definition: d } = await readJson(c, definitionBody);
-    return c.json({ look: await looks.updateLookSettings(brandScope(c), c.get('user'), slugOf(c), d) });
+    return c.json({ look: await looks.updateLookSettings(companyScope(c), c.get('user'), slugOf(c), d) });
   });
 
   app.post('/:slug/compositions', async (c) => {
     const body = await readJson(c, addBody);
-    return c.json(await looks.addCompositionFrom(brandScope(c), c.get('user'), slugOf(c), { sourceRef: body.source, kind: body.kind, index: body.index }), 201);
+    return c.json(await looks.addCompositionFrom(companyScope(c), c.get('user'), slugOf(c), { sourceRef: body.source, kind: body.kind, index: body.index }), 201);
   });
 
   app.post('/:slug/compositions/blank', async (c) => {
     const body = await readJson(c, blankDesignBody);
-    return c.json(await looks.addBlankComposition(brandScope(c), c.get('user'), slugOf(c), body.kind), 201);
+    return c.json(await looks.addBlankComposition(companyScope(c), c.get('user'), slugOf(c), body.kind), 201);
   });
 
   app.post('/:slug/compositions/:id/validate', async (c) => {
     const { definition: d } = await readJson(c, definitionBody);
-    return c.json(await looks.draftProblems(brandScope(c), slugOf(c), c.req.param('id'), d));
+    return c.json(await looks.draftProblems(companyScope(c), slugOf(c), c.req.param('id'), d));
   });
 
   app.put('/:slug/compositions/:id/draft', async (c) => {
     const { definition: d } = await readJson(c, definitionBody);
-    return c.json({ look: await looks.saveCompositionDraft(brandScope(c), c.get('user'), slugOf(c), c.req.param('id'), d) });
+    return c.json({ look: await looks.saveCompositionDraft(companyScope(c), c.get('user'), slugOf(c), c.req.param('id'), d) });
   });
 
-  app.delete('/:slug/compositions/:id/draft', async (c) => c.json({ look: await looks.discardCompositionDraft(brandScope(c), c.get('user'), slugOf(c), c.req.param('id')) }));
+  app.delete('/:slug/compositions/:id/draft', async (c) => c.json({ look: await looks.discardCompositionDraft(companyScope(c), c.get('user'), slugOf(c), c.req.param('id')) }));
 
-  app.post('/:slug/compositions/:id/publish', async (c) => c.json({ look: await looks.publishComposition(brandScope(c), c.get('user'), slugOf(c), c.req.param('id')) }));
+  app.post('/:slug/compositions/:id/publish', async (c) => c.json({ look: await looks.publishComposition(companyScope(c), c.get('user'), slugOf(c), c.req.param('id')) }));
 
   app.patch('/:slug/compositions/:id', async (c) => {
     const body = await readJson(c, patchBody);
     if (body.enabled === undefined && body.position === undefined) throw badRequest('Say what to change: enabled or position');
-    const scope = brandScope(c), actor = c.get('user'), id = c.req.param('id');
+    const scope = companyScope(c), actor = c.get('user'), id = c.req.param('id');
     let look: unknown = null;
     if (body.enabled !== undefined) look = await looks.setCompositionEnabled(scope, actor, slugOf(c), id, body.enabled);
     if (body.position !== undefined) look = await looks.moveComposition(scope, actor, slugOf(c), id, body.position);
     return c.json({ look });
   });
 
-  app.delete('/:slug/compositions/:id', async (c) => c.json({ look: await looks.removeComposition(brandScope(c), c.get('user'), slugOf(c), c.req.param('id')) }));
+  app.delete('/:slug/compositions/:id', async (c) => c.json({ look: await looks.removeComposition(companyScope(c), c.get('user'), slugOf(c), c.req.param('id')) }));
 
-  app.post('/:slug/publish', async (c) => c.json({ look: await looks.publishLook(brandScope(c), c.get('user'), slugOf(c)) }));
+  app.post('/:slug/publish', async (c) => c.json({ look: await looks.publishLook(companyScope(c), c.get('user'), slugOf(c)) }));
 
   // The render checks of every enabled design (sample, stress and minimal copy), stored on each design; the look as the panel reads it.
-  app.post('/:slug/gate', async (c) => c.json({ look: await looks.gateLook(brandScope(c), c.get('user'), slugOf(c)) }));
+  app.post('/:slug/gate', async (c) => c.json({ look: await looks.gateLook(companyScope(c), c.get('user'), slugOf(c)) }));
 
   app.delete('/:slug', async (c) => {
-    await looks.deleteLook(brandScope(c), c.get('user'), slugOf(c));
+    await looks.deleteLook(companyScope(c), c.get('user'), slugOf(c));
     return c.json({ ok: true });
   });
 
@@ -236,7 +237,7 @@ export function lookRoutes(deps: Deps): Hono<AppEnv> {
   });
 
   // Last, so that /validate, /preview, /duplicate and /active are never taken for a reference.
-  app.get('/:ref', async (c) => c.json({ look: await looks.getLook(brandScope(c), c.req.param('ref')) }));
+  app.get('/:ref', async (c) => c.json({ look: await looks.getLook(companyScope(c), c.req.param('ref')) }));
 
   return app;
 }

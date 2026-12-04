@@ -20,11 +20,11 @@ export interface Storage {
   publicConfig: { prefix: string; publicBaseUrl: string };
 }
 
-// Private objects (vault/, renders/) sit in a bucket that is publicly readable, so their URL is the only protection:
-// a 32-byte random segment (43 base64url characters) is part of every new key, drawn per object at write time. The key
-// is stored in the database, so nothing needs to derive it. Keys written before this have no such segment and still work.
-export function privateKey(area: 'vault' | 'renders' | 'brand', ...rest: string[]): string {
-  return [area, randomBytes(32).toString('base64url'), ...rest].join('/');
+// Private objects (<companyId>/vault/, <companyId>/renders/, <companyId>/brand/) sit in a bucket that is publicly readable, so
+// their URL is the only protection: a 32-byte random segment (43 base64url characters) is part of every key, drawn per object at
+// write time. Every key starts with the company it belongs to. The key is stored in the database, so nothing needs to derive it.
+export function privateKey(scope: { companyId: string }, area: 'vault' | 'renders' | 'brand', ...rest: string[]): string {
+  return [scope.companyId, area, randomBytes(32).toString('base64url'), ...rest].join('/');
 }
 
 export class StorageError extends Error {

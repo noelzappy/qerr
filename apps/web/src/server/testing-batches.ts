@@ -142,10 +142,10 @@ export type FakeBuffer = ReturnType<typeof createFakeBuffer>;
 // Two Buffer accounts: A holds linkedin and x, B holds instagram and facebook. Keys are stored encrypted, as the app does.
 export async function seedBufferAccounts(t: TestApp) {
   const make = async (name: 'A' | 'B') =>
-    t.prisma.bufferAccount.create({ data: { name: `account-${name}`, keyCipher: encrypt(KEYS[name], t.config.keyring), keyVersion: t.config.keyring.currentVersion, keyLast4: last4(KEYS[name]) } });
+    t.db.bufferAccount.create({ data: { companyId: t.company.id, name: `account-${name}`, keyCipher: encrypt(KEYS[name], t.config.keyring), keyVersion: t.config.keyring.currentVersion, keyLast4: last4(KEYS[name]) } });
   const a = await make('A');
   const b = await make('B');
-  const route = (network: keyof typeof CHANNELS, accountId: string) => t.prisma.channelRoute.create({ data: { network, accountId, channelId: CHANNELS[network] } });
+  const route = (network: keyof typeof CHANNELS, accountId: string) => t.db.channelRoute.create({ data: { companyId: t.company.id, network, accountId, channelId: CHANNELS[network] } });
   await route('linkedin', a.id);
   await route('x', a.id);
   await route('instagram', b.id);
@@ -170,7 +170,7 @@ export interface SeedPost {
 export async function addImage(t: TestApp, batchId: string, postKey: string, name: string, seed = name): Promise<MediaEntry> {
   const body = jpegBytes(seed);
   const sha256 = createHash('sha256').update(body).digest('hex');
-  const key = privateKey('renders', batchId, postKey, `${sha256.slice(0, 16)}-${name}`);
+  const key = privateKey(t.scope, 'renders', batchId, postKey, `${sha256.slice(0, 16)}-${name}`);
   await t.storage.putObject(key, body, 'image/jpeg');
   return { rel: name, key, sha256, size: body.length, contentType: 'image/jpeg', kind: 'image', source: 'upload' };
 }
@@ -180,8 +180,9 @@ export async function seedBatch(
   owner: Pick<TestUser, 'id'>,
   options: { name?: string; defaultNetworks?: string[]; status?: string; posts?: SeedPost[]; timezone?: string } = {},
 ) {
-  const batch = await t.prisma.batch.create({
+  const batch = await t.db.batch.create({
     data: {
+      companyId: t.company.id,
       name: options.name ?? `batch-${Math.random().toString(36).slice(2, 8)}`, title: 'Test batch', timezone: options.timezone ?? 'UTC', defaultTime: '09:00',
       defaultNetworks: options.defaultNetworks ?? ['instagram', 'linkedin', 'facebook', 'x'], status: options.status ?? 'draft', ownerId: owner.id,
     },
@@ -191,8 +192,9 @@ export async function seedBatch(
     const media = await Promise.all((p.images ?? ['image-1.jpg']).map((n) => addImage(t, batch.id, p.key, n, `${p.key}-${n}`)));
     const approved = p.status === 'approved';
     posts.push(
-      await t.prisma.post.create({
+      await t.db.post.create({
         data: {
+          companyId: t.company.id,
           batchId: batch.id, postKey: p.key, position: i, title: `Post ${p.key}`, date: p.date ?? '2027-06-01', time: p.time ?? '09:00', caption: p.caption ?? `Caption for ${p.key} #AcmeSavings`,
           networks: (p.networks ?? {}) as Prisma.InputJsonValue, design: p.design ? (p.design as Prisma.InputJsonValue) : undefined,
           media: (p.images?.length === 0 ? [] : media) as unknown as Prisma.InputJsonValue, renderStatus: p.renderStatus ?? (p.design ? 'ok' : 'none'),

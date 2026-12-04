@@ -168,7 +168,7 @@ describe('POST /api/suggest/brand-from-site', () => {
     expect(res.body.error).toMatch(/no monthly AI budget/);
     await t.reset();
     s = await setup({ budget: 0.01 });
-    await t.prisma.aiCall.create({ data: { at: new Date(), kind: 'llm', task: 'draft', costUsd: 0.02, ok: true } });
+    await t.db.aiCall.create({ data: { companyId: t.company.id, at: new Date(), kind: 'llm', task: 'draft', costUsd: 0.02, ok: true } });
     res = await s.admin.post('/api/suggest/brand-from-site', { website: 'kettle.example' });
     expect(res.status).toBe(409);
     expect(res.body.error).toMatch(/budget is used up/);
@@ -217,7 +217,7 @@ describe('POST /api/suggest/picture-description', () => {
 
   it('describes a vault item\'s stored picture; peopleVisible never changes the item or its consent', async () => {
     const { editor } = await setup();
-    const item = await t.prisma.vaultItem.create({ data: { kind: 'photo', title: 'Counter', body: '', status: 'unconfirmed', fileKey: 'vault/x/counter.png', fileName: 'counter.png', contentType: 'image/png', size: PNG.length, peoplePresent: false, consentRecorded: false } });
+    const item = await t.db.vaultItem.create({ data: { companyId: t.company.id, kind: 'photo', title: 'Counter', body: '', status: 'unconfirmed', fileKey: 'vault/x/counter.png', fileName: 'counter.png', contentType: 'image/png', size: PNG.length, peoplePresent: false, consentRecorded: false } });
     await t.storage.putObject('vault/x/counter.png', PNG, 'image/png');
     fake.fetch = async () => reply(PICTURE);
     const res = await editor.post('/api/suggest/picture-description', { vaultItemId: item.id });
@@ -231,7 +231,7 @@ describe('POST /api/suggest/picture-description', () => {
   it('refuses what it cannot read: an unknown item, a fact, a file that is not a picture, one over 5 MB', async () => {
     const { editor } = await setup();
     expect((await editor.post('/api/suggest/picture-description', { vaultItemId: 'nope' })).status).toBe(404);
-    const fact = await t.prisma.vaultItem.create({ data: { kind: 'fact', title: 'F', body: 'b' } });
+    const fact = await t.db.vaultItem.create({ data: { companyId: t.company.id, kind: 'fact', title: 'F', body: 'b' } });
     expect((await editor.post('/api/suggest/picture-description', { vaultItemId: fact.id })).status).toBe(422);
     expect((await editor.post('/api/suggest/picture-description', form(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>')))).status).toBe(415);
     expect((await editor.post('/api/suggest/picture-description', form(Buffer.concat([PNG, Buffer.alloc(5 * 1024 * 1024)])))).status).toBe(413);
@@ -248,7 +248,7 @@ describe('POST /api/suggest/picture-description', () => {
 
   it('answers 409 when the budget is used up, and 401 without a session', async () => {
     const { editor } = await setup({ budget: 0.01 });
-    await t.prisma.aiCall.create({ data: { at: new Date(), kind: 'llm', task: 'draft', costUsd: 1, ok: true } });
+    await t.db.aiCall.create({ data: { companyId: t.company.id, at: new Date(), kind: 'llm', task: 'draft', costUsd: 1, ok: true } });
     const res = await editor.post('/api/suggest/picture-description', form(PNG));
     expect(res.status).toBe(409);
     expect(res.body.error).toMatch(/budget is used up/);

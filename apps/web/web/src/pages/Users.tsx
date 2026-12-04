@@ -6,7 +6,7 @@ import { api } from '../api';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { SegmentedField } from '@/components/kit/segmented-field';
-import { BusyButton, CheckField, ConfirmAction, CopyBox, DataList, EmptyBlock, ErrorBlock, FormPanel, MoreMenu, Notice, RowsSkeleton, TextField, ToneBadge, type Column } from '@/components/kit';
+import { BusyButton, ConfirmAction, CopyBox, DataList, EmptyBlock, ErrorBlock, FormPanel, MoreMenu, Notice, RowsSkeleton, TextField, ToneBadge, type Column } from '@/components/kit';
 import { useLoad, useDocumentTitle } from '../hooks';
 import { fieldErrors, formProblem } from '../lib/errors';
 import { formatDate } from '../lib/format';
@@ -15,10 +15,9 @@ import { confirmDiscard, useUnsavedGuard } from '@/hooks/use-unsaved-guard';
 import { useSession } from '../session';
 import { Section, SettingsPage } from './settings/section';
 
-interface UserRow { id: string; email: string; name: string; role: 'admin' | 'editor'; disabled: boolean; createdAt: string }
+interface UserRow { id: string; email: string; name: string; role: 'owner' | 'admin' | 'editor'; disabled: boolean; createdAt: string }
 interface InviteRow { id: string; email: string; role: 'admin' | 'editor'; state: 'open' | 'accepted' | 'revoked' | 'expired'; expiresAt: string; createdAt: string }
 interface InviteResult { link: string; emailed: boolean; emailFailed: boolean; invite: InviteRow }
-interface ResetResult { link: string; expiresAt: string; emailed: boolean; emailFailed: boolean }
 
 const ROLE_OPTIONS = [{ value: 'editor', label: 'Editor' }, { value: 'admin', label: 'Admin' }];
 const sm = 'max-sm:min-h-11';
@@ -38,8 +37,6 @@ export function Users() {
     if (params.get('invite') === '1') { setInviting(true); setParams({}, { replace: true }); }
   }, [params, setParams]);
   const [roleFor, setRoleFor] = useState<UserRow | null>(null);
-  const [toggleFor, setToggleFor] = useState<UserRow | null>(null);
-  const [resetFor, setResetFor] = useState<UserRow | null>(null);
   const [revokeFor, setRevokeFor] = useState<InviteRow | null>(null);
 
   const userColumns: Column<UserRow>[] = [
@@ -49,15 +46,12 @@ export function Users() {
     { key: 'joined', header: 'Joined', cell: (u) => formatDate(u.createdAt) },
     {
       key: 'actions', header: 'Actions', actions: true,
-      cell: (u) => (
+      // An owner's role is not changed here; a person's account (password, sign-in) is their own, not the company's.
+      cell: (u) => (u.role === 'owner' || u.id === me?.id ? null : (
         <MoreMenu label={`Actions for ${u.name || u.email}`} items={[
           { label: 'Change role', onSelect: () => setRoleFor(u) },
-          { label: 'Reset link', onSelect: () => setResetFor(u) },
-          u.disabled
-            ? { label: 'Enable account', onSelect: () => setToggleFor(u) }
-            : { label: u.id === me?.id ? 'Disable account (not your own)' : 'Disable account', tone: 'danger', disabled: u.id === me?.id, onSelect: () => setToggleFor(u) },
         ]} />
-      ),
+      )),
     },
   ];
   const inviteColumns: Column<InviteRow>[] = [
@@ -96,24 +90,6 @@ export function Users() {
       {roleFor && <RoleDialog key={roleFor.id} user={roleFor} onClose={() => setRoleFor(null)} onDone={(u) => { setRoleFor(null); toast.success(`${u.email} is now ${ROLE_LABEL[u.role].toLowerCase()}`); void users.reload(); }} />}
 
       <ConfirmAction
-        open={!!toggleFor}
-        title={toggleFor?.disabled ? 'Enable this account?' : 'Disable this account?'}
-        message={toggleFor?.disabled
-          ? <>{toggleFor?.email} will be able to sign in again.</>
-          : <>{toggleFor?.email} will be signed out everywhere at once and will not be able to sign in until you enable the account again. Their work stays in place.</>}
-        confirmLabel={toggleFor?.disabled ? 'Enable account' : 'Disable account'}
-        danger={!toggleFor?.disabled}
-        onCancel={() => setToggleFor(null)}
-        onConfirm={async () => {
-          const u = toggleFor!;
-          await api.post(`/api/users/${u.id}/${u.disabled ? 'enable' : 'disable'}`);
-          setToggleFor(null);
-          toast.success(`${u.email} ${u.disabled ? 'enabled' : 'disabled'}`);
-          void users.reload();
-        }}
-      />
-
-      <ConfirmAction
         open={!!revokeFor}
         title={revokeFor?.state === 'open' ? 'Withdraw this invitation?' : 'Remove this invitation?'}
         message={<>The link sent to {revokeFor?.email} will stop working. You can invite them again at any time.</>}
@@ -129,7 +105,6 @@ export function Users() {
         }}
       />
 
-      {resetFor && <ResetDialog key={resetFor.id} user={resetFor} onClose={() => setResetFor(null)} />}
     </>
   );
 }
@@ -205,7 +180,7 @@ function InviteDialog({ open, onClose, onDone }: { open: boolean; onClose: () =>
 }
 
 function RoleDialog({ user, onClose, onDone }: { user: UserRow; onClose: () => void; onDone: (u: UserRow) => void }) {
-  const [role, setRole] = useState<'editor' | 'admin'>(user.role);
+  const [role, setRole] = useState<'editor' | 'admin'>(user.role === 'editor' ? 'editor' : 'admin');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   useUnsavedGuard(role !== user.role);
@@ -229,44 +204,6 @@ function RoleDialog({ user, onClose, onDone }: { user: UserRow; onClose: () => v
           hintMode="inline" hint={role === 'admin' ? 'Admins also manage users, Buffer accounts, routing, AI settings and the audit log.' : 'Editors work on facts, pictures and batches.'} />
         {error && <Notice tone="bad">{error}</Notice>}
       </div>
-    </FormPanel>
-  );
-}
-
-function ResetDialog({ user, onClose }: { user: UserRow; onClose: () => void }) {
-  const [send, setSend] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  const [result, setResult] = useState<ResetResult | null>(null);
-  const close = () => { setSend(false); setError(''); setResult(null); onClose(); };
-  async function make() {
-    setBusy(true); setError('');
-    try {
-      setResult(await api.post<ResetResult>(`/api/users/${user.id}/reset-link`, { send }));
-    } catch (e) {
-      setError(formProblem(e, []));
-    } finally {
-      setBusy(false);
-    }
-  }
-  return (
-    <FormPanel open variant="dialog" size="sm" title="Password reset link" description={user.email} onClose={close} busy={busy}
-      footer={result ? <Button className={sm} onClick={close}>Done</Button> : <><Button variant="outline" className={sm} onClick={close} disabled={busy}>Cancel</Button><BusyButton loading={busy} onClick={() => void make()}>Make link</BusyButton></>}>
-      {result ? (
-        <div className="flex flex-col gap-4">
-          {send ? <MailOutcome emailed={result.emailed} emailFailed={result.emailFailed} to={user.email} /> : <Notice tone="info">The link was made and not emailed. Pass it on yourself.</Notice>}
-          <div className="flex flex-col gap-1.5">
-            <Label>Reset link</Label>
-            <CopyBox value={result.link} label="Reset link" />
-            <p className="text-[13px] text-muted-foreground">Works for 24 hours. Anyone with the link can set a new password, so send it only to {user.name || user.email}.</p>
-          </div>
-        </div>
-      ) : (
-        <div className="flex flex-col gap-4">
-          <CheckField label="Also email the link to them" hintMode="inline" hint="Only works if email is set up. Otherwise you will see the link here to pass on." checked={send} onCheckedChange={setSend} />
-          {error && <Notice tone="bad">{error}</Notice>}
-        </div>
-      )}
     </FormPanel>
   );
 }
