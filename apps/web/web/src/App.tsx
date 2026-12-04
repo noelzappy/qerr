@@ -10,8 +10,6 @@ import { BrandSettingsPage } from './pages/settings/Brand';
 import { AddDesignPage } from './pages/settings/looks/AddDesignPage';
 import { DesignRoute, LookRoute } from './pages/settings/looks/LookRoutes';
 import { LooksPage } from './pages/settings/looks/LooksPage';
-import { LayoutsPage } from './pages/settings/Layouts';
-import { LayoutEditorRoute } from './pages/settings/layouts/EditorRoute';
 import { PreferencesPage } from './pages/settings/Preferences';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { Toaster } from '@/components/ui/sonner';
@@ -82,9 +80,6 @@ export function App() {
               <Route path="/settings/looks/add-design" element={<AddDesignPage />} />
               <Route path="/settings/looks/:slug" element={<LookRoute />} />
               <Route path="/settings/looks/:slug/designs/:id" element={<DesignRoute />} />
-              <Route path="/settings/layouts" element={<LayoutsPage />} />
-              <Route path="/settings/layouts/new" element={<LayoutEditorRoute mode="new" />} />
-              <Route path="/settings/layouts/:id" element={<LayoutEditorRoute mode="edit" />} />
               <Route path="/settings/team" element={<Users />} />
               <Route path="/settings/channels" element={<ChannelsPage />} />
               <Route path="/settings/ai" element={<AiSettings />} />

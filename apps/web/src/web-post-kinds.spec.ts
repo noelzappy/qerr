@@ -163,10 +163,9 @@ describe('converting an old layout to a post', () => {
     expect(convertToPost({ template: 'text', headline: 'H', sizes: ['feed'] })!.design.sizes).toEqual(['feed']);
   });
 
-  it('has no mapping for a carousel, a brand layout or an unknown template', () => {
+  it('has no mapping for a carousel or an unknown template', () => {
     expect(convertToPost({ template: 'carousel', pages: [{ template: 'closing' }, { template: 'closing' }] })).toBeNull();
     expect(convertToPost({ pages: [] })).toBeNull();
-    expect(convertToPost({ template: 'layout', layout: 'step', headline: 'H' })).toBeNull();
     expect(convertToPost({ template: 'mystery' })).toBeNull();
     expect(convertToPost({})).toBeNull();
   });

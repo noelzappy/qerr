@@ -307,9 +307,7 @@ The closing page is a poster page now (the dark textured ground, the tagline lar
 ### `carousel`: pages with a PDF
 
 `{ "template": "carousel", "series": "explainers", "pages": [ ... ] }`: 2 to 10 `pages`, each any of `cover`, `text`, `ledger`,
-`passbook`, `myth-fact`, `stats`, `screen`, `photo-story`, `closing` (a page may override the carousel's `series` or `label`),
-or one of the brand's own layouts (`{ "template": "layout", "layout": "<id>", ...that layout's fields }`, see "Your own layouts";
-built-in pages and layout pages mix freely).
+`passbook`, `myth-fact`, `stats`, `screen`, `photo-story`, `closing` (a page may override the carousel's `series` or `label`).
 Each page gets the series label and the folio ("01 / 07") in its running head; page 1 says "Swipe ->" in the footer, the others the
 website. File names: `<name>-1.jpg`, `<name>-2.jpg` ... and **`<name>.pdf`**, a PDF of the pages for LinkedIn documents, one page per
 image, each exactly 1080 x 1350 CSS px (810 x 1012.5 pt), no margins, written only when every page was made. Chrome snaps a printed
@@ -368,29 +366,17 @@ The old green look is gone: the `card` template, the old `stats` and `screen` lo
 went too: the `paper` and `stone` grounds, the table and its grain, rotated sheets (`rotate`), the flat-print and paper shadows, the
 CSS phone body (`statusFill`) and the `onTable` and `bodyStrong` text colours. `photo` and `page-cover` stay, restyled.
 
-## Your own layouts
+## The layout format (the classic templates)
 
-A brand can add its own compositions without a developer: **layouts as data** (`packages/engine/lib/design/layout.mjs`). A
-layout is blocks placed in slots on a grid. It holds no markup, CSS or address: only numbers in bounds and names from fixed
-lists, checked by `validateLayout`. The engine draws it (`lib/design/layout-render.mjs`) with the same helpers and escaping as the
-built-in templates, in the brand's style layer (grounds, type roles, accent device, surfaces, decoration, photo treatment, logo
-pill), and checks every image exactly like a built-in page: the fit loop, contrast, enlargement, pixel size, under the same
-Content-Security-Policy. Admins make them in **Settings, Layouts**; the enabled ones are written into the brand pack's
-`brand.json` as `layouts`, which `validateBrand` checks with the same validator.
+The classic built-in templates are drawn from **layouts as data** (`packages/engine/lib/design/layout.mjs`). A layout is blocks
+placed in slots on a grid. It holds no markup, CSS or address: only numbers in bounds and names from fixed lists, checked by
+`validateLayout`. The engine draws it (`lib/design/layout-render.mjs`, `renderLayoutWith`) with the same helpers and escaping as
+every page, in the brand's style layer (grounds, type roles, accent device, surfaces, decoration, photo treatment, logo pill), and
+checks every image the same way: the fit loop, contrast, enlargement, pixel size, under the same Content-Security-Policy.
 
-A post uses one with `{ "template": "layout", "layout": "<id>", ...fields }`. The block is checked against the fields that
-layout declares, with their lengths, exactly as a built-in template checks its own, plus the frame keys `sizes`, `name`,
-`networkSizes`, `series`, `label`, `ground`, `accent`, and `focal` and `zoom` when it shows a picture. Anything else is
-refused with the field named.
-
-A carousel page may be drawn from a layout too: `{ "template": "carousel", "pages": [{ "template": "layout", "layout": "<id>",
-...fields }, ...] }`. The page is checked exactly as a single post made with that layout (`layoutPageProblems`, then
-`layoutDesignProblems`), except that `sizes`, `name` and `networkSizes` belong to the carousel and are refused on a page, and the
-layout needs a `feed` canvas (a carousel is drawn at the feed size). `postDesignProblems` and `normalisePostDesign` (in
-`layout.mjs`) check and normalise any post's design this way; the batch validator, the render job and the AI's checks use them.
-Each page is drawn with its place in the carousel (`{ n, total }`), so its `page` conditions hold: `first` on page 1, `later` on
-every other page, `single` never; the ground cases follow the same conditions, and a label with `"source": "folio"` reads
-"02 / 05". A post made with a layout alone is a single post.
+A brand no longer has layouts of its own: a brand designs with looks and their compositions (see "Looks as data: the schema").
+`validateBrand` refuses a `brand.json` with `layouts`, and `validateDesign` refuses `{ "template": "layout" }`, as a post and as a
+carousel page. The format below is what the built-in layouts are written in (`lib/design/builtin-layouts.mjs`).
 
 ```json
 {
@@ -448,8 +434,8 @@ every other page, `single` never; the ground cases follow the same conditions, a
   with a `slab`), and a block on a `panel` decoration lies wholly on it or wholly off it. Text sizes are for the feed page; the
   other sizes scale them (square 0.9, wide 0.6).
 
-**How it stays safe.** Every value is checked before it is stored (Settings, Layouts), again when the brand pack is written
-(`validateBrand`), and again when a page is drawn. Names reach class attributes only after a lookup in their fixed list;
+**How it stays safe.** Every built-in layout is checked by `validateLayout` when the engine loads it, and the spec it draws is
+checked by `validateDesign` before it is drawn. Names reach class attributes only after a lookup in their fixed list;
 positions and sizes are numbers computed from the checked grid; spec words go through `esc()`/`fmtE()`/`fmtSub()`; pictures
 through `ctx.image()`. The layout classes are a fixed engine stylesheet (`design/layout.css`, no colour or font of its own) that a
 page asks for by name (`buildPage({ sheet: 'layout' })`), never a stylesheet from a layout. `test-design-layout.mjs` feeds hostile
@@ -458,15 +444,6 @@ text through every block type and every field, and hostile values through every 
 **Checks.** On top of the built-in checks, a layout's text must stay inside its own slot: text that runs out of it is a fit
 problem ("the sub line runs 40 px out of the bottom of its slot"); a headline or a big figure is shrunk first, other text must be
 shortened. The fit check holds text to the layout's own margins.
-
-**The built-in layouts.** Settings, Layouts also lists every built-in template's layouts (below, "The built-in templates as
-layouts"), read only, with a sketch, the variant each one draws and its fields; the page covers are not post images and are not
-listed. An admin may duplicate one into a layout of the brand's own and change it (see "Starting from a built-in layout").
-
-**Starting points.** `lib/design/layout-starters.mjs` writes compositions like the built-in `text`, `stats`, `photo-story`,
-`cover` and `myth-fact` pages (and a split and a quotation page) as layout data. Settings, Layouts offers them to copy and
-change. They are close to the built-ins but not pixel-identical: a grid of up to 24 x 36 cells cannot place things on the
-built-ins' exact pixels, and a grid page has none of their own behaviour.
 
 ### The built-in templates as layouts
 
@@ -522,7 +499,7 @@ By group:
   picture as the phone is drawn), `beside` (the passbook card of the spec's `beside`, in its rectangle), `footlogo` (the
   footer with the logo alone), and two headline options: `lists` (the spec's pills and check list under the sub line) and
   `row` (the headline and the phone side by side in one flex row, centred in the band their rectangles share). All of them
-  belong to the built-in editorial page; Settings, Layouts and the AI are not offered them.
+  belong to the built-in editorial page.
 
 - Photo (`lib/design/builtin/photo.mjs`): **`photo`** is drawn from its layout at every size, on its own kind of page
   (`"page": "photo"`, `lib/design/layout-photo.mjs`): the photograph under everything (`backdrop`), the scrim and footer fade
@@ -541,8 +518,7 @@ By group:
 The format gained what the built-ins need; every new value is a name from a fixed list or a bounded whole number, checked by
 `validateLayout` like the rest:
 
-- **`page`**: `grid` (the default, a brand's own layout as above), `poster` or `editorial` (a brand's layout may use these too, at
-  the feed size; see "Starting from a built-in layout"), and for the built-in layouts only `photo` and `cover`. A poster or editorial page is the
+- **`page`**: `grid` (the default, the page above), `poster`, `editorial`, `photo` and `cover`. A poster or editorial page is the
   built-in templates' own page: their wrapper, type, decoration (`texture: auto` is the posters' line texture or the editorial
   dots, off with a spec's `dots: false`), accent (the colour on posters, muted on editorial pages) and fit margins, and each block
   drawn with their markup, from the top of its rectangle down, in the order listed. `PAGES` in `layout.mjs` lists the block types
@@ -554,7 +530,7 @@ The format gained what the built-ins need; every new value is a name from a fixe
   "image" }`), or only on page 1 of a carousel, a later page or a single post (`{ "page": "first" | "later" | "single" }`);
   several keys must all hold. Blocks whose conditions exclude each other may show the same field and share space. A
   condition may also test one choice from a fixed table (`SPEC_CHOICES`): `{ "field": "artefact", "is": "ledger" }` (the
-  artefact's type; the only choice a grid page may test, and only a declared artefact), and on the built-in pages the
+  artefact's type; the only choice a grid page may test, and only a declared artefact), and on the poster and editorial pages the
   templates' own options and flags (`register`, `beside`, `pills`, `checks`, `layout`, `device`, `align`, `size`, `textAt`,
   `scrim`, `map`, `fade`, `tilt`, `framed`, `glow`, `dots`, and a page cover's `kind`), with `is` or `not` and a value or a list of values from that
   choice's list. Where every template has the same default it is filled in (a device is a phone unless it says desktop);
@@ -573,90 +549,7 @@ The format gained what the built-ins need; every new value is a name from a fixe
   sub line flows 28 px under the headline in the same box, as the templates set a headline and its sub line, so it moves up
   when the fit loop shrinks the headline.
 
-The chrome blocks, `specSize`, `photoTop`, `subField` and `subWidth` belong to the built-in pages. The AI's compositions are
-offered only what a grid page takes (`layoutCatalogue().blocks`). Settings, Layouts is driven by `layoutCatalogue().pages`, which
-describes every kind of page a brand's layout may use (`grid`, `poster`, `editorial`): its sizes, how blocks are placed (cells
-and pixels on a grid page, pixels on a built-in page), its decorations and page colours, the condition forms and the choices a
-brand may test there, and for every block type the fields it may show, the children it holds with the options each takes
-inside it (`holds`) and, for the myth and fact slabs, how many slabs it draws (`slabs`), its options (a list, a flag or a
-bounded whole number, each with what it needs of the block's other settings, such as a desktop window's `tilt` needing
-`"device": "desktop"`), its bindings (a label's words, `titleField`, `subField`) and the full-width rule; it also gives each
-field's rule bounds and each size's pixel bounds. Those dependencies are data the validator reads too, so the two cannot drift:
-`test-design-layout-catalogue.mjs` checks that everything the catalogue offers is accepted, that values just outside its bounds
-and lists are refused, and that everything it leaves out (block types, options, bindings, choices, grounds, sizes) is refused.
-
-### Starting from a built-in layout
-
-An admin duplicates a built-in layout in Settings, Layouts ("Duplicate to edit"); the copy is a layout of the brand's own, on the
-same page (`"page": "poster"` or `"editorial"`), with the same blocks, pixel rectangles and look, switched off until it is switched
-on, and edited like any layout: its rectangles in pixels, its options from the page's own lists, its conditions and ground cases,
-all in the visual editor (see "Editing a layout" below), with the engine's verdict as you type and a real preview with the brand. A
-post then uses it as `{ "template": "layout", "layout": "<id>", ...fields }`.
-
-**What a brand may customise.** Everything those pages draw is a name from a fixed list, a flag or a bounded whole number that
-`validateLayout` checks, and every drawing takes text only through the escaping functions and numbers only from checked values, so
-a brand's layout may use the poster and editorial pages with their blocks (the logo bar, running head, footer, series mark,
-label row, myth and fact slabs, the glow behind a phone, the headline's flowing sub line) and options. What it may not use is
-what reads a setting of the built-in templates' own designs: a design for a brand's layout carries only the layout's fields and
-the page frame (`series`, `label`, `ground`, `accent`), never a template's `size`, `align`, `photoTop`, `phoneTop`, pills and
-checks, a desktop window's `framed`, `tilt` and `region`, a ledger's columns or a passbook's days. So these are for the built-in
-layouts only (`validateLayout(l, where, { builtin: true })`, as `lib/design/builtin-layouts.mjs` checks them), and a brand's
-layout is refused them: the options `specSize`, `specAlign`, `photoTop`, `phoneTop`, `lists` and `specWindow`, an artefact
-`"from": "ledger"` or `"passbook"` (a brand's layout takes its artefact from its `artefact` field), the `beside` card, and
-conditions on any choice but the artefact's type and its register card. Two kinds of page are for the built-in layouts only as
-well: `photo` (the renderer raises the photo post's scrim, places its thin lines and holds its text to the photo contrast targets
-from the photo template's own `textAt`, `scrim` and `lines`, which a brand's design does not have) and `cover` (page covers are
-made from the brand for its social profiles, never for a post). The poster and editorial pages are drawn at the feed size only.
-
-**The copy** (`builtinCopy` in `lib/design/layout-starters.mjs`) settles each condition on a template's own setting to what a
-brand's design reads (the default headline size and alignment, the glow on, no map, text at the top): a block that would then
-never be drawn is left out, and the condition of one that always would is dropped; it leaves out the options above, and takes
-the artefact of the variant's type from the layout's `artefact` field (`"types": ["ledger"]` for a ledger page). Every built-in
-layout can be copied except the phone beside a passbook (its card is the design's own `beside`) and the photo post; the list says
-why. `test-design-layout-builtin.mjs` checks that every copy is a valid brand layout, that what is for the built-in layouts only
-is refused, that hostile values are refused and hostile words drawn escaped, and renders every copy with the demo brand (which
-has a synthetic pre-framed phone, `design/assets/demo/screen-phone.png`, for the previews of the layouts that show a phone).
-
-### Editing a layout
-
-Everything a brand's layout can say is edited visually in Settings, Layouts. A layout opens its own page, not a side sheet:
-`/settings/layouts/new` (optionally `?from=<starter>`, `?duplicate=<layout id>` or `?copy=<built-in id>`) and
-`/settings/layouts/:id`. Blocks are dragged and resized on a large canvas, snapped to the grid's cells, or placed with the number
-fields or in pixels. The keyboard works too: the arrow keys move the selected block, Shift with the arrows resizes it, Escape
-deselects and Delete removes it. The canvas's "Real image" view is the real preview, drawn with the brand. The layout's JSON, under
-"Advanced: JSON", shows the same layout as the engine reads it, and switching between them loses nothing. The page asks before it
-is left with changes that are not saved. The editor's controls come from `layoutCatalogue().pages` for the layout's
-kind of page, so it offers nothing the validator refuses and leaves out nothing it accepts:
-
-- **The layout**: name, id, description, kind of page (moving a layout to another page keeps what that page draws, places it as
-  that page places blocks and names what it left out), the accent and the texture.
-- **Page colour**: one ground, or cases, each a condition and a ground, the first that holds being used, with an "otherwise"
-  last; cases are added, removed and reordered (up to 4).
-- **Sizes and grids**: the sizes of a grid page, and for each its columns, rows, gutter and row gutter (or the same as the
-  columns), and its margins, one for every side or one per side, never under the size's minimum.
-- **Blocks**: added from the page's block types, reordered and removed. Each block's place in grid cells (dragged or resized on
-  the canvas, snapped to the cells) or in page pixels, one place for every size or one per size; its bleed, only to the edges its slot touches; every
-  option the page takes for it, shown only when what it needs is set (a phone's `fit`, a desktop window's `tilt`, a sub line's
-  `subWidth`); what it shows (a field, which is declared when picked; a label's field, fixed words or source; a window title; a
-  headline's flowing sub line); and the blocks inside a slab, added, reordered and removed.
-- **Show this block**: always, or only when every clause holds: a field is filled, a field is empty, on page 1 of a carousel, a
-  later page or a single post (a post made with a layout alone is a single post; a carousel page made with it is page 1 or a
-  later page), or a choice is (or is not)
-  one of chosen values: the artefact's type once the layout declares an artefact, and on a poster or editorial page its register
-  card. The block list says when each block is drawn ("Sub line, when sub is filled").
-- **Fields**: declared, required, and their limits (characters, or the least and most entries) within the catalogue's bounds,
-  and the kinds of artefact one takes.
-
-The sketch follows "sketch as if" switches for what the conditions test (a field empty, a choice's value) and for where the post
-is: a single post, or page 1, a middle page or the last page of a carousel (offered when the layout has a feed size; a middle and
-the last page are both "later" pages, told apart by the folio). The blocks a post would not draw in that case are hidden (the
-selected one dashed), conditional blocks are marked, and the page takes the colour that case would get. The preview draws the
-same case (`POST /api/settings/layouts/preview` with `empty`, `artefact` and `page`: `first`, `middle` or `last` draws the layout
-as that page of a carousel of three at the feed size). The editor's model (`apps/web/web/src/pages/settings/layout-model.ts`) reads each part of the JSON into what the
-editor shows and writes it back; `apps/web/src/web-layout-model.spec.ts` opens every starter, every built-in layout a brand may
-copy and every layout the catalogue lets one build that the engine accepts, and checks that nothing is left unshown and that each
-comes back deep-equal. Anything in a layout the editor could not show (only what the engine refuses for a brand) is listed above
-the editor, to be fixed under Advanced: JSON.
+The chrome blocks, `specSize`, `photoTop`, `subField` and `subWidth` belong to the built-in pages.
 
 ## Your own photos and screenshots
 
@@ -772,7 +665,7 @@ The brand file is `brand.json` in the brand pack that `BRAND_DIR` names (default
 packs" in the README). It holds the name, website, tagline, descriptor, grounds, text colours, accents, surfaces, scale,
 radii, shadows, window chrome, phone slot, series, fonts, logo paths, spelling rules, length guidance, the contrast targets
 of the editorial pages and the photo thresholds (scrim start and cap, footer fade cap, minimum contrasts, enlargement
-limit), and optionally the brand's own `layouts` (see "Your own layouts"). The tokens become CSS variables; `packages/engine/design/brand.css` and the templates use the variables, not
+limit). A `layouts` list is refused: a brand designs with looks (see "The layout format (the classic templates)"). The tokens become CSS variables; `packages/engine/design/brand.css` and the templates use the variables, not
 literals. Every value is checked when the file is loaded (`validateBrand` in `packages/engine/lib/design/brand.mjs`), and a
 wrong one is refused with a list of every problem. A brand saved in Settings, Brand and look is written out as this file
 (see [apps/web/README.md](../apps/web/README.md), "The brand").
@@ -842,8 +735,8 @@ wrong one is refused with a list of every problem. A brand saved in Settings, Br
   - `logo`: `auto` (default: each page's own place, the top left of a poster, the bottom left of an editorial page and a
     photo post), `top-left`, `top-right`, `bottom-left`, `bottom-right`. It places the logo a page draws itself, and only
     that: the poster's logo bar, the editorial footer (also the footer with the logo alone on `screen` pages) and the photo
-    post's footer. A logo a layout places as a block stays where its layout puts it: a grid page's `logo` block (a brand's
-    own layout) and the page covers' logos.
+    post's footer. A logo a layout places as a block stays where its layout puts it: a grid page's `logo` block and the page
+    covers' logos.
     - **Posters** move their logo bar to the top or the bottom (`myth-fact`'s series mark goes to the other edge), except on
       pages whose photo or phone runs to the bottom edge (`object`, `number` with a photo, `product` when the phone reaches
       the bar): there the bar stays at the top, on the ground its logo is drawn for, and follows only the side.
@@ -1238,8 +1131,8 @@ a time, and writes only under the repository; `out/` is ignored by git. Look at 
 A design direction (editorial, swiss, retail) is engine code today. A **look** is the same thing written as data, so that it can be
 shown in the panel, copied, edited and checked without a developer: the tables, the validator, the catalogue the panel draws its controls
 from, the brief the AI and the post editor read, and the renderer that draws a look (`directions/interpret.mjs`, the primitives). The
-engine's own retail, swiss, soft, bloom, clean, loud, ledger, studio, roast, plate and guide looks are shipped in this format (`lib/design/looks/*.look.json`), and the classic layouts (`layout.mjs`,
-Settings, Layouts) are untouched. All of it is pure (no Chrome) and lives in `packages/engine/lib/design/`:
+engine's own retail, swiss, soft, bloom, clean, loud, ledger, studio, roast, plate and guide looks are shipped in this format (`lib/design/looks/*.look.json`), and the classic layouts (`layout.mjs`) are
+untouched. All of it is pure (no Chrome) and lives in `packages/engine/lib/design/`:
 
 | File | What it holds |
 |---|---|

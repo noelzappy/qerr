@@ -8,8 +8,9 @@ unchanged (AGENTS.md rule 11): nothing from data reaches the page except through
 validated numbers and fixed lists; no raw HTML/CSS/URLs from data; CSP unchanged.
 
 Decision: a NEW declarative look + composition schema interpreted onto `packages/engine/lib/design/directions/kit.mjs`.
-The existing layout system (`layout.mjs`, the `layout` template, built-ins, `BrandLayout`, `Layouts.tsx`) stays as
-"Classic layouts", untouched and frozen. A brand with a look ignores classic layouts.
+The existing layout system (`layout.mjs`, the `layout` template, built-ins, a brand's own layouts and their Settings page)
+stays as "Classic layouts", untouched and frozen. A brand with a look ignores classic layouts. (Later, on 4 Dec 2026, a
+brand's own layouts, their Settings page and the `layout` template were removed; the built-in layouts remain.)
 
 Reused ideas from the layout system: catalogue-driven editor (`layoutCatalogue()` → `lookCatalogue()`), the `when`
 grammar (`present`/`absent`), validate/preview/save/duplicate route shapes (`apps/web/src/server/routes/layouts.ts`),
@@ -156,7 +157,7 @@ because the markup comes from the same builders. Static checks in `validateLook`
 the kind bound exactly once per condition branch; at most three type levels countable; ink/fill pairs from an allowed
 table; at most three rotated elements; text rotation ≤ 8° outside shapes; text over a photo needs a filled parent or
 a scrim; node and depth limits.
-Hooks: `brand.mjs` adds `looks` + `validateLooks(b.looks)` beside `validateLayouts`; `style.direction` must name a
+Hooks: `brand.mjs` adds `looks` + `validateLooks(b.looks)` beside the check of the brand's own layouts (since removed); `style.direction` must name a
 shipped look or one of the brand's looks; `post-spec.mjs`/`spec.mjs` take kinds and variant counts from the look.
 Hostile-input tests (`test-design-security.mjs` + a new file): table-driven fuzz over `lookCatalogue()` (string where
 number expected, NaN/Infinity, out of range, `red;background:url(x)`, `</style>`, `javascript:`, `__proto__`,

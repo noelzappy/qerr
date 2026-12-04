@@ -2,9 +2,8 @@
 // it either passes here, is repaired in a way that is reported, or is rejected with reasons.
 import { LIMITS, MEDIA_LIMITS, NETWORKS } from '@qerr/engine/networks';
 import { foreignMoneyWarning, lintText, textFieldsOf } from '@qerr/engine/design/lint';
-import { POSTER_TEMPLATES } from '@qerr/engine/design/spec';
-import { normalisePostDesign, postDesignProblems, screenDeviceOf } from '@qerr/engine/design/layout';
-import { layoutImageKind } from './context.mjs';
+import { POSTER_TEMPLATES, normaliseDesign, validateDesign } from '@qerr/engine/design/spec';
+import { screenDeviceOf } from '@qerr/engine/design/layout';
 import { limitEmoji } from '@qerr/engine/design/emoji';
 import { fixSpelling, isTitleCase, numberKeys, quoteIsSourced, quotesIn, trimToLimit, unsourcedNumbers, usSpellings } from './facts.mjs';
 import { MEDIA_KINDS, foreignMoneyPattern, mentionsForeignMoney, unusableReason } from './vault.mjs';
@@ -17,10 +16,9 @@ import { occasionNumberKeys } from './occasions.mjs';
 import { WEB_FACT_WARNING } from './draft-tools.mjs';
 
 // The drafting assistant may only use the poster pages (a real photo or a framed phone screen on a pale ground), a full-bleed photo,
-// carousels of poster pages, and the brand's own layouts (template "layout", when the brand has some, as a post or as a carousel
-// page). The older editorial templates
+// and carousels of poster pages. The older editorial templates
 // stay in the engine for hand-written batches.
-export const ALLOWED_TEMPLATES = [...POSTER_TEMPLATES, 'photo', 'carousel', 'layout'];
+export const ALLOWED_TEMPLATES = [...POSTER_TEMPLATES, 'photo', 'carousel'];
 const ALLOWED_LIST = 'object, number, product, myth-fact or closing';
 // The vault kind each template's image must have: a framed phone is a screen item, every other picture is a photo item.
 const IMAGE_KIND = { product: 'screen', object: 'photo', number: 'photo', photo: 'photo', post: 'photo' };
@@ -69,7 +67,7 @@ function vaultItemOf(image, ctx) {
   return id ? ctx.byId.get(id) ?? null : null;
 }
 
-// Template rules the engine does not know: only poster pages (or the brand's layouts) inside a carousel, and the right kind of vault
+// Template rules the engine does not know: only poster pages inside a carousel, and the right kind of vault
 // item behind each image.
 function templateProblems(design, ctx) {
   // A brand with a design direction designs with the `post` template only: it says what the post is, the direction draws it. (A
@@ -86,20 +84,18 @@ function templateProblems(design, ctx) {
     return [`template "${design.template}" is not allowed: this brand has the "${ctx.direction}" design direction, so every post is designed with template "post" and a kind (${directionKinds(ctx.direction, ctx.brand).join(', ')}), or as a carousel of post pages; the older templates are not used`];
   }
   if (design.template === 'post') return ['template "post" needs a brand with a design direction (style.direction), and this brand has none; use one of the other templates'];
-  if (!ALLOWED_TEMPLATES.includes(design.template) || (design.template === 'layout' && !ctx.layouts?.length)) return [`template "${design.template}" is not allowed; use ${ALLOWED_LIST}, or photo or carousel${ctx.layouts?.length ? ', or layout with one of the brand\'s layouts' : ''}`];
+  if (!ALLOWED_TEMPLATES.includes(design.template)) return [`template "${design.template}" is not allowed; use ${ALLOWED_LIST}, or photo or carousel`];
   if (design.template !== 'carousel' || !Array.isArray(design.pages)) return [];
   const out = [];
-  const layouts = ctx.layouts?.length > 0;
   design.pages.forEach((p, i) => {
-    if (POSTER_TEMPLATES.includes(p?.template) || (layouts && p?.template === 'layout')) return;
-    out.push(`carousel page ${i + 1} uses template "${p?.template}", which is not allowed; every page must be ${ALLOWED_LIST}${layouts ? ', or layout with one of the brand\'s layouts' : ''}`);
+    if (POSTER_TEMPLATES.includes(p?.template)) return;
+    out.push(`carousel page ${i + 1} uses template "${p?.template}", which is not allowed; every page must be ${ALLOWED_LIST}`);
   });
   return out;
 }
 
 // The image of each page must be the right kind of vault item, and a screen must be the right kind of screen: a phone layout (the
-// product template, a brand layout with a phone screen block) takes only a pre-framed phone capture, a desktop screen block only a
-// plain screenshot. Which one a screen item is, the app works out from the stored file (item.framing: "phone" or "desktop");
+// product template) takes only a pre-framed phone capture. Which one a screen item is, the app works out from the stored file (item.framing: "phone" or "desktop");
 // an item that says nothing is not judged here (the renderer still refuses a wrong one). There is no repair: no template the
 // drafter may use takes the other kind with the same fields, so the post is rejected and the model is told why.
 function imageKindProblems(design, ctx) {
@@ -118,19 +114,19 @@ function imageKindProblems(design, ctx) {
     if (p?.template === 'post' && isObj(p.avatar) && Array.isArray(p.gallery)) out.push(`${at}a post has one portrait picture (avatar) or a row of pictures (gallery), not both; keep the one that suits it`);
     // a look's post: a screen only on a variant that draws a phone round it (named), never a desktop screenshot; a photo never on one
     if (p?.template === 'post' && ctx.direction) { out.push(...postScreenProblems(p, at, ctx)); continue; }
-    const want = p?.template === 'layout' ? layoutImageKind(ctx.layouts?.find((l) => l.id === p.layout)) : IMAGE_KIND[p?.template], item = vaultItemOf(p?.image, ctx);
+    const want = IMAGE_KIND[p?.template], item = vaultItemOf(p?.image, ctx);
     if (!want || !item || !MEDIA_KINDS.includes(item.kind)) continue;
     if (item.kind !== want) {
       out.push(`${at}${p.template} needs a vault item of kind ${want} as its image, but ${item.id} is a ${item.kind}; ${want === 'screen' ? 'pick a framed phone screen' : 'pick a photo'} item instead`);
       continue;
     }
-    const device = item.kind === 'screen' ? screenDeviceOf(p, ctx.layouts) : null;
+    const device = item.kind === 'screen' ? screenDeviceOf(p) : null;
     // (a bare phone screenshot is a plain screenshot to a layout: a phone layout takes only a capture with the phone drawn round it)
     const framing = item.framing === 'phone-bare' ? 'desktop' : item.framing;
     if (device && ['phone', 'desktop'].includes(framing) && framing !== device) {
       out.push(device === 'phone'
-        ? `${at}${p.template === 'layout' ? `layout "${p.layout}"` : p.template} shows a pre-framed phone capture, but ${item.id} is a desktop screenshot (no phone around it); pick a screen item marked "phone screen, framed", or a layout whose picture is a desktop screenshot`
-        : `${at}layout "${p.layout}" shows a desktop screenshot, but ${item.id} is a pre-framed phone capture; pick a screen item marked "desktop screenshot", or a layout or template that shows a phone`);
+        ? `${at}${p.template} shows a pre-framed phone capture, but ${item.id} is a desktop screenshot (no phone around it); pick a screen item marked "phone screen, framed", or another template`
+        : `${at}${p.template} shows a desktop screenshot, but ${item.id} is a pre-framed phone capture; pick a screen item marked "desktop screenshot", or a template that shows a phone`);
     }
   }
   return out;
@@ -195,10 +191,9 @@ function repairGround(design) {
   return { design: out, changed };
 }
 
-// The engine's own checks of a design block: a brand layout's (a post or a carousel page) against the fields it declares, the rest
-// against the templates.
+// The engine's own checks of a design block, against the templates.
 // (a brand whose direction is its own look written as data is held to that look's compositions)
-const designProblems = (design, ctx) => postDesignProblems(design, 'design', { layouts: ctx.layouts ?? [], series: ctx.seriesKeys, direction: ctx.direction ?? null, look: lookOfBrand(ctx.brand) ?? undefined, emoji: ctx.brand?.emoji === true });
+const designProblems = (design, ctx) => validateDesign(design, 'design', { series: ctx.seriesKeys, direction: ctx.direction ?? null, look: lookOfBrand(ctx.brand) ?? undefined, emoji: ctx.brand?.emoji === true });
 // The image text as the brand allows it: no emoji (the default), or, when the brand turns them on, whole standard emoji only and at most three
 // per text (engine emoji.mjs). A repair, not a refusal: the words stay.
 const emojiAsAllowed = (design, ctx) => mapStrings(design, (s) => limitEmoji(s, { on: ctx.brand?.emoji === true }));
@@ -433,7 +428,7 @@ export function checkPost(raw, ctx) {
   allowed.add(date.slice(0, 4));
   // the series number is the app's own count, not a claim
   if (series) for (const k of numberKeys(String(series.number))) allowed.add(k);
-  const imageFields = textFieldsOf(normalisePostDesign(design, ctx.layouts));
+  const imageFields = textFieldsOf(normaliseDesign(design));
   const texts = [{ where: 'caption', text: caption }, ...Object.entries(networkCaptions).map(([n, text]) => ({ where: `${n} caption`, text })), ...imageFields.map((f) => ({ where: `image text (${f.field})`, text: f.text }))];
   // an occasion the request chose is context, not a claim: its name and its dates may be written without a source (occasions.mjs)
   if (ctx.occasions?.length) for (const k of occasionNumberKeys([raw.title, ...texts.map((x) => x.text)].join('\n'), ctx.occasions, raw.occasion)) allowed.add(k);

@@ -11,15 +11,14 @@ import { loadBrand, normaliseBrand } from './lib/design/brand.mjs';
 import { TEMPLATE_FNS, builtinLayoutFor } from './lib/design/builtin-layouts.mjs';
 import { LAYOUTS } from './lib/design/builtin/screen.mjs';
 import { DesignError } from './lib/design/errors.mjs';
-import { BLOCK_TYPES, layoutCatalogue, layoutUsesPhone, validateLayout } from './lib/design/layout.mjs';
+import { BLOCK_TYPES, layoutUsesPhone, validateLayout } from './lib/design/layout.mjs';
 import { renderLayoutWith } from './lib/design/layout-render.mjs';
 import { SIZES } from './lib/design/sizes.mjs';
 import { forSize, normaliseDesign, validateDesign } from './lib/design/spec.mjs';
 import { markupFixture } from './testlib/markup-fixture.mjs';
 import { STYLES } from './testlib/template-baseline.mjs';
 
-// The built-in layouts' own format (lib/design/builtin-layouts.mjs validates them so): what is for them only is allowed here;
-// test-design-layout-builtin.mjs checks what a brand's own layout may use.
+// The built-in layouts' own format (lib/design/builtin-layouts.mjs validates them so): what is for them only is allowed here.
 const validateBuiltin = (l, where) => validateLayout(l, where, { builtin: true });
 const RAW = JSON.parse(fs.readFileSync(brandFile('brand.json'), 'utf8'));
 const demo = loadBrand();
@@ -156,12 +155,11 @@ test('the screen pieces are valid on an editorial page only, with options from t
     assert.ok(has(validateBuiltin(poster), `${k} is used on editorial pages only`), k);
   }
   assert.ok(has(grid({ type: 'screen', slot: { col: 1, row: 6, width: 12, height: 8 }, device: 'desktop', specWindow: true }), 'specWindow is used on editorial pages only'));
-  // the new block types belong to the editorial page: never offered to the editor or the AI
+  // the new block types belong to the editorial page
   for (const t of ['halo', 'beside', 'footlogo']) {
-    assert.ok(!BLOCK_TYPES.includes(t) && !(t in layoutCatalogue().blocks), t);
+    assert.ok(!BLOCK_TYPES.includes(t), t);
     assert.ok(has(grid({ type: t, slot: { col: 1, row: 6, width: 4, height: 4 } }), `a ${t} block belongs to editorial pages`), t);
   }
-  assert.ok(!('lists' in layoutCatalogue().blocks.headline.options) && !('row' in layoutCatalogue().blocks.headline.options) && !('specWindow' in layoutCatalogue().blocks.screen.options));
   // halo and footlogo are placed by the page (behind the phone, at the foot); beside takes a rectangle and shows no field
   assert.ok(has(mod((b) => { b[0].px = { x: 0, y: 0, w: 100, h: 100 }; }), 'a halo has no slot'));
   assert.ok(has(validateBuiltin({ ...page(ROW()), blocks: [...ROW(), { type: 'footlogo', px: { x: 0, y: 1300, w: 100, h: 40 } }] }), 'a footlogo has no slot'));

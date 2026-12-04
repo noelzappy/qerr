@@ -1,5 +1,5 @@
 // Which image options a layout takes, and how a focal point is read. Pure, so it can be tested without the UI kit.
-import type { Json, LayoutBrief } from './types';
+import type { Json } from './types';
 
 // Which built-in layouts take what (spec.mjs).
 const FRAME = ['object', 'number', 'product', 'myth-fact', 'closing', 'cover', 'text', 'ledger', 'passbook', 'stats', 'screen', 'photo-story'];
@@ -8,14 +8,9 @@ const PICTURE_OPTIONAL = ['number', 'stats'];
 
 export interface Support { frame: boolean; focal: boolean; zoom: boolean; photo: boolean; screen: boolean; glow: boolean }
 
-export function imageOptionsSupport(d: Json, brandLayouts: LayoutBrief[]): Support {
+export function imageOptionsSupport(d: Json): Support {
   const t = typeof d.template === 'string' ? d.template : '';
   const hasPicture = Boolean(d.image || d.vaultItemId);
-  if (t === 'layout') {
-    const l = brandLayouts.find((b) => b.id === d.layout);
-    const shows = !!l?.fields.some((f) => f.kind === 'image');
-    return { frame: !!l, focal: shows, zoom: shows, photo: false, screen: false, glow: false };
-  }
   const window = WINDOW.includes(t) && (!PICTURE_OPTIONAL.includes(t) || hasPicture);
   return { frame: FRAME.includes(t), focal: window || t === 'photo', zoom: window, photo: t === 'photo', screen: t === 'screen', glow: t === 'product' };
 }

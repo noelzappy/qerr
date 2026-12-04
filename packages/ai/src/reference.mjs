@@ -6,7 +6,6 @@
 // number in range or a name from the engine's own lists) and cut to size; the web app checks the proposal again.
 import { ROOT } from '@qerr/engine/core';
 import { ACCENT_DEVICES, ACCENT_STYLES, DECORATION_ON, DECORATIONS, GROUND_NAMES, PHOTO_TREATMENTS, SURFACES, TYPE_CASES } from '@qerr/engine/design/tokens';
-import { BLOCKS, BLOCK_TYPES, FIELDS, FIELD_NAMES, GRID_LIMITS, LABEL_SOURCES, MAX_BLOCKS, MAX_CHILDREN, TEXTURES, gridOptions, validateLayout } from '@qerr/engine/design/layout';
 import { AIError } from './errors.mjs';
 import { loadPrompt } from './prompts.mjs';
 import { IMAGE_MEDIA_TYPES } from './providers.mjs';
@@ -39,52 +38,6 @@ export const PROPOSAL_SCHEMA = {
     photo: { type: 'object', required: ['treatment'], additionalProperties: false, properties: { treatment: { enum: PHOTO_TREATMENTS }, strength: { type: 'number', minimum: 0, maximum: 1 } } },
   },
 };
-// A composition the reference suggests: a layout for the feed page (lib/design/layout.mjs) in the engine's own terms. Every option
-// is one of the engine's lists (each option's values across the block types, so the validator still decides which fit which
-// block), every number an integer in the grid's bounds. What comes back is checked again by the engine's layout validator, and
-// dropped (with the reasons in the notes) when it does not pass; it is never used until an admin previews and adds it.
-const int = (min, max) => ({ type: 'integer', minimum: min, maximum: max });
-const SLOT = { type: 'object', required: ['col', 'row', 'width', 'height'], additionalProperties: false, properties: { col: int(1, GRID_LIMITS.columns[1]), row: int(1, GRID_LIMITS.rows[1]), width: int(1, GRID_LIMITS.columns[1]), height: int(1, GRID_LIMITS.rows[1]) } };
-const OPTION_PROPS = {};
-// Only what a brand's own (grid) layout takes: the built-in pages' chrome and options are not offered.
-for (const type of BLOCK_TYPES) {
-  for (const [k, o] of gridOptions(type)) {
-    if (o.t === 'bool') OPTION_PROPS[k] = { type: 'boolean' };
-    else OPTION_PROPS[k] = { enum: [...new Set([...(OPTION_PROPS[k]?.enum ?? []), ...o.list])] };
-  }
-}
-const BLOCK_BASE = { type: { enum: BLOCK_TYPES.filter((t) => t !== 'spacer') }, field: { enum: FIELD_NAMES }, text: text(40), source: { enum: LABEL_SOURCES }, titleField: { enum: FIELD_NAMES }, ...OPTION_PROPS };
-const CHILD = { type: 'object', required: ['type'], additionalProperties: false, properties: { ...BLOCK_BASE, type: { enum: BLOCK_TYPES.filter((t) => BLOCKS[t].child) } } };
-const BLOCK = {
-  type: 'object', required: ['type', 'slot'], additionalProperties: false,
-  properties: { ...BLOCK_BASE, slot: SLOT, bleed: { type: 'array', maxItems: 4, items: { enum: ['top', 'right', 'bottom', 'left'] } }, children: { type: 'array', maxItems: MAX_CHILDREN, items: CHILD } },
-};
-const FIELD_RULE = { type: 'object', additionalProperties: false, properties: { required: { type: 'boolean' }, max: int(1, 220), min: int(0, 6) } };
-export const COMPOSITION_SCHEMA = {
-  type: 'object', required: ['name', 'fields', 'grid', 'blocks'], additionalProperties: false,
-  properties: {
-    name: text(40), description: { type: 'string', maxLength: 300 },
-    ground: { enum: ['series', ...GROUND_NAMES] }, accent: { enum: ['series', ...ACCENT_STYLES] }, texture: { enum: TEXTURES },
-    fields: { type: 'object', additionalProperties: false, properties: Object.fromEntries(FIELD_NAMES.filter((f) => FIELDS[f].kind !== 'artefact').map((f) => [f, FIELD_RULE])) },
-    grid: {
-      type: 'object', required: ['columns', 'rows', 'margin'], additionalProperties: false,
-      properties: {
-        columns: int(...GRID_LIMITS.columns), rows: int(...GRID_LIMITS.rows), gutter: int(...GRID_LIMITS.gutter), rowGutter: int(...GRID_LIMITS.gutter),
-        margin: { type: 'object', required: ['top', 'right', 'bottom', 'left'], additionalProperties: false, properties: { top: int(...GRID_LIMITS.margin), right: int(...GRID_LIMITS.margin), bottom: int(...GRID_LIMITS.margin), left: int(...GRID_LIMITS.margin) } },
-      },
-    },
-    blocks: { type: 'array', minItems: 1, maxItems: MAX_BLOCKS, items: BLOCK },
-  },
-};
-
-// The model's composition as a layout the engine reads, or the reasons it is not one.
-export function compositionLayout(c) {
-  const { grid, ...rest } = c;
-  const layout = { id: 'from-reference', ...rest, canvas: { feed: grid } };
-  const problems = validateLayout(layout, 'composition');
-  return problems.length ? { layout: null, problems } : { layout, problems: [] };
-}
-
 export const REFERENCE_SCHEMA = {
   type: 'object',
   required: ['summary', 'palette', 'typography', 'layout', 'imagery', 'mood', 'avoid'],
@@ -97,7 +50,6 @@ export const REFERENCE_SCHEMA = {
     },
     typography: text(300), layout: text(300), imagery: text(300), mood: text(160), avoid: text(300),
     proposal: PROPOSAL_SCHEMA,
-    composition: COMPOSITION_SCHEMA,
   },
 };
 
@@ -129,10 +81,6 @@ export async function analyseReference(rt, { image, note } = {}) {
   }, meter);
   const analysis = { ...res.data, palette: res.data.palette.map((p) => ({ hex: p.hex.toUpperCase(), role: oneLine(p.role) })) };
   if (res.data.proposal) analysis.proposal = { ...res.data.proposal, colours: Object.fromEntries(Object.entries(res.data.proposal.colours).map(([k, v]) => [k, v.toUpperCase()])) };
-  // The suggested composition reaches the analysis only as a layout the engine accepts.
-  delete analysis.composition;
-  const composed = res.data.composition ? compositionLayout(res.data.composition) : null;
-  if (composed?.layout) analysis.composition = composed.layout;
-  const notes = { task: 'reference', promptVersion: prompt.version, model: res.model, usage: rt.summarise(meter), ...(composed?.problems.length ? { compositionProblems: composed.problems.slice(0, 20) } : {}) };
+  const notes = { task: 'reference', promptVersion: prompt.version, model: res.model, usage: rt.summarise(meter) };
   return { analysis, brief: referenceBrief(analysis, note?.trim() || null), notes };
 }

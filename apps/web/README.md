@@ -107,8 +107,8 @@ The pages are in `web/src/pages`, the shared pieces in `web/src/components` and 
   network that is on, each with its character counter. Wording typed for a network that is then switched off is kept and saved with the
   post (never sent), and a note says so. The title follows the headline (else the first words of the caption) until someone types
   one, marked "From the headline"; a new post starts with its designed image on, marked "Auto", when the brand has a look. It has a picture picker and structured editors for figures, lists, carousel
-  pages, tables and cards; a carousel's pages are listed one by one, each made with a built-in page layout or one of the brand's
-  own layouts that has the feed size, whose fields the page then shows (`web/src/pages/batches/design-model.ts`); the raw design JSON is under "Advanced". The post card on the batch page is one row: a thumbnail, the title (a link to the
+  pages, tables and cards; a carousel's pages are listed one by one, each made with a built-in page layout, whose fields the page then
+  shows (`web/src/pages/batches/design-model.ts`); the raw design JSON is under "Advanced". The post card on the batch page is one row: a thumbnail, the title (a link to the
   post page), date, the networks it goes to, two lines of the caption, one status chip (plus a problem chip, whose popover lists
   what is wrong), one action (Approve, or Fix when something stops approval) and a More menu (Edit, Take approval off, the image,
   upload, Remove). The preview calls `POST /api/posts/preview-design`
@@ -159,8 +159,6 @@ The pages are in `web/src/pages`, the shared pieces in `web/src/components` and 
 - **Conventions.** Field help is behind an info icon (kit `Hint`, `hintMode`); pages use `PageHeader` with `crumbs`; small forms
   use `FormPanel variant="dialog"`; secondary and destructive actions sit in `MoreMenu`; on a desktop only the content area and the
   sidebar scroll. See `web/README-ui.md`.
-- **Layouts** open their own page, not a side sheet: `/settings/layouts/new` (optionally `?from=<starter>`,
-  `?duplicate=<layout id>` or `?copy=<built-in id>`) and `/settings/layouts/:id`. See "Settings, Layouts" below.
 
 ## The brand
 
@@ -226,7 +224,7 @@ The page has eight sections, each with its own address: `/settings/brand/<identi
 the drafting provider's model with the versioned `reference` prompt. The model writes a style brief (summary, palette,
 type, layout, imagery, mood, what to avoid) that people can edit or switch off. The briefs that are switched on reach
 every draft and rewrite as `brand.references`, next to `brand.voice` and `brand.visualDirection`. The drafting model must
-be able to read images. On each described picture "Apply this look" proposes brand settings, and "Find the closest look" suggests a shipped look from the stored analysis alone (no AI call; "We can't tell from this picture yet" when the text settles fewer than two traits or no look is clearly closer); "Use this layout" (classic layouts) shows only while no look is active.
+be able to read images. On each described picture "Apply this look" proposes brand settings, and "Find the closest look" suggests a shipped look from the stored analysis alone (no AI call; "We can't tell from this picture yet" when the text settles fewer than two traits or no look is clearly closer).
 
 How it reaches the engine (`src/server/services/brand-settings.ts`):
 
@@ -240,7 +238,7 @@ How it reaches the engine (`src/server/services/brand-settings.ts`):
   under `state/brand/<hash>/` and points `BRAND_DIR` at it. It runs at start, after every change, and before every render
   and AI job, so several processes agree.
 - **Before the logos exist.** Images are refused until the logos are uploaded.
-- **Without a saved brand.** With no saved brand, no reference briefs and no layouts, the configured pack is used as it is.
+- **Without a saved brand.** With no saved brand and no reference briefs, the configured pack is used as it is.
 
 ### Google Fonts
 
@@ -271,40 +269,10 @@ file, declared for every weight.
 `fonts.gstatic.com` (HTTPS). A deployment with an egress allowlist must allow both for the feature; nothing else needs them,
 and rendering never does. Uploading a woff2 file needs no outbound access.
 
-**Settings, Layouts** (`/api/settings/layouts`, `src/server/routes/layouts.ts`, admins only; "Classic layouts" in the menu, shown
-only while no look is active) holds the brand's own compositions: blocks placed in slots on a grid, as data the engine's layout validator checks
-(`packages/engine/lib/design/layout.mjs`; the format is in [docs/design.md](../../docs/design.md), "Your own layouts"). The
-editor covers everything a brand's layout can say, from the engine's catalogue (`layoutCatalogue().pages`) for the layout's
-kind of page: blocks dragged and resized on a canvas, snapped to the grid's cells, or placed in pixels, on every size or per size; every option, the blocks
-inside a slab, the condition each block is drawn on ("Show this block": a field filled or empty, a carousel page, a choice's
-values), the page colour as one ground or cases, sizes, grids and fields. It sketches the page as it changes, "as if" a field
-were empty, as a single post or as page 1, a middle page or the last page of a carousel, or with a choice's value, shows the engine's verdict as you type and draws a real preview of that case with
-the brand (the canvas's "Real image" view); the layout's JSON, under "Advanced: JSON", shows the layout as the engine reads it, and switching between them loses nothing
-(`web/src/pages/settings/layout-model.ts`, checked by `src/web-layout-model.spec.ts`; see docs/design.md, "Editing a layout"). Starting points like the built-in pages come from the engine
-(`lib/design/layout-starters.mjs`), and so do the built-in templates' own layouts, listed read only with a sketch, their variant and
-their fields: "Duplicate to edit" copies one into a layout of the brand's own (`builtinCopy`), switched off, on the built-in
-poster or editorial page, where the editor sets each block's rectangle in pixels and its options, conditions and ground cases
-from the page's own lists (`layoutCatalogue().pages`). What reads a built-in template's own design settings, and
-the photo post's and page covers' pages, are refused for a brand's layout (see [docs/design.md](../../docs/design.md), "Starting
-from a built-in layout"). Layouts are stored in `brand_layouts`; the enabled ones go into the pack's `brand.json`
-as `layouts` on every sync (one that no longer passes is left out and logged), where a post's design names one
-(`{ "template": "layout", "layout": "<id>", ...fields }`) and the AI is told about them.
-
-| Route | Does |
-|---|---|
-| `GET /api/settings/layouts` | the layouts, the starting points, the built-in layouts (`builtins`: read only, each with `template`, `variant`, `copyable` and `why` not) and the engine's catalogue (`catalogue.pages`: every kind of page a brand's layout may use, with its blocks, options, fields, conditions and grounds) |
-| `POST /api/settings/layouts` | add one: `{ definition, origin? }`, `{ starter, name? }` (a copy of a starting point under a free id) or `{ builtin, name? }` (a copy of a built-in layout under a free id, switched off; 400 with the reason for one a brand may not use) |
-| `POST /api/settings/layouts/validate` | `{ problems }` for a definition, nothing stored |
-| `POST /api/settings/layouts/preview` | `{ definition, size?, sample?, empty?, artefact?, page? }`: one image drawn with sample words (`empty`: fields left empty; `artefact`: the sample artefact's type; `page`: `first`, `middle` or `last` draws it as that page of a carousel of three, at the feed size) through the renderer and every check, under the render lock, as a JPEG data URL; nothing stored |
-| `PUT /api/settings/layouts/:id` | replace the definition; a new id is refused while a post (or a carousel page) uses the old one |
-| `PATCH /api/settings/layouts/:id` | `enabled`, `position` |
-| `POST /api/settings/layouts/:id/duplicate` | a copy under a free id, switched off |
-| `DELETE /api/settings/layouts/:id` | refused while a post's design, or a page of a carousel, names it |
-| `GET /api/layouts` | any signed-in person: the layouts of the brand in force and the fields each takes, for the post editor (a post, or a carousel page, made with one; the editor lists a carousel's pages one by one, and a page may use a layout with a feed size) |
-
 **Settings, Looks** (`/api/settings/looks`, `src/server/routes/looks.ts`, `src/server/services/looks.ts`, admins only) holds the
 brand's looks: whole ways of composing a post, as data the engine's look module checks (`packages/engine/lib/design/look.mjs`;
-`validateLook`, `lookBrief`, `lookHash`). Classic layouts above stay as they are; a brand with an active look ignores them.
+`validateLook`, `lookBrief`, `lookHash`). A brand with no active look is drawn by the classic built-in layouts; a brand has no
+layouts of its own.
 A look is named by a reference everywhere: `shipped:<id>` (the engine's own looks: global, read only, never rows; loaded by one
 adapter, `shippedLooks()` over the engine's `shippedLooks()`) or `own:<slug>` (a slug is lowercase letters, digits and `-`, never contains `:`, and
 never equals a shipped id). Tables `brand_looks` (the look without compositions, `origin`, `engineSchema`, `status` draft or ready,
@@ -423,10 +391,7 @@ changed brand is not rechecked until the checks are run again.
 The brand pack carries the active look (`looks: [<the look>]`, `style.direction` = its id; a shipped look is written as a copy of itself, `copy:shipped:<id>`), so
 the render job and `POST /api/posts/preview-design` draw `template: "post"` designs with it, a post is held to the look's own designs and budgets before drawing
 (`designBlockProblems` reads the look), and `GET /api/posts/post-kinds` answers from the engine's `postKinds(brand)` for it.
-`src/server/services/render-queue.ts`: the older previews (`routes/layouts.ts`, `routes/brand.ts`, `routes/design-preview.ts`) still take the render lock directly.
-
-A design reference's analysis may suggest a layout (`analysis.composition`); it is checked by the same validator before it
-is stored, and "Use this layout" on the reference previews it with the brand before an admin adds it.
+`src/server/services/render-queue.ts`: the older previews (`routes/brand.ts`, `routes/design-preview.ts`) still take the render lock directly.
 
 The public routes:
 
@@ -498,7 +463,7 @@ that names the variable, never its value.
 | `S3_PREFIX` | The public prefix, default `public/`. Vault files (`vault/`) and renders (`renders/`) stay private; only what is about to be sent is copied under this prefix. The bucket is publicly readable, so private objects are protected only by an unguessable key: `vault/<random>/<id>/<sha>-<name>` and `renders/<random>/<batchId>/<postKey>/<sha>-<name>`, where `<random>` is 32 random bytes in base64url (43 characters) drawn per object and stored in the database. Old keys without it still work. |
 | `S3_PATH_STYLE` | `false` for virtual-hosted style addressing; default is path style |
 | `CHROME_PATH` | Path to the Chrome or Chromium executable, read by the design engine. Unset, it looks for Chrome, then Chromium, in the usual places. Without either, rendering fails with a message that says so. |
-| `RENDER_CONCURRENCY` | How many images are drawn at the same time, each in its own Chrome: a whole number from 1 to 16, default 1. It caps the render-post job (the job runner takes that many at once; the rest wait in the database queue), the post and layout editors' previews and the Looks pages' pictures together (`services/render-limit.ts`), and the engine's machine-wide lock has as many slots. Allow about 300 to 500 MB of memory for each. Any other value stops the server at start with a message that names the variable. |
+| `RENDER_CONCURRENCY` | How many images are drawn at the same time, each in its own Chrome: a whole number from 1 to 16, default 1. It caps the render-post job (the job runner takes that many at once; the rest wait in the database queue), the post editor's previews and the Looks pages' pictures together (`services/render-limit.ts`), and the engine's machine-wide lock has as many slots. Allow about 300 to 500 MB of memory for each. Any other value stops the server at start with a message that names the variable. |
 | `RENDER_QUEUE_MAX` | How many previews may wait for a free render: 0 to 10000, default 50. A preview that would be one more is refused at once with 503 and "The server is busy drawing other pictures. Try again in a moment", and a Looks page picture or check shows that message; post renders are never refused. |
 | `QERR_CHROME_LOCK` | Optional. The absolute path of the machine-wide lock that keeps Chromes to `RENDER_CONCURRENCY` (one by default); default `qerr-chrome.lock` in the system's temporary folder, with `.2`, `.3` ... beside it for the further slots. Every checkout on the machine must use the same one. |
 | `QERR_CHROME_LOCK_WAIT_MS` | Optional. How long a render waits for another one's Chrome before it stops with the reason; default 1800000 (30 minutes). |
@@ -761,7 +726,6 @@ it beside the same design in the look in use (both through `/preview-design`), a
 a choice of the design to replace when the kind is full, and for a shipped look in use the sentence "Clean is a shipped look, so we'll make your
 own copy, 'Clean (yours)', add the design to it and use it from now on" with **Make the copy and use it** and **Make the copy only**; a refusal
 shows the checks' reasons.
-**Classic layouts** is in the menu only while no look is active (the page itself shows a one-line notice with a link to Looks otherwise).
 Sample pictures: `useLookSamples` asks `POST /api/settings/looks/preview` (debounced, stale requests cancelled, cached by the hash the server
 returns); while it answers 501 (no renderer connected) the strips show quiet placeholders named by kind and one line. The post editor reads `GET /api/looks/brief` when a look is active: kinds without an enabled design are not offered, the "Design"
 choice lists the look's designs, and the field counters follow the chosen design's budgets (`editor/look-brief.ts`). Each design in the brief

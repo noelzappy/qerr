@@ -5,7 +5,7 @@
 // picked from the fixed lists of layout.mjs. Nothing a layout holds is ever written into markup or a style as it is.
 import { DesignError } from './errors.mjs';
 import { LIMITS } from './figures.mjs';
-import { BLOCKS, PAGES, TYPE_SCALE, cellOf, findLayout, groundCase, slotRect, whenHolds } from './layout.mjs';
+import { BLOCKS, PAGES, TYPE_SCALE, cellOf, groundCase, slotRect, whenHolds } from './layout.mjs';
 import { box, decorationHtml, opt, textureOf } from './layout-parts.mjs';
 import { drawCover } from './layout-cover.mjs';
 import { drawEditorial } from './layout-editorial.mjs';
@@ -197,14 +197,6 @@ function slabHtml(blk, spec, ctx, frame, r) {
   const children = (blk.children ?? []).map((c) => flowHtml(c, spec, ctx, frame, dark)).join('');
   const cls = `abs ly-slab ly-${dark ? 'dark' : 'light'} ly-r-${opt(blk, 'radius')}${opt(blk, 'shadow') ? ' ly-shadow' : ''}`;
   return `<div class="${cls}" data-avoid style="${box(r)};--ly-bg:${bg}"><div class="${cellClass(blk, { stack: true })}" data-cell style="${box(inner)};gap:${px(opt(blk, 'gap'))}px">${children}</div></div>`;
-}
-
-// The template function for { template: "layout" }: (spec, ctx) -> { body, bodyClass, bodyAttrs, sheet, warnings }.
-// ctx.layouts: the brand's layouts (or the ones being previewed); the one named is checked again here before use.
-export function renderLayout(spec, ctx) {
-  let layout;
-  try { layout = findLayout(spec.layout, ctx.layouts ?? ctx.brand.layouts); } catch (err) { throw new DesignError(err.message); }
-  return renderLayoutWith(layout, spec, ctx);
 }
 
 // A checked layout drawn for a spec: a grid page here, a built-in page by its own drawings (layout-poster.mjs,

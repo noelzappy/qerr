@@ -3,7 +3,7 @@
 import { ROOT } from '@qerr/engine/core';
 import { validateBatch } from '@qerr/engine/batch';
 import { AIError } from './errors.mjs';
-import { brandBrief, checkTimezone, layoutBriefs, makeCtx, parseChannels, parsePeriod, readBrand } from './context.mjs';
+import { brandBrief, checkTimezone, makeCtx, parseChannels, parsePeriod, readBrand } from './context.mjs';
 import { reporter } from './progress.mjs';
 import { checkPost, kindOfDesign, maxPagesFor } from './postcheck.mjs';
 import { loadPrompt } from './prompts.mjs';
@@ -57,7 +57,7 @@ export async function draftBatch(rt, input = {}) {
   const now = rt.now();
   const root = rt.root ?? ROOT;
   const brand = readBrand({ root, override: brandOverride });
-  // A brand with a design direction designs with the `post` template and a kind, not with templates or layouts.
+  // A brand with a design direction designs with the `post` template and a kind, not with templates.
   const direction = directionOf(brand);
   const prompt = loadPrompt('draft', { root, direction: Boolean(direction) });
   const per = parsePeriod(period);
@@ -124,8 +124,7 @@ export async function draftBatch(rt, input = {}) {
     brand: brandBrief(brand), tagline: brand.tagline, website: brand.website,
     ...(guidance ? { teamGuidance: guidance } : {}),
     series: wanted.map((k) => ({ key: k, name: brand.series[k].name })),
-    // The brand's own layouts (Settings, Layouts), when it has some: what each is for and the fields it takes.
-    ...(direction ? { design: { ...directionBrief(direction, brand), carousel: { pages: { min: 3, max: maxPages } } } } : layoutBriefs(brand).length ? { layouts: layoutBriefs(brand) } : {}),
+    ...(direction ? { design: { ...directionBrief(direction, brand), carousel: { pages: { min: 3, max: maxPages } } } } : {}),
     ...(brand.country ? { country: brand.country } : {}),
     ...(chosen.length ? { occasions: chosen } : {}),
     tools: { searchFacts: true, searchWeb: rt.hasSearch, ...(allFacts.length > facts.length ? { factsNotListed: allFacts.length - facts.length } : {}) },
@@ -137,7 +136,7 @@ export async function draftBatch(rt, input = {}) {
   const seriesPlanNow = () => (ctx.seriesSlots.length ? { seriesPlan: ctx.seriesSlots.map((x) => ({ date: x.date, series: x.slug, name: x.name, kind: x.kind, number: x.number, ...(x.variant !== undefined ? { variant: x.variant } : {}), ...(x.mark ? { mark: { field: x.markField, text: x.mark } } : {}) })) } : {});
   // facts found on the web by earlier calls of this draft, which later posts may cite too
   const foundNow = () => (toolState.found.size ? { foundOnTheWeb: [...toolState.found.values()].map(({ id, kind, title, body, sourceUrls }) => ({ id, kind, title, body, sourceUrl: sourceUrls[0] })) } : {});
-  const ask = (k, extraNote = '') => [{ role: 'user', content: `Draft ${k} posts for this request.${extraNote}${usedNote()}${layoutNote()}\n\n${JSON.stringify({ ...request, postCount: k, batchPostCount: n, ...seriesPlanNow(), ...foundNow() })}` }];
+  const ask = (k, extraNote = '') => [{ role: 'user', content: `Draft ${k} posts for this request.${extraNote}${usedNote()}\n\n${JSON.stringify({ ...request, postCount: k, batchPostCount: n, ...seriesPlanNow(), ...foundNow() })}` }];
   // One AI call with the tools while some are left; the tool calls it used are taken off the draft's allowance.
   const draftCall = async (k, extraNote) => {
     const res = await rt.llm('draft', { system: prompt.text, schema: DRAFT_SCHEMA, maxTokens: tokensFor(k), messages: ask(k, extraNote), ...(toolsLeft > 0 ? { tools, maxToolCalls: toolsLeft } : {}) }, meter);
@@ -146,16 +145,8 @@ export async function draftBatch(rt, input = {}) {
     acceptFound(res.data.found, toolState, ctx, now.toISOString());
     return res;
   };
-  // What the model sees of the posts already drafted, with the brand layout each one (or each carousel page) uses: a later call
-  // plans on its own, so without the layout ids it cannot tell which layouts the batch has already leaned on.
-  const layoutsOf = (d) => (d?.template === 'layout' ? [d.layout] : Array.isArray(d?.pages) ? d.pages.filter((x) => x?.template === 'layout').map((x) => x.layout) : []);
-  const draftedSoFar = () => accepted.map((p) => ({ id: p.id, date: p.date, title: p.title, template: p.design?.template, ...(p.design?.kind ? { kind: p.design.kind } : {}), ...(p.series ? { series: p.series.slug } : {}), ...(layoutsOf(p.design).length ? { layouts: layoutsOf(p.design) } : {}), sources: p.sources }));
-  const layoutNote = () => {
-    const ids = direction ? [] : layoutBriefs(brand).map((l) => l.id);
-    if (ids.length < 2 || !accepted.length) return '';
-    const n = Object.fromEntries(ids.map((id) => [id, accepted.filter((p) => layoutsOf(p.design).includes(id)).length]));
-    return `\nBrand layouts used so far in this batch: ${JSON.stringify(n)}. Vary the layouts: prefer one that has been used less, as long as it fits the idea and the pictures left.`;
-  };
+  // What the model sees of the posts already drafted: a later call plans on its own.
+  const draftedSoFar = () => accepted.map((p) => ({ id: p.id, date: p.date, title: p.title, template: p.design?.template, ...(p.design?.kind ? { kind: p.design.kind } : {}), ...(p.series ? { series: p.series.slug } : {}), sources: p.sources }));
   const tokensFor = (k) => Math.min(16000, 2000 + k * 2500);
 
   const accepted = [], rejected = [], repaired = [], suggestions = [], imageReasons = [], occasionUse = [];

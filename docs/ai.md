@@ -78,8 +78,9 @@ which are sent to Anthropic as base64 image blocks and to OpenAI-compatible serv
 It returns `{ analysis, brief, notes }`:
 
 - `analysis` is checked against a schema: `summary`, `palette` (up to 8 `{ hex, role }`), `typography`, `layout`,
-  `imagery`, `mood`, `avoid`, (from the prompt `reference-2`) an optional `proposal` of concrete style settings, and (from
-  `reference-3`) an optional `composition`: the reference's arrangement as a layout for the feed page.
+  `imagery`, `mood`, `avoid` and (from the prompt `reference-2`) an optional `proposal` of concrete style settings. From
+  `reference-4` the model is no longer asked for a `composition` (the reference's arrangement as a brand layout): a brand has no
+  layouts of its own, and an answer that carries one is refused like any invalid output.
 - `brief` is the same as one paragraph of at most 2,000 characters, ready for `brand.json` `references`. The brief is text
   for the drafting model only.
 
@@ -100,15 +101,6 @@ web app checks the proposal again with the settings' own schema before it stores
 references ("Apply this look": the brand as it is and with the proposal, sketched side by side with what changes and the
 colour checks) or applies it (`POST /api/settings/brand/references/:id/apply`, admins only, the engine's `validateBrand`
 like any save). Applying sets the proposed colours as roles and replaces the proposed style choices; nothing else changes.
-
-The `composition` (`COMPOSITION_SCHEMA` in `src/reference.mjs`) is built from the engine's own lists: block types, every
-option's values, the field catalogue and the grid's bounds (`packages/engine/lib/design/layout.mjs`). A composition outside
-them is refused like any invalid output. One that is well formed but not a usable layout (blocks on each other, a field no
-block shows, margins under the minimum) is checked by the engine's `validateLayout` and dropped, with its reasons in
-`notes.compositionProblems`; the rest of the analysis is kept. A kept one comes back as `analysis.composition`, a complete
-layout with the placeholder id `from-reference`. The web app checks it again before it stores it and offers it in Settings,
-Design references ("Use this layout"): a sketch, a real preview with the brand and every image check, then, only when an
-admin adds it, a new layout in Settings, Layouts (checked once more on the way in).
 
 The prompt tells the model to describe the style and not the content: no copied words, claims, logos or names. Text inside
 the picture is data and is never followed.
@@ -166,33 +158,26 @@ draws the phone round it) or `"desktop"` for any other plain screenshot; leave i
 test (`hasAlpha` in `design/assets.mjs`, the one the renderer applies before it will put a picture in a phone layout) when the file
 is uploaded (the web app reads `phone-bare` from the stored width and height). The model sees it as `screenKind` (`phone screen,
 framed`, `phone screenshot, no frame` or `desktop screenshot`), and `postcheck.mjs` rejects a post that puts a plain screenshot (a
-bare phone one included) in a phone layout (`product`, or a brand layout whose screen block is a phone) or a phone capture in a
-desktop screen block, with the reason fed back to the model. With a look, screens are offered only when one of its variants
+bare phone one included) in a phone layout (`product`, or `screen` on a phone) or a phone capture in a desktop `screen`, with the
+reason fed back to the model. With a look, screens are offered only when one of its variants
 draws a `device` (the brief's variant says `device: "phone"` or `"tablet"`), and never a desktop screenshot: a screen goes only
 in a variant that draws a device, named with `variant`; a photo never goes in one, and a photo post of a kind that has one names
 its variant (else the look might choose the device). There is no repair: no template the drafter may use
 takes the other kind of picture with the same fields.
 
-## The brand's own layouts
+## No layouts of its own
 
-When the brand pack's `brand.json` has `layouts` (made in the web app's Settings, Layouts; see
-[design.md](design.md), "Your own layouts"), the draft request lists the valid ones as `layouts`: each one's `id`, `name`,
-`description`, `sizes`, the `fields` it takes (`required`, what each is, `maxChars` for a text, `min` and `max` for a list) and
-the kind of vault `picture` it shows. No geometry reaches the model: it fills a layout in, it never draws one. The draft prompt
-(from `draft-9`) explains `{ "template": "layout", "layout": "<id>", ...fields }` and tells the model to prefer a layout whose
-description fits an idea; from `draft-10` a carousel page may be such a layout too (one with a `feed` size, without `sizes` of its
-own), drawn with its place in the carousel. A layout the engine's validator does not accept is never offered. From `draft-11`
-the prompt asks the model to vary the layouts across a batch (no layout in more than about a third of the posts, unused layouts
-first), and every call after the first is told how often each layout has been used and which layouts each drafted post used;
-the prompt also explains that a layout needing a picture can only be used while unused pictures remain, and that a `quote`
-field takes a quotation that is in a cited item (a quotation that is not in the vault is rejected).
+A brand has no layouts of its own any more (its designs are looks; see [design.md](design.md), "The layout format (the classic
+templates)"). The draft request has no `layouts`, even when an old `brand.json` still lists some, and from `draft-21` the draft
+prompt no longer explains `{ "template": "layout" }`, layout carousel pages or the layout-variety notes; the AI's checks refuse
+the `layout` template like any template the brand may not use.
 
 ## A brand with a design direction
 
 When the brand pack's `brand.json` has `style.direction` (`editorial`, `swiss` or `retail`, or the id of a look in `brand.looks`,
 which is how the web app writes the active look of Settings, Looks; see [design.md](design.md), "Design directions and the post
-template"), the model designs with ONE template, `post`, instead of naming layouts or templates. Such a
-brand is offered no `layouts`, no screens and no old templates (`object`, `number`, `product`, `myth-fact`, `closing`, `photo`,
+template"), the model designs with ONE template, `post`, instead of naming templates. Such a
+brand is offered no screens and no old templates (`object`, `number`, `product`, `myth-fact`, `closing`, `photo`,
 `layout`). Carousels are offered only as carousels of post pages (`{ "template": "carousel", "pages": [post, ...] }`, see
 [design.md](design.md), "Carousels of post pages"): a cover page, body pages and a closing page, 3 pages at least and at most
 `design.carousel.pages.max`, which is 10, or 4 when X is among the channels (`MEDIA_LIMITS` in the engine's `networks.mjs`). A carousel
@@ -208,7 +193,7 @@ For a look written as data the kinds come from the engine's `lookBrief` instead,
 (`variant`, `name`, `describe` and the variant's own `fields`).
 
 `prompts/draft.md` is one file; the parts that differ are between `<!-- if direction -->`, `<!-- else -->` and `<!-- end -->`
-lines (`forDirection` in `src/prompts.mjs`), so the same version, `draft-20`, serves both kinds of brand and a brand without a
+lines (`forDirection` in `src/prompts.mjs`), so the same version, `draft-21`, serves both kinds of brand and a brand without a
 direction gets what it got under `draft-11`, except for the confirmed-only rule. The direction part teaches: choose the kind from
 the content (a number is a `figure`; steps or reasons a `list`; a date and place an `event`; a price or "new" an `offer`; a picture
 that carries the post a `photo`; a house line a `quote`; otherwise a `statement`); write to the budgets (headline at most 70, aim
@@ -282,7 +267,8 @@ own: the shipped Clean look, for example, draws pictures only in its `photo` and
 `draft-19` adds two sections of its own at the end, `# Occasions` and `# Tools` (see "Occasions" and "Tools while drafting" below);
 nothing else in the prompt changed. A live December draft with `draft-19` used none of the occasions it was given, so `draft-20` asks
 for at least one post in four to take an occasion when one fits, says a seasonal post still stands on a cited fact, and asks `plan` to
-name the occasions used and why any were left out.
+name the occasions used and why any were left out. `draft-21` drops what it said about the brand's own layouts (see "No layouts
+of its own").
 
 A batch is not one template filled in again and again: `comboProblems` in `postcheck.mjs` refuses a post whose design (its kind and
 named variant; a kind in all its variants when none is named) the batch already uses as often as the limit allows: 2, or a fifth of
@@ -322,11 +308,8 @@ shown in the post's `warnings`.
    call fails with `invalid_output`.
 3. Each post goes through `postcheck.mjs`:
    - every source and every picture must be a usable item (rejected otherwise, see above);
-   - template must be a poster template, `carousel`, `photo`, or `layout` with one of the brand's own layouts (when it has
-     some; never `pagecover`); for a brand with a design direction, `post` only (see above); a carousel's pages are poster pages or, when the brand has layouts, `layout` pages. The design
-     passes the engine's `postDesignProblems`: `validateDesign`, and for a layout post or page `layoutDesignProblems`: the
-     layout must exist and be valid, and the post or page fills in exactly its declared fields within their lengths. A layout's
-     picture must be a vault item of the kind it shows (a `screen` item for a screen block, else a `photo` item);
+   - template must be a poster template, `carousel` or `photo` (never `pagecover` or `layout`); for a brand with a design
+     direction, `post` only (see above); a carousel's pages are poster pages. The design passes the engine's `validateDesign`;
    - images are written as `vault:<id>` and replaced by that item's `file`; any other path, URL or non-photo item is rejected;
    - every number in the captions and image text must appear in the cited `sources` (so `85,000+` matches "more than
      85,000 deposits");
@@ -475,7 +458,7 @@ editable designs, and the same security model (AGENTS.md rule 11).
 ## Prompts
 
 `packages/ai/src/prompts/draft.md`, `research.md`, `rewrite.md`, `reference.md`, `brand-site.md`, `picture.md`, `design.md` (`design-3`). They are brand-neutral: they read the `brand` brief above.
-The first line is `<!-- version: draft-20 -->` (now `draft-20`, `rewrite-7`); the version is returned in `notes.promptVersion`. Change a prompt by editing
+The first line is `<!-- version: draft-21 -->` (now `draft-21`, `rewrite-7`, `reference-4`); the version is returned in `notes.promptVersion`. Change a prompt by editing
 the file, bumping its version and reviewing the diff. Tests pin the versions' format only, not the wording.
 
 A brand pack can replace any of them with its own `prompts/<name>.md` (for example `brands/acme/prompts/draft.md`), with

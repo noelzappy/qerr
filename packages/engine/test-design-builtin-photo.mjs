@@ -11,7 +11,7 @@ import { brandFile } from './lib/core.mjs';
 import { loadBrand, normaliseBrand } from './lib/design/brand.mjs';
 import { TEMPLATE_FNS, builtinLayoutFor } from './lib/design/builtin-layouts.mjs';
 import { DesignError } from './lib/design/errors.mjs';
-import { BLOCK_TYPES, exclusive, layoutCatalogue, validateLayout, whenHolds, whenProblems } from './lib/design/layout.mjs';
+import { BLOCK_TYPES, exclusive, validateLayout, whenHolds, whenProblems } from './lib/design/layout.mjs';
 import { layoutFit, renderLayoutWith } from './lib/design/layout-render.mjs';
 import { preparePage } from './lib/design/render.mjs';
 import { COVER_SIZES, SIZES, SIZE_NAMES } from './lib/design/sizes.mjs';
@@ -19,8 +19,7 @@ import { forSize, normaliseDesign, validateDesign } from './lib/design/spec.mjs'
 import { markupFixture } from './testlib/markup-fixture.mjs';
 import { STYLES } from './testlib/template-baseline.mjs';
 
-// The built-in layouts' own format (lib/design/builtin-layouts.mjs validates them so): what is for them only is allowed here;
-// test-design-layout-builtin.mjs checks what a brand's own layout may use.
+// The built-in layouts' own format (lib/design/builtin-layouts.mjs validates them so): what is for them only is allowed here.
 const validateBuiltin = (l, where) => validateLayout(l, where, { builtin: true });
 const RAW = JSON.parse(fs.readFileSync(brandFile('brand.json'), 'utf8'));
 const demo = loadBrand();
@@ -127,12 +126,11 @@ test('the photo page\'s block types and options: valid, invalid and hostile', ()
   // two headline boxes on the same text must exclude each other
   assert.ok(has(mod((l) => l.blocks.push({ type: 'headline', valign: 'bottom', subField: 'sub', px: { x: 70, y: 84, w: 880, h: 1115 } })), 'is shown by more than one block'));
   assert.deepEqual(mod((l) => { l.blocks[3].when = { field: 'textAt', is: 'top' }; l.blocks.push({ type: 'headline', when: { field: 'textAt', not: 'top' }, valign: 'bottom', subField: 'sub', px: { x: 70, y: 84, w: 880, h: 1115 } }); }), []);
-  // a brand's own (grid) layout cannot use any of it, and the editor and the AI are not offered it
+  // a grid layout cannot use any of it
   const grid = { id: 'g', name: 'G', fields: { headline: {}, image: {} }, canvas: { feed: { columns: 12, rows: 15, margin: 70 } }, blocks: [{ type: 'headline', slot: { col: 1, row: 1, width: 12, height: 4 }, eyebrow: true }, { type: 'backdrop', slot: { col: 1, row: 5, width: 12, height: 4 } }] };
   assert.ok(has(validateBuiltin(grid), 'eyebrow is used on photo pages only'));
   assert.ok(has(validateBuiltin(grid), 'a backdrop block belongs to photo pages'));
-  for (const t of ['backdrop', 'scrim', 'lines', 'photoFooter']) assert.ok(!BLOCK_TYPES.includes(t) && !(t in layoutCatalogue().blocks), t);
-  assert.ok(!('eyebrow' in layoutCatalogue().blocks.headline.options));
+  for (const t of ['backdrop', 'scrim', 'lines', 'photoFooter']) assert.ok(!BLOCK_TYPES.includes(t), t);
 });
 
 test('a photo page draws hostile text only escaped, and its numbers only from the layout and the page\'s type table', () => {
@@ -210,7 +208,7 @@ test('the cover page: its sizes, its block types and options, valid, invalid and
   // a cover page draws its own blocks only, and nobody else draws them
   assert.ok(has(validateBuiltin(coverLayout({}, { blocks: [{ type: 'headline', px: { x: 100, y: 100, w: 400, h: 100 } }], fields: { headline: {} } })), 'a cover page does not draw a headline block'));
   assert.ok(has(validateBuiltin(photoLayout({}, { blocks: [...photoLayout().blocks, { type: 'coverMark', px: { x: 0, y: 0, w: 10, h: 10 } }] })), 'a coverMark block belongs to cover pages'));
-  for (const t of ['coverMark', 'coverWords']) assert.ok(!BLOCK_TYPES.includes(t) && !(t in layoutCatalogue().blocks), t);
+  for (const t of ['coverMark', 'coverWords']) assert.ok(!BLOCK_TYPES.includes(t), t);
   // drawn only at a cover size
   assert.throws(() => renderLayoutWith({ ...coverLayout(), canvas: { feed: {} } }, { template: 'pagecover', kind: 'x' }, ctxOf(demo, 'feed')), /drawn at the cover sizes only/);
 });

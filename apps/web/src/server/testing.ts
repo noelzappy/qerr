@@ -56,17 +56,24 @@ async function ensureTestDatabase(): Promise<string> {
     await admin.end();
   }
   const root = appRoot()!;
-  const dirs = fs.readdirSync(path.join(root, 'prisma', 'migrations'), { withFileTypes: true }).filter((d) => d.isDirectory()).length;
+  const dirs = fs.readdirSync(path.join(root, 'prisma', 'migrations'), { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name);
   const db = new pg.Client({ connectionString: testDatabaseUrl() });
   await db.connect();
-  let applied = 0;
+  let applied: string[] = [];
   try {
-    const r = await db.query('SELECT count(*)::int AS n FROM "_prisma_migrations" WHERE finished_at IS NOT NULL').catch(() => null);
-    applied = r?.rows[0]?.n ?? 0;
+    const r = await db.query('SELECT migration_name FROM "_prisma_migrations" WHERE finished_at IS NOT NULL').catch(() => null);
+    applied = (r?.rows ?? []).map((x: { migration_name: string }) => x.migration_name);
+    // A test database migrated by other migrations (from before they were squashed into a baseline, or from another branch)
+    // is emptied and built again from these: it only ever holds test data.
+    if (applied.some((m) => !dirs.includes(m))) {
+      await db.query('DROP SCHEMA public CASCADE');
+      await db.query('CREATE SCHEMA public');
+      applied = [];
+    }
   } finally {
     await db.end();
   }
-  if (applied < dirs) {
+  if (dirs.some((m) => !applied.includes(m))) {
     // npm workspaces hoist the Prisma CLI to the repository root; a nested install would keep it here.
     const bin = [path.join(root, 'node_modules', '.bin', 'prisma'), path.join(root, '..', '..', 'node_modules', '.bin', 'prisma')].find((f) => fs.existsSync(f))!;
     execFileSync(bin, ['migrate', 'deploy'], {

@@ -67,7 +67,7 @@ in dark mode, `text-logo-ink`) and `--logo-accent`; only `QerrLogo` uses them.
 | Need | Use |
 | --- | --- |
 | A small form (a team member, a Buffer account, an AI provider, a new batch) | `FormPanel variant="dialog"` (`@/components/kit`): a centred dialog on a desktop, a bottom drawer on a phone |
-| A form with many fields, or something with a live preview: a post, a fact, a picture, a layout, an upload | Its own page (`PageHeader` with `crumbs`), not a panel |
+| A form with many fields, or something with a live preview: a post, a fact, a picture, a look's design, an upload | Its own page (`PageHeader` with `crumbs`), not a panel |
 | A side panel of options that belongs to a page (rare) | `FormPanel` (the default `variant="sheet"`) |
 | "Are you sure?" before a destructive or irreversible action | `AlertDialog`, through `ConfirmAction` (`@/components/kit`) |
 | A message or a read-only result that needs no input beyond closing it | `Dialog` |
@@ -151,10 +151,10 @@ the same anatomy in both: header (title and description), a body that scrolls, a
   names moves that keep the form's state (Brand and look uses it for switching between its sections).
 - `confirmDiscard(dirty, close)` for sheets and panels: call it from every way of closing (the X, Escape, Cancel, a click
   outside). A save that succeeds closes without asking.
-- `withoutGuard(fn)` runs a navigation that must not ask, such as the redirect after the first save of a new layout.
+- `withoutGuard(fn)` runs a navigation that must not ask, such as the redirect after the first save of a new fact.
 - `<UnsavedGuardHost />` is rendered once, inside the router.
 
-The post editor, Brand and look and the layout editor use it, as do the other forms.
+The post editor and Brand and look use it, as do the other forms.
 
 ## Batches, posts and their words
 
@@ -233,8 +233,8 @@ The post editor, Brand and look and the layout editor use it, as do the other fo
   families the engine's font library ships and the font in use.
 - **Looks** (`pages/settings/looks/`): `/settings/looks` (tabs Looks and Inspiration at `/settings/looks/inspiration`; the design references
   moved there from their own menu entry, `/settings/references` redirects), `/settings/looks/:slug` and `/settings/looks/:slug/designs/:id`
-  (the design editor, below). The settings menu reads You, Brand (Brand and look, Looks, Classic layouts), Organisation (Team,
-  Channels, AI and search), Records; **Classic layouts** shows only while no look is active (`useActiveLook`, from `GET /api/looks/brief`).
+  (the design editor, below). The settings menu reads You, Brand (Brand and look, Looks), Organisation (Team,
+  Channels, AI and search), Records.
   An active look is edited like any other: the page says that saved changes reach posts drawn from then on (images already made stay as they are), and Duplicate still makes a copy to try changes on. Routes used are listed in
   apps/web/README.md, "The Looks pages (web)". The post editor takes kinds, design names and budgets from the active look.
   The look's **Settings tab** is choices, not configuration (`looks/settings/`): two columns on wide screens (the samples, larger and
@@ -281,8 +281,3 @@ The post editor, Brand and look and the layout editor use it, as do the other fo
   primary button and is refused only for what the server refuses, Publish saves first and shows the failed checks, the menu holds Discard draft, Advanced:
   JSON and Reset to the shipped original. Not looked at in a browser when this was written: it was typechecked, specced as static markup and tested through
   the model and the routes.
-- A layout opens its own page, not a side sheet: `/settings/layouts/new` (with `?from=<starter>`, `?duplicate=<layout id>`
-  or `?copy=<built-in id>`) and `/settings/layouts/:id`. Blocks are dragged and resized on a large canvas, snapped to the
-  grid's cells, or placed with the number fields or in pixels. Keyboard: arrows move the selected block, Shift+arrows resize
-  it, Escape deselects, Delete removes it. The canvas's "Real image" view is the real preview; the layout's JSON is under
-  "Advanced: JSON".

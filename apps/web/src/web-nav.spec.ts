@@ -3,13 +3,13 @@ import { describe, expect, it } from 'vitest';
 import { SETTINGS, isWideSettingsPath, visibleSettings } from '../web/src/shell/nav';
 import { displayMode, displayNote, displayProblem } from '../web/src/pages/settings/brand/contrast-logic';
 
-const labels = (admin: boolean, look: boolean | undefined) => visibleSettings(admin, look).map((s) => [s.title, s.items.map((i) => i.label)]);
+const labels = (admin: boolean) => visibleSettings(admin).map((s) => [s.title, s.items.map((i) => i.label)]);
 
 describe('the settings menu', () => {
   it('reads You, Brand, Organisation, Records, with no menu entry for Buffer accounts or Design references', () => {
-    expect(labels(true, false)).toEqual([
+    expect(labels(true)).toEqual([
       ['You', ['Preferences']],
-      ['Brand', ['Brand and look', 'Looks', 'Classic layouts']],
+      ['Brand', ['Brand and look', 'Looks']],
       ['Organisation', ['Team', 'Channels', 'AI and search']],
       ['Records', ['Audit log']],
     ]);
@@ -17,18 +17,15 @@ describe('the settings menu', () => {
     expect(tos).not.toContain('/settings/accounts');
     expect(tos).not.toContain('/settings/references');
     expect(tos).toContain('/settings/looks');
-    expect(tos.indexOf('/settings/looks')).toBeLessThan(tos.indexOf('/settings/layouts'));
-  });
-  it('hides Classic layouts while a look is active, and shows it while that is not yet known', () => {
-    expect(labels(true, true)[1]).toEqual(['Brand', ['Brand and look', 'Looks']]);
-    expect(labels(true, undefined)[1]![1]).toContain('Classic layouts');
+    expect(tos).not.toContain('/settings/layouts');
   });
   it('keeps admin groups from editors', () => {
-    expect(labels(false, false)).toEqual([['You', ['Preferences']]]);
+    expect(labels(false)).toEqual([['You', ['Preferences']]]);
   });
   it('gives the Looks pages the whole width', () => {
     for (const p of ['/settings/looks', '/settings/looks/inspiration', '/settings/looks/mine', '/settings/looks/mine/designs/abc']) expect(isWideSettingsPath(p)).toBe(true);
     expect(isWideSettingsPath('/settings/brand')).toBe(false);
+    expect(isWideSettingsPath('/settings/layouts/new')).toBe(false);
   });
 });
 

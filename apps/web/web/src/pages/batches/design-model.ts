@@ -1,51 +1,27 @@
 // What the post editor does to a design (the form in PageFields.tsx and PagesEditor.tsx draws them), as plain functions: the layout
-// a post or a carousel page is made with (a built-in layout, or one of the brand's own as "layout:<id>"), and a carousel's pages.
-// The engine checks the result again when the post is saved (packages/engine/lib/design/layout.mjs postDesignProblems).
+// a post or a carousel page is made with (a built-in layout), and a carousel's pages.
+// The engine checks the result again when the post is saved (packages/engine/lib/design/spec.mjs validateDesign).
 import { CHART_LIMITS, type ChartLimits } from './editor/chart-model';
 import { LAYOUT_CATALOGUE, postKindName } from './editor/catalogue';
-import type { Json as DesignBlock, LayoutBrief } from './editor/types';
+import type { Json as DesignBlock } from './editor/types';
 
-export type { LayoutBrief };
-
-export const LAYOUT = 'layout:';
 // The most pages a carousel takes (the engine's MAX_PAGES), and the fewest.
 export const MAX_PAGES = 10;
 export const MIN_PAGES = 2;
 // The built-in layouts a carousel page may use (the engine's PAGE_TEMPLATES: every layout but the photo post and the carousel).
 const NOT_A_PAGE = ['photo', 'carousel'];
 export const PAGE_TEMPLATES = LAYOUT_CATALOGUE.filter((t) => !NOT_A_PAGE.includes(t.value));
-// A carousel page is drawn at the feed size, the only size of a carousel, so only a brand layout with that size can be a page.
-export const pageLayouts = (brand: LayoutBrief[]): LayoutBrief[] => brand.filter((l) => l.sizes.includes('feed'));
-// What a carousel page from one of the brand's layouts keeps besides the layout's fields: its frame and the app's vault photo id.
-const PAGE_FRAME = ['template', 'layout', 'series', 'label', 'ground', 'accent', 'vaultItemId'];
-// What belongs to the carousel and never to one of its pages.
-const CAROUSEL_OWN = ['sizes', 'name', 'networkSizes'];
 
 const text = (v: unknown) => (typeof v === 'string' ? v : '');
 const isObj = (v: unknown): v is DesignBlock => !!v && typeof v === 'object' && !Array.isArray(v);
 
-// The value of the layout select for a design block or a page: "layout:<id>" for a brand's layout, else the template's name.
-export const chosenOf = (d: DesignBlock): string => (d.template === 'layout' ? `${LAYOUT}${text(d.layout)}` : text(d.template));
-
-// The brand layout a design block or page is made with, when it is one the brand has.
-export const ownLayoutOf = (d: DesignBlock, brand: LayoutBrief[]): LayoutBrief | null => (d.template === 'layout' ? brand.find((l) => l.id === d.layout) ?? null : null);
-
-// A design block or page set to another layout. A built-in template drops "layout" (a brand layout's id). A post keeps its other
-// fields as they were; a carousel page made with a brand's layout keeps only that layout's fields and its frame, since the engine
-// refuses anything else on it.
-export function chooseLayout(d: DesignBlock, value: string, brand: LayoutBrief[], { page = false } = {}): DesignBlock {
-  if (!value.startsWith(LAYOUT)) {
-    const { layout: _l, ...rest } = d;
-    const next: DesignBlock = { ...rest, template: value };
-    if (value === 'carousel' && !Array.isArray(next.pages)) next.pages = [{ template: 'closing' }, { template: 'closing' }];
-    return next;
-  }
-  const id = value.slice(LAYOUT.length);
-  const next: DesignBlock = { ...d, template: 'layout', layout: id };
-  if (!page) return next;
-  const l = brand.find((x) => x.id === id);
-  const keep = new Set([...PAGE_FRAME, ...(l?.fields.map((f) => f.name) ?? []), ...(l?.fields.some((f) => f.kind === 'image') ? ['focal', 'zoom'] : [])]);
-  return Object.fromEntries(Object.entries(next).filter(([k]) => keep.has(k) && !CAROUSEL_OWN.includes(k)));
+// A design block or page set to another layout. It drops "layout" (a template's own variant, such as the product's side or
+// center, which the next template may not take) and keeps its other fields as they were; a new carousel starts with two pages.
+export function chooseLayout(d: DesignBlock, value: string): DesignBlock {
+  const { layout: _l, ...rest } = d;
+  const next: DesignBlock = { ...rest, template: value };
+  if (value === 'carousel' && !Array.isArray(next.pages)) next.pages = [{ template: 'closing' }, { template: 'closing' }];
+  return next;
 }
 
 // One field of a design block or page set (an empty text or list removes it).
@@ -155,7 +131,7 @@ const KEEP_PICTURE = ['image', 'vaultItemId', 'focal', 'zoom'];
 const asText = (v: unknown) => (typeof v === 'string' && v.trim() ? v : undefined);
 
 // An old-layout design as a post, where the mapping is obvious: { kind, design }. Nothing is cut to a limit (the server states them),
-// empty texts are dropped, and only keys a post may carry are copied. Anything else (a carousel, a brand layout) is null.
+// empty texts are dropped, and only keys a post may carry are copied. Anything else (a carousel) is null.
 export function convertToPost(d: DesignBlock): { kind: PostKind; design: DesignBlock } | null {
   if (!d || Array.isArray(d.pages) || typeof d.template !== 'string') return null;
   const t = d.template;

@@ -9,15 +9,14 @@ import { brandFile } from './lib/core.mjs';
 import { loadBrand, normaliseBrand } from './lib/design/brand.mjs';
 import { TEMPLATE_FNS, builtinLayoutFor } from './lib/design/builtin-layouts.mjs';
 import { DesignError } from './lib/design/errors.mjs';
-import { BLOCK_TYPES, layoutCatalogue, validateLayout } from './lib/design/layout.mjs';
+import { BLOCK_TYPES, validateLayout } from './lib/design/layout.mjs';
 import { renderLayoutWith } from './lib/design/layout-render.mjs';
 import { SIZES } from './lib/design/sizes.mjs';
 import { forSize, normaliseDesign, validateDesign } from './lib/design/spec.mjs';
 import { markupFixture } from './testlib/markup-fixture.mjs';
 import { STYLES } from './testlib/template-baseline.mjs';
 
-// The built-in layouts' own format (lib/design/builtin-layouts.mjs validates them so): what is for them only is allowed here;
-// test-design-layout-builtin.mjs checks what a brand's own layout may use.
+// The built-in layouts' own format (lib/design/builtin-layouts.mjs validates them so): what is for them only is allowed here.
 const validateBuiltin = (l, where) => validateLayout(l, where, { builtin: true });
 const RAW = JSON.parse(fs.readFileSync(brandFile('brand.json'), 'utf8'));
 const demo = loadBrand();
@@ -187,8 +186,7 @@ test('the poster page\'s new block types and options: valid, invalid and hostile
   for (const [k, v] of [['specAlign', true], ['fallback', 'tagline'], ['subFallback', 'website']]) assert.ok(has(validateBuiltin({ ...grid, blocks: [{ ...grid.blocks[0], [k]: v }] }), `${k} is used on poster pages only`), k);
   assert.ok(has(validateBuiltin({ ...grid, blocks: [...grid.blocks, { type: 'mark' }] }), 'a mark block belongs to poster pages'));
   assert.ok(has(validateBuiltin({ ...grid, blocks: [...grid.blocks, { type: 'slabs', slot: { col: 1, row: 6, width: 12, height: 4 } }] }), 'a slabs block belongs to poster pages'));
-  for (const t of ['slabs', 'mark']) assert.ok(!BLOCK_TYPES.includes(t) && !(t in layoutCatalogue().blocks), t);
-  for (const o of ['specAlign', 'fallback', 'subFallback', 'label', 'phoneTop']) assert.ok(!Object.values(layoutCatalogue().blocks).some((b) => o in b.options), o);
+  for (const t of ['slabs', 'mark']) assert.ok(!BLOCK_TYPES.includes(t), t);
 });
 
 test('the new drawings escape what they show and take only validated numbers', () => {
@@ -207,17 +205,17 @@ test('the new drawings escape what they show and take only validated numbers', (
   };
   assert.deepEqual(validateBuiltin(l), []);
   for (const h of H) {
-    const spec = { template: 'layout', headline: h, line: h, myth: h, factLead: h, fact: h, label: h, image: 'a.png', align: h, phoneTop: h, size: h };
+    const spec = { template: 'myth-fact', headline: h, line: h, myth: h, factLead: h, fact: h, label: h, image: 'a.png', align: h, phoneTop: h, size: h };
     const out = renderLayoutWith(l, spec, ctxOf({ ...demo, tagline: h, website: h }));
     for (const bad of ['<script', '<img src=x', '</style>', '`${']) assert.ok(!out.body.includes(bad), `${bad} in ${h}`);
     assert.ok(!out.body.includes('text-align:"'), 'the align is a listed value');
   }
   // a phoneTop outside 300 to 960, or not a whole number, is ignored: the phone stays at its rectangle
   for (const phoneTop of [299, 961, 400.5, '400', NaN, -1]) {
-    const out = renderLayoutWith(l, { template: 'layout', myth: 'm', factLead: 'f', image: 'a.png', phoneTop }, ctxOf(demo));
+    const out = renderLayoutWith(l, { template: 'myth-fact', myth: 'm', factLead: 'f', image: 'a.png', phoneTop }, ctxOf(demo));
     assert.ok(out.body.includes('left:570px;top:300px;width:450px'), String(phoneTop));
   }
-  const at = renderLayoutWith(l, { template: 'layout', myth: 'm', factLead: 'f', image: 'a.png', phoneTop: 700 }, ctxOf(demo));
+  const at = renderLayoutWith(l, { template: 'myth-fact', myth: 'm', factLead: 'f', image: 'a.png', phoneTop: 700 }, ctxOf(demo));
   assert.ok(at.body.includes('left:570px;top:700px;width:450px'));
 });
 

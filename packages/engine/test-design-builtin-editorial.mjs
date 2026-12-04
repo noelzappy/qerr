@@ -12,15 +12,14 @@ import { loadBrand, normaliseBrand } from './lib/design/brand.mjs';
 import { TEMPLATE_FNS, builtinLayoutFor } from './lib/design/builtin-layouts.mjs';
 import { LAYOUTS } from './lib/design/builtin/editorial.mjs';
 import { DesignError } from './lib/design/errors.mjs';
-import { BLOCK_TYPES, PAGES, layoutCatalogue, validateLayout } from './lib/design/layout.mjs';
+import { BLOCK_TYPES, PAGES, validateLayout } from './lib/design/layout.mjs';
 import { renderLayoutWith } from './lib/design/layout-render.mjs';
 import { SIZES } from './lib/design/sizes.mjs';
 import { forSize, normaliseDesign, validateDesign } from './lib/design/spec.mjs';
 import { markupFixture } from './testlib/markup-fixture.mjs';
 import { STYLES } from './testlib/template-baseline.mjs';
 
-// The built-in layouts' own format (lib/design/builtin-layouts.mjs validates them so): what is for them only is allowed here;
-// test-design-layout-builtin.mjs checks what a brand's own layout may use.
+// The built-in layouts' own format (lib/design/builtin-layouts.mjs validates them so): what is for them only is allowed here.
 const validateBuiltin = (l, where) => validateLayout(l, where, { builtin: true });
 const RAW = JSON.parse(fs.readFileSync(brandFile('brand.json'), 'utf8'));
 const demo = loadBrand();
@@ -160,7 +159,7 @@ test('the editorial page draws a photo, a figure, figures and the label row, wit
   assert.ok(has(validateBuiltin({ ...page([fig(), labels()]), page: 'poster' }), 'a labelrow block belongs to editorial pages'));
   assert.ok(has(validateBuiltin({ ...page([{ type: 'labelrow', slot: { col: 1, row: 1, width: 12, height: 1 } }, { type: 'figure', slot: { col: 1, row: 3, width: 12, height: 3 } }]), page: undefined }), 'a labelrow block belongs to editorial pages'));
   // the editor and the AI are never offered it
-  assert.ok(!BLOCK_TYPES.includes('labelrow') && !('labelrow' in layoutCatalogue().blocks));
+  assert.ok(!BLOCK_TYPES.includes('labelrow'));
   // blocks still may not lie on each other unless their conditions exclude each other
   assert.ok(has(check(fig(), row({ px: { x: 70, y: 448, w: 940, h: 300 } }), pic()), 'overlap'));
   assert.deepEqual(check(fig(), row({ px: { x: 70, y: 448, w: 940, h: 300 }, when: { absent: 'image' } }), pic({ when: { present: 'image' } })), []);

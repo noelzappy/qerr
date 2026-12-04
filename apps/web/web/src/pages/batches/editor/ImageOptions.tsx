@@ -9,7 +9,7 @@ import { ChoiceRow } from './ChoiceRow';
 import { sizesOf } from './focal-frame';
 import { imageOptionsSupport } from './image-options-support';
 import { PictureFocus } from './PictureFocus';
-import type { Json, LayoutBrief } from './types';
+import type { Json } from './types';
 
 const GROUNDS = [
   { value: 'light', label: 'Light' }, { value: 'soft', label: 'Soft' }, { value: 'cool', label: 'Cool' },
@@ -27,9 +27,9 @@ const LAYOUT_DECIDES = 'Automatic leaves it to the layout.';
 const word = (v: unknown) => (typeof v === 'string' ? v : '');
 const isPerSize = (v: unknown) => !!v && typeof v === 'object' && !Array.isArray(v) && !('x' in (v as Json));
 
-export function ImageOptions({ design, onChange, brandLayouts, disabled }: { design: Json; onChange: (next: Json) => void; brandLayouts: LayoutBrief[]; disabled?: boolean }) {
+export function ImageOptions({ design, onChange, disabled }: { design: Json; onChange: (next: Json) => void; disabled?: boolean }) {
   const d = design;
-  const s = imageOptionsSupport(d, brandLayouts);
+  const s = imageOptionsSupport(d);
   const phone = (d.device ?? 'phone') === 'phone';
   const shown: string[] = [
     ...(s.frame ? ['ground', 'accent'] : []), ...(s.focal ? ['focal'] : []), ...(s.zoom ? ['zoom'] : []),
