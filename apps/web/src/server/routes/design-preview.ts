@@ -26,7 +26,7 @@ export function designPreviewRoutes(deps: Deps): Hono<AppEnv> {
     const { design, size } = await readJson(c, body);
     const brand = await syncBrand(companyScope(c), deps);
     if (brand.logosMissing) throw new HttpError(409, 'Add your logo and its mark in Settings, Brand before a preview can be made');
-    return c.json(await previewDesign(companyScope(c), deps, design, { size, lock: withPreviewSlot }));
+    return c.json(await previewDesign(companyScope(c), deps, design, { size, brandDir: brand.dir, lock: withPreviewSlot }));
   });
 
   return app;
