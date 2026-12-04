@@ -13,7 +13,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const tsx = path.join(here, '..', '..', 'node_modules', '.bin', 'tsx');
 
-test('the scripts the page runs work when the engine is loaded by tsx (keepNames wraps functions in __name)', { skip: fs.existsSync(tsx) ? false : 'tsx is not installed' }, () => {
+test('the scripts the page runs work when the engine is loaded by tsx (keepNames wraps functions in __name)', () => {
+  assert.ok(fs.existsSync(tsx), 'tsx is not installed (it is a dev dependency of apps/web); this test guards the __name shim and must not skip');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qerr-page-script-'));
   try {
     const file = path.join(dir, 'check.mjs');
