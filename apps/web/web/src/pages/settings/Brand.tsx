@@ -197,6 +197,7 @@ export function BrandSettingsPage() {
           title="Brand and look"
         >
           {!view.saved && <Notice tone="info" title="Not saved yet">These are the example brand's settings. Until you save your own, your posts are drawn with the example brand{view.drawnWith.source === 'pack' ? ` (${view.drawnWith.pack})` : ''}, which nobody can change. <Link to="/setup/brand" className="font-medium underline underline-offset-2">Use the guided setup</Link></Notice>}
+          {view.drawnWith.source === 'unavailable' && <Notice tone="warn" title="Nothing is drawn with your brand right now">{view.drawnWith.problem}{view.drawnWith.details.length ? `: ${view.drawnWith.details.join('; ')}` : ''}</Notice>}
           {view.saved && view.logosMissing && <Notice tone="warn" title="Images wait for your logo">Upload your logo and its mark, or draw a simple pair from your name.</Notice>}
 
           <nav aria-label="Sections of Brand and look" className="-mx-4 -mb-4 overflow-x-auto px-4 [scrollbar-width:none] md:mx-0 md:px-0 [&::-webkit-scrollbar]:hidden">

@@ -662,12 +662,11 @@ describe('checking a draft of one design as it is edited', () => {
 describe('the company scope', () => {
   let OTHER = { companyId: '' };
   beforeEach(async () => { OTHER = { companyId: (await t.makeCompany()).id }; });
-  // A look of another company, moved there directly (its compositions follow by ON UPDATE CASCADE); the service must not see
-  // it, even by slug or uuid.
+  // A look the other company made for itself; the service must not let this company see it, even by slug or uuid. (A row never
+  // moves between companies: the composite keys are ON UPDATE RESTRICT.)
   async function foreign() {
     const api = await admin();
-    const l = await copy(api, 'theirs');
-    await t.prisma.brandLook.update({ where: { id: (await t.prisma.brandLook.findFirstOrThrow({ where: { slug: 'theirs' } })).id }, data: { companyId: OTHER.companyId } });
+    const l = await looksFor(t.deps).duplicateLook(OTHER, await actor(), 'shipped:retail', { slug: 'theirs', name: 'Mine' }) as unknown as Look;
     return { api, l };
   }
 

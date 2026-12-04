@@ -11,7 +11,7 @@ import { enqueueTracked } from './activity.js';
 import { brandDirFor } from './brand-settings.js';
 import { designProblems, withoutVaultIds } from './design-images.js';
 import { joinNetworks, POST_KEY_RE, rawBatchForEngine, slugify, type NetworkOverride } from './post-model.js';
-import { dbFor, isCompanyAdmin, type CompanyScope } from '../scope.js';
+import { dbFor, storageOf, isCompanyAdmin, type CompanyScope } from '../scope.js';
 
 export const NETWORK_NAMES = ['instagram', 'linkedin', 'facebook', 'x'] as const;
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -391,6 +391,6 @@ export async function deleteBatch(scope: CompanyScope, deps: Deps, actor: AuditA
   if (sent) throw new HttpError(409, 'Posts from this batch have been sent to Buffer, so the batch cannot be deleted. Delete them in Buffer first if they should go');
   const keys = batch.posts.flatMap((p) => (Array.isArray(p.media) ? (p.media as Array<{ key?: string }>).map((m) => m.key).filter((k): k is string => !!k) : []));
   await dbFor(deps, scope).batch.delete({ where: { id } });
-  await Promise.all(keys.map((k) => deps.storage.deleteObject(k).catch(() => undefined)));
+  await Promise.all(keys.map((k) => storageOf(deps, scope).deleteObject(k).catch(() => undefined)));
   await audit(scope, deps, actor, 'batch.delete', 'batch', id, { name: batch.name, posts: batch.posts.length });
 }

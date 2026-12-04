@@ -21,7 +21,7 @@ import { requireCompany, requireRole } from '../middleware.js';
 import { getAiConfig, getSetting, SETTING_BUDGET, spentThisMonth } from '../services/ai-config.js';
 import { brandDirFor } from '../services/brand-settings.js';
 import { sniffImage } from './vault.js';
-import { dbFor, companyScope, type CompanyScope } from '../scope.js';
+import { dbFor, companyScope, storageOf, type CompanyScope } from '../scope.js';
 
 // The AI reads one picture of at most 5 MB (the provider's limit). The upload page scales pictures down before it asks.
 export const MAX_SUGGEST_PICTURE_BYTES = 5 * 1024 * 1024;
@@ -154,7 +154,7 @@ export function suggestRoutes(deps: Deps): Hono<AppEnv> {
     if (!item || item.deletedAt) throw new HttpError(404, 'Vault item not found');
     if ((item.kind !== 'photo' && item.kind !== 'screen') || !item.fileKey) throw new HttpError(422, 'This item has no picture to describe');
     if ((item.size ?? 0) > MAX_SUGGEST_PICTURE_BYTES) throw new HttpError(413, 'The picture is larger than 5 MB, which is more than the AI reads');
-    const bytes = await deps.storage.getObject(item.fileKey);
+    const bytes = await storageOf(deps, companyScope(c)).getObject(item.fileKey);
     if (bytes.length > MAX_SUGGEST_PICTURE_BYTES) throw new HttpError(413, 'The picture is larger than 5 MB, which is more than the AI reads');
     const kind = sniffImage(bytes);
     if (!kind) throw new HttpError(415, 'The AI reads JPEG, PNG, WebP and GIF pictures');

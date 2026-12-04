@@ -11,7 +11,7 @@ import { enqueueTracked } from '../services/activity.js';
 import { aiReadiness } from '../services/ai-config.js';
 import { batchView, countPosts, postSummary } from '../services/post-view.js';
 import { requestRedesign } from '../services/ai-design.js';
-import { actorOf, dbFor, companyScope, type CompanyScope } from '../scope.js';
+import { actorOf, dbFor, companyScope, storageOf, type CompanyScope } from '../scope.js';
 
 const redesignInput = z.strictObject({ postIds: z.array(z.string().regex(/^[0-9a-f-]{36}$/i)).min(1).max(40).optional() });
 
@@ -113,7 +113,7 @@ export function batchesRoutes(deps: Deps): Hono<AppEnv> {
 
   app.get('/:id', async (c) => {
     const b = await load(companyScope(c), c.req.param('id'));
-    const posts = await Promise.all(b.posts.map((p) => postSummary(deps, p)));
+    const posts = await Promise.all(b.posts.map((p) => postSummary(storageOf(deps, companyScope(c)), p)));
     return c.json({ batch: { ...batchView(b, b.owner, countPosts(b.posts)), aiDraft: b.aiDraft ?? null }, posts });
   });
 
@@ -135,7 +135,7 @@ export function batchesRoutes(deps: Deps): Hono<AppEnv> {
     const b = await load(companyScope(c), c.req.param('id'));
     const { posts } = await readJson(c, addPostsInput);
     const created = await addPosts(companyScope(c), deps, c.get('user'), b.id, posts);
-    return c.json({ posts: await Promise.all(created.map((p) => postSummary(deps, p))) }, 201);
+    return c.json({ posts: await Promise.all(created.map((p) => postSummary(storageOf(deps, companyScope(c)), p))) }, 201);
   });
 
   return app;

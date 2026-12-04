@@ -634,6 +634,9 @@ CREATE INDEX "activity_runs_companyId_createdAt_idx" ON "activity_runs"("company
 CREATE INDEX "activity_runs_batchId_idx" ON "activity_runs"("batchId");
 
 -- CreateIndex
+CREATE INDEX "activity_runs_postId_idx" ON "activity_runs"("postId");
+
+-- CreateIndex
 CREATE INDEX "design_references_companyId_createdAt_idx" ON "design_references"("companyId", "createdAt");
 
 -- CreateIndex
@@ -653,6 +656,9 @@ CREATE UNIQUE INDEX "brand_look_compositions_lookId_kind_position_key" ON "brand
 
 -- CreateIndex
 CREATE INDEX "brand_series_companyId_position_idx" ON "brand_series"("companyId", "position");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "brand_series_id_companyId_key" ON "brand_series"("id", "companyId");
 
 -- CreateIndex
 CREATE UNIQUE INDEX "brand_series_companyId_slug_key" ON "brand_series"("companyId", "slug");
@@ -712,7 +718,7 @@ ALTER TABLE "buffer_accounts" ADD CONSTRAINT "buffer_accounts_companyId_fkey" FO
 ALTER TABLE "channel_routes" ADD CONSTRAINT "channel_routes_companyId_fkey" FOREIGN KEY ("companyId") REFERENCES "companies"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "channel_routes" ADD CONSTRAINT "channel_routes_accountId_companyId_fkey" FOREIGN KEY ("accountId", "companyId") REFERENCES "buffer_accounts"("id", "companyId") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "channel_routes" ADD CONSTRAINT "channel_routes_accountId_companyId_fkey" FOREIGN KEY ("accountId", "companyId") REFERENCES "buffer_accounts"("id", "companyId") ON DELETE RESTRICT ON UPDATE RESTRICT;
 
 -- AddForeignKey
 ALTER TABLE "ai_providers" ADD CONSTRAINT "ai_providers_companyId_fkey" FOREIGN KEY ("companyId") REFERENCES "companies"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
@@ -736,25 +742,25 @@ ALTER TABLE "batches" ADD CONSTRAINT "batches_ownerId_fkey" FOREIGN KEY ("ownerI
 ALTER TABLE "posts" ADD CONSTRAINT "posts_companyId_fkey" FOREIGN KEY ("companyId") REFERENCES "companies"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "posts" ADD CONSTRAINT "posts_batchId_companyId_fkey" FOREIGN KEY ("batchId", "companyId") REFERENCES "batches"("id", "companyId") ON DELETE CASCADE ON UPDATE CASCADE;
+ALTER TABLE "posts" ADD CONSTRAINT "posts_batchId_companyId_fkey" FOREIGN KEY ("batchId", "companyId") REFERENCES "batches"("id", "companyId") ON DELETE CASCADE ON UPDATE RESTRICT;
 
 -- AddForeignKey
-ALTER TABLE "posts" ADD CONSTRAINT "posts_seriesId_fkey" FOREIGN KEY ("seriesId") REFERENCES "brand_series"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+ALTER TABLE "posts" ADD CONSTRAINT "posts_seriesId_companyId_fkey" FOREIGN KEY ("seriesId", "companyId") REFERENCES "brand_series"("id", "companyId") ON DELETE NO ACTION ON UPDATE RESTRICT;
 
 -- AddForeignKey
 ALTER TABLE "deliveries" ADD CONSTRAINT "deliveries_companyId_fkey" FOREIGN KEY ("companyId") REFERENCES "companies"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "deliveries" ADD CONSTRAINT "deliveries_postId_companyId_fkey" FOREIGN KEY ("postId", "companyId") REFERENCES "posts"("id", "companyId") ON DELETE CASCADE ON UPDATE CASCADE;
+ALTER TABLE "deliveries" ADD CONSTRAINT "deliveries_postId_companyId_fkey" FOREIGN KEY ("postId", "companyId") REFERENCES "posts"("id", "companyId") ON DELETE CASCADE ON UPDATE RESTRICT;
 
 -- AddForeignKey
 ALTER TABLE "activity_runs" ADD CONSTRAINT "activity_runs_companyId_fkey" FOREIGN KEY ("companyId") REFERENCES "companies"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "activity_runs" ADD CONSTRAINT "activity_runs_batchId_fkey" FOREIGN KEY ("batchId") REFERENCES "batches"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+ALTER TABLE "activity_runs" ADD CONSTRAINT "activity_runs_batchId_companyId_fkey" FOREIGN KEY ("batchId", "companyId") REFERENCES "batches"("id", "companyId") ON DELETE NO ACTION ON UPDATE RESTRICT;
 
 -- AddForeignKey
-ALTER TABLE "activity_runs" ADD CONSTRAINT "activity_runs_postId_fkey" FOREIGN KEY ("postId") REFERENCES "posts"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+ALTER TABLE "activity_runs" ADD CONSTRAINT "activity_runs_postId_companyId_fkey" FOREIGN KEY ("postId", "companyId") REFERENCES "posts"("id", "companyId") ON DELETE NO ACTION ON UPDATE RESTRICT;
 
 -- AddForeignKey
 ALTER TABLE "brand_profiles" ADD CONSTRAINT "brand_profiles_companyId_fkey" FOREIGN KEY ("companyId") REFERENCES "companies"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
@@ -769,7 +775,7 @@ ALTER TABLE "brand_looks" ADD CONSTRAINT "brand_looks_companyId_fkey" FOREIGN KE
 ALTER TABLE "brand_look_compositions" ADD CONSTRAINT "brand_look_compositions_companyId_fkey" FOREIGN KEY ("companyId") REFERENCES "companies"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "brand_look_compositions" ADD CONSTRAINT "brand_look_compositions_lookId_companyId_fkey" FOREIGN KEY ("lookId", "companyId") REFERENCES "brand_looks"("id", "companyId") ON DELETE CASCADE ON UPDATE CASCADE;
+ALTER TABLE "brand_look_compositions" ADD CONSTRAINT "brand_look_compositions_lookId_companyId_fkey" FOREIGN KEY ("lookId", "companyId") REFERENCES "brand_looks"("id", "companyId") ON DELETE CASCADE ON UPDATE RESTRICT;
 
 -- AddForeignKey
 ALTER TABLE "brand_series" ADD CONSTRAINT "brand_series_companyId_fkey" FOREIGN KEY ("companyId") REFERENCES "companies"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
@@ -781,8 +787,18 @@ ALTER TABLE "staff_sessions" ADD CONSTRAINT "staff_sessions_userId_fkey" FOREIGN
 ALTER TABLE "staff_accounts" ADD CONSTRAINT "staff_accounts_userId_fkey" FOREIGN KEY ("userId") REFERENCES "staff_users"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 
--- CHECK constraints, added by hand: Prisma's schema language cannot state them. Keep them in step with the comments in
--- prisma/schema.prisma (Company.status, Membership.role, Invite.role) when the baseline is regenerated.
+-- Added by hand from here on (CHECK constraints, then three foreign keys): Prisma's schema language cannot state them. When the
+-- baseline is regenerated with `prisma migrate diff --from-empty`, append this block again, in step with the comments in
+-- prisma/schema.prisma (Company.status, Membership.role, Invite.role; Post.series, ActivityRun.batch, ActivityRun.post).
 ALTER TABLE "companies" ADD CONSTRAINT "companies_status_check" CHECK ("status" IN ('waiting', 'active', 'declined', 'disabled'));
 ALTER TABLE "memberships" ADD CONSTRAINT "memberships_role_check" CHECK ("role" IN ('owner', 'admin', 'editor'));
 ALTER TABLE "invites" ADD CONSTRAINT "invites_role_check" CHECK ("role" IN ('admin', 'editor'));
+
+-- Nullable links inside a company, by hand: the composite foreign key would, as Prisma writes SET NULL, also null "companyId"
+-- (NOT NULL). PostgreSQL 15+ clears only the named column. The schema says onDelete: NoAction for these three; keep them in step.
+ALTER TABLE "posts" DROP CONSTRAINT "posts_seriesId_companyId_fkey";
+ALTER TABLE "posts" ADD CONSTRAINT "posts_seriesId_companyId_fkey" FOREIGN KEY ("seriesId", "companyId") REFERENCES "brand_series"("id", "companyId") ON DELETE SET NULL ("seriesId") ON UPDATE RESTRICT;
+ALTER TABLE "activity_runs" DROP CONSTRAINT "activity_runs_batchId_companyId_fkey";
+ALTER TABLE "activity_runs" ADD CONSTRAINT "activity_runs_batchId_companyId_fkey" FOREIGN KEY ("batchId", "companyId") REFERENCES "batches"("id", "companyId") ON DELETE SET NULL ("batchId") ON UPDATE RESTRICT;
+ALTER TABLE "activity_runs" DROP CONSTRAINT "activity_runs_postId_companyId_fkey";
+ALTER TABLE "activity_runs" ADD CONSTRAINT "activity_runs_postId_companyId_fkey" FOREIGN KEY ("postId", "companyId") REFERENCES "posts"("id", "companyId") ON DELETE SET NULL ("postId") ON UPDATE RESTRICT;

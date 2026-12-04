@@ -124,7 +124,7 @@ describe('previewDesign', () => {
 
   it('copies a vault photo for the drawing and removes the copy afterwards', async () => {
     const user = await t.createUser('editor');
-    const key = 'vault/preview-test.jpg';
+    const key = `${t.company.id}/vault/preview-test.jpg`;
     await t.storage.putObject(key, jpegBytes('vault'), 'image/jpeg');
     const photo = await t.db.vaultItem.create({ data: { companyId: t.company.id, kind: 'photo', title: 'Team', body: '', status: 'confirmed', fileKey: key, fileName: 'team.jpg', contentType: 'image/jpeg', size: 80, licence: 'own', createdById: user.id } });
     const calls: Array<Record<string, unknown>> = [];

@@ -31,7 +31,7 @@ const upload = (bytes: Buffer, name: string) => { const form = new FormData(); f
 const editor = async () => t.api(await t.signIn(await t.createUser('editor')));
 
 const screen = (title: string, bytes: Buffer | null, extra: Record<string, unknown> = {}) => (async () => {
-  const key = `vault/framing-${title}.png`;
+  const key = `${t.company.id}/vault/framing-${title}.png`;
   if (bytes) await t.storage.putObject(key, bytes, 'image/png');
   return t.db.vaultItem.create({ data: { companyId: t.company.id, kind: 'screen', title, body: '', status: 'confirmed', ...(bytes ? { fileKey: key, fileName: `${title}.png`, contentType: 'image/png', size: bytes.length } : {}), licence: 'own', ...extra } });
 })();
@@ -68,7 +68,7 @@ describe('upload', () => {
     expect(old.phoneFramed).toBe(false);
     expect((await t.prisma.vaultItem.findUniqueOrThrow({ where: { id: old.id } })).phoneFramed).toBe(false);
     // a file that is gone leaves it unknown instead of failing
-    const gone = await screen('Gone', null, { fileKey: 'vault/missing.png', fileName: 'm.png', contentType: 'image/png', size: 1 });
+    const gone = await screen('Gone', null, { fileKey: `${t.company.id}/vault/missing.png`, fileName: 'm.png', contentType: 'image/png', size: 1 });
     await ensureScreenFraming(t.scope, t.deps, [gone]);
     expect(gone.phoneFramed).toBeNull();
   });
@@ -77,7 +77,7 @@ describe('upload', () => {
 describe('what the AI is told', () => {
   it('names the framing of a screen and leaves a photo and an unknown screen alone', async () => {
     const phone = await screen('P', PHONE, { phoneFramed: true }), desk = await screen('D', DESKTOP, { phoneFramed: false }), unknown = await screen('U', DESKTOP);
-    const photo = await t.db.vaultItem.create({ data: { companyId: t.company.id, kind: 'photo', title: 'Ph', body: '', status: 'confirmed', fileKey: 'vault/p.jpg', fileName: 'p.jpg', contentType: 'image/jpeg', size: 1 } });
+    const photo = await t.db.vaultItem.create({ data: { companyId: t.company.id, kind: 'photo', title: 'Ph', body: '', status: 'confirmed', fileKey: `${t.company.id}/vault/p.jpg`, fileName: 'p.jpg', contentType: 'image/jpeg', size: 1 } });
     const now = new Date();
     expect(vaultForAi(phone, now)).toMatchObject({ kind: 'screen', framing: 'phone' });
     expect(vaultForAi(desk, now)).toMatchObject({ framing: 'desktop' });

@@ -7,6 +7,7 @@ import { seedCompany } from './seed.js';
 import type { LogFn } from './log.js';
 import { getAiConfig } from './services/ai-config.js';
 import { loadAccountsConfig } from './services/buffer-accounts.js';
+import { forCompany } from './scope.js';
 import { createTestApp, type TestApp } from './testing.js';
 
 let t: TestApp;
@@ -43,8 +44,10 @@ const capture = () => {
 const deps = () => ({ prisma: t.prisma, config: t.config, now: t.now, storage: t.storage });
 // The demo pack's vault and the secrets; the pack's brand has its own tests (brand-per-company.spec.ts), so it is left out here.
 const PACK = 'brands/demo';
-const runSeed = (scope: typeof t.scope, d: ReturnType<typeof deps>, env: Record<string, string>, log: LogFn, options: { vaultFile?: string } = {}) =>
+const runSeed = (scope: typeof t.scope, d: ReturnType<typeof deps>, env: Record<string, string>, log: LogFn, options: { vaultFile?: string; secrets?: boolean } = {}) =>
   seedCompany(d, scope, PACK, { SEED_BRAND: '0', ...env }, log, options);
+// The seed with --secrets (keys come in only when asked for).
+const SECRETS = { secrets: true };
 const defaultVaultFile = async () => path.join((await import('./engine/pipeline.js').then((m) => m.pipelineEngine())).root, PACK, 'vault.json');
 const done = (lines: Line[]) => lines.find((l) => l.event === 'seed.done')!.fields!;
 // Everything a key could leak into: logs, the audit table, every settings page.
@@ -162,23 +165,29 @@ describe('seed: vault', () => {
 
   it('logs the reminder to remove the secrets variable, and only then', async () => {
     const { lines, log } = capture();
-    await runSeed(t.scope, deps(), { SEED_VAULT: '0', SEED_SECRETS_B64: secrets() }, log);
+    await runSeed(t.scope, deps(), { SEED_VAULT: '0', SEED_SECRETS_B64: secrets() }, log, SECRETS);
     const reminder = lines.find((l) => l.event === 'seed.remove_env')!;
     expect(String(reminder.fields!.message)).toContain('SEED_SECRETS_B64');
   });
 });
 
 describe('seed: search key from the environment', () => {
-  it('saves a Brave key set directly in the environment once, encrypted, and never logs it', async () => {
+  it('saves a Brave key set directly in the environment with --secrets only, encrypted, and never logs it', async () => {
     const KEY = 'brave-env-key-0123456789abcdef';
+    // without --secrets the key stays out, and the run says how to bring it in
+    const quiet = capture();
+    await runSeed(t.scope, deps(), { SEED_VAULT: '0', BRAVE_SEARCH_API_KEY: KEY }, quiet.log);
+    expect(await t.prisma.searchSetting.count()).toBe(0);
+    expect(quiet.lines.some((l) => l.event === 'seed.note' && String(l.fields!.message).includes('--secrets'))).toBe(true);
+    expect(JSON.stringify(quiet.lines)).not.toContain(KEY);
     const { lines, log } = capture();
-    await runSeed(t.scope, deps(), { SEED_VAULT: '0', BRAVE_SEARCH_API_KEY: KEY }, log);
+    await runSeed(t.scope, deps(), { SEED_VAULT: '0', BRAVE_SEARCH_API_KEY: KEY }, log, SECRETS);
     const row = await t.prisma.searchSetting.findUnique({ where: { companyId: t.company.id } });
     expect(row?.kind).toBe('brave');
     expect(JSON.stringify(row)).not.toContain(KEY);
     expect(JSON.stringify(lines)).not.toContain(KEY);
-    // a second start, or a changed variable, does not replace a saved setting
-    await runSeed(t.scope, deps(), { SEED_VAULT: '0', BRAVE_SEARCH_API_KEY: 'another-key-0123456789abcdef' }, capture().log);
+    // a second run, with a changed variable, is refused and does not replace the saved setting
+    await expect(runSeed(t.scope, deps(), { SEED_VAULT: '0', BRAVE_SEARCH_API_KEY: 'another-key-0123456789abcdef' }, capture().log, SECRETS)).rejects.toThrow(/already holds a search key/);
     expect((await t.prisma.searchSetting.findUnique({ where: { companyId: t.company.id } }))?.updatedAt).toEqual(row?.updatedAt);
   });
 });
@@ -186,7 +195,7 @@ describe('seed: search key from the environment', () => {
 describe('seed: secrets', () => {
   it('creates accounts, routes, the provider, search and budget; keys are encrypted and appear nowhere', async () => {
     const { lines, log } = capture();
-    await runSeed(t.scope, deps(), { SEED_VAULT: '0', SEED_SECRETS_B64: secrets() }, log);
+    await runSeed(t.scope, deps(), { SEED_VAULT: '0', SEED_SECRETS_B64: secrets() }, log, SECRETS);
     expect(done(lines)).toEqual({ brand: 0, vault: 0, researchTopics: 0, bufferAccounts: 2, routes: 4, aiProviders: 1, search: 1, budget: 1 });
 
     const accounts = await t.prisma.bufferAccount.findMany({ orderBy: { name: 'asc' } });
@@ -221,38 +230,50 @@ describe('seed: secrets', () => {
     expect(audits.map((a) => a.action).sort()).toEqual(['ai_budget.update', 'ai_provider.create', 'buffer_account.create', 'buffer_account.create', 'routing.set', 'routing.set', 'routing.set', 'routing.set', 'search_setting.update']);
   });
 
-  it('a second start with the same environment changes nothing', async () => {
-    await runSeed(t.scope, deps(), { SEED_VAULT: '0', SEED_SECRETS_B64: secrets() }, capture().log);
+  it('never copies keys into a second company without --secrets, even with the variables still set', async () => {
+    await runSeed(t.scope, deps(), { SEED_VAULT: '0', SEED_SECRETS_B64: secrets(), BRAVE_SEARCH_API_KEY: 'brave-env-key-0123456789abcdef' }, capture().log, SECRETS);
+    expect(await t.prisma.bufferAccount.count()).toBe(2);
+    const b = await t.makeCompany({ name: 'Company B' });
+    const { lines, log } = capture();
+    // the variables were left in the environment after A's seed; B's seed names no --secrets
+    await runSeed({ companyId: b.id }, deps(), { SEED_SECRETS_B64: secrets(), BRAVE_SEARCH_API_KEY: 'brave-env-key-0123456789abcdef' }, log);
+    const dbB = forCompany(t.prisma, b.id);
+    expect([await dbB.bufferAccount.count(), await dbB.channelRoute.count(), await dbB.aiProvider.count(), await dbB.searchSetting.count()]).toEqual([0, 0, 0, 0]);
+    expect(await dbB.companySetting.count({ where: { key: 'monthlyBudgetUsd' } })).toBe(0);
+    // the pack still goes in
+    expect(await dbB.vaultItem.count()).toBeGreaterThan(0);
+    expect(done(lines)).toMatchObject({ bufferAccounts: 0, routes: 0, aiProviders: 0, search: 0, budget: 0 });
+    expect(JSON.stringify(lines)).not.toContain(MAIN_KEY);
+  });
+
+  it('refuses --secrets into a company that already holds keys, before writing anything', async () => {
     const snapshot = async () => JSON.stringify([
       await t.prisma.bufferAccount.findMany({ orderBy: { name: 'asc' } }), await t.prisma.channelRoute.findMany({ orderBy: { network: 'asc' } }),
       await t.prisma.aiProvider.findMany(), await t.prisma.searchSetting.findMany(), await t.db.companySetting.findMany({ orderBy: { key: 'asc' } }),
       await t.prisma.vaultItem.count(), await t.prisma.auditLog.count(),
     ]);
-    const before = await snapshot();
-    const { lines, log } = capture();
-    await runSeed(t.scope, deps(), { SEED_VAULT: '0', SEED_SECRETS_B64: secrets() }, log);
-    expect(done(lines)).toEqual({ brand: 0, vault: 0, researchTopics: 0, bufferAccounts: 0, routes: 0, aiProviders: 0, search: 0, budget: 0 });
+    // a second run of the same seed
+    await runSeed(t.scope, deps(), { SEED_VAULT: '0', SEED_SECRETS_B64: secrets() }, capture().log, SECRETS);
+    let before = await snapshot();
+    const again = capture();
+    await expect(runSeed(t.scope, deps(), { SEED_SECRETS_B64: secrets() }, again.log, SECRETS)).rejects.toThrow(/already holds Buffer accounts, channel routes, AI providers, a search key; .*Nothing was written/);
     expect(await snapshot()).toBe(before);
-  });
+    expect(JSON.stringify(again.lines)).not.toContain(MAIN_KEY);
 
-  it('skips what exists: an account with the name, a network with a route, any provider, search and budget', async () => {
-    const admin = await t.createUser('admin');
-    const api = t.api(await t.signIn(admin));
-    const existingKey = 'plain-existing-key-ZZZZ9999';
-    const acct = (await api.post('/api/buffer-accounts', { name: 'main', apiKey: existingKey })).body.account;
-    await api.put('/api/routing', { network: 'x', accountId: acct.id, channelId: 'chan-existing' });
-    await api.post('/api/settings/ai/providers', { name: 'Mine', kind: 'anthropic', model: 'm', apiKey: 'plain-other-key-12345678', tasks: ['draft'] });
-    await api.put('/api/settings/ai/budget', { monthlyBudgetUsd: 5 });
-
-    const { lines, log } = capture();
-    await runSeed(t.scope, deps(), { SEED_VAULT: '0', SEED_SECRETS_B64: secrets() }, log);
-    expect(done(lines)).toEqual({ brand: 0, vault: 0, researchTopics: 0, bufferAccounts: 1, routes: 3, aiProviders: 0, search: 1, budget: 0 });
-    const cfg = await loadAccountsConfig(t.scope, deps());
-    expect(cfg.accounts.find((a) => a.name === 'main')!.apiKey).toBe(existingKey);
-    expect(cfg.routing.x).toEqual({ account: 'main', channelId: 'chan-existing' });
-    expect(await t.prisma.aiProvider.count()).toBe(1);
-    expect((await t.db.companySetting.findUnique({ where: { companyId_key: { companyId: t.company.id, key: 'monthlyBudgetUsd' } } }))!.value).toBe(5);
-    expect(await leaks(lines)).toEqual([]);
+    // each kind of key alone is enough to refuse
+    const cases: Array<[(api: ReturnType<TestApp['api']>) => Promise<unknown>, RegExp]> = [
+      [(api) => api.post('/api/buffer-accounts', { name: 'main', apiKey: 'plain-existing-key-ZZZZ9999' }), /holds Buffer accounts;/],
+      [(api) => api.post('/api/settings/ai/providers', { name: 'Mine', kind: 'anthropic', model: 'm', apiKey: 'plain-other-key-12345678', tasks: ['draft'] }), /holds AI providers;/],
+      [(api) => api.put('/api/settings/ai/search', { kind: 'brave', apiKey: 'plain-search-key-12345678' }), /holds a search key;/],
+    ];
+    for (const [make, why] of cases) {
+      await t.reset();
+      const api = t.api(await t.signIn(await t.createUser('admin')));
+      expect(((await make(api)) as { status: number }).status).toBeLessThan(300);
+      before = await snapshot();
+      await expect(runSeed(t.scope, deps(), { SEED_SECRETS_B64: secrets() }, capture().log, SECRETS)).rejects.toThrow(why);
+      expect(await snapshot()).toBe(before);
+    }
   });
 
   it('skips an invalid part with an error that names the field and not the value; valid parts still go in', async () => {
@@ -265,7 +286,7 @@ describe('seed: secrets', () => {
       aiMonthlyBudgetUsd: -4,
     });
     const { lines, log } = capture();
-    await runSeed(t.scope, deps(), { SEED_VAULT: '0', SEED_SECRETS_B64: raw }, log);
+    await runSeed(t.scope, deps(), { SEED_VAULT: '0', SEED_SECRETS_B64: raw }, log, SECRETS);
     const invalid = lines.filter((l) => l.event === 'seed.invalid').map((l) => `${l.fields!.part}:${l.fields!.field}`);
     expect(invalid).toEqual(expect.arrayContaining([
       'bufferAccounts:bufferAccounts.1.name', 'bufferAccounts:bufferAccounts.2.apiKey', 'aiProviders:aiProviders.0.kind',
@@ -279,11 +300,20 @@ describe('seed: secrets', () => {
 
   it('reports a value that is not base64 JSON, and a field that does not belong', async () => {
     const a = capture();
-    await runSeed(t.scope, deps(), { SEED_VAULT: '0', SEED_SECRETS_B64: '!!!not-json!!!' }, a.log);
+    await runSeed(t.scope, deps(), { SEED_VAULT: '0', SEED_SECRETS_B64: '!!!not-json!!!' }, a.log, SECRETS);
     expect(a.lines.find((l) => l.event === 'seed.invalid')!.fields).toMatchObject({ part: 'secrets', field: 'SEED_SECRETS_B64' });
     const b = capture();
-    await runSeed(t.scope, deps(), { SEED_VAULT: '0', SEED_SECRETS_B64: b64({ bufferAccount: [] }) }, b.log);
+    await runSeed(t.scope, deps(), { SEED_VAULT: '0', SEED_SECRETS_B64: b64({ bufferAccount: [] }) }, b.log, SECRETS);
     expect(b.lines.some((l) => l.event === 'seed.invalid' && l.fields!.part === 'secrets')).toBe(true);
     expect(await t.prisma.bufferAccount.count()).toBe(0);
+  });
+});
+
+describe('seed command: --secrets', () => {
+  it('imports keys only when the flag is given', async () => {
+    const { secretsArg, packArg } = await import('./seed-cli.js');
+    expect(secretsArg(['--company', 'a', '--pack', 'brands/demo'])).toBe(false);
+    expect(secretsArg(['--company', 'a', '--pack', 'brands/demo', '--secrets'])).toBe(true);
+    expect(packArg(['--company', 'a', '--secrets', '--pack', 'brands/demo'])).toBe('brands/demo');
   });
 });

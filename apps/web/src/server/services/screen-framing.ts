@@ -11,7 +11,7 @@ import type { VaultItem } from '@prisma/client';
 import type { Deps } from '../deps.js';
 import { pipelineEngine } from '../engine/pipeline.js';
 import { logger } from '../log.js';
-import { dbFor, type CompanyScope } from '../scope.js';
+import { dbFor, storageOf, type CompanyScope } from '../scope.js';
 
 export type Framing = 'phone' | 'desktop';
 // What an item is, for the AI and the checks: a framed phone capture, a bare phone screenshot, or a desktop screenshot.
@@ -44,7 +44,7 @@ export async function screenFraming(scope: CompanyScope, deps: Pick<Deps, 'prism
   const known = framingOfItem(item);
   if (known || !item.fileKey || item.deletedAt) return known;
   try {
-    const framing = await framingOfBytes(await deps.storage.getObject(item.fileKey));
+    const framing = await framingOfBytes(await storageOf(deps, scope).getObject(item.fileKey));
     if (framing) {
       await dbFor(deps, scope).vaultItem.update({ where: { id: item.id }, data: { phoneFramed: framing === 'phone' } });
       item.phoneFramed = framing === 'phone';

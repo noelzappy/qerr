@@ -14,7 +14,7 @@ import { seriesFor } from './series.js';
 import { DESIGN_WARNING_PREFIX } from './render.js';
 import { privateKey } from '../storage/types.js';
 import { asMedia, joinNetworks, MEDIA_TYPES, POST_KEY_RE, safeFileName, sniffMedia, splitNetworks, type MediaEntry, type NetworkOverride } from './post-model.js';
-import { dbFor, type CompanyScope } from '../scope.js';
+import { dbFor, storageOf, type CompanyScope } from '../scope.js';
 
 type Actor = AuditActor & { id: string };
 
@@ -87,14 +87,15 @@ export async function patchPost(scope: CompanyScope, deps: Deps, actor: Actor, i
   // The title is a label for the team; everything else changes what is published or where.
   const contentChanged = changedFields.some((f) => f !== 'title');
 
-  const data: Prisma.PostUpdateInput = {};
+  const data: Prisma.PostUncheckedUpdateInput = {};
   if (changedFields.includes('title')) data.title = next.title;
   if (changedFields.includes('caption')) data.caption = next.caption;
   if (changedFields.includes('date')) data.date = next.date;
   if (changedFields.includes('time')) data.time = next.time;
   if (changedFields.includes('networks')) data.networks = next.networks as Prisma.InputJsonValue;
   if (changedFields.includes('sources')) data.sources = next.sources;
-  if (seriesChanged) Object.assign(data, input.series ? { series: { connect: { id: input.series.id } }, seriesNumber: input.series.number } : { series: { disconnect: true }, seriesNumber: null });
+  // the scalar id: the composite (seriesId, companyId) key keeps it inside the company
+  if (seriesChanged) Object.assign(data, input.series ? { seriesId: input.series.id, seriesNumber: input.series.number } : { seriesId: null, seriesNumber: null });
   let droppedRenders: MediaEntry[] = [];
   if (designChanged) {
     if (next.design) {
@@ -115,7 +116,7 @@ export async function patchPost(scope: CompanyScope, deps: Deps, actor: Actor, i
 
   const updated = await dbFor(deps, scope).post.update({ where: { id }, data });
   if (changedFields.includes('date')) await widenBatchPeriod(scope, deps, post.batchId, [next.date]);
-  await Promise.all(droppedRenders.map((m) => deps.storage.deleteObject(m.key).catch(() => undefined)));
+  await Promise.all(droppedRenders.map((m) => storageOf(deps, scope).deleteObject(m.key).catch(() => undefined)));
   await audit(scope, deps, actor, 'post.update', 'post', id, { postKey: post.postKey, fields: seriesChanged ? [...changedFields, 'series'] : changedFields });
   if (wasApproved && contentChanged) await dropApproval(scope, deps, actor, post, `Edited: ${changedFields.join(', ')}`);
   if (designChanged && next.design) await enqueueTracked(scope, deps, 'render-post', { postId: id }, { singletonKey: id }, { title: renderTitle(post.title), actorId: actor.id, batchId: post.batchId, postId: id });
@@ -228,7 +229,7 @@ export async function uploadMedia(scope: CompanyScope, deps: Deps, actor: Actor,
   for (let n = 2; media.some((m) => m.rel === rel); n++) rel = `${path.basename(base, ext)}-${n}${ext}`;
   if (!POST_KEY_RE.test(post.postKey)) throw new HttpError(409, 'This post has an id that cannot be used for files');
   const key = privateKey(scope, 'renders', post.batchId, post.postKey, `${sha256.slice(0, 16)}-${rel}`);
-  await deps.storage.putObject(key, file.bytes, sniffed ?? type.contentType);
+  await storageOf(deps, scope).putObject(key, file.bytes, sniffed ?? type.contentType);
   const entry: MediaEntry = { rel, key, sha256, size: file.bytes.length, contentType: sniffed ?? type.contentType, kind: type.kind, source: 'upload' };
   const updated = await dbFor(deps, scope).post.update({
     where: { id },
@@ -257,7 +258,7 @@ export async function removeMedia(scope: CompanyScope, deps: Deps, actor: Actor,
     where: { id },
     data: { media: remaining as unknown as Prisma.InputJsonValue, networks: joinNetworks(skip, cleaned) as Prisma.InputJsonValue, ...(post.status === 'approved' ? CLEAR_APPROVAL : {}) },
   });
-  if (!remaining.some((m) => m.key === entry.key)) await deps.storage.deleteObject(entry.key).catch(() => undefined);
+  if (!remaining.some((m) => m.key === entry.key)) await storageOf(deps, scope).deleteObject(entry.key).catch(() => undefined);
   await audit(scope, deps, actor, 'post.update', 'post', id, { postKey: post.postKey, fields: ['media'], removed: rel });
   if (post.status === 'approved') await dropApproval(scope, deps, actor, post, 'A file was removed');
   return updated;

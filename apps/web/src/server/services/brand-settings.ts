@@ -6,8 +6,8 @@
 // every render, check and AI call of a company asks it first and passes that folder on. Nothing here writes process.env, so two
 // companies working at once each draw with their own brand.
 //
-//   no BrandProfile row, no reference briefs -> the configured pack (BRAND_DIR, default brands/demo), read-only, as it is
-//   no row, reference briefs                 -> a copy of the configured pack with the briefs added
+//   no BrandProfile row, no reference briefs -> the demo pack (brands/demo), read-only, as it is
+//   no row, reference briefs                 -> a copy of the demo pack with the briefs added
 //   a row                                    -> a pack made from the settings (expandBrand) over the demo pack's values
 //
 // People never write markup here: every value is checked by the engine's own validateBrand before it is used, and the engine
@@ -18,13 +18,13 @@ import path from 'node:path';
 import type { BrandProfile, DesignReference } from '@prisma/client';
 import { z } from 'zod';
 import type { Deps } from '../deps.js';
-import { badRequest } from '../http.js';
+import { badRequest, HttpError } from '../http.js';
 import { engineImport } from '../engine/root.js';
 import { logger, describeError } from '../log.js';
 import { looksFor, packWithLook } from './looks.js';
-import { dbFor, type CompanyScope } from '../scope.js';
+import { dbFor, storageOf, type CompanyScope } from '../scope.js';
 
-interface EngineCore { ROOT: string; DEFAULT_BRAND_DIR: string; brandDir(opts?: { root?: string; env?: Record<string, string | undefined> }): string }
+interface EngineCore { ROOT: string; DEFAULT_BRAND_DIR: string }
 interface EngineBrand {
   validateBrand(b: unknown): string[]; canonicalGrounds(g: unknown): Record<string, string>;
   familyWeights(b: unknown): Record<string, number[]>; nearestWeight(available: readonly number[], want: number): number | null; weightRanges(weights: readonly number[]): Map<number, string>;
@@ -39,9 +39,10 @@ const engineBrand = await engineImport<EngineBrand>('design/brand');
 const tokens = await engineImport<EngineTokens>('design/tokens');
 const countries = await engineImport<{ isCountryCode(v: unknown): boolean }>('countries');
 
-// The pack named in the environment when the process started (or the default, brands/demo). A company that has saved no brand
-// draws with it, read-only, until its first save. BRAND_DIR is read here once and never written.
-export const CONFIGURED_BRAND_DIR = path.relative(core.ROOT, core.brandDir()).split(path.sep).join('/');
+// The fictional demo pack (brands/demo). A company that has never saved a brand draws with it, read-only, until its first save.
+// Fixed: BRAND_DIR is for the command-line tools and the engine's tests only, never the default brand of the app's companies (a
+// deployment's own pack there would be served to every new company).
+export const DEMO_BRAND_DIR: string = core.DEFAULT_BRAND_DIR;
 // Each company's brand folders: state/brands/<companyId>/<hash>/ (git-ignored with state/).
 export const STATE_BRANDS_DIR = 'state/brands';
 
@@ -244,7 +245,7 @@ export function engineStyle(st: StyleSettings): Json {
   };
 }
 
-// The engine's style block read back into the form (an imported pack's look, or the configured pack before anything is saved).
+// The engine's style block read back into the form (an imported pack's look, or the demo pack before anything is saved).
 export function styleSettingsFrom(style: unknown): StyleSettings {
   const s = isObj(style) ? style : {};
   const t = isObj(s.type) ? s.type : {};
@@ -542,13 +543,13 @@ export async function loadSnapshot(scope: CompanyScope, deps: Pick<Deps, 'prisma
 
 const briefs = (refs: DesignReference[]) => refs.map((r) => (r.brief ?? '').trim()).filter(Boolean).map((s) => s.slice(0, 2000));
 
-// The settings in force: the saved ones, or those read from the configured pack.
+// The settings in force: the saved ones, or those read from the demo pack.
 export function currentSettings(profile: BrandProfile | null): BrandSettings {
   if (profile) {
     const parsed = brandSettingsSchema.safeParse(profile.settings);
     if (parsed.success) return parsed.data;
   }
-  return settingsFromBrand(JSON.parse(fs.readFileSync(path.join(core.ROOT, CONFIGURED_BRAND_DIR, 'brand.json'), 'utf8')) as Json);
+  return settingsFromBrand(JSON.parse(fs.readFileSync(path.join(core.ROOT, DEMO_BRAND_DIR, 'brand.json'), 'utf8')) as Json);
 }
 
 // The brand.json a profile makes (before the logo and font paths are set), with the Advanced fragment merged in.
@@ -582,16 +583,16 @@ export const brandProblems = (b: Json): string[] => engineBrand.validateBrand(b)
 // ---- writing the pack folder ---------------------------------------------------------------------------------------------
 
 export interface BrandState {
-  // The company's brand folder, relative to the repository root: state/brands/<companyId>/<hash>, or the configured pack
+  // The company's brand folder, relative to the repository root: state/brands/<companyId>/<hash>, or the demo pack
   dir: string;
   // true while the brand comes from the database but has no uploaded logo: images cannot be made yet
   logosMissing: boolean;
-  // 'pack': nothing is saved yet, so the configured pack (read-only) draws the company's posts
+  // 'pack': nothing is saved yet, so the demo pack (read-only) draws the company's posts
   source: 'pack' | 'database';
   key: string;
 }
 
-const packState = (key = 'pack'): BrandState => ({ dir: CONFIGURED_BRAND_DIR, logosMissing: false, source: 'pack', key });
+const packState = (key = 'pack'): BrandState => ({ dir: DEMO_BRAND_DIR, logosMissing: false, source: 'pack', key });
 
 // The last folder written for each company (by company id), so an unchanged brand costs two small queries and no write.
 const states = new Map<string, BrandState>();
@@ -652,7 +653,7 @@ class BrandNotValid extends Error {
 }
 
 // `draft` makes the pack for settings that are not saved (see draftBrandDir): the saved profile's uploads with these settings, or,
-// when nothing is saved, the configured pack.
+// when nothing is saved, the demo pack.
 async function materialise(scope: CompanyScope, deps: Pick<Deps, 'prisma' | 'storage'>, snap: BrandSnapshot, draft?: { settings: BrandSettings }): Promise<BrandState> {
   const key = snapshotKey(snap);
   const refs = briefs(snap.references);
@@ -662,8 +663,8 @@ async function materialise(scope: CompanyScope, deps: Pick<Deps, 'prisma' | 'sto
   let logosMissing = false;
   let fill: (dir: string) => void = () => {};
   if (!snap.profile) {
-    // The configured pack with the briefs added: its logos stay where they are, its prompts are copied.
-    const from = path.join(core.ROOT, CONFIGURED_BRAND_DIR);
+    // The demo pack with the briefs added: its logos stay where they are, its prompts are copied.
+    const from = path.join(core.ROOT, DEMO_BRAND_DIR);
     brand = JSON.parse(fs.readFileSync(path.join(from, 'brand.json'), 'utf8')) as Json;
     fill = (dir) => {
       if (fs.existsSync(path.join(from, 'prompts'))) fs.cpSync(path.join(from, 'prompts'), path.join(dir, 'prompts'), { recursive: true });
@@ -674,8 +675,8 @@ async function materialise(scope: CompanyScope, deps: Pick<Deps, 'prisma' | 'sto
     brand = made.brand;
     const logos = brand.logos as Json;
     if (p.logoFullKey && p.logoMarkKey) {
-      files.push({ name: 'logos/logo-full.png', body: await deps.storage.getObject(p.logoFullKey) });
-      files.push({ name: 'logos/logo-mark.png', body: await deps.storage.getObject(p.logoMarkKey) });
+      files.push({ name: 'logos/logo-full.png', body: await storageOf(deps, scope).getObject(p.logoFullKey) });
+      files.push({ name: 'logos/logo-mark.png', body: await storageOf(deps, scope).getObject(p.logoMarkKey) });
       logos.full = `${PACK}/logos/logo-full.png`;
       logos.mark = `${PACK}/logos/logo-mark.png`;
     } else {
@@ -683,7 +684,7 @@ async function materialise(scope: CompanyScope, deps: Pick<Deps, 'prisma' | 'sto
       logosMissing = true;
     }
     // The uploaded fonts (body, display, label), already named in the brand by applyAssets.
-    for (const f of made.files) files.push({ name: f.name, body: await deps.storage.getObject(f.key) });
+    for (const f of made.files) files.push({ name: f.name, body: await storageOf(deps, scope).getObject(f.key) });
   }
   if (refs.length) brand.references = refs;
   // The active look (Settings, Looks), written as `looks` with style.direction naming it, (packWithLook, looks.ts).
@@ -708,10 +709,27 @@ export async function draftBrandDir(scope: CompanyScope, deps: Deps, settings: B
   }
 }
 
+// Refused: the company's saved brand could not be written out (or read), and the company has no earlier folder to draw with. Renders,
+// previews, AI work and approval stop with this reason. The details name the brand's own problems (validateBrand) when that is the cause;
+// a storage or database error is only logged (brand.sync_failed), its text is not shown.
+export class BrandUnavailable extends HttpError {
+  constructor(cause: unknown) {
+    const invalid = cause instanceof BrandNotValid;
+    super(
+      409,
+      invalid
+        ? "This company's saved brand is not valid, so nothing can be drawn or written with it. Fix it in Settings, Brand"
+        : "This company's saved brand could not be read or written out just now, so nothing is drawn or written with it. Try again in a moment, and tell an admin if it keeps happening",
+      invalid ? cause.problems : undefined,
+    );
+    this.name = 'BrandUnavailable';
+  }
+}
+
 // The company's brand folder, written out from the database when its profile, its uploads or its reference briefs changed since the
-// last write (state/brands/<companyId>/<hash>/), or the configured pack while it has saved nothing. Cheap when nothing changed (two
-// small queries). A brand that cannot be written leaves the company's last good folder in force and is logged; a company that never
-// had one gets the configured pack. Never writes process.env.
+// last write (state/brands/<companyId>/<hash>/), or the demo pack while it has saved nothing. Cheap when nothing changed (two
+// small queries). A brand that cannot be written leaves the company's last good folder in force and is logged; without one it is
+// refused (BrandUnavailable). Only a company that has never saved a brand gets the demo pack. Never writes process.env.
 export function brandDirFor(deps: Pick<Deps, 'prisma' | 'storage'>, scope: CompanyScope): Promise<BrandState> {
   const id = scope.companyId;
   const running = pending.get(id);
@@ -726,7 +744,10 @@ export function brandDirFor(deps: Pick<Deps, 'prisma' | 'storage'>, scope: Compa
       return next;
     } catch (e) {
       logger.error('brand.sync_failed', { companyId: id, ...describeError(e) });
-      return last ?? packState();
+      // The company's own last good folder, or nothing: a company whose brand cannot be written (or read) is never drawn, drafted or
+      // checked with another brand, the demo pack included (that is only for a company that has never saved one).
+      if (last) return last;
+      throw new BrandUnavailable(e);
     } finally {
       pending.delete(id);
     }
@@ -735,7 +756,7 @@ export function brandDirFor(deps: Pick<Deps, 'prisma' | 'storage'>, scope: Compa
   return job;
 }
 
-// The company's folder in force as last written (no database read, nothing written): the configured pack until brandDirFor has run.
+// The company's folder in force as last written (no database read, nothing written): the demo pack until brandDirFor has run.
 // For code that already called brandDirFor in this request, and for tests.
 export const brandStateFor = (scope: CompanyScope): BrandState => states.get(scope.companyId) ?? packState();
 

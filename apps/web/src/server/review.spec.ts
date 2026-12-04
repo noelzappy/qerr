@@ -121,8 +121,8 @@ describe('editing a post', () => {
 
     // A rendered file and an uploaded file; removing the design drops only the rendered one.
     const media = [
-      { rel: 'r.jpg', key: `renders/${batch.id}/a/feed-r.jpg`, sha256: 'a'.repeat(64), size: 3, contentType: 'image/jpeg', kind: 'image', source: 'render', renderSize: 'feed', slide: null },
-      { rel: 'u.jpg', key: `renders/${batch.id}/a/u.jpg`, sha256: 'b'.repeat(64), size: 3, contentType: 'image/jpeg', kind: 'image', source: 'upload' },
+      { rel: 'r.jpg', key: `${t.company.id}/renders/${batch.id}/a/feed-r.jpg`, sha256: 'a'.repeat(64), size: 3, contentType: 'image/jpeg', kind: 'image', source: 'render', renderSize: 'feed', slide: null },
+      { rel: 'u.jpg', key: `${t.company.id}/renders/${batch.id}/a/u.jpg`, sha256: 'b'.repeat(64), size: 3, contentType: 'image/jpeg', kind: 'image', source: 'upload' },
     ];
     await t.storage.putObject(media[0]!.key, jpegBytes(), 'image/jpeg');
     await t.prisma.post.update({ where: { id }, data: { media, renderStatus: 'ok' } });

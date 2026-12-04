@@ -77,7 +77,7 @@ markup**. This matters because the texts may be written by a program from web re
   `ffmpeg` if it is there, else Chrome itself is asked for a JPEG. The last line of every run says which was used.
   Output is quality 92. Use a `.png` file name to keep the lossless PNG.
 - **Nothing is sent anywhere.** Rendering needs no key and no network. The render job draws into a temporary folder
-  under `out/` (ignored by git), stores the images in private storage under `renders/`, and removes the folder.
+  under `out/` (ignored by git), stores the images in private storage under `<companyId>/renders/`, and removes the folder.
 
 ## Sizes
 
@@ -196,8 +196,8 @@ The brand file is `brand.json` in a brand pack (for example `brands/demo/brand.j
 engine never picks a pack itself: every function that reads a brand takes its folder per call (`loadBrand`, `loadLook`,
 `loadDirection` and `loadEmoji` take `{ dir }` or `{ file }` and throw when given neither; `designBlockProblems`, `designGraphicNeeds`,
 `designScreenNeeds`, `renderDesignBlock` and `validateBatch` take `brandDir`), relative to the repository root and kept inside it.
-Only the command-line tools and the tests read `BRAND_DIR` (`brandDir()` in `lib/core.ts`), once, and pass the folder down. The web app gives each company's own folder (`state/brands/<companyId>/<hash>/`, or the read-only configured pack until the
-company saves a brand) on every call, and never writes `BRAND_DIR`. The file holds the name, website, tagline, descriptor, grounds, text colours, accents, surfaces,
+Only the command-line tools and the tests read `BRAND_DIR` (`brandDir()` in `lib/core.ts`), once, and pass the folder down. The web app never reads or writes `BRAND_DIR`: it gives each company's own folder (`state/brands/<companyId>/<hash>/`, or the
+read-only demo pack `brands/demo` until the company first saves a brand) on every call. The file holds the name, website, tagline, descriptor, grounds, text colours, accents, surfaces,
 fonts, logo paths, spelling rules, length guidance, the contrast targets
 and the photo thresholds, the brand's `style` and its `looks`. A look takes its colours from these (`directions/colour.ts`
 works its palette roles out of the grounds, `text.ink`, `text.inverse` and the accents), its logos and the brand's own fonts. A few

@@ -12,7 +12,8 @@ import { getSetting, SETTING_BUDGET, spentThisMonth } from '../services/ai-confi
 import { NETWORK_NAMES } from '../services/batches.js';
 import { postSummary } from '../services/post-view.js';
 import { splitNetworks } from '../services/post-model.js';
-import { dbFor, companyScope } from '../scope.js';
+import { dbFor, companyScope, storageOf } from '../scope.js';
+import type { Storage } from '../storage/types.js';
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const calendarQuery = z.object({
@@ -35,9 +36,9 @@ type PostWithBatch = Post & { batch: { id: string; title: string; status: string
 // The networks a post goes to: its batch's networks without the ones it skips.
 const networksOf = (p: PostWithBatch) => { const { skip } = splitNetworks(p.networks); return p.batch.defaultNetworks.filter((n) => !skip.includes(n)); };
 
-async function item(deps: Deps, p: PostWithBatch) {
+async function item(storage: Storage, p: PostWithBatch) {
   return {
-    ...(await postSummary(deps, p)),
+    ...(await postSummary(storage, p)),
     batch: { id: p.batch.id, title: p.batch.title, status: p.batch.status, timezone: p.batch.timezone },
     networks: networksOf(p),
     deliveries: p.deliveries.map((d) => ({ network: d.network, mode: d.mode, status: d.status, bufferStatus: d.bufferStatus })),
@@ -62,7 +63,7 @@ export function overviewRoutes(deps: Deps): Hono<AppEnv> {
       include, orderBy: [{ date: 'asc' }, { time: 'asc' }, { position: 'asc' }], take: 500,
     }) as PostWithBatch[];
     const list = q.network ? posts.filter((p) => networksOf(p).includes(q.network!)) : posts;
-    return c.json({ posts: await Promise.all(list.map((p) => item(deps, p))) });
+    return c.json({ posts: await Promise.all(list.map((p) => item(storageOf(deps, companyScope(c)), p))) });
   });
 
   app.get('/channels', async (c) => {
@@ -133,7 +134,7 @@ export function overviewRoutes(deps: Deps): Hono<AppEnv> {
     return c.json({
       today,
       counts: { thisWeek: weekCount, awaitingApproval: awaiting, upcoming: upcomingCount, deliveryProblems: failed },
-      upNext: await Promise.all(upNext.map((p) => item(deps, p))),
+      upNext: await Promise.all(upNext.map((p) => item(storageOf(deps, companyScope(c)), p))),
       setup,
       spend,
     });

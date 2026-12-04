@@ -37,17 +37,17 @@ openssl rand -base64 32   # run once each for BETTER_AUTH_SECRET, STAFF_AUTH_SEC
 | `APP_URL` | yes | The public address, for example `https://qerr.example.com`. Used for invite and reset links and the origin check. The compose file refuses to start without it. |
 | `STAFF_URL` | yes | The staff app's public address, for example `https://staff.qerr.example.com`: another origin than `APP_URL` (the staff app refuses to start on the same one). The only origin the staff app trusts. |
 | `STAFF_AUTH_SECRET` | yes | The staff app's own session secret, 32+ random bytes. Never the same as `BETTER_AUTH_SECRET`: the staff app refuses to start when they are equal, which is why the compose file gives it `BETTER_AUTH_SECRET` too. |
-| `BRAND_DIR` | no | Rarely needed: the brand is set in Settings (see "Your own brand"). The starting brand pack: a folder under `brands/`, relative to the repository root, for example `brands/acme`. Empty means the demo pack, `brands/demo`. It must stay inside the repository, and the pack must be in the image (the `Dockerfile` copies `brands/`). |
+| `BRAND_DIR` | no | Not read by the app; leave it unset. It is for the engine's command-line tools and tests. Each company's brand is set in Settings (see "Your own brand"), and a company that has never saved one draws with the demo pack, `brands/demo`. |
 | `APP_NAME` | no | The name in page titles, emails and the sign-in page. Default: `Qerr`. |
-| `SEED_SECRETS_B64` | seeding only | One-time secrets seed for the seed command (section 4a). Remove it after the run. `SEED_VAULT=0` leaves the vault out of the seed. |
-| `ZEPTOMAIL_API_KEY`, `MAIL_FROM`, `MAIL_FROM_NAME` | for email | Invites, password resets and the emails staff send when they approve or decline a company go through ZeptoMail's HTTP API (the compose file gives these to the staff container too, with `APP_NAME`). `MAIL_FROM` is the sender address, for example `noreply@example.com`; `MAIL_FROM_NAME` defaults to the brand's name. If unset, the admin page shows the invite link to copy instead. |
+| `SEED_SECRETS_B64` | seeding only | A one-off secrets seed for one company, read only by the seed command with `--secrets` (section 4a). Remove it from the environment straight after that run. `SEED_VAULT=0` leaves the vault out of the seed. |
+| `ZEPTOMAIL_API_KEY`, `MAIL_FROM`, `MAIL_FROM_NAME` | for email | Invites, password resets and the emails staff send when they approve or decline a company go through ZeptoMail's HTTP API (the compose file gives these to the staff container too, with `APP_NAME`). `MAIL_FROM` is the sender address, for example `noreply@example.com`; `MAIL_FROM_NAME` defaults to the app's name (`APP_NAME`, default `Qerr`), never a company's. If unset, the admin page shows the invite link to copy instead. |
 | `STORAGE_DRIVER` | for scheduling | `local` (the default: files stay inside the container and are lost on redeploy, for trying things out only) or `s3`. A real deployment sets `s3` and the `S3_*` values. |
 | `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_PUBLIC_BASE_URL`, `S3_PREFIX` | for scheduling | S3-compatible storage (Hetzner Object Storage was the target), for example endpoint `https://fsn1.your-objectstorage.com`, region `fsn1` (the location), bucket `example-bucket`, public base URL `https://example-bucket.fsn1.your-objectstorage.com`. `S3_PREFIX` defaults to `public/`; allow public read on that prefix only (each company's media sits in `<S3_PREFIX><companyId>/`), in the bucket policy (the app never changes it). Nothing has been sent to a real bucket yet. |
 | `RENDER_CONCURRENCY` | no | How many images the app draws at the same time, 1 to 16, default 1. Each runs its own Chromium, which takes about 300 to 500 MB of memory, so raise `mem_limit` (and `shm_size`) in the compose file with it: about 1.5 GB for 1, plus 500 MB for each one more. Render jobs beyond it wait their turn in the database queue, company by company, so a burst of work slows down instead of running the server out of memory, and one company's batch does not hold another's. |
 | `RENDER_QUEUE_MAX` | no | How many previews (the post editor, the layout editor and the Looks pages) may wait for a free render, 0 to 10000, default 50. One more is answered at once with "The server is busy drawing other pictures. Try again in a moment" (HTTP 503) instead of queuing. Post renders are never refused. |
 | `RENDER_QUEUE_MAX_PER_COMPANY` | no | How many of one company's previews may wait at once, 1 to 10000, default half of `RENDER_QUEUE_MAX` rounded up. Past it that company is answered "busy" at once while others can still queue. |
 
-**Private files rely on unguessable URLs.** The bucket is publicly readable, so `vault/` and `renders/` objects are not access-controlled. What protects them is the key: every new private object gets a random 43-character segment (32 random bytes, base64url) in its path, for example `vault/<random>/<id>/<sha>-<name>`, kept in the database and never shown to the browser; the app hands out short-lived signed URLs only. Bucket listing is denied, so an object can be reached only by someone who was given its exact URL. Anyone who obtains a URL (a log, a screenshot, a forwarded link) can read that file until it is deleted, so treat the URLs as secrets and do not put anything in the vault that must stay confidential. Keys written before this change have no random segment and still work. Moving private files to a bucket that is not publicly readable would remove this limit; that is not set up.
+**Private files rely on unguessable URLs.** The bucket is publicly readable, so `<companyId>/vault/` and `<companyId>/renders/` objects are not access-controlled. What protects them is the key: every new private object gets a random 43-character segment (32 random bytes, base64url) in its path, for example `<companyId>/vault/<random>/<id>/<sha>-<name>`, kept in the database and never shown to the browser; the app hands out short-lived signed URLs only. Bucket listing is denied, so an object can be reached only by someone who was given its exact URL. Anyone who obtains a URL (a log, a screenshot, a forwarded link) can read that file until it is deleted, so treat the URLs as secrets and do not put anything in the vault that must stay confidential. Keys written before this change have no random segment and still work. Moving private files to a bucket that is not publicly readable would remove this limit; that is not set up.
 
 Not normally variables: Buffer keys and AI provider keys are entered in the app's admin page and stored encrypted (or seeded once, section 4a).
 `DATABASE_URL`, `PORT` and `CHROME_PATH` are set by the compose file.
@@ -59,9 +59,10 @@ imports an existing brand pack there), and the app keeps it in the database. The
 `state/brands/<companyId>/` inside the container when it is needed; nothing there needs a volume, because the database holds
 the brand. To start one company from a pack, run the seed command for it (below) with `--pack brands/<name>`.
 
-`BRAND_DIR` is still read, but only as the brand a company draws with, read-only, before it saves its own. To make that
-your own pack instead of the demo, commit it under `brands/` and set `BRAND_DIR`. A private pack belongs in a
-private repository or fork: anything in `brands/` is in the image.
+A company that has never saved a brand draws with the fictional demo pack, `brands/demo`, read-only. Do not point `BRAND_DIR`
+at your own pack: the app does not read it, and a company's own brand reaches only that company, through Settings, Brand
+(import) or the seed command with `--company`. A private pack belongs in a private repository or fork: anything in `brands/`
+is in the image.
 
 ## 3. Domain and HTTPS
 
@@ -124,13 +125,13 @@ active without review.
 ## 4a. Seeding a new deployment
 
 A company can start with the vault already filled, and also with the Buffer accounts, channel routing and the AI
-provider in place, without any key passing through chat or the repository. Both are one-time and idempotent (each part
-only fills what is empty in that company, so a second run changes nothing).
+provider in place, without any key passing through chat or the repository. The pack parts only fill what is empty in that
+company, so a second run changes nothing; the keys go in once, for one company, and only when you ask with `--secrets`.
 
 The **vault** is the brand pack's `vault.json` (with its research topics, if it has any), imported into one company by the seed
 command whenever that company's vault has never held an item. It needs no variable; `SEED_VAULT=0` turns it off. It never returns
 once it has run, even if items are deleted later. The demo pack's `vault.json` holds invented facts only; write your own
-for a real brand. The **secrets** are opt-in with `SEED_SECRETS_B64`:
+for a real brand. The **secrets** are opt-in with `SEED_SECRETS_B64` and `--secrets`, for one company at a time:
 
 1. On your own machine, from the repository root, build the secrets. It reads `.env`, `accounts.json` (both
    git-ignored; their format is in [apps/web/README.md](../apps/web/README.md), "Seeding a new deployment") and, for the AI
@@ -146,12 +147,14 @@ for a real brand. The **secrets** are opt-in with `SEED_SECRETS_B64`:
    draft, research and rewrite; a search provider is included only when `BRAVE_SEARCH_API_KEY`, `TAVILY_API_KEY` or
    `EXA_API_KEY` is in `.env`.
 2. Paste the line into the compose service's **Environment**, deploy, and run the seed for the company in the `app`
-   container: `npm run seed --workspace @qerr/web -- --company <slug or id> --pack brands/<name>`. It imports the pack's brand
-   and vault into that company (only what is empty) and the secrets (keys are
+   container: `npm run seed --workspace @qerr/web -- --company <slug or id> --pack brands/<name> --secrets`. It imports the pack's brand
+   and vault into that company (only what is empty) and the secrets, and refuses before writing anything if the company
+   already holds a Buffer account, a route or an AI or search key (keys are
    encrypted with `APP_ENCRYPTION_KEY` like any saved key), then logs `seed.done` with counts and `seed.remove_env`. A part
    that is invalid is skipped with a `seed.invalid` line that names the field, never the value.
-3. **Remove `SEED_SECRETS_B64` from the environment** and redeploy, so the encoded keys do not stay in the platform's
-   settings. Check the Buffer accounts and routing on the admin pages (use the check button on each account).
+3. **Remove `SEED_SECRETS_B64` (and any search key variable) from the environment** and redeploy, so the encoded keys do not
+   stay in the platform's settings. It was for that one company: without `--secrets` a later seed never reads it, but do not
+   leave it there. Check the Buffer accounts and routing on the admin pages (use the check button on each account).
 
 Vault items from the seed keep the `status` the file gives them (`confirmed` or `unconfirmed`). A confirmed one has no
 confirming user: whoever wrote the pack's `vault.json` vouches for it, and the audit log records each item as
@@ -200,5 +203,5 @@ through a rendered page would not be contained by the browser sandbox, only by t
 under the project name `qerr-local` (containers `qerr-local-app-1`, `qerr-local-staff-1` and `qerr-local-postgres-1`,
 no host ports) and checks that the app runs as non-root, Chromium starts, the engine renders a `text` page, `/healthz`
 answers 200 and the login page loads, and that the staff app becomes healthy and serves its page. It passes in
-nothing from any `.env` file, and it removes the containers, the volume and the network it made when it ends. With
-`BRAND_DIR` unset in your shell it uses the default brand pack.
+nothing from any `.env` file, and it removes the containers, the volume and the network it made when it ends. Its render
+check draws with the demo pack.

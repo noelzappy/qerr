@@ -24,7 +24,7 @@ import { PREVIEW_WAIT_MS } from './look-render.js';
 import { RenderBusyError } from './render-limit.js';
 import { submit } from './render-queue.js';
 import { assertInside } from './post-model.js';
-import { dbFor, type CompanyScope } from '../scope.js';
+import { dbFor, storageOf, type CompanyScope } from '../scope.js';
 
 type Json = Record<string, unknown>;
 export const PREVIEW_SIZES = ['feed'] as const;
@@ -99,7 +99,7 @@ export async function previewDesign(
         if (!photo.item) return { ok: false, size, error: PHOTO_GONE, warnings: [], notes: [] };
         if (!photo.vaultItemId) continue; // matched by file name only: the repository file is what the design names
         if (photo.item.deletedAt || !photo.item.fileKey) return { ok: false, size, error: `The picture "${photo.item.title}" was deleted or has no file`, warnings: [], notes: [] };
-        photo.node.image = await copyVaultFile(deps, photo.item, runDir, ++n);
+        photo.node.image = await copyVaultFile(storageOf(deps, scope), photo.item, runDir, ++n);
       }
       // The brand graphics and cut-outs the active look's chosen composition places, from the vault (never from the request).
       const graphicIssues = await attachGraphics(scope, deps, spec, { runDir, brandDir });

@@ -223,7 +223,7 @@ with a message that names the variable, never its value. The main ones:
 | `RENDER_CONCURRENCY` | How many images are drawn at the same time, 1 to 16, default 1. Each render runs its own Chrome (about 300 to 500 MB of memory), so raise it only on a server with the memory. Renders beyond it wait their turn in one queue, company by company, so one company's large batch cannot hold another's renders: post renders wait in the database's job queue (each company's taken that many at a time), previews in memory. |
 | `RENDER_QUEUE_MAX` | How many previews may wait for a free render, 0 to 10000, default 50. One more is answered at once with "busy, try again" (HTTP 503), so a burst of traffic cannot pile up on the server. Post renders are never refused. |
 | `RENDER_QUEUE_MAX_PER_COMPANY` | How many of one company's previews may wait at once, 1 to 10000, default half of `RENDER_QUEUE_MAX` rounded up. A company past it is answered "busy" at once, so one company cannot fill the queue. Waiting renders are handed out company by company in turn. |
-| `BRAND_DIR` | The pack a company draws with, read-only, until it saves its own brand in Settings. Default `brands/demo`. The app only reads it; the engine and the AI library are given each company's folder per call. |
+| `BRAND_DIR` | The engine's command-line tools and tests only: the pack they draw with. Default `brands/demo`. The web app never reads it: a company that has never saved a brand draws with `brands/demo`, and a company's own brand comes from Settings, Brand or the seed command. |
 | `APP_NAME` | The app's name in titles, emails and the sign-in page. Default `Qerr`. |
 | `ZEPTOMAIL_API_KEY`, `MAIL_FROM` or `SMTP_*` | Sign-up confirmation, waitlist (including the staff app's approve and decline emails), invite and reset emails. Without them nobody can sign up, and the admin page shows invite links to copy. |
 | `STAFF_URL`, `STAFF_AUTH_SECRET` | The staff app only: its public address (another origin than `APP_URL`) and its own session secret, 32+ characters, never the same as `BETTER_AUTH_SECRET`. The staff app also reads `DATABASE_URL`, `BETTER_AUTH_SECRET` (to compare), `APP_URL` (to compare origins, and for the link in the approval email; required when mail is set up), `PORT` (default 3001), `TRUSTED_PROXY_HOPS`, `RATE_LIMIT`, and the mail settings (`ZEPTOMAIL_API_KEY`, `MAIL_FROM`, `MAIL_FROM_NAME`, `SMTP_*`, `APP_NAME`) for the approve and decline emails. |
@@ -233,8 +233,8 @@ The full list (rate limits, proxies, seeding, mail) is in [apps/web/README.md](a
 **Keys are not environment variables.** Buffer keys (one per Buffer account) and the AI and search provider keys are
 entered by an admin in Settings and stored encrypted with `APP_ENCRYPTION_KEY` (AES-256-GCM, with a key version so the
 key can be rotated). After saving, the app shows only their last four characters; they are never returned to the
-browser, logged or put in a job payload. A new deployment can be seeded with them once through `SEED_SECRETS_B64` (see
-section 4a of [deploy/README.md](deploy/README.md)). Buffer keys expire (30 days by default), so expect to replace them
+browser, logged or put in a job payload. One company can be seeded with them once through `SEED_SECRETS_B64` and the seed command's `--secrets` (see
+section 4a of [deploy/README.md](deploy/README.md)); the variable is a one-off for that company, removed straight after. Buffer keys expire (30 days by default), so expect to replace them
 in Settings, Channels, under Buffer accounts.
 
 ## The brand and the design references
@@ -248,7 +248,8 @@ colours, the page shows the colours posts will use and the contrast checks. Ever
 `validateBrand` before it is saved. Each company has its own brand. Behind the scenes the app writes a company's saved brand out as a pack
 folder under `state/brands/<companyId>/<hash>/` and hands that folder to the engine and the AI on every call, so the renders
 and the AI of that company read the same brand, and two companies working at once never draw with each other's. A company
-that has saved nothing draws with the configured pack (`BRAND_DIR`, the demo by default), read-only; Settings, Brand says so. Images are refused until the
+that has never saved a brand draws with the fictional demo pack (`brands/demo`), read-only; Settings, Brand says so. A company
+whose saved brand cannot be written out is refused (renders, AI work and approval stop and say why), never drawn with another brand. Images are refused until the
 logos are uploaded. [apps/web/README.md](apps/web/README.md) ("The brand") says how the four colours are spread over the
 engine's tokens and fitted for contrast.
 
@@ -266,10 +267,10 @@ Inspiration are tabs of the same page. See "Looks as data" in [docs/design.md](d
 ### Brand packs
 
 A brand can also live in files: a **brand pack**, one folder under `brands/`. Until a company's admin saves a brand, the
-company draws with the pack named by `BRAND_DIR` (the demo by default), read-only. An existing pack moves into one company
+company draws with the demo pack (`brands/demo`), read-only. An existing pack moves into one company
 through Settings, Brand and look, Advanced, "Import a brand pack" (choose its `brand.json` and its two logos), or on the
 server with `npm run seed --workspace @qerr/web -- --company <slug> --pack brands/<name>`, which imports the pack's brand and
-`vault.json` into that one company. The pack's exact colours and rules are kept.
+`vault.json` into that one company (keys only with `--secrets`). The pack's exact colours and rules are kept.
 
 | File | Needed | What it is |
 | --- | --- | --- |
@@ -278,9 +279,9 @@ server with `npm run seed --workspace @qerr/web -- --company <slug> --pack brand
 | `vault.json` | no | The first vault: facts, figures and research topics the seed command imports once, into one company's empty vault (see [apps/web/README.md](apps/web/README.md)). |
 | `prompts/<name>.md` | no | Replaces the AI library's `draft`, `research`, `rewrite` or `reference` prompt for this brand (see [docs/ai.md](docs/ai.md)). |
 
-**Choosing the pack.** `BRAND_DIR` names it, relative to the repository root, in the environment (a blank value counts
-as unset). It must be a folder inside the repository, and in a container the pack must be in the image (the `Dockerfile`
-copies `brands/`). Without it the default is `brands/demo`.
+**Choosing the pack for the command-line tools.** `BRAND_DIR` names the pack the engine's command-line tools and tests draw
+with, relative to the repository root (a blank value counts as unset; it must be a folder inside the repository). Without it
+the default is `brands/demo`. The web app does not read it: there, a pack reaches a company through Settings or the seed command.
 
 **The demo pack** (`brands/demo`) is a fictional brand, Acme Savings: website `acmesavings.example`, time zone
 `Europe/London`, money in euros. Its `vault.json` holds invented facts and

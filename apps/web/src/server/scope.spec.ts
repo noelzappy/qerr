@@ -3,7 +3,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { COMPANY_MODELS, ScopeError, forCompany, scopeArgs } from './scope.js';
+import type { Context } from 'hono';
+import type { AppEnv, Deps } from './deps.js';
+import { COMPANY_MODELS, ScopeError, forCompany, scopeArgs, scopedDeps, storageOf } from './scope.js';
+import { postView } from './services/post-view.js';
+import { createMemoryStorage } from './storage/memory.js';
 import { createTestApp, type TestApp, type TestCompany, type TestUser } from './testing.js';
 import { seedBatch } from './testing-batches.js';
 
@@ -25,6 +29,44 @@ describe('COMPANY_MODELS', () => {
       .sort();
     expect(withCompany.length).toBeGreaterThan(10);
     expect([...COMPANY_MODELS].sort()).toEqual(withCompany);
+  });
+});
+
+describe('storage through a company scope', () => {
+  const mine = { companyId: 'company-a' }, theirs = 'company-b/vault/x/file.png', own = 'company-a/vault/x/file.png';
+  const fresh = async () => {
+    const storage = createMemoryStorage();
+    await storage.putObject(own, Buffer.from('a'), 'image/png');
+    await storage.putObject(theirs, Buffer.from('b'), 'image/png');
+    return storage;
+  };
+
+  it('storageOf reads, writes, signs and deletes only the company\'s own keys', async () => {
+    const storage = await fresh();
+    const s = storageOf({ storage }, mine);
+    expect((await s.getObject(own)).toString()).toBe('a');
+    await expect(s.getObject(theirs)).rejects.toMatchObject({ code: 'not_found' });
+    await expect(s.presignGet(theirs, 60)).rejects.toMatchObject({ code: 'not_found' });
+    await expect(s.putObject(theirs, Buffer.from('c'), 'image/png')).rejects.toMatchObject({ code: 'not_found' });
+    await expect(s.deleteObject(theirs)).rejects.toMatchObject({ code: 'not_found' });
+    expect(storage.objects.get(theirs)?.body.toString()).toBe('b');
+  });
+
+  it('scopedDeps hands out the company\'s storage, not the bare one', async () => {
+    const storage = await fresh();
+    const c = { get: (k: string) => (k === 'member' ? { companyId: mine.companyId } : undefined) } as unknown as Context<AppEnv>;
+    const d = scopedDeps(c, { storage, prisma: { $extends: () => ({}) } } as unknown as Deps);
+    expect(d.scope).toEqual(mine);
+    expect((await d.storage.getObject(own)).toString()).toBe('a');
+    await expect(d.storage.getObject(theirs)).rejects.toMatchObject({ code: 'not_found' });
+  });
+
+  it('a post view signs no link to another company\'s file', async () => {
+    const storage = await fresh();
+    const post = { media: [{ rel: 'a.png', key: own, sha256: 'x', contentType: 'image/png' }, { rel: 'b.png', key: theirs, sha256: 'y', contentType: 'image/png' }], designAlt: null } as never;
+    const view = await postView(storageOf({ storage }, mine), post) as unknown as { media: Array<{ rel: string; url: string | null }> };
+    expect(view.media.find((m) => m.rel === 'a.png')?.url).toBeTruthy();
+    expect(view.media.find((m) => m.rel === 'b.png')?.url).toBeNull();
   });
 });
 
@@ -137,5 +179,187 @@ describe('forCompany against the database', () => {
     expect(all).toBe(1);
     const inside = await db.$transaction(async (tx) => tx.batch.findMany());
     expect(inside.map((x) => x.id)).toEqual([batchA]);
+  });
+});
+
+// One row of every company model in each of two companies, made through that company's scoped client; then every operation
+// through A's client against B's row misses and leaves it as it was, and the same operation on A's own row works.
+type Row = Record<string, unknown>;
+type Delegate = Record<string, (args?: unknown) => Promise<unknown>>;
+interface ModelCase { create: (db: ReturnType<typeof forCompany>, rows: Record<string, Row>, user: string, companyId: string) => Promise<Row>; key: (row: Row) => Row; change: Row }
+const tag = () => Math.random().toString(36).slice(2, 10);
+const CASES: Record<string, ModelCase> = {
+  Membership: { create: (db, _r, user, companyId) => db.membership.create({ data: { companyId, userId: user, role: 'editor' } }), key: (r) => ({ id: r.id }), change: { role: 'admin' } },
+  Invite: { create: (db, _r, _u, companyId) => db.invite.create({ data: { companyId, email: `${tag()}@example.test`, role: 'editor', tokenHash: tag(), expiresAt: new Date(Date.now() + 86_400_000) } }), key: (r) => ({ tokenHash: r.tokenHash }), change: { email: 'changed@example.test' } },
+  AuditLog: { create: (db, _r, _u, companyId) => db.auditLog.create({ data: { companyId, action: 'test.row' } }), key: (r) => ({ id: r.id }), change: { action: 'test.changed' } },
+  CompanySetting: { create: (db, _r, _u, companyId) => db.companySetting.create({ data: { companyId, key: 'k', value: 1 } }), key: (r) => ({ companyId_key: { companyId: r.companyId, key: 'k' } }), change: { value: 2 } },
+  BufferAccount: { create: (db, _r, _u, companyId) => db.bufferAccount.create({ data: { companyId, name: 'main', keyCipher: 'x', keyVersion: 1, keyLast4: '0000' } }), key: (r) => ({ id: r.id }), change: { keyLast4: '9999' } },
+  ChannelRoute: { create: (db, rows, _u, companyId) => db.channelRoute.create({ data: { companyId, network: 'x', accountId: rows.BufferAccount!.id as string, channelId: 'c' } }), key: (r) => ({ companyId_network: { companyId: r.companyId, network: 'x' } }), change: { channelId: 'changed' } },
+  AiProvider: { create: (db, _r, _u, companyId) => db.aiProvider.create({ data: { companyId, name: 'p', kind: 'anthropic', baseUrl: 'https://example.invalid', model: 'm', keyCipher: 'x', keyVersion: 1, keyLast4: '0000', tasks: ['draft'] } }), key: (r) => ({ id: r.id }), change: { name: 'changed' } },
+  AiCall: { create: (db, _r, _u, companyId) => db.aiCall.create({ data: { companyId } }), key: (r) => ({ id: r.id }), change: { model: 'changed' } },
+  SearchSetting: { create: (db, _r, _u, companyId) => db.searchSetting.create({ data: { companyId, kind: 'brave', keyCipher: 'x', keyVersion: 1, keyLast4: '0000' } }), key: (r) => ({ companyId: r.companyId }), change: { keyLast4: '9999' } },
+  VaultItem: { create: (db, _r, _u, companyId) => db.vaultItem.create({ data: { companyId, kind: 'fact', title: 'f', tags: [] } }), key: (r) => ({ id: r.id }), change: { title: 'changed' } },
+  Batch: { create: (db, _r, user, companyId) => db.batch.create({ data: { companyId, name: 'b', title: 'b', timezone: 'UTC', defaultTime: '09:00', defaultNetworks: [], ownerId: user } }), key: (r) => ({ companyId_name: { companyId: r.companyId, name: 'b' } }), change: { title: 'changed' } },
+  BrandSeries: { create: (db, _r, _u, companyId) => db.brandSeries.create({ data: { companyId, slug: 's', name: 's', kind: 'statement', variants: [], cadence: 'weekly' } }), key: (r) => ({ companyId_slug: { companyId: r.companyId, slug: 's' } }), change: { name: 'changed' } },
+  Post: { create: (db, rows, _u, companyId) => db.post.create({ data: { companyId, batchId: rows.Batch!.id as string, seriesId: rows.BrandSeries!.id as string, postKey: 'p', position: 0, title: 'p', date: '2027-06-01', time: '09:00', caption: 'c', sources: [], warnings: [] } }), key: (r) => ({ id: r.id }), change: { title: 'changed' } },
+  Delivery: { create: (db, rows, _u, companyId) => db.delivery.create({ data: { companyId, postId: rows.Post!.id as string, network: 'x', account: 'main', channelId: 'c', mode: 'draft', status: 'sent', hash: 'h', dueAt: new Date() } }), key: (r) => ({ postId_network: { postId: r.postId, network: 'x' } }), change: { channelId: 'changed' } },
+  ActivityRun: { create: (db, rows, _u, companyId) => db.activityRun.create({ data: { companyId, kind: 'render-post', title: 'r', batchId: rows.Batch!.id as string, postId: rows.Post!.id as string } }), key: (r) => ({ id: r.id }), change: { title: 'changed' } },
+  BrandProfile: { create: (db, _r, _u, companyId) => db.brandProfile.create({ data: { companyId, settings: {} } }), key: (r) => ({ companyId: r.companyId }), change: { settings: { changed: true } } },
+  DesignReference: { create: (db, _r, _u, companyId) => db.designReference.create({ data: { companyId, fileKey: `${companyId}/brand/${tag()}`, fileName: 'r.png', contentType: 'image/png', size: 1 } }), key: (r) => ({ id: r.id }), change: { fileName: 'changed.png' } },
+  BrandLook: { create: (db, _r, _u, companyId) => db.brandLook.create({ data: { companyId, slug: 'l', name: 'l', definition: {}, origin: 'starter', engineSchema: 1 } }), key: (r) => ({ companyId_slug: { companyId: r.companyId, slug: 'l' } }), change: { name: 'changed' } },
+  BrandLookComposition: { create: (db, rows, _u, companyId) => db.brandLookComposition.create({ data: { companyId, lookId: rows.BrandLook!.id as string, kind: 'statement', name: 'c', definition: {} } }), key: (r) => ({ id: r.id }), change: { name: 'changed' } },
+};
+// parents before children
+const ORDER = ['Membership', 'Invite', 'AuditLog', 'CompanySetting', 'BufferAccount', 'ChannelRoute', 'AiProvider', 'AiCall', 'SearchSetting', 'VaultItem',
+  'Batch', 'BrandSeries', 'Post', 'Delivery', 'ActivityRun', 'BrandProfile', 'DesignReference', 'BrandLook', 'BrandLookComposition'];
+const delegate = (client: unknown, model: string) => (client as Record<string, Delegate>)[model[0]!.toLowerCase() + model.slice(1)]!;
+// A miss through the wrong company: nothing found, or refused outright (a key that names the other company).
+async function misses(p: Promise<unknown>): Promise<void> {
+  try {
+    expect(await p).toBeNull();
+  } catch (e) {
+    if ((e as { name?: string }).name === 'AssertionError') throw e;
+    expect((e as Error).name === 'ScopeError' || (e as { code?: string }).code === 'P2025', String(e)).toBe(true);
+  }
+}
+
+describe('forCompany on every company model, against the database', () => {
+  it('covers every model', () => {
+    expect([...ORDER].sort()).toEqual([...COMPANY_MODELS].sort());
+  });
+
+  it.each(ORDER.map((m) => [m]))('%s: made, found by its unique key, changed and deleted in its own company only', async (model) => {
+    const a = t.company;
+    const b = await t.makeCompany();
+    const user = await t.createUser('editor', { company: null });
+    const dbA = forCompany(t.prisma, a.id);
+    const dbB = forCompany(t.prisma, b.id);
+    const rowsA: Record<string, Row> = {};
+    const rowsB: Record<string, Row> = {};
+    for (const m of ORDER.slice(0, ORDER.indexOf(model) + 1)) {
+      if (m === 'Membership' && m !== model) continue;
+      rowsA[m] = await CASES[m]!.create(dbA, rowsA, user.id, a.id);
+      rowsB[m] = await CASES[m]!.create(dbB, rowsB, user.id, b.id);
+    }
+    const c = CASES[model]!;
+    const inA = delegate(dbA, model);
+    const raw = delegate(t.prisma, model);
+    const keyA = c.key(rowsA[model]!), keyB = c.key(rowsB[model]!);
+    const before = await raw.findUnique!({ where: keyB });
+    expect(before).toBeTruthy();
+
+    // reads
+    expect(await inA.findUnique!({ where: keyA })).toMatchObject({ companyId: a.id });
+    await misses(inA.findUnique!({ where: keyB }));
+    await misses(inA.findFirst!({ where: keyB.id ? { id: keyB.id } : { companyId: b.id } }));
+    expect(((await inA.findMany!()) as Row[]).every((r) => r.companyId === a.id)).toBe(true);
+    expect(await inA.count!()).toBe(((await inA.findMany!()) as Row[]).length);
+
+    // writes on the other company's row miss and change nothing
+    await misses(inA.update!({ where: keyB, data: c.change }));
+    expect(((await inA.updateMany!({ where: keyB.id ? { id: keyB.id } : {}, data: c.change })) as { count: number }).count).toBeLessThanOrEqual(1);
+    await misses(inA.delete!({ where: keyB }));
+    expect(await raw.findUnique!({ where: keyB })).toEqual(before);
+
+    // and on its own row they work
+    expect(await inA.update!({ where: keyA, data: c.change })).toMatchObject(c.change);
+    await inA.delete!({ where: keyA });
+    expect(await raw.findUnique!({ where: keyA })).toBeNull();
+    expect(await raw.findUnique!({ where: keyB })).toEqual(before);
+  });
+});
+
+describe('relation writes through a company scope', () => {
+  async function two() {
+    const a = t.company, b = await t.makeCompany();
+    const user = await t.createUser('editor', { company: null });
+    const dbA = forCompany(t.prisma, a.id), dbB = forCompany(t.prisma, b.id);
+    const rowsA: Record<string, Row> = {}, rowsB: Record<string, Row> = {};
+    for (const m of ['BufferAccount', 'Batch', 'BrandSeries', 'Post', 'BrandLook']) {
+      rowsA[m] = await CASES[m]!.create(dbA, rowsA, user.id, a.id);
+      rowsB[m] = await CASES[m]!.create(dbB, rowsB, user.id, b.id);
+    }
+    return { a, b, user, dbA, dbB, rowsA, rowsB };
+  }
+
+  it('refuses a connect that would move a post onto another company\'s batch, and leaves both as they were', async () => {
+    const { b, dbA, rowsA, rowsB } = await two();
+    await expect(dbA.post.update({ where: { id: rowsA.Post!.id as string }, data: { batch: { connect: { id: rowsB.Batch!.id as string } } } })).rejects.toThrow(ScopeError);
+    await expect(dbA.post.update({ where: { id: rowsA.Post!.id as string }, data: { series: { connect: { id: rowsB.BrandSeries!.id as string } } } })).rejects.toThrow(ScopeError);
+    await expect(dbA.post.update({ where: { id: rowsA.Post!.id as string }, data: { series: { disconnect: true } } })).rejects.toThrow(ScopeError);
+    expect(await t.prisma.post.count({ where: { companyId: b.id } })).toBe(1);
+    expect((await t.prisma.post.findUniqueOrThrow({ where: { id: rowsA.Post!.id as string } })).companyId).toBe(t.company.id);
+  });
+
+  it('refuses connectOrCreate, nested creates that name a company, and nested writes from a model outside the companies', async () => {
+    const { b, user, dbA, rowsA, rowsB } = await two();
+    await expect(dbA.channelRoute.create({ data: { network: 'x', channelId: 'c', account: { connectOrCreate: { where: { id: rowsB.BufferAccount!.id as string }, create: { name: 'n', keyCipher: 'x', keyVersion: 1, keyLast4: '0', company: { connect: { id: b.id } } } } } } as never })).rejects.toThrow(ScopeError);
+    await expect(dbA.batch.update({ where: { id: rowsA.Batch!.id as string }, data: { activityRuns: { create: { companyId: b.id, kind: 'k', title: 't' } } } as never })).rejects.toThrow(ScopeError);
+    await expect(dbA.brandLook.update({ where: { id: rowsA.BrandLook!.id as string }, data: { compositions: { create: { companyId: b.id, kind: 'statement', name: 'c', definition: {} } } } as never })).rejects.toThrow(ScopeError);
+    await expect(dbA.user.update({ where: { id: user.id }, data: { memberships: { create: { companyId: b.id, role: 'owner' } } } })).rejects.toThrow(ScopeError);
+    expect(await t.prisma.membership.count({ where: { userId: user.id } })).toBe(0);
+    expect(await t.prisma.activityRun.count({ where: { companyId: b.id } })).toBe(0);
+  });
+
+  it('refuses a nested write that reaches company rows through a model outside the companies (a batch\'s owner)', async () => {
+    const { b, user, dbA, rowsA, rowsB } = await two();
+    const batch = rowsA.Batch!.id as string;
+    await expect(dbA.batch.update({ where: { id: batch }, data: { owner: { update: { memberships: { create: { companyId: b.id, role: 'owner' } } } } } as never })).rejects.toThrow(ScopeError);
+    expect(await t.prisma.membership.count({ where: { userId: user.id, companyId: b.id } })).toBe(0);
+    await expect(dbA.batch.update({ where: { id: batch }, data: { owner: { update: { batches: { connect: { id: rowsB.Batch!.id as string } } } } } as never })).rejects.toThrow(ScopeError);
+    expect((await t.prisma.batch.findUniqueOrThrow({ where: { id: rowsB.Batch!.id as string } })).companyId).toBe(b.id);
+    await t.prisma.membership.createMany({ data: [{ userId: user.id, companyId: b.id, role: 'editor' }, { userId: user.id, companyId: t.company.id, role: 'editor' }] });
+    await expect(dbA.membership.update({ where: { userId_companyId: { userId: user.id, companyId: t.company.id } }, data: { user: { update: { memberships: { deleteMany: {} } } } } as never })).rejects.toThrow(ScopeError);
+    expect(await t.prisma.membership.count({ where: { userId: user.id, companyId: b.id } })).toBe(1);
+    // Deeper and in other shapes: upsert, a to-one { where, data } update, connectOrCreate, and an operation the walk does not know.
+    await expect(dbA.batch.update({ where: { id: batch }, data: { owner: { upsert: { create: { email: 'x@example.test', name: 'x' }, update: { memberships: { deleteMany: {} } } } } } as never })).rejects.toThrow(ScopeError);
+    await expect(dbA.batch.update({ where: { id: batch }, data: { owner: { update: { where: { id: user.id }, data: { batches: { deleteMany: {} } } } } } as never })).rejects.toThrow(ScopeError);
+    await expect(dbA.batch.update({ where: { id: batch }, data: { owner: { connectOrCreate: { where: { id: user.id }, create: { email: 'y@example.test', name: 'y', memberships: { create: { companyId: b.id, role: 'owner' } } } } } } as never })).rejects.toThrow(ScopeError);
+    await expect(dbA.batch.update({ where: { id: batch }, data: { owner: { somethingNew: {} } } as never })).rejects.toThrow(ScopeError);
+    expect(await t.prisma.batch.count({ where: { companyId: b.id } })).toBe(1);
+  });
+
+  it('allows a plain nested write through a model outside the companies that touches no company rows', async () => {
+    const { user, dbA, rowsA } = await two();
+    await dbA.batch.update({ where: { id: rowsA.Batch!.id as string }, data: { owner: { update: { name: 'Renamed' } } } });
+    expect((await t.prisma.user.findUniqueOrThrow({ where: { id: user.id } })).name).toBe('Renamed');
+  });
+
+  it('refuses a read that goes from a model outside the companies back into company rows', async () => {
+    const { b, user, dbA, rowsA } = await two();
+    await t.prisma.membership.create({ data: { userId: user.id, companyId: b.id, role: 'editor' } });
+    const batch = rowsA.Batch!.id as string;
+    await expect(dbA.batch.findUnique({ where: { id: batch }, include: { owner: { include: { memberships: true, batches: true } } } })).rejects.toThrow(ScopeError);
+    await expect(dbA.batch.findUnique({ where: { id: batch }, select: { owner: { select: { batches: { select: { id: true } } } } } })).rejects.toThrow(ScopeError);
+    await expect(dbA.batch.findUnique({ where: { id: batch }, include: { owner: { select: { _count: { select: { memberships: true } } } } } })).rejects.toThrow(ScopeError);
+    await expect(dbA.user.findUnique({ where: { id: user.id }, include: { memberships: true } })).rejects.toThrow(ScopeError);
+    await expect(dbA.batch.findUnique({ where: { id: batch }, include: { company: { include: { batches: true } } } })).rejects.toThrow(ScopeError);
+    // Into a model outside the companies, and between company rows, reads pass.
+    const ok = await dbA.batch.findUnique({ where: { id: batch }, include: { owner: { select: { id: true, email: true } }, posts: true, company: true } });
+    expect(ok?.owner?.id).toBe(user.id);
+    expect(ok?.posts.every((p) => p.companyId === t.company.id)).toBe(true);
+  });
+
+  it('allows the one nested create it lists: a look\'s compositions, which take the look\'s company', async () => {
+    const { dbA } = await two();
+    const look = await dbA.brandLook.create({ data: { companyId: t.company.id, slug: 'nested', name: 'n', definition: {}, origin: 'starter', engineSchema: 1, compositions: { create: [{ kind: 'statement', name: 'c', definition: {} }] } }, include: { compositions: true } });
+    expect(look.compositions.map((c) => c.companyId)).toEqual([t.company.id]);
+  });
+
+  it('links a child to a parent of its own company only, for every composite link, and clears only the link when the parent goes', async () => {
+    const { b, dbA, rowsA, rowsB } = await two();
+    const post = rowsA.Post!.id as string;
+    // a post of A naming B's series, and runs of A naming B's batch or post: the composite keys refuse each
+    await expect(dbA.post.update({ where: { id: post }, data: { seriesId: rowsB.BrandSeries!.id as string } })).rejects.toThrow();
+    await expect(dbA.activityRun.create({ data: { companyId: t.company.id, kind: 'k', title: 't', batchId: rowsB.Batch!.id as string } })).rejects.toThrow();
+    await expect(dbA.activityRun.create({ data: { companyId: t.company.id, kind: 'k', title: 't', postId: rowsB.Post!.id as string } })).rejects.toThrow();
+    // a row never moves company, not even by hand
+    await expect(t.prisma.batch.update({ where: { id: rowsA.Batch!.id as string }, data: { companyId: b.id } })).rejects.toThrow();
+    // deleting a series or a batch clears the link and keeps companyId
+    const run = await dbA.activityRun.create({ data: { companyId: t.company.id, kind: 'k', title: 't', batchId: rowsA.Batch!.id as string, postId: post } });
+    await dbA.brandSeries.delete({ where: { id: rowsA.BrandSeries!.id as string } });
+    expect(await t.prisma.post.findUniqueOrThrow({ where: { id: post } })).toMatchObject({ seriesId: null, companyId: t.company.id });
+    await dbA.batch.delete({ where: { id: rowsA.Batch!.id as string } });
+    expect(await t.prisma.activityRun.findUniqueOrThrow({ where: { id: run.id } })).toMatchObject({ batchId: null, postId: null, companyId: t.company.id });
   });
 });

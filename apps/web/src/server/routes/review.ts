@@ -11,7 +11,7 @@ import { approvalReport } from '../services/approval.js';
 import { approveAll, approvePost, loadPost, MAX_UPLOAD_BYTES, patchPost, patchPostInput, removeMedia, removePost, requestRender, restorePost, unapprovePost, uploadMedia } from '../services/posts.js';
 import { postView } from '../services/post-view.js';
 import { ownDesignProblems, ownDesignStart, previewOwnDesign, saveOwnDesign, switchDesign } from '../services/ai-design.js';
-import { dbFor, companyScope, type CompanyScope } from '../scope.js';
+import { dbFor, companyScope, storageOf, type CompanyScope } from '../scope.js';
 
 const ownDesignBody = z.strictObject({ definition: z.record(z.string(), z.unknown()) });
 
@@ -41,7 +41,7 @@ export function reviewRoutes(deps: Deps): Hono<AppEnv> {
     const sources = post.sources.length ? await dbFor(deps, scope).vaultItem.findMany({ where: { id: { in: post.sources } }, select: { id: true, kind: true, title: true, status: true, deletedAt: true } }) : [];
     const { batch } = post;
     return {
-      post: await postView(deps, post),
+      post: await postView(storageOf(deps, scope), post),
       blockers: report.blockers,
       warnings: report.warnings,
       sources: post.sources.map((sid) => sources.find((s) => s.id === sid) ?? { id: sid, kind: null, title: null, status: 'missing', deletedAt: null }),
@@ -87,7 +87,7 @@ export function reviewRoutes(deps: Deps): Hono<AppEnv> {
   app.post('/:id/render', async (c) => {
     const id = c.req.param('id');
     await requestRender(companyScope(c), deps, c.get('user'), id);
-    return c.json({ queued: true, post: await postView(deps, await loadPost(companyScope(c), deps, id)) }, 202);
+    return c.json({ queued: true, post: await postView(storageOf(deps, companyScope(c)), await loadPost(companyScope(c), deps, id)) }, 202);
   });
 
   // Asks the AI to rewrite this post's words from its linked facts, in the background. The job saves the result as an edit
@@ -121,7 +121,7 @@ export function reviewRoutes(deps: Deps): Hono<AppEnv> {
   app.delete('/:id', async (c) => {
     const id = c.req.param('id');
     const { inBuffer } = await removePost(companyScope(c), deps, c.get('user'), id);
-    return c.json({ post: await postView(deps, await loadPost(companyScope(c), deps, id)), inBuffer });
+    return c.json({ post: await postView(storageOf(deps, companyScope(c)), await loadPost(companyScope(c), deps, id)), inBuffer });
   });
 
   app.post('/:id/restore', async (c) => {

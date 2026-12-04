@@ -39,13 +39,13 @@ import { badRequest, HttpError, notFound, readJson } from '../http.js';
 import { requireCompany } from '../middleware.js';
 import { enqueueTracked } from '../services/activity.js';
 import {
-  advancedSchema, applyProposal, assetsOf, baseBrand, bodyFont, brandFromProfile, fontFileKeys, proposalOf, brandProblems, brandSettingsSchema, contrastChecks, explicitRoles, paletteChanges, currentSettings, splitPackBrand, brandDirFor, CONFIGURED_BRAND_DIR,
+  advancedSchema, applyProposal, assetsOf, baseBrand, bodyFont, brandFromProfile, fontFileKeys, proposalOf, brandProblems, brandSettingsSchema, contrastChecks, explicitRoles, paletteChanges, currentSettings, splitPackBrand, brandDirFor, BrandUnavailable, DEMO_BRAND_DIR,
   familyWeightsOf, nearestWeights, storedWeights, type AssetFont, type BrandAssets,
 } from '../services/brand-settings.js';
 import { fetchGoogleFont, findGoogleFont, GOOGLE_FONT_CATEGORIES, GOOGLE_FONTS, GoogleFontError } from '../services/google-fonts.js';
 import { privateKey } from '../storage/types.js';
 import { sniffImage } from './vault.js';
-import { dbFor, companyScope, type CompanyScope } from '../scope.js';
+import { dbFor, companyScope, storageOf, type CompanyScope } from '../scope.js';
 
 const MAX_LOGO_BYTES = 2 * 1024 * 1024;
 const MAX_FONT_BYTES = 2 * 1024 * 1024;
@@ -149,12 +149,15 @@ export function brandRoutes(deps: Deps): Hono<AppEnv> {
     const p = await profile(scope);
     const settings = currentSettings(p);
     const brand = brandFromProfile({ settings, ...profileFields(p) }, settings);
-    const state = await brandDirFor(deps, scope);
+    // A saved brand that cannot be written out is shown here all the same (this is where it is fixed), with the reason nothing is drawn.
+    const state = await brandDirFor(deps, scope).catch((e: unknown) => (e instanceof BrandUnavailable ? e : Promise.reject(e)));
     const assets = assetsOf(p?.assets);
     return {
       saved: !!p,
-      // What draws the company's posts now: its own brand, or, until its first save, the configured pack (read-only).
-      drawnWith: state.source === 'database' ? { source: 'database' as const, pack: null } : { source: 'pack' as const, pack: CONFIGURED_BRAND_DIR },
+      // What draws the company's posts now: its own brand; until its first save, the demo pack (read-only); or nothing, and why.
+      drawnWith: state instanceof BrandUnavailable
+        ? { source: 'unavailable' as const, pack: null, problem: state.message, details: Array.isArray(state.details) ? state.details.map(String) : [] }
+        : state.source === 'database' ? { source: 'database' as const, pack: null } : { source: 'pack' as const, pack: DEMO_BRAND_DIR },
       settings,
       logos: {
         full: p?.logoFullKey ? '/api/settings/brand/logo/full' : null,
@@ -169,7 +172,7 @@ export function brandRoutes(deps: Deps): Hono<AppEnv> {
       advanced: p?.advanced ?? {},
       ...look(settings, brand, p?.advanced),
       // Images cannot be made until the logo and the mark are uploaded.
-      logosMissing: p ? state.logosMissing || !p.logoFullKey || !p.logoMarkKey : false,
+      logosMissing: p ? (!(state instanceof BrandUnavailable) && state.logosMissing) || !p.logoFullKey || !p.logoMarkKey : false,
       updatedAt: p?.updatedAt ?? null,
     };
   }
@@ -224,7 +227,7 @@ export function brandRoutes(deps: Deps): Hono<AppEnv> {
     if (!size) throw new HttpError(415, 'The logo must be a PNG file (a transparent background works best)');
     const p = await ensureProfile(companyScope(c), actor.id);
     const key = privateKey(companyScope(c), 'brand', `logo-${which}.png`);
-    await deps.storage.putObject(key, bytes, 'image/png');
+    await storageOf(deps, companyScope(c)).putObject(key, bytes, 'image/png');
     const old = which === 'full' ? p.logoFullKey : p.logoMarkKey;
     if (which === 'full') {
       const settings = currentSettings(p);
@@ -239,7 +242,7 @@ export function brandRoutes(deps: Deps): Hono<AppEnv> {
     } else {
       await dbFor(deps, companyScope(c)).brandProfile.update({ where: { companyId: companyScope(c).companyId }, data: { logoMarkKey: key, updatedById: actor.id } });
     }
-    if (old) await deps.storage.deleteObject(old).catch(() => undefined);
+    if (old) await storageOf(deps, companyScope(c)).deleteObject(old).catch(() => undefined);
     await audit(companyScope(c), deps, actor, 'brand.logo.upload', 'brand', 'brand', { which, width: size.width, height: size.height, bytes: bytes.length });
     return c.json(await view(companyScope(c)));
   });
@@ -248,7 +251,7 @@ export function brandRoutes(deps: Deps): Hono<AppEnv> {
     const p = await profile(companyScope(c));
     const key = c.req.param('which') === 'full' ? p?.logoFullKey : c.req.param('which') === 'mark' ? p?.logoMarkKey : null;
     if (!key) throw notFound();
-    const body = await deps.storage.getObject(key);
+    const body = await storageOf(deps, companyScope(c)).getObject(key);
     return c.body(new Uint8Array(body), 200, { 'content-type': 'image/png', 'cache-control': 'private, no-store' });
   });
 
@@ -278,7 +281,7 @@ export function brandRoutes(deps: Deps): Hono<AppEnv> {
     ];
     if (others.some((f) => f.toLowerCase() === family.data.toLowerCase())) throw badRequest('The request is not valid', [{ path: 'family', message: `"${family.data}" is already the name of another font; give this one its own name` }]);
     const key = privateKey(companyScope(c), 'brand', `${role}.woff2`);
-    await deps.storage.putObject(key, bytes, 'font/woff2');
+    await storageOf(deps, companyScope(c)).putObject(key, bytes, 'font/woff2');
     // Every file of the font it replaces (a Google font has two).
     const old = fontFileKeys(role === 'body' ? bodyFont(p) : assets[role]);
     if (role === 'body') {
@@ -286,7 +289,7 @@ export function brandRoutes(deps: Deps): Hono<AppEnv> {
       delete next.body;
       await dbFor(deps, companyScope(c)).brandProfile.update({ where: { companyId: companyScope(c).companyId }, data: { fontKey: key, fontFamily: family.data, assets: next as Prisma.InputJsonValue, updatedById: actor.id } });
     } else await saveAssets(companyScope(c), { ...assets, [role]: { key, family: family.data } }, actor.id);
-    for (const k of old) await deps.storage.deleteObject(k).catch(() => undefined);
+    for (const k of old) await storageOf(deps, companyScope(c)).deleteObject(k).catch(() => undefined);
     await audit(companyScope(c), deps, actor, 'brand.font.upload', 'brand', 'brand', { role, family: family.data, bytes: bytes.length });
     return c.json(await view(companyScope(c)));
   });
@@ -302,7 +305,7 @@ export function brandRoutes(deps: Deps): Hono<AppEnv> {
       delete next[role];
       if (role === 'body') await dbFor(deps, companyScope(c)).brandProfile.update({ where: { companyId: companyScope(c).companyId }, data: { fontKey: null, fontFamily: null, assets: next as Prisma.InputJsonValue, updatedById: actor.id } });
       else await saveAssets(companyScope(c), next, actor.id);
-      for (const k of old) await deps.storage.deleteObject(k).catch(() => undefined);
+      for (const k of old) await storageOf(deps, companyScope(c)).deleteObject(k).catch(() => undefined);
       await audit(companyScope(c), deps, actor, 'brand.font.remove', 'brand', 'brand', { role });
     }
     return c.json(await view(companyScope(c)));
@@ -316,7 +319,7 @@ export function brandRoutes(deps: Deps): Hono<AppEnv> {
     const p = await profile(companyScope(c));
     const a = role === 'body' ? (p ? bodyFont(p) : null) : assetsOf(p?.assets)[role as 'display' | 'label'];
     if (!a) throw notFound();
-    const body = await deps.storage.getObject(a.key);
+    const body = await storageOf(deps, companyScope(c)).getObject(a.key);
     return c.body(new Uint8Array(body), 200, { 'content-type': 'font/woff2', 'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff' });
   });
 
@@ -372,12 +375,12 @@ export function brandRoutes(deps: Deps): Hono<AppEnv> {
     const problems = brandProblems(candidate);
     if (problems.length) throw badRequest('The brand is not valid with this font', problems);
     const old = fontFileKeys(role === 'body' ? bodyFont(p) : assets[role]);
-    for (const x of stored) await deps.storage.putObject(x.key, x.bytes, 'font/woff2');
+    for (const x of stored) await storageOf(deps, companyScope(c)).putObject(x.key, x.bytes, 'font/woff2');
     await dbFor(deps, companyScope(c)).brandProfile.update({
       where: { companyId: companyScope(c).companyId },
       data: { ...fontFields, assets: nextAssets as Prisma.InputJsonValue, settings: nextSettings as unknown as Prisma.InputJsonValue, updatedById: actor.id },
     });
-    for (const k of old) await deps.storage.deleteObject(k).catch(() => undefined);
+    for (const k of old) await storageOf(deps, companyScope(c)).deleteObject(k).catch(() => undefined);
     await audit(companyScope(c), deps, actor, 'brand.font.google', 'brand', 'brand', {
       role, family: g.family, name: family, weights, licence: g.licence, source: 'fonts.googleapis.com', files: files.length,
       subsets: [...new Set(files.map((x) => x.subset))], bytes: files.reduce((n, x) => n + x.bytes.length, 0),
@@ -407,9 +410,9 @@ export function brandRoutes(deps: Deps): Hono<AppEnv> {
 
   // ---- design references ----
 
-  const publicReference = async (r: { id: string; fileKey: string; fileName: string; contentType: string; size: number; note: string; status: string; analysis: Prisma.JsonValue; brief: string | null; error: string | null; enabled: boolean; createdAt: Date; updatedAt: Date }) => {
+  const publicReference = async (scope: CompanyScope, r: { id: string; fileKey: string; fileName: string; contentType: string; size: number; note: string; status: string; analysis: Prisma.JsonValue; brief: string | null; error: string | null; enabled: boolean; createdAt: Date; updatedAt: Date }) => {
     let imageUrl: string | null = null;
-    try { imageUrl = await deps.storage.presignGet(r.fileKey, URL_TTL_SECONDS); } catch { imageUrl = null; }
+    try { imageUrl = await storageOf(deps, scope).presignGet(r.fileKey, URL_TTL_SECONDS); } catch { imageUrl = null; }
     return {
       id: r.id, fileName: r.fileName, contentType: r.contentType, size: r.size, note: r.note, status: r.status, analysis: r.analysis, brief: r.brief,
       error: r.error, enabled: r.enabled, createdAt: r.createdAt, updatedAt: r.updatedAt, imageUrl,
@@ -425,7 +428,7 @@ export function brandRoutes(deps: Deps): Hono<AppEnv> {
 
   app.get('/references', async (c) => {
     const rows = await dbFor(deps, companyScope(c)).designReference.findMany({ orderBy: { createdAt: 'asc' } });
-    return c.json({ references: await Promise.all(rows.map(publicReference)), max: MAX_REFERENCES });
+    return c.json({ references: await Promise.all(rows.map((r) => publicReference(companyScope(c), r))), max: MAX_REFERENCES });
   });
 
   app.post('/references', async (c) => {
@@ -440,11 +443,11 @@ export function brandRoutes(deps: Deps): Hono<AppEnv> {
     if (!note.success) throw badRequest('The request is not valid', [{ path: 'note', message: 'Keep the note under 500 characters' }]);
     const fileName = `${safeStem(file.name)}.${kind.ext}`;
     const key = privateKey(companyScope(c), 'brand', 'references', fileName);
-    await deps.storage.putObject(key, bytes, kind.type);
+    await storageOf(deps, companyScope(c)).putObject(key, bytes, kind.type);
     const row = await dbFor(deps, companyScope(c)).designReference.create({ data: { companyId: companyScope(c).companyId, fileKey: key, fileName, contentType: kind.type, size: bytes.length, note: note.data, createdById: actor.id } });
     await audit(companyScope(c), deps, actor, 'design_reference.create', 'design_reference', row.id, { fileName, size: bytes.length });
     await analyse(companyScope(c), actor.id, row);
-    return c.json({ reference: await publicReference(row) }, 201);
+    return c.json({ reference: await publicReference(companyScope(c), row) }, 201);
   });
 
   app.patch('/references/:id', async (c) => {
@@ -453,8 +456,8 @@ export function brandRoutes(deps: Deps): Hono<AppEnv> {
     const body = await readJson(c, referencePatch);
     const row = await dbFor(deps, companyScope(c)).designReference.update({ where: { id: r.id }, data: body });
     await audit(companyScope(c), deps, actor, 'design_reference.update', 'design_reference', r.id, { changed: Object.keys(body) });
-    await brandDirFor(deps, companyScope(c));
-    return c.json({ reference: await publicReference(row) });
+    await refreshBrand(deps, companyScope(c));
+    return c.json({ reference: await publicReference(companyScope(c), row) });
   });
 
   app.post('/references/:id/analyse', async (c) => {
@@ -462,7 +465,7 @@ export function brandRoutes(deps: Deps): Hono<AppEnv> {
     const r = await reference(companyScope(c), c.req.param('id'));
     const row = await dbFor(deps, companyScope(c)).designReference.update({ where: { id: r.id }, data: { status: 'pending', error: null } });
     await analyse(companyScope(c), actor.id, r);
-    return c.json({ reference: await publicReference(row) });
+    return c.json({ reference: await publicReference(companyScope(c), row) });
   });
 
   // "Apply this look": the settings in force and the same settings with the reference's proposal applied, each with its colours
@@ -500,9 +503,9 @@ export function brandRoutes(deps: Deps): Hono<AppEnv> {
     const actor = c.get('user');
     const r = await reference(companyScope(c), c.req.param('id'));
     await dbFor(deps, companyScope(c)).designReference.delete({ where: { id: r.id } });
-    await deps.storage.deleteObject(r.fileKey).catch(() => undefined);
+    await storageOf(deps, companyScope(c)).deleteObject(r.fileKey).catch(() => undefined);
     await audit(companyScope(c), deps, actor, 'design_reference.delete', 'design_reference', r.id, { fileName: r.fileName });
-    await brandDirFor(deps, companyScope(c));
+    await refreshBrand(deps, companyScope(c));
     return c.json({ ok: true });
   });
 
@@ -559,10 +562,10 @@ export async function importBrandPack(
   const before = await db.brandProfile.findUnique({ where: { companyId: scope.companyId } });
   const { body: bodyAsset, ...restAssets } = assetsOf(before?.assets);
   const fullKey = privateKey(scope, 'brand', 'logo-full.png'), markKey = privateKey(scope, 'brand', 'logo-mark.png');
-  await deps.storage.putObject(fullKey, fullBytes, 'image/png');
-  await deps.storage.putObject(markKey, markBytes, 'image/png');
+  await storageOf(deps, scope).putObject(fullKey, fullBytes, 'image/png');
+  await storageOf(deps, scope).putObject(markKey, markBytes, 'image/png');
   const fontKey = fontBytes ? privateKey(scope, 'brand', 'brand.woff2') : null;
-  if (fontKey && fontBytes) await deps.storage.putObject(fontKey, fontBytes, 'font/woff2');
+  if (fontKey && fontBytes) await storageOf(deps, scope).putObject(fontKey, fontBytes, 'font/woff2');
   const data = {
     settings: settings as unknown as Prisma.InputJsonValue, advanced: split.advanced as Prisma.InputJsonValue,
     logoFullKey: fullKey, logoFullWidth: fullSize.width, logoFullHeight: fullSize.height, logoMarkKey: markKey, updatedById: actor.id ?? null,
@@ -571,13 +574,19 @@ export async function importBrandPack(
     ...(bodyAsset ? { assets: restAssets as Prisma.InputJsonValue } : {}),
   };
   await db.brandProfile.upsert({ where: { companyId: scope.companyId }, create: { ...data, companyId: scope.companyId }, update: data });
-  for (const old of [before?.logoFullKey, before?.logoMarkKey, ...fontFileKeys(before ? bodyFont(before) : null)]) if (old) await deps.storage.deleteObject(old).catch(() => undefined);
+  for (const old of [before?.logoFullKey, before?.logoMarkKey, ...fontFileKeys(before ? bodyFont(before) : null)]) if (old) await storageOf(deps, scope).deleteObject(old).catch(() => undefined);
   await audit(scope, deps, actor, 'brand.import', 'brand', 'brand', { name: settings.name, font: !!fontKey, advancedKeys: Object.keys(split.advanced).length });
   return { notes };
 }
 
 // The company's brand for the web app's frame (any member of an active company). Another company's brand is never reachable: the
 // folder is the session's active company's, so B asking for the logo gets B's or 404.
+// Writes the company's folder again after a change of its references. The change itself is saved; a brand that cannot be written
+// out now is logged by brandDirFor and refused where it is used (render, AI, approval), so it does not fail this request.
+async function refreshBrand(deps: Deps, scope: CompanyScope): Promise<void> {
+  await brandDirFor(deps, scope).catch((e: unknown) => { if (!(e instanceof BrandUnavailable)) throw e; });
+}
+
 export function companyBrandRoutes(deps: Deps): Hono<AppEnv> {
   const app = new Hono<AppEnv>();
   app.use('*', ...requireCompany(deps));
@@ -585,16 +594,17 @@ export function companyBrandRoutes(deps: Deps): Hono<AppEnv> {
   app.get('/', async (c) => {
     const state = await brandDirFor(deps, companyScope(c));
     const b = brandInfoFor(state);
-    // The address changes with the brand folder (?v=), so the picture may be cached privately.
+    // The address changes with the brand folder (?v=); the picture is checked again on each use, as the folder is the active company's.
     const logo = b.logoMarkFile && !state.logosMissing ? `/api/brand/logo-mark.png?v=${encodeURIComponent(path.basename(state.dir))}` : null;
     return c.json({ name: b.name, website: b.website, timezone: b.timezone, logo, source: state.source });
   });
 
   app.get('/logo-mark.png', async (c) => {
-    const state = await brandDirFor(deps, companyScope(c));
+    const state = await brandDirFor(deps, companyScope(c)).catch((e: unknown) => (e instanceof BrandUnavailable ? null : Promise.reject(e)));
+    if (!state) return c.json({ error: 'Not found' }, 404);
     const file = brandInfoFor(state).logoMarkFile;
     if (!file || state.logosMissing || !fs.existsSync(file)) return c.json({ error: 'Not found' }, 404);
-    return c.body(new Uint8Array(fs.readFileSync(file)), 200, { 'content-type': 'image/png', 'cache-control': 'private, max-age=3600' });
+    return c.body(new Uint8Array(fs.readFileSync(file)), 200, { 'content-type': 'image/png', 'cache-control': 'private, no-cache' });
   });
 
   return app;
