@@ -24,8 +24,23 @@ export interface JobPayloads {
   'redesign-batch': { companyId: string; batchId: string; actorId: string; postIds?: string[]; activityId?: string };
 }
 
+// Refuses a company job whose payload names no company (the type already requires one; this catches a cast or a stale caller).
+export function assertCompanyPayload(name: JobName, payload: unknown): void {
+  if (name === 'refresh-sweep') return;
+  const companyId = (payload as { companyId?: unknown } | null)?.companyId;
+  if (typeof companyId !== 'string' || !companyId) throw new Error(`A ${name} job must name its company`);
+}
+
+// The key pg-boss keeps one waiting job per: the caller's key inside the payload's company, so one company's waiting job
+// (a research run, a draft) never stands in for, or reveals, another company's.
+export function queueKey(payload: unknown, key: string | undefined): string | undefined {
+  if (key === undefined) return undefined;
+  const companyId = (payload as { companyId?: unknown } | null)?.companyId;
+  return typeof companyId === 'string' && companyId ? `${companyId}:${key}` : key;
+}
+
 export interface EnqueueOptions {
-  // At most one waiting job per key (render-post uses the post id).
+  // At most one waiting job per key and company (render-post uses the post id).
   singletonKey?: string;
   // Seconds from now.
   startAfter?: number;
