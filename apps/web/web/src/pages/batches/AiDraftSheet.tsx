@@ -22,6 +22,7 @@ import { PeriodOccasions } from './PeriodOccasions';
 import { chosenOccasions, type OccasionChip } from './period-occasions';
 import { periodFor, todayIn } from './periods';
 import { useSession } from '../../session';
+import { isCompanyAdmin } from '../../lib/company';
 
 // `search`: a search provider is set up, so "Look for events this month" can run.
 type Readiness = { ready: boolean; missing: 'provider' | 'budget' | null; search?: boolean };
@@ -61,7 +62,7 @@ export function AiDraftSheet({ open, onClose }: { open: boolean; onClose: () => 
     return () => { current = false; };
   }, [open]);
   const blocked = readiness?.ready === false;
-  const isAdmin = me?.role === 'admin';
+  const isAdmin = isCompanyAdmin(me?.role);
   const live = useActivityRun(runId);
   const now = useNow(!!live.run && isActive(live.run));
   const dirty = !runId && (periodStart !== initial.from || periodEnd !== initial.to || count !== '10' || !!title.trim() || networks.length !== NETWORKS.length || design !== 'look');

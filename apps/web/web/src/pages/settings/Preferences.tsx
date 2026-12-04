@@ -8,6 +8,7 @@ import { Label } from '@/components/ui/label';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { cn } from '@/lib/utils';
 import { Section, SettingsPage } from './section';
+import { ROLE_LABEL } from '../../lib/company';
 
 const OPTIONS: Array<{ value: ThemeChoice; label: string; Icon: typeof Sun }> = [
   { value: 'light', label: 'Light', Icon: Sun },
@@ -25,7 +26,7 @@ export function PreferencesPage() {
         <dl className="grid gap-x-6 gap-y-1.5 text-[13px] sm:grid-cols-[6rem_1fr]">
           <dt className="text-muted-foreground">Name</dt><dd>{me?.name || '-'}</dd>
           <dt className="text-muted-foreground">Email</dt><dd className="break-all">{me?.email}</dd>
-          <dt className="text-muted-foreground">Role</dt><dd>{me?.role === 'admin' ? 'Admin' : 'Editor'}</dd>
+          <dt className="text-muted-foreground">Role</dt><dd>{me?.role ? ROLE_LABEL[me.role] : 'No company'}</dd>
         </dl>
       </Section>
       <Section title="Theme" description="Kept in this browser.">

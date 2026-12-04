@@ -129,15 +129,18 @@ describe('invite flow', () => {
     }
   });
 
-  it('does not allow public sign-up', async () => {
+  // Public sign-up is open (signup.spec.ts), but it signs nobody in and makes no member of any company.
+  it('public sign-up gives no session and no membership', async () => {
     const res = await t.app.request('/api/auth/sign-up/email', {
       method: 'POST',
       headers: { origin: TEST_ORIGIN, 'content-type': 'application/json' },
       body: JSON.stringify({ email: 'sneaky@example.test', password: 'a long enough password', name: 'Sneaky' }),
     });
-    expect(res.status).toBeGreaterThanOrEqual(400);
+    expect(res.status).toBe(200);
     expect(cookieHeader(res)).toBe('');
-    expect(await t.prisma.user.count({ where: { email: 'sneaky@example.test' } })).toBe(0);
+    const user = await t.prisma.user.findUniqueOrThrow({ where: { email: 'sneaky@example.test' } });
+    expect(user.emailVerified).toBe(false);
+    expect(await t.prisma.membership.count({ where: { userId: user.id } })).toBe(0);
   });
 });
 

@@ -1,7 +1,7 @@
 {
   "name": "qerr",
   "version": "0.3.0",
-  "description": "A web app that drafts, renders, reviews and schedules a brand's social posts into Buffer. A monorepo: the design and Buffer engine, the AI library and the web app.",
+  "description": "A web app that drafts, renders, reviews and schedules a brand's social posts into Buffer. A monorepo: the design and Buffer engine, the AI library, the web app and the staff app.",
   "license": "MIT",
   "private": true,
   "type": "module",
@@ -13,14 +13,15 @@
     "apps/*"
   ],
   "scripts": {
-    "test": "npm run test:engine && npm run test:ai && npm run test:scripts && npm run test:web",
+    "test": "npm run test:engine && npm run test:ai && npm run test:scripts && npm run test:web && npm run test:staff",
     "test:engine": "npm test --workspace @qerr/engine",
     "test:ai": "npm test --workspace @qerr/ai",
     "test:web": "npm test --workspace @qerr/web",
+    "test:staff": "npm test --workspace @qerr/staff",
     "test:scripts": "node --test scripts/test-*.ts",
     "export-public": "node scripts/export-public.ts",
-    "build": "npm run build --workspace @qerr/web",
-    "typecheck": "tsc -p packages/engine && tsc -p packages/ai && npm run typecheck --workspace @qerr/web && node scripts/typecheck-strict.ts && node scripts/typecheck-strict.ts packages/ai/tsconfig.strict.json"
+    "build": "npm run build --workspace @qerr/web && npm run build --workspace @qerr/staff",
+    "typecheck": "tsc -p packages/engine && tsc -p packages/ai && npm run typecheck --workspace @qerr/web && npm run typecheck --workspace @qerr/staff && node scripts/typecheck-strict.ts && node scripts/typecheck-strict.ts packages/ai/tsconfig.strict.json"
   },
   "devDependencies": {
     "@types/node": "26.6.6",

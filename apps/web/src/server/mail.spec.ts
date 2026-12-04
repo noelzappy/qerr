@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { brandInfo } from './brand.js';
-import { escapeHtml, createMailer, linkEmail } from './mail.js';
+import { accountExistsEmail, escapeHtml, createMailer, linkEmail, verificationEmail, waitlistApprovedEmail, waitlistDeclinedEmail, waitlistReceivedEmail } from './mail.js';
 import { createTestApp, testConfig, type TestApp } from './testing.js';
 
 const KEY = 'zepto-key-ABCDEF123456';
@@ -133,5 +133,29 @@ describe('invites and resets when the send fails', () => {
     expect(t.mailer.sent[1]!.html).not.toContain('<script>');
     expect(t.mailer.sent[0]!.html).toContain('&lt;img src=x');
     expect(t.mailer.sent[0]!.html).not.toContain('<img');
+  });
+});
+
+describe('sign-up and waitlist templates', () => {
+  const hostile = '<img src=x onerror=alert(1)> & Co';
+  it('escape every value a person typed in the HTML, and keep it whole in the text', () => {
+    for (const m of [
+      verificationEmail({ appName: 'Qerr', name: hostile, link: 'https://app.example/api/auth/verify-email?token=t' }),
+      accountExistsEmail({ appName: 'Qerr', name: hostile, link: 'https://app.example/login' }),
+      waitlistReceivedEmail({ appName: 'Qerr', name: hostile, companyName: hostile }),
+      waitlistApprovedEmail({ appName: 'Qerr', name: hostile, companyName: hostile, link: 'https://app.example/' }),
+      waitlistDeclinedEmail({ appName: 'Qerr', name: hostile, companyName: hostile }),
+    ]) {
+      expect(m.html).not.toContain('<img');
+      expect(m.html).toContain('&lt;img src=x onerror=alert(1)&gt; &amp; Co');
+      expect(m.text).toContain(hostile);
+      expect(m.subject.length).toBeGreaterThan(0);
+    }
+  });
+
+  it('name the company in the waitlist emails', () => {
+    expect(waitlistReceivedEmail({ appName: 'Qerr', name: 'Sam', companyName: 'Acme' }).text).toContain('Acme');
+    expect(waitlistApprovedEmail({ appName: 'Qerr', name: 'Sam', companyName: 'Acme', link: 'https://app.example/' }).subject).toContain('Acme');
+    expect(waitlistDeclinedEmail({ appName: 'Qerr', name: 'Sam', companyName: 'Acme' }).text).toContain('Acme');
   });
 });

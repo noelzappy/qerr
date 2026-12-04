@@ -44,28 +44,32 @@ describe('local storage served by the app', () => {
   });
   afterAll(() => t.close());
 
-  it('serves private files only through a valid, unexpired signed link', async () => {
+  it('serves private files only through a valid, unexpired signed link to a signed-in member of the key\'s company', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qerr-store-'));
     const local = createLocalStorage({ dir, appUrl: 'http://localhost:3000', secret: 'k', now: t.now });
     const app = (await import('./app.js')).createAppAndDeps({ ...t.deps, storage: local }).app;
-    await local.putObject('vault/secret.txt', Buffer.from('private body'), 'text/plain');
+    const cookie = await t.signIn(await t.createUser('editor'));
+    const get = (u: string) => app.request(u, { headers: { cookie } });
+    const secret = `${t.company.id}/vault/x/secret.txt`;
+    await local.putObject(secret, Buffer.from('private body'), 'text/plain');
     await local.putObject('public/open.txt', Buffer.from('open body'), 'text/plain');
 
-    const url = new URL(await local.presignGet('vault/secret.txt', 60));
-    const ok = await app.request(url.pathname + url.search);
+    const url = new URL(await local.presignGet(secret, 60));
+    const ok = await get(url.pathname + url.search);
     expect(ok.status).toBe(200);
     expect(await ok.text()).toBe('private body');
     expect(ok.headers.get('x-content-type-options')).toBe('nosniff');
+    expect((await app.request(url.pathname + url.search)).status).toBe(401);
 
-    expect((await app.request(url.pathname)).status).toBe(403);
-    expect((await app.request(`${url.pathname}?exp=${url.searchParams.get('exp')}&sig=bad`)).status).toBe(403);
+    expect((await get(url.pathname)).status).toBe(403);
+    expect((await get(`${url.pathname}?exp=${url.searchParams.get('exp')}&sig=bad`)).status).toBe(403);
     // a valid signature for one key does not open another
-    expect((await app.request(url.pathname.replace('secret.txt', 'other.txt') + url.search)).status).toBe(403);
-    const expired = new URL(await createLocalStorage({ dir, appUrl: 'http://localhost:3000', secret: 'k', now: () => new Date(Date.now() - 3_600_000) }).presignGet('vault/secret.txt', 60));
-    expect((await app.request(expired.pathname + expired.search)).status).toBe(403);
+    expect((await get(url.pathname.replace('secret.txt', 'other.txt') + url.search)).status).toBe(403);
+    const expired = new URL(await createLocalStorage({ dir, appUrl: 'http://localhost:3000', secret: 'k', now: () => new Date(Date.now() - 3_600_000) }).presignGet(secret, 60));
+    expect((await get(expired.pathname + expired.search)).status).toBe(403);
 
     expect(await (await app.request('/_local-public/public/open.txt')).text()).toBe('open body');
-    expect((await app.request('/_local-public/vault/secret.txt')).status).toBe(404);
+    expect((await app.request(`/_local-public/${secret}`)).status).toBe(404);
     expect((await app.request('/_local-public/public/..%2fvault%2fsecret.txt')).status).toBe(404);
   });
 });

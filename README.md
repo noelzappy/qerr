@@ -121,18 +121,19 @@ copy it and change any design in the visual design editor.
 
 ### On a server: Docker Compose
 
-`deploy/docker-compose.yml` runs two containers: `app` (the `Dockerfile` at the repository root: the web app, the engine,
-the AI library, the brand packs and Chromium, on Node 22) and `postgres` (16, with a named volume). The app migrates the
-database, then starts on port 3000 behind your HTTPS reverse proxy; the compose file publishes no host port.
+`deploy/docker-compose.yml` runs three containers: `app` (the `Dockerfile` at the repository root: the web app, the staff
+app, the engine, the AI library, the brand packs and Chromium, on Node 22), `staff` (the staff app, from the same image) and
+`postgres` (16, with a named volume). The app migrates the database, then starts on port 3000 behind your HTTPS reverse
+proxy; the staff app starts on port 3001, on an address of its own; the compose file publishes no host port.
 [deploy/README.md](deploy/README.md) walks through it on Dokploy: the environment variables, the domain, the first
 login, seeding, backups, updating and why Chromium runs without its sandbox.
 
 The short version, on a host with Docker and a proxy:
 
-1. Generate `POSTGRES_PASSWORD`, `BETTER_AUTH_SECRET` and `APP_ENCRYPTION_KEY` (`openssl rand -base64 32` each) and keep
-   a copy of `APP_ENCRYPTION_KEY` outside the server: without it the stored keys cannot be read.
-2. Set them with `APP_URL`, `STORAGE_DRIVER=s3` and the `S3_*` values in the platform's environment, then deploy.
-3. Sign in as an owner or admin of a company and follow the guided setup. Accounts belong to companies: a person is an owner, admin or editor of each company they are in, and works in one company at a time. Sign-up, which makes the first account and its company, and the staff app that approves companies are being built in this stage; until they land, a new deployment has no way to make its first account.
+1. Generate `POSTGRES_PASSWORD`, `BETTER_AUTH_SECRET`, `STAFF_AUTH_SECRET` and `APP_ENCRYPTION_KEY` (`openssl rand -base64 32`
+   each) and keep a copy of `APP_ENCRYPTION_KEY` outside the server: without it the stored keys cannot be read.
+2. Set them with `APP_URL`, `STAFF_URL`, `STORAGE_DRIVER=s3` and the `S3_*` values in the platform's environment, then deploy.
+3. Sign in as an owner or admin of a company and follow the guided setup. Accounts belong to companies: a person is an owner, admin or editor of each company they are in, and works in one company at a time. People join by signing up (`/signup`: name, email, password), confirming their email from the link sent to them, and creating a company (`/companies/new`), which they own. A new company waits on the waitlist (`/waiting`) until Qerr staff approve it, unless the platform's `waitlist` setting is off; teammates join by invitation. Sign-up needs email (ZeptoMail or SMTP) to be set up.
 
 ### On your machine: local development
 
@@ -153,7 +154,7 @@ export STORAGE_DRIVER=local
 npm run build && npm run migrate && npm start      # or `npm run dev` with `npm run dev:web` for Vite
 ```
 
-Accounts belong to companies: a person is an owner, admin or editor of each company they are in, and works in one company at a time. Sign-up, which makes the first account and its company, and the staff app that approves companies are being built in this stage; until they land, a new deployment has no way to make its first account.
+Accounts belong to companies: a person is an owner, admin or editor of each company they are in, and works in one company at a time. People join by signing up (`/signup`: name, email, password), confirming their email from the link sent to them, and creating a company (`/companies/new`), which they own. A new company waits on the waitlist (`/waiting`) until Qerr staff approve it, unless the platform's `waitlist` setting is off; teammates join by invitation. Sign-up needs email (ZeptoMail or SMTP) to be set up.
 Signed in as an owner or admin of a company whose brand was never saved, you land on the guided setup (`/setup`), one screen per step; the logo, channels and AI steps can be left for later:
 
 1. Your brand: the name and the website (the AI offers the rest from the website once it is set up). Saving it starts the
@@ -168,6 +169,35 @@ Home's setup steps lead back into it, and add the team's facts and invite the te
 (Brand and look, Looks, Channels, AI and search). The two files in `batches/` are example batches for the demo brand.
 
 The details, every command and the test set-up are in [apps/web/README.md](apps/web/README.md).
+
+### The staff app
+
+Qerr staff work in a separate app, `apps/staff` (`@qerr/staff`), on an address and port of their own (`STAFF_URL`, port 3001
+by default). It shares the database with the company app and nothing else: staff accounts (`StaffUser`) and their sessions
+are their own tables, signed with their own secret (`STAFF_AUTH_SECRET`) and kept in their own cookie (`qerr-staff.*`).
+A company account cannot sign in there, a company session is not accepted there and a staff session is not accepted in the
+company app. The staff app has no sign-up: a staff account is made on the server, and the password is typed at the prompt
+(nothing is shown) or piped in, never put on the command line:
+
+```sh
+npm run create-staff --workspace @qerr/staff -- --email ops@example.com --name "Ops person"   # after npm run build
+```
+
+Its Companies page is empty for now; approving and declining companies arrive later in this stage. Locally, after the
+company app has migrated the database:
+
+```sh
+cd apps/staff
+export DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5432/qerr
+export STAFF_URL=http://localhost:3001 APP_URL=http://localhost:3000
+export STAFF_AUTH_SECRET=$(openssl rand -hex 24)
+export BETTER_AUTH_SECRET=...                      # the company app's, read only to refuse an equal STAFF_AUTH_SECRET
+npm run build && npm start
+```
+
+It never migrates the database (only `apps/web` does) and refuses to start when the migrations are not applied, when
+`STAFF_AUTH_SECRET` equals `BETTER_AUTH_SECRET`, or when `STAFF_URL` is the company app's origin. It generates its Prisma
+client from `apps/web/prisma/schema.prisma`.
 
 ## Configuration
 
@@ -187,7 +217,8 @@ with a message that names the variable, never its value. The main ones:
 | `RENDER_QUEUE_MAX_PER_COMPANY` | How many of one company's previews may wait at once, 1 to 10000, default half of `RENDER_QUEUE_MAX` rounded up. A company past it is answered "busy" at once, so one company cannot fill the queue. Waiting renders are handed out company by company in turn. |
 | `BRAND_DIR` | The brand pack shown until a brand is saved in Settings, and the source of the first vault. Default `brands/demo`. |
 | `APP_NAME` | The app's name in titles, emails and the sign-in page. Default `Qerr`. |
-| `ZEPTOMAIL_API_KEY`, `MAIL_FROM` or `SMTP_*` | Invite and reset emails. Without them the admin page shows the link to copy. |
+| `ZEPTOMAIL_API_KEY`, `MAIL_FROM` or `SMTP_*` | Sign-up confirmation, waitlist, invite and reset emails. Without them nobody can sign up, and the admin page shows invite links to copy. |
+| `STAFF_URL`, `STAFF_AUTH_SECRET` | The staff app only: its public address (another origin than `APP_URL`) and its own session secret, 32+ characters, never the same as `BETTER_AUTH_SECRET`. The staff app also reads `DATABASE_URL`, `BETTER_AUTH_SECRET` (to compare), `APP_URL` (to compare origins), `PORT` (default 3001), `TRUSTED_PROXY_HOPS` and `RATE_LIMIT`. |
 
 The full list (rate limits, proxies, seeding, mail) is in [apps/web/README.md](apps/web/README.md).
 
@@ -395,7 +426,7 @@ thing that stops a second send from creating a duplicate.
   in [docs/design.md](docs/design.md) and "Safety rules" in [docs/ai.md](docs/ai.md).
 - **Secrets.** Keys are encrypted at rest, shown by their last four characters only, and masked out of every error and
   log line. Private files (vault pictures and renders) live under unguessable keys and are read through short-lived
-  signed URLs; only the files about to be sent are copied under the public prefix. The app never changes the bucket's
+  signed URLs, and every key starts with its company's id (another company's key answers as not found); only the files about to be sent are copied under the public prefix, in the company's own folder, `<S3_PREFIX><companyId>/`. The app never changes the bucket's
   policy or ACLs.
 
 ## The first run against real Buffer
@@ -441,12 +472,13 @@ results.
 ## Tests
 
 ```sh
-npm test                 # the engine tests, the AI tests, the script tests, then the web app's
+npm test                 # the engine tests, the AI tests, the script tests, then the web app's and the staff app's
 npm run test:engine      # node --test in packages/engine (test.ts and every test-*.ts file, one at a time: one Chrome)
 npm run test:ai          # node --test in packages/ai
 npm run test:scripts     # node --test for scripts/ (the public export)
 npm run test:web         # vitest in apps/web; needs Postgres, see apps/web/README.md
-npm run typecheck        # the engine, the AI library and the web app
+npm run test:staff       # vitest in apps/staff; the same Postgres (it builds the company app's test database too)
+npm run typecheck        # the engine, the AI library, the web app and the staff app
 ```
 
 `npm test` needs no keys and no network: Buffer, the AI providers and the bucket are faked. The render tests need Google
@@ -498,7 +530,9 @@ The engine tests, in `packages/engine/`:
 - `test-design-chrome-lock.ts`: the machine-wide lock that keeps Chromes to `RENDER_CONCURRENCY` (one by default; `QERR_CHROME_LOCK`).
 
 The AI tests are in `packages/ai/test-ai.ts` (fake fetch, no network), the export tests in
-`scripts/test-export-public.ts`, and the web app's specs in `apps/web/src/**/*.spec.ts`.
+`scripts/test-export-public.ts`, the web app's specs in `apps/web/src/**/*.spec.ts` and the staff app's in
+`apps/staff/src/**/*.spec.ts` (`staff-auth.spec.ts`: staff and company accounts, sessions, cookies and origins never cross;
+no sign-up; the rate limit; the equal-secret refusal).
 
 ## Repository layout
 
@@ -506,7 +540,8 @@ An npm workspaces monorepo.
 
 | Path | What it is |
 | --- | --- |
-| `apps/web/` (`@qerr/web`) | The web app: a Hono server, Postgres through Prisma, pg-boss jobs, and a React client built into `dist/web` (see [apps/web/README.md](apps/web/README.md)). The only workspace with dependencies. |
+| `apps/web/` (`@qerr/web`) | The web app: a Hono server, Postgres through Prisma, pg-boss jobs, and a React client built into `dist/web` (see [apps/web/README.md](apps/web/README.md)). One of the two workspaces with dependencies. |
+| `apps/staff/` (`@qerr/staff`) | The staff app: a Hono server with its own Better Auth accounts and sessions on the shared database, a React sign-in page and Companies page built into `dist/web`, and `scripts/create-staff.ts`. The other workspace with dependencies. |
 | `packages/engine/` (`@qerr/engine`) | The engine: `lib/` (batch validation, the Buffer client, the push loop, storage, the design renderer) and `design/` (the brand and kit stylesheets, fonts and the asset folders, including the committed demo pictures in `design/assets/demo/`), and its tests. TypeScript that Node runs as it is (type stripping: no build step), no dependencies. The app imports its modules as `@qerr/engine/<module>` (`lib/<module>.ts`), for example `@qerr/engine/batch`. |
 | `packages/ai/` (`@qerr/ai`) | Drafting, research, rewriting and design-reference analysis (`src/`, with the versioned prompts) and its tests. No third-party dependencies; it uses the engine's validators. |
 | `brands/` | Brand packs, one folder each; `brands/demo` (the fictional Acme Savings) is the default, `brands/pennyhive` (the fictional Pennyhive, with its own example batch) a second test brand, `brands/tallyho` (the fictional Tallyho) the loud look's brand, `brands/northbeam` (the fictional Northbeam) the studio look's, `brands/kettleworks` (the fictional Kettleworks Coffee) the roast look's, `brands/saltandember` (the fictional Salt & Ember) the plate look's and `brands/outabout` (the fictional Outabout, a what's-on guide) the guide look's. |

@@ -16,6 +16,8 @@ import { cn } from '@/lib/utils';
 import type { ChannelsOverview, HomeOverview, SetupStep } from '../lib/overview';
 import { ErrorBlock } from '@/components/kit';
 import { resumeStep, setupLinkForHomeStep, shouldLandOnSetup, stepPath, type SetupStatus } from './setup/flow';
+import { isCompanyAdmin } from '../lib/company';
+import type { CompanyRole } from '../api';
 
 function greeting(hour: number) {
   if (hour < 12) return 'Good morning';
@@ -120,10 +122,10 @@ function RecentActivity() {
 }
 
 // After the first sign-in, an admin whose brand was never saved goes to the guided setup (unless they left it for later).
-function useSetupLanding(role: string | undefined) {
+function useSetupLanding(role: CompanyRole | null | undefined) {
   const navigate = useNavigate();
   useEffect(() => {
-    if (role !== 'admin') return;
+    if (!isCompanyAdmin(role)) return;
     let live = true;
     api.get<SetupStatus>('/api/setup').then((s) => { if (live && shouldLandOnSetup(role, s)) navigate(stepPath(resumeStep(s)), { replace: true }); }).catch(() => undefined);
     return () => { live = false; };

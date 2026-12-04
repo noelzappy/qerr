@@ -38,7 +38,7 @@ export function Team() {
   useDocumentTitle('Team');
   const { me, refresh } = useSession();
   const navigate = useNavigate();
-  const viewer = me?.companyRole ?? null;
+  const viewer = me?.role ?? null;
   const members = useLoad(() => api.get<{ members: MemberRow[] }>('/api/team').then((r) => r.members), []);
   const invites = useLoad(() => api.get<{ invites: InviteRow[] }>('/api/team/invites').then((r) => r.invites.filter((i) => i.state === 'open' || i.state === 'expired')), []);
 

@@ -50,8 +50,9 @@ export async function previewDesign(
   scope: CompanyScope,
   deps: Deps,
   design: Json,
+  // `brandDir`: the company's brand pack folder (what syncBrand gave the route), so the picture is drawn with this company's brand and look.
   // `render` replaces the engine's renderer (tests only; the route never passes it).
-  opts: { size?: string; lock: <T>(fn: () => Promise<T>) => Promise<T>; render?: (options: Record<string, unknown>) => Promise<RenderResult> },
+  opts: { size?: string; brandDir?: string; lock: <T>(fn: () => Promise<T>) => Promise<T>; render?: (options: Record<string, unknown>) => Promise<RenderResult> },
 ): Promise<DesignPreviewResult> {
   const problems = await designPreviewProblems(design, deps, scope);
   if (problems.length) throw new HttpError(422, 'The post is not valid', problems);
@@ -77,6 +78,7 @@ export async function previewDesign(
       const render = opts.render ?? ((o: Record<string, unknown>) => engine.renderDesignBlock(o));
       const r = await render({
         root: engine.root,
+        ...(opts.brandDir ? { brandDir: opts.brandDir } : {}),
         design: withoutVaultIds(spec),
         postId: 'preview',
         stem: 'preview',

@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { landingFor } from './lib/company';
 import { api, ApiError, meFrom, UNAUTHORISED_EVENT, type Me, type MeResponse } from './api';
 
 interface SessionValue {
@@ -22,11 +23,17 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const refresh = useCallback(async () => {
     try {
       let r = await api.get<MeResponse>('/api/me');
-      // No company chosen yet in this session: work in the first active one the person belongs to (a switcher comes later).
-      const first = r.active ? null : r.companies.find((x) => x.status === 'active') ?? null;
-      if (first) {
-        await api.post('/api/session/company', { companyId: first.id });
-        r = await api.get<MeResponse>('/api/me');
+      // No company chosen yet: a person with one company works in it; with several, the shell sends them to the picker.
+      const landing = landingFor(r);
+      if (landing.kind === 'select') {
+        // If choosing fails the person is still signed in: the picker lists the company and they can try again.
+        try {
+          await api.post('/api/session/company', { companyId: landing.companyId });
+          r = await api.get<MeResponse>('/api/me');
+        } catch (e) {
+          if (e instanceof ApiError && e.status === 401) throw e;
+          setNotice('Your company could not be opened automatically. Choose it to carry on.');
+        }
       }
       setMe(meFrom(r));
     } catch (e) {

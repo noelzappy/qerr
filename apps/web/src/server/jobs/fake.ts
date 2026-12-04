@@ -2,7 +2,7 @@
 // Tests call handlers directly (handlers.renderPost(deps, payload)) or use runNext() to run what was queued.
 import type { Deps } from '../deps.js';
 import { handlerFor } from './handlers.js';
-import type { EnqueueOptions, JobName, JobPayloads, Jobs } from './types.js';
+import { assertCompanyPayload, queueKey, type EnqueueOptions, type JobName, type JobPayloads, type Jobs } from './types.js';
 
 export interface FakeJobs extends Jobs {
   enqueued: Array<{ name: JobName; payload: unknown; options?: EnqueueOptions }>;
@@ -22,7 +22,9 @@ export function createFakeJobs(): FakeJobs {
       return new Map(jobs.flatMap((j) => (states.has(j.jobId) ? [[j.jobId, states.get(j.jobId)!] as [string, string]] : [])));
     },
     async enqueue<N extends JobName>(name: N, payload: JobPayloads[N], options?: EnqueueOptions) {
-      if (options?.singletonKey && enqueued.some((j) => j.name === name && j.options?.singletonKey === options.singletonKey)) return null;
+      assertCompanyPayload(name, payload);
+      const key = queueKey(payload, options?.singletonKey);
+      if (key !== undefined && enqueued.some((j) => j.name === name && queueKey(j.payload, j.options?.singletonKey) === key)) return null;
       enqueued.push({ name, payload, options });
       return `fake-${enqueued.length}`;
     },

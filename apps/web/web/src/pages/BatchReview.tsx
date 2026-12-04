@@ -26,6 +26,7 @@ import { PostCard } from './batches/PostCard';
 import { ScheduleView } from './batches/ScheduleView';
 import type { AiDraftNotes, ApproveAllResult, BatchView, DeliveriesResponse, DeliveryRow, PostSummary } from './batches/types';
 import { periodLabel } from './batches/util';
+import { isCompanyAdmin } from '../lib/company';
 
 interface BatchData { batch: BatchView & { aiDraft?: AiDraftNotes | null }; posts: PostSummary[] }
 // The select cannot hold an empty value, so "All posts" has a stand-in.
@@ -77,7 +78,7 @@ export function BatchReview() {
   const viewed: FlowKey = onSchedule ? (params.get('step') === 'live' ? 'live' : 'send') : (params.get('step') === 'write' ? 'write' : 'review');
   const lastRun = deliveries.data?.lastRun ?? null;
   const sending = lastRun?.state === 'queued' || lastRun?.state === 'running';
-  const canGoLive = me?.role === 'admin' || (!!me && me.id === batch.ownerId);
+  const canGoLive = isCompanyAdmin(me?.role) || (!!me && me.id === batch.ownerId);
   const noChannel = !!channels.data && !channels.data.channels.some((c) => c.connected);
   const blockedBy = action.kind === 'send-drafts'
     ? (noChannel ? <>No channel is connected yet. <Link to="/settings/channels" className="font-medium text-primary underline-offset-4 hover:underline">Connect your channels</Link></> : sending ? 'A send is already running.' : null)

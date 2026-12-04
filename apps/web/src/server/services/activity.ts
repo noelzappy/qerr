@@ -89,6 +89,24 @@ export async function enqueueTracked<N extends CompanyJobName>(
   return { jobId, activityId: run.id };
 }
 
+// A job that refused to run (its company is not active, or the row it names is not the company's): the run the enqueue made
+// ends as failed with the reason; without one, a failed run is written so the refusal shows. The run never names the refused
+// row (it may be another company's). Bookkeeping only: it never throws.
+export async function refuseRun(scope: CompanyScope, deps: Deps, kind: JobName, payload: { activityId?: unknown }, title: string, reason: string): Promise<void> {
+  const db = dbFor(deps, scope);
+  const activityId = typeof payload.activityId === 'string' && payload.activityId ? payload.activityId : null;
+  await quietly(deps, 'refuse', async () => {
+    if (activityId) {
+      const ended = await db.activityRun.updateMany({
+        where: { id: activityId, status: { in: ['queued', 'running', 'failed'] } },
+        data: { status: 'failed', error: reason, finishedAt: deps.now() },
+      });
+      if (ended.count || await db.activityRun.findUnique({ where: { id: activityId }, select: { id: true } })) return;
+    }
+    await db.activityRun.create({ data: { companyId: scope.companyId, kind, status: 'failed', title: title.slice(0, 300), error: reason, startedAt: deps.now(), finishedAt: deps.now() } });
+  });
+}
+
 interface Finish { status: 'done' | 'failed' | 'cancelled'; result?: unknown; error?: string | null; progress?: Progress | null }
 
 async function finishRun(scope: CompanyScope, deps: Deps, id: string, f: Finish): Promise<void> {

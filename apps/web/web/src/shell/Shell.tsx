@@ -21,6 +21,8 @@ import { PaletteProvider, shortcutLabel, usePalette } from './CommandPalette';
 import { ErrorBoundary } from './ErrorBoundary';
 import { MAIN } from './nav';
 import { QerrLogo } from './QerrLogo';
+import { isCompanyAdmin, landingFor, PICK_COMPANY_PATH, ROLE_LABEL } from '../lib/company';
+import { CompanySwitcher } from './CompanySwitcher';
 
 const initials = (name: string, email: string) => (name || email).split(/[\s@.]+/).filter(Boolean).slice(0, 2).map((p) => p[0]!.toUpperCase()).join('') || '?';
 
@@ -123,7 +125,7 @@ export function AccountMenu({ side = 'top' }: { side?: 'top' | 'bottom' }) {
   const { brand } = useAppInfo();
   const navigate = useNavigate();
   if (!me) return null;
-  const isAdmin = me.role === 'admin';
+  const isAdmin = isCompanyAdmin(me.role);
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -142,7 +144,7 @@ export function AccountMenu({ side = 'top' }: { side?: 'top' | 'bottom' }) {
         <DropdownMenuLabel className="flex flex-col gap-0.5 font-normal">
           <span className="break-all text-[12.5px] text-muted-foreground">{me.email}</span>
           <span className="font-semibold">{brand.name}</span>
-          <span className="text-[12px] text-muted-foreground">{isAdmin ? 'Admin' : 'Editor'}</span>
+          <span className="text-[12px] text-muted-foreground">{me.role ? ROLE_LABEL[me.role] : ''}</span>
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
         <DropdownMenuItem onSelect={() => navigate(isAdmin ? '/settings/brand' : '/settings/preferences')}><Settings aria-hidden="true" /> Settings</DropdownMenuItem>
@@ -253,19 +255,25 @@ export function Shell({ admin = false }: { admin?: boolean }) {
   const location = useLocation();
   if (loading) return <div className="flex min-h-dvh items-center justify-center"><LoadingBlock /></div>;
   if (!me) return <Navigate to="/login" replace state={{ from: location.pathname + location.search }} />;
-  const isAdmin = me.role === 'admin';
+  // No company chosen, or the chosen one is not active: the picker, the waiting page or the create page, never the app.
+  const landing = landingFor(me);
+  if (landing.kind === 'go') return <Navigate to={landing.to} replace />;
+  if (landing.kind === 'select') return <Navigate to={PICK_COMPANY_PATH} replace />;
+  const isAdmin = isCompanyAdmin(me.role);
   const sidebar = (
     <>
       <div className="flex items-center justify-between gap-1 px-1.5 max-md:pr-9">
         <Link to="/home" className="rounded-md outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50" aria-label="Qerr, home"><QerrLogo /></Link>
         <ActivityMenu />
       </div>
+      <CompanySwitcher />
       <SidebarBody isAdmin={isAdmin} />
       <AccountMenu />
     </>
   );
   return (
-    <ActivityProvider>
+    // Keyed by company: switching remounts the sidebar, the activity feed and every page, so nothing of the last company stays on screen.
+    <ActivityProvider key={me.active?.id}>
       <Frame sidebar={sidebar} mobileTitle={<Link to="/home" aria-label="Qerr, home"><QerrLogo className="h-6" /></Link>}>
         {admin && !isAdmin ? <AdminsOnly /> : <Outlet />}
       </Frame>

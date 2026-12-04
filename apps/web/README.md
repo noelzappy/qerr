@@ -46,7 +46,7 @@ npm start                                              # or `npm run dev` (reloa
 
 There is no `.env` loader: the variables must be in the process environment. Do not put real keys in a file in the
 repository. The server listens on `PORT` (default 3000) and answers `GET /healthz` with 200 and `{"ok":true}` once the
-database is reachable. Accounts belong to companies: a person is an owner, admin or editor of each company they are in, and works in one company at a time. Sign-up, which makes the first account and its company, and the staff app that approves companies are being built in this stage; until they land, a new deployment has no way to make its first account.
+database is reachable. Accounts belong to companies: a person is an owner, admin or editor of each company they are in, and works in one company at a time. People join by signing up (`/signup`: name, email, password), confirming their email from the link sent to them, and creating a company (`/companies/new`), which they own. A new company waits on the waitlist (`/waiting`) until Qerr staff approve it, unless the platform's `waitlist` setting is off; teammates join by invitation. Sign-up needs email (ZeptoMail or SMTP) to be set up.
 
 Then, as an admin, go through the guided setup. After the first sign-in an admin whose brand was never saved lands on it
 (`/setup/<step>`); Home's setup steps open the matching step, and Settings stays the place to change things later:
@@ -303,7 +303,7 @@ try changes without touching posts.
 
 | Route | Does |
 |---|---|
-| `GET /api/settings/looks` | `{ activeRef, shipped, own, catalogue, limits, fonts }` (`fonts`: the font library's families with their lowest and highest weight and whether they have an italic and a width axis, for the typeface pickers) |
+| `GET /api/settings/looks` | `{ activeRef, shipped, own, catalogue, limits, fonts }` (`activeRef`: the company's look in use; before its brand is saved, the look the configured pack draws with: `shipped:<id>` when the pack holds that shipped look unchanged, `null` when the pack's look is its own; another company's looks are never listed or reachable, 404; `fonts`: the font library's families with their lowest and highest weight and whether they have an italic and a width axis, for the typeface pickers) |
 | `GET /api/settings/looks/:ref` | one look in full; an own look with its drafts and gate records |
 | `POST /api/settings/looks/duplicate` | `{ source, name?, slug? }` |
 | `POST /api/settings/looks/blank` | `{ name, slug? }`: a look started blank from the engine's starter, a draft of the brand's own; the slug is derived from the name when not given (`-2`, `-3`... when taken; the panel's page addresses `new`, `add-design`, `inspiration` and `series` are never one) |
@@ -455,7 +455,7 @@ that names the variable, never its value.
 | `LOCAL_STORAGE_DIR` | Directory for the `local` driver, default `.data/storage` (relative to `apps/web/`) |
 | `S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_PUBLIC_BASE_URL` | Required with `STORAGE_DRIVER=s3` (the engine's `loadS3Config`). `S3_PUBLIC_BASE_URL` is the public address of the bucket; Buffer is given URLs under it. |
 | `S3_REGION` | Region, for Hetzner the location (`fsn1`, `nbg1`, `hel1`). Taken from the endpoint when it is a Hetzner `*.your-objectstorage.com` host; required otherwise. |
-| `S3_PREFIX` | The public prefix, default `public/`. Vault files (`vault/`) and renders (`renders/`) stay private; only what is about to be sent is copied under this prefix. The bucket is publicly readable, so private objects are protected only by an unguessable key: `vault/<random>/<id>/<sha>-<name>` and `renders/<random>/<batchId>/<postKey>/<sha>-<name>`, where `<random>` is 32 random bytes in base64url (43 characters) drawn per object and stored in the database. Old keys without it still work. |
+| `S3_PREFIX` | The public prefix, default `public/`. Vault files, renders and brand files stay private; only what is about to be sent is copied under this prefix, in the company's own folder (`<S3_PREFIX><companyId>/<batch>/...`). The bucket is publicly readable, so private objects are protected only by an unguessable key: `<companyId>/vault/<random>/<id>/<name>` and `<companyId>/renders/<random>/<batchId>/<postKey>/<sha>-<name>` (every key starts with the company id; a read, signed link or delete of another company's key answers as not found, and the local-storage route needs the session's active company), where `<random>` is 32 random bytes in base64url (43 characters) drawn per object and stored in the database. |
 | `S3_PATH_STYLE` | `false` for virtual-hosted style addressing; default is path style |
 | `CHROME_PATH` | Path to the Chrome or Chromium executable, read by the design engine. Unset, it looks for Chrome, then Chromium, in the usual places. Without either, rendering fails with a message that says so. |
 | `RENDER_CONCURRENCY` | How many images are drawn at the same time, each in its own Chrome: a whole number from 1 to 16, default 1. It caps the render-post job (the job runner takes that many at once; the rest wait in the database queue), the post editor's previews and the Looks pages' pictures together (`services/render-limit.ts`), and the engine's machine-wide lock has as many slots. Allow about 300 to 500 MB of memory for each. Any other value stops the server at start with a message that names the variable. |
@@ -468,6 +468,14 @@ Buffer keys and AI and search provider keys are not environment variables: an ad
 accounts; AI and search), and they are stored encrypted with `APP_ENCRYPTION_KEY` (AES-256-GCM, a fresh nonce per value,
 with the key version). The pages show only their last four characters; keys are never returned to the browser, logged or
 put in a job payload. A new deployment can be seeded with them once (see "Seeding a new deployment").
+
+Settings, Channels and AI and search are per company. Buffer accounts (a name is unique within a company: two companies may both
+have "Main"), channel routes (one per network per company), AI providers, the search key, the monthly budget
+(`monthlyBudgetUsd`) and the research topics (`researchTopics`) belong to the active company; the last two are `CompanySetting`
+keys. Month-to-date spend is the sum of that month's `ai_calls` rows of the company (every call written records its
+`companyId`), so one company's spend never counts against another's budget. A company with no AI provider cannot draft, research
+or rewrite, whatever other companies have; the message says to add one and names nothing of another company's. Another
+company's account, route or provider by id answers 404 with the missing-id body. Pinned by `src/server/keys-isolation.spec.ts`.
 
 ### Client address and rate limits
 
@@ -483,6 +491,7 @@ When `RATE_LIMIT` is on, each of these answers 429 with `Retry-After` once a buc
 | Password reset request | every request, per email; per address | 5; 20 |
 | Password reset confirm | failures per address (token guessing) | 10 |
 | Invite lookup and accept | failures per address (token guessing) | 20 |
+| Sign-up and "send the link again" | every request, per email; per address | 5; 20 |
 | AI suggestions (`/api/suggest/*` POSTs) | every request, per person; at most 3 at once per person | 60 |
 
 The per-email buckets mean someone who knows an address can lock that person out of sign-in for 15 minutes. Buckets are in memory and clear on restart. Test apps default to `RATE_LIMIT=off`; pass
@@ -490,11 +499,11 @@ The per-email buckets mean someone who knows an address can lock that person out
 
 ### Email
 
-Invite and password-reset emails go through the first transport that is configured:
+Sign-up confirmation, waitlist, invite and password-reset emails go through the first transport that is configured:
 
 1. **ZeptoMail** (primary): set `ZEPTOMAIL_API_KEY` and `MAIL_FROM`.
 2. **SMTP** (optional alternative): set `SMTP_HOST` (and `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`).
-3. **Neither:** nothing is sent; the team page shows the invite link, or a member's reset link, to copy.
+3. **Neither:** nothing is sent; sign-up is refused (503), and the team page shows the invite link, or a member's reset link, to copy.
 
 If both are set, ZeptoMail is used.
 
@@ -631,13 +640,37 @@ An unknown, used, withdrawn or expired token, or one for a company that is not a
 
 An account's own state (its password, `disabled`) belongs to its person: a reset link from the team page is refused for someone
 who is also in another company, and a self-service password reset is audited as an account event (`companyId` null), which no
-company's audit log shows. Accounts come from invites to a company; sign-up, which makes an account with its own company,
-arrives later in this stage.
+company's audit log shows. Accounts come from sign-up (below) or from an invite to a company.
+
+### Sign-up, companies and the waitlist
+
+- **Sign-up** (`/signup`, `POST /api/auth/sign-up/email` `{ name, email, password }`, `src/server/routes/signup.ts` in front of
+  Better Auth): answers 200 `{ ok: true }` alike for a new and a known email. A new address gets a link to confirm it (valid one
+  hour); a known one gets an "you already have an account" email and its account is not touched. Nobody is signed in. Without a
+  mail transport sign-up answers 503. Signing in with an unconfirmed email is refused (403) and sends a fresh link;
+  `POST /api/auth/send-verification-email` sends one too. Following the link confirms the address, signs the person in, writes
+  an account audit event `user.signup` (`companyId` null) and opens `/companies/new`. Invited people are confirmed by their
+  invite.
+- **Creating a company** (`/companies/new`, `POST /api/companies` `{ name, website? }`, signed in with a confirmed email): makes
+  the company (its `slug` from the name, made unique with `-2`, `-3`...), the caller its `owner`, sets it as the session's active
+  company and answers 201 `{ company: { id, name, slug, role, status } }`. The status is `waiting`, or `active` when the
+  `PlatformSetting` `waitlist` is `false` (any other value, or none, means the waitlist is on; staff change it). At most 3
+  companies per person in any 24 hours (429 with `Retry-After`), counted in the database. A waiting company's owner is emailed
+  that the request arrived; the company audit log records `company.create`.
+- **The waiting page** (`/waiting`): for a session whose company is waiting, declined or disabled. It shows the company, its
+  state and what happens next (`GET /api/waitlist` → `{ status }` of the active company, 404 with none), and offers only the
+  company switcher, creating another company and signing out. Such a company gets nothing else from the server (above).
+  The approved and declined emails (`waitlistApprovedEmail`, `waitlistDeclinedEmail` in `mail.ts`) are sent by the staff app.
 
 ## Jobs
 
 Background work runs in pg-boss, started with the server (`src/server/jobs/`). Payloads hold ids only, never secrets; every payload but `refresh-sweep`'s carries the `companyId` the work belongs to, and
-the handler works through that company's scope. The
+the handler works through that company's scope. Each handler first checks that company again, from the database: the company
+must still exist and be `active`, and the row the job names (the post, batch or design reference) must be that company's. A job
+that fails the check does nothing: its run ends as failed with the reason ("Refused: the company is not active (disabled)",
+"Refused: the post was not found in this company"), and the handler returns without throwing, so the queue never retries it.
+A payload with no `companyId` is refused when it is queued and again when it runs. "One waiting job per key" is per company:
+the queue keys each job by `<companyId>:<key>`, so one company's waiting job never stands in for another's. The
 handlers are plain functions (`src/server/jobs/handlers.ts`), so tests call them directly.
 
 | Job | Payload | Does |

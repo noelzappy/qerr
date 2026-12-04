@@ -1,6 +1,7 @@
 // Public: look up an invite by its token and accept it. An invite joins one company (the one that made it, and only while that
 // company is active). For an email with no account, accepting creates one (with Better Auth's own user and password-hash code);
 // for an email that has one, the person must be signed in as that email, and accepting adds the membership to their account.
+// The invite itself confirms the address, so an account made here is verified; public sign-up is in routes/signup.ts.
 // An unknown, used, withdrawn or expired token, or one for a company that is not active, all answer the same 404.
 import type { Invite } from '@prisma/client';
 import { Hono, type Context } from 'hono';
