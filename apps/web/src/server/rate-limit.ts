@@ -98,6 +98,9 @@ export interface Limits {
   suggestInflight: InFlight;
   // Concurrent sign-in requests per email and per address (2 each).
   signinInflight: InFlight;
+  // Sign-up and "send the confirmation link again": every request counts (each sends an email), per email and per address.
+  signupEmail: RateLimiter;
+  signupIp: RateLimiter;
   clear(): void;
 }
 
@@ -113,6 +116,8 @@ export function createLimits(now: () => Date = () => new Date()): Limits {
     suggestUser: new RateLimiter(60, WINDOW_MS, now),
     suggestInflight: new InFlight(3),
     signinInflight: new InFlight(2),
+    signupEmail: new RateLimiter(5, WINDOW_MS, now),
+    signupIp: new RateLimiter(20, WINDOW_MS, now),
   };
   return { ...l, clear: () => Object.values(l).forEach((r) => r.clear()) };
 }
