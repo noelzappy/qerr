@@ -40,3 +40,42 @@ export function assertSafeKey(key: string): void {
     throw new StorageError('The storage key is not valid', 'invalid_key');
   }
 }
+
+// A private key belongs to one company: it starts with that company's id. Anything else is answered as not found, the same
+// error a missing object gives, so a key that is known (a guess, a leaked link) tells another company nothing.
+export function assertCompanyKey(scope: { companyId: string }, key: string): void {
+  assertSafeKey(key);
+  if (!key.startsWith(`${scope.companyId}/`)) throw new StorageError('Object not found', 'not_found');
+}
+
+// What a company may put under the public prefix: `<S3_PREFIX><companyId>/`. Only media about to be posted goes there.
+export function publicPrefixFor(scope: { companyId: string }, publicConfig: { prefix: string }): string {
+  return `${publicConfig.prefix}${scope.companyId}/`;
+}
+
+export function publicKeyFor(scope: { companyId: string }, publicConfig: { prefix: string }, ...rest: string[]): string {
+  const key = [publicPrefixFor(scope, publicConfig).replace(/\/$/, ''), ...rest].join('/');
+  assertSafeKey(key);
+  return key;
+}
+
+// The storage one company's code uses: every read, write, presign and delete of a private key goes through assertCompanyKey, and
+// publicUrl only names keys under the company's own public prefix.
+export function storageForCompany(storage: Storage, scope: { companyId: string }): Storage {
+  const own = (key: string) => (assertCompanyKey(scope, key), key);
+  const ownPublic = (key: string) => {
+    assertSafeKey(key);
+    if (!key.startsWith(publicPrefixFor(scope, storage.publicConfig))) throw new StorageError('Object not found', 'not_found');
+    return key;
+  };
+  return {
+    kind: storage.kind,
+    publicConfig: storage.publicConfig,
+    putObject: async (key, body, contentType) => storage.putObject(own(key), body, contentType),
+    headObject: async (key) => storage.headObject(own(key)),
+    getObject: async (key) => storage.getObject(own(key)),
+    deleteObject: async (key) => storage.deleteObject(own(key)),
+    presignGet: async (key, ttl) => storage.presignGet(own(key), ttl),
+    publicUrl: (key) => storage.publicUrl(ownPublic(key)),
+  };
+}

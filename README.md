@@ -426,7 +426,7 @@ thing that stops a second send from creating a duplicate.
   in [docs/design.md](docs/design.md) and "Safety rules" in [docs/ai.md](docs/ai.md).
 - **Secrets.** Keys are encrypted at rest, shown by their last four characters only, and masked out of every error and
   log line. Private files (vault pictures and renders) live under unguessable keys and are read through short-lived
-  signed URLs; only the files about to be sent are copied under the public prefix. The app never changes the bucket's
+  signed URLs, and every key starts with its company's id (another company's key answers as not found); only the files about to be sent are copied under the public prefix, in the company's own folder, `<S3_PREFIX><companyId>/`. The app never changes the bucket's
   policy or ACLs.
 
 ## The first run against real Buffer

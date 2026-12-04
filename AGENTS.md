@@ -99,7 +99,9 @@ These apply to anyone who changes or runs this repository or a Qerr deployment.
     machine. `BRAND_DIR` and every brand file path are relative to the repository root and stay inside it.
 13. **Several accounts and storage.** Each post goes only through the Buffer account its network is routed to (Settings,
     Channels); never route around a missing key or route. Buffer fetches media only from storage's public prefix: the app
-    keeps vault files and renders under private keys and copies only the files about to be sent under `S3_PREFIX`. It
+    keeps vault files and renders under private keys that start with the company's id (`<companyId>/<area>/<random>/...`), and
+    copies only the files about to be sent under `<S3_PREFIX><companyId>/...`; every read, signed link and delete of a private key
+    refuses a key of another company as not found. It
     never changes the bucket's policy or ACLs; the public prefix must hold nothing but media meant to be posted. Never print the
     S3 secret or put it anywhere but the deployment's environment.
 14. **Brand packs.** A brand that lives in files (name, colours, logos, prompts, facts, example batches, known photos)
