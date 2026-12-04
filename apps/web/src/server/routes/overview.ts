@@ -3,7 +3,8 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
 import type { Post } from '@prisma/client';
-import { brandInfo } from '../brand.js';
+import { brandInfoFor } from '../brand.js';
+import { brandDirFor } from '../services/brand-settings.js';
 import type { AppEnv, Deps } from '../deps.js';
 import { readQuery } from '../http.js';
 import { requireCompany } from '../middleware.js';
@@ -65,7 +66,7 @@ export function overviewRoutes(deps: Deps): Hono<AppEnv> {
   });
 
   app.get('/channels', async (c) => {
-    const today = todayIn(brandInfo().timezone, deps.now());
+    const today = todayIn(brandInfoFor(await brandDirFor(deps, companyScope(c))).timezone, deps.now());
     const [routes, upcoming] = await Promise.all([
       dbFor(deps, companyScope(c)).channelRoute.findMany({ select: { network: true, channelName: true } }),
       dbFor(deps, companyScope(c)).post.findMany({ where: { status: { not: 'removed' }, date: { gte: today } }, select: { date: true, networks: true, batch: { select: { defaultNetworks: true } } } }),
@@ -86,7 +87,7 @@ export function overviewRoutes(deps: Deps): Hono<AppEnv> {
   app.get('/home', async (c) => {
     const user = c.get('user');
     const now = deps.now();
-    const today = todayIn(brandInfo().timezone, now);
+    const today = todayIn(brandInfoFor(await brandDirFor(deps, companyScope(c))).timezone, now);
     const weekEnd = addDays(today, 6);
     const [upNext, weekCount, awaiting, upcomingCount, failed] = await Promise.all([
       dbFor(deps, companyScope(c)).post.findMany({ where: { status: { not: 'removed' }, date: { gte: today } }, include, orderBy: [{ date: 'asc' }, { time: 'asc' }, { position: 'asc' }], take: 6 }) as Promise<PostWithBatch[]>,

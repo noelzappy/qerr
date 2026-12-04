@@ -22,7 +22,7 @@ import { enqueueTracked, readableError, trackRun, type RunHandle, noHandle } fro
 import { aiFor } from './ai-jobs.js';
 import { problemsOf, renderTitle } from './batches.js';
 import { attachGraphics, copyVaultFile, photosOfDesign, withoutVaultIds } from './design-images.js';
-import { brandState, syncBrand } from './brand-settings.js';
+import { brandDirFor } from './brand-settings.js';
 import { asMedia, type MediaEntry } from './post-model.js';
 import { loadPost, patchPost } from './posts.js';
 import { DESIGN_WARNING_PREFIX } from './render.js';
@@ -142,7 +142,7 @@ export async function redesignNow(scope: CompanyScope, deps: Deps, payload: { ba
   if (!actor || actor.disabled) throw new Error('The person who asked for the redesign no longer has access');
   const posts = (await dbFor(deps, scope).post.findMany({ where: { batchId: payload.batchId, ...(payload.postIds ? { id: { in: payload.postIds } } : {}) }, orderBy: { position: 'asc' } })).filter(designable).slice(0, 40);
   if (!posts.length) throw new Error('This batch has no single posts the look draws, so there is nothing to design (carousels keep their designs)');
-  const { ai, config } = await aiFor(scope, deps, 'draft', { runId, actorId: actor.id }, handle);
+  const { ai, config, brand } = await aiFor(scope, deps, 'draft', { runId, actorId: actor.id }, handle);
   const engine = await pipelineEngine();
   const runDir = path.join(engine.root, 'out', 'app-design', randomUUID());
   const specs = new Map<string, Json>();
@@ -175,10 +175,10 @@ export async function redesignNow(scope: CompanyScope, deps: Deps, payload: { ba
       const base = specs.get(id);
       if (!base) return ['the post is not part of this redesign'];
       const trial: Json = { ...structuredClone(base), composition };
-      const issues = await attachGraphics(scope, deps, trial, { runDir });
+      const issues = await attachGraphics(scope, deps, trial, { runDir, brandDir: brand.dir });
       if (issues.length) return issues;
       handle.progress({ step: 'Checking a design on the page' });
-      const r = await engine.renderDesignBlock({ root: engine.root, design: withoutVaultIds(trial), postId: `trial-${++trials}`, outDir: path.relative(engine.root, path.join(runDir, 'trial')), strictOwn: true });
+      const r = await engine.renderDesignBlock({ root: engine.root, brandDir: brand.dir, design: withoutVaultIds(trial), postId: `trial-${++trials}`, outDir: path.relative(engine.root, path.join(runDir, 'trial')), strictOwn: true });
       if (!r.ok) return [r.error ?? 'the design could not be drawn'];
       // the page's own warnings that mean the design does not work: words that do not read on what is behind them, or words of the post
       // it leaves out. A post's own design is held to them (a look's own design only warns), so the AI repairs it or the look's design stays.
@@ -186,7 +186,7 @@ export async function redesignNow(scope: CompanyScope, deps: Deps, payload: { ba
     };
     let result;
     try {
-      result = await ai.designBatch({ brandDir: brandState().dir, posts: input, check, onProgress: (p) => handle.progress(p) });
+      result = await ai.designBatch({ brandDir: brand.dir, posts: input, check, onProgress: (p) => handle.progress(p) });
     } finally {
       await config.flush();
     }
@@ -236,10 +236,10 @@ export async function ownDesignProblems(scope: CompanyScope, deps: Deps, postId:
   if (!isObj(composition)) throw new HttpError(400, 'A design must be an object');
   if (composition.kind !== post.design.kind) throw new HttpError(400, `A post's design keeps the post's kind (${String(post.design.kind)})`);
   if (JSON.stringify(composition).length > 64 * 1024) throw new HttpError(400, 'The design is too large');
-  await syncBrand(scope, deps);
+  const { dir } = await brandDirFor(deps, scope);
   const engine = await pipelineEngine();
   const { brand, look } = await engineMods();
-  const active = brand.loadLook({ root: engine.root, dir: brandState().dir });
+  const active = brand.loadLook({ root: engine.root, dir });
   if (!active) throw new HttpError(409, 'The brand has no look in use, so a post cannot have its own design');
   const problems = look.validateLook(look.lookWithOwnDesign(active, composition), 'look').filter((p) => p.includes('compositions[0]') || !/compositions\[\d+\]/.test(p));
   return problems.slice(0, 30).map((message) => { const m = /^[^:]*: ([A-Za-z0-9_.[\]]+) /.exec(message); return { path: m ? m[1]! : 'definition', message }; });
@@ -263,11 +263,11 @@ export async function previewOwnDesign(scope: CompanyScope, deps: Deps, postId: 
       if (!photo.item || photo.item.deletedAt || !photo.item.fileKey) return { rects: [], warnings: [], problems: [{ path: 'definition', message: 'A vault photo of the post is missing' }] };
       photo.node.image = await copyVaultFile(deps, photo.item, runDir, ++n);
     }
-    const issues = await attachGraphics(scope, deps, spec, { runDir });
+    const state = await brandDirFor(deps, scope);
+    const issues = await attachGraphics(scope, deps, spec, { runDir, brandDir: state.dir });
     if (issues.length) return { rects: [], warnings: [], problems: issues.map((message) => ({ path: 'definition', message })) };
     const chromePath = mods.chrome.findChrome();
     if (!chromePath) throw new HttpError(503, 'Chrome is not installed on this server, so pictures cannot be drawn');
-    const state = brandState();
     const brand = mods.brand.loadBrand({ root: engine.root, file: path.join(engine.root, state.dir, 'brand.json') });
     browser = await mods.chrome.Browser.launch({ chromePath });
     const outFile = path.join(runDir, 'preview.jpg');
@@ -291,10 +291,10 @@ export async function previewOwnDesign(scope: CompanyScope, deps: Deps, postId: 
 export async function ownDesignStart(scope: CompanyScope, deps: Deps, postId: string) {
   const post = await loadPost(scope, deps, postId);
   if (!isObj(post.design) || post.design.template !== 'post') throw new HttpError(409, 'Only a single post drawn by the look can have its own design');
-  await syncBrand(scope, deps);
+  const { dir } = await brandDirFor(deps, scope);
   const engine = await pipelineEngine();
   const { brand } = await engineMods();
-  const look = brand.loadLook({ root: engine.root, dir: brandState().dir });
+  const look = brand.loadLook({ root: engine.root, dir });
   if (!look) throw new HttpError(409, 'The brand has no look in use, so a post cannot have its own design');
   const lookMod = await import('../engine/root.js').then((r) => r.engineImport<{ lookCatalogue(): Json; lookBrief(l: unknown): Json; LIMITS: Json }>('design/look'));
   const dirs = await import('../engine/root.js').then((r) => r.engineImport<{ postCompositionGraphics(look: unknown, spec: unknown): { variant: number } | null }>('design/directions/index'));

@@ -14,8 +14,8 @@ import { linkVaultPhotos, vaultForAi, vaultListForAi, kindFromAi } from './ai-va
 import { ensureScreenFraming } from './screen-framing.js';
 import { importEngineBatch, NETWORK_NAMES } from './batches.js';
 import { createVaultItemFromSystem, VAULT_KINDS } from './vault.js';
-import { brandInfo } from '../brand.js';
-import { brandState, proposalOf, syncBrand } from './brand-settings.js';
+import { brandInfoFor } from '../brand.js';
+import { brandDirFor, proposalOf } from './brand-settings.js';
 import { loadPost, patchPost, patchPostInput } from './posts.js';
 import { splitNetworks, joinNetworks, type NetworkOverride } from './post-model.js';
 import { seriesFor } from './series.js';
@@ -31,15 +31,15 @@ const RESEARCH_KINDS = VAULT_KINDS.filter((k) => k !== 'photo' && k !== 'screen'
 const keysOf = (config: Awaited<ReturnType<typeof getAiConfig>>): string[] => [...config.providers.map((p) => p.apiKey), ...(config.search ? [config.search.apiKey] : [])].filter(Boolean);
 
 export async function aiFor(scope: CompanyScope, deps: Deps, task: 'draft' | 'research' | 'rewrite', run: AiRunContext = {}, handle: RunHandle = noHandle) {
-  // The AI library reads the brand from the pack folder: make it match the brand saved in Settings first.
-  await syncBrand(scope, deps);
+  // The company's own brand folder (written from Settings, Brand when it changed), handed to the library with every call.
+  const brand = await brandDirFor(deps, scope);
   const config = await getAiConfig(scope, deps, run);
   handle.hide(...keysOf(config));
   if (!config.providers.some((p) => p.tasks.includes(task))) {
     throw new Error(`No AI provider is set up for ${task}. Add one in Settings, AI and search.`);
   }
   const { createAI } = await loadAI();
-  return { ai: createAI(config), config };
+  return { ai: createAI(config), config, brand };
 }
 
 const vaultView = (i: { id: string; kind: string; title: string; body: string; status: string; sourceUrl: string | null; validUntil: Date | null; recordedAt: Date | null }) => ({
@@ -85,14 +85,14 @@ async function researchNow(scope: CompanyScope, deps: Deps, payload: { actorId?:
   const stored = await getSetting<unknown>(scope, deps, SETTING_TOPICS, []);
   const topics = (payload.topics?.length ? payload.topics : Array.isArray(stored) ? (stored as string[]) : []).filter((t) => typeof t === 'string' && t.trim());
   if (!topics.length) throw new Error('There are no research topics. Add some in Settings, AI and search.');
-  const { ai, config } = await aiFor(scope, deps, 'research', {}, handle);
+  const { ai, config, brand } = await aiFor(scope, deps, 'research', {}, handle);
   const since = await getSetting<string | null>(scope, deps, SETTING_RESEARCH_LAST_RUN, null);
   const startedAt = deps.now();
   const vault = (await dbFor(deps, scope).vaultItem.findMany({ where: { deletedAt: null }, orderBy: { updatedAt: 'desc' }, take: 300 })).map(vaultView);
 
   let result: ResearchResult;
   try {
-    result = await ai.research({ brandDir: brandState().dir, topics, vault, ...(since ? { since } : {}), onProgress: (p) => handle.progress(p) });
+    result = await ai.research({ brandDir: brand.dir, topics, vault, ...(since ? { since } : {}), onProgress: (p) => handle.progress(p) });
   } finally {
     await config.flush();
   }
@@ -154,7 +154,7 @@ async function rewriteNow(scope: CompanyScope, deps: Deps, payload: z.infer<type
   handle.progress({ step: 'Asking the AI' });
   const post = await dbFor(deps, scope).post.findUnique({ where: { id: payload.postId } });
   if (!post) throw new Error('The post was not found');
-  const { ai, config } = await aiFor(scope, deps, 'rewrite', {}, handle);
+  const { ai, config, brand } = await aiFor(scope, deps, 'rewrite', {}, handle);
   const sources = post.sources.length
     ? await dbFor(deps, scope).vaultItem.findMany({ where: { id: { in: post.sources }, deletedAt: null } })
     : [];
@@ -164,7 +164,7 @@ async function rewriteNow(scope: CompanyScope, deps: Deps, payload: z.infer<type
   let result: Record<string, unknown>;
   try {
     result = await ai.rewrite({
-      brandDir: brandState().dir,
+      brandDir: brand.dir,
       post: { id: post.postKey, postKey: post.postKey, title: post.title, date: post.date, time: post.time, caption: post.caption, networks: splitNetworks(post.networks).overrides, design: post.design, sources: post.sources, ...(own && post.seriesNumber ? { series: { slug: own.slug, number: post.seriesNumber } } : {}) },
       ...(series.length ? { series } : {}),
       instruction: payload.instruction,
@@ -256,11 +256,11 @@ async function analyseNow(scope: CompanyScope, deps: Deps, payload: { referenceI
   try {
     handle.progress({ step: 'Reading the picture' });
     const data = await deps.storage.getObject(ref.fileKey);
-    const { ai, config } = await aiFor(scope, deps, 'draft', { actorId: payload.actorId ?? null }, handle);
+    const { ai, config, brand } = await aiFor(scope, deps, 'draft', { actorId: payload.actorId ?? null }, handle);
     let out;
     handle.progress({ step: 'Asking the AI to describe the style' });
     try {
-      out = await ai.analyseReference({ brandDir: brandState().dir, image: { mediaType: ref.contentType, data }, note: ref.note || null });
+      out = await ai.analyseReference({ brandDir: brand.dir, image: { mediaType: ref.contentType, data }, note: ref.note || null });
     } finally {
       await config.flush();
     }
@@ -271,7 +271,8 @@ async function analyseNow(scope: CompanyScope, deps: Deps, payload: { referenceI
     const analysis = { ...rest, ...(proposal ? { proposal } : {}) };
     await dbFor(deps, scope).designReference.update({ where: { id: ref.id }, data: { status: 'ready', analysis: analysis as Prisma.InputJsonValue, brief: out.brief.slice(0, 2000), error: null } });
     await audit(scope, deps, payload.actorId ? { id: payload.actorId } : null, 'design_reference.analysed', 'design_reference', ref.id, { promptVersion: out.notes?.promptVersion ?? null, model: out.notes?.model ?? null, proposal: !!proposal });
-    await syncBrand(scope, deps);
+    // The new brief changes the company's brand folder: write it now, so the next render and draft use it.
+    await brandDirFor(deps, scope);
     handle.result({ referenceId: ref.id });
   } catch (err) {
     const message = readableError(err, [deps.config.authSecret]);
@@ -374,12 +375,11 @@ async function draftNow(scope: CompanyScope, deps: Deps, payload: z.infer<typeof
   const brief = payload.brief ?? {};
   const runId = randomUUID();
   const period = brief.periodStart && brief.periodEnd ? { from: brief.periodStart, to: brief.periodEnd } : nextMonth(deps.now());
-  await syncBrand(scope, deps);
-  const timezone = brief.timezone ?? brandInfo().timezone;
+  const timezone = brief.timezone ?? brandInfoFor(await brandDirFor(deps, scope)).timezone;
   let spent: Awaited<ReturnType<typeof getAiConfig>> | null = null;
 
   try {
-    const { ai, config } = await aiFor(scope, deps, 'draft', { runId, actorId: actor.id }, handle);
+    const { ai, config, brand } = await aiFor(scope, deps, 'draft', { runId, actorId: actor.id }, handle);
     spent = config;
     // Only what a person has confirmed, that is current and (photos, screens) has its rights settled is offered: the AI is
     // sent nothing else, and its library rejects a post that cites or pictures anything else (vaultListForAi).
@@ -392,7 +392,7 @@ async function draftNow(scope: CompanyScope, deps: Deps, payload: z.infer<typeof
     try {
       await ensureScreenFraming(scope, deps, items);
       result = await ai.draftBatch({
-        brandDir: brandState().dir,
+        brandDir: brand.dir,
         vault: vaultListForAi(items, deps.now()),
         period,
         count: brief.count ?? 10,
@@ -466,8 +466,7 @@ async function draftNow(scope: CompanyScope, deps: Deps, payload: z.infer<typeof
 
 // The calendar's occasions for the brand's country in the period (no AI, nothing spent).
 export async function periodOccasions(scope: CompanyScope, deps: Deps, period: { from: string; to: string }) {
-  await syncBrand(scope, deps);
-  const country = brandInfo().country;
+  const country = brandInfoFor(await brandDirFor(deps, scope)).country;
   const { occasionsFor, OCCASION_COUNTRIES } = await loadOccasions();
   return { country, covered: !!country && OCCASION_COUNTRIES.includes(country), occasions: occasionsFor({ country, from: period.from, to: period.to }) };
 }
@@ -476,13 +475,13 @@ export async function periodOccasions(scope: CompanyScope, deps: Deps, period: {
 // the cost of any AI run. The proposals come back for the person to tick; nothing is saved.
 export async function findWebOccasions(scope: CompanyScope, deps: Deps, actor: { id: string; email: string }, input: { period: { from: string; to: string }; known: string[] }) {
   const runId = randomUUID();
-  const { ai, config } = await aiFor(scope, deps, 'draft', { runId, actorId: actor.id });
-  const country = brandInfo().country;
+  const { ai, config, brand } = await aiFor(scope, deps, 'draft', { runId, actorId: actor.id });
+  const country = brandInfoFor(brand).country;
   if (!country) throw new HttpError(409, 'Set the brand\'s country first, in Settings, Brand and look');
   if (!config.search) throw new HttpError(409, 'No search provider is set up. An admin can add one in Settings, AI and search');
   let out;
   try {
-    out = await ai.findOccasions({ brandDir: brandState().dir, country, period: input.period, known: input.known.map((name) => ({ name })) });
+    out = await ai.findOccasions({ brandDir: brand.dir, country, period: input.period, known: input.known.map((name) => ({ name })) });
   } finally {
     await config.flush();
   }

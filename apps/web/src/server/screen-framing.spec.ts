@@ -6,7 +6,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { vaultForAi } from './services/ai-vault.js';
-import { currentSettings, resetBrandState, syncBrand } from './services/brand-settings.js';
+import { brandDirFor, currentSettings, resetBrandState } from './services/brand-settings.js';
+import { brandInfoFor } from './brand.js';
 import { currencyWarnings } from './services/currency-check.js';
 import { designProblems } from './services/design-images.js';
 import { ensureScreenFraming, framingOfBytes } from './services/screen-framing.js';
@@ -97,7 +98,7 @@ describe('a design a person saves', () => {
       form.set('file', new File([new Uint8Array(fs.readFileSync(path.join(REPO_ROOT, 'brands', 'demo', 'logos', file!)))], file!));
       expect((await api.post(`/api/settings/brand/logo/${kind}`, form)).status).toBe(200);
     }
-    await syncBrand(t.scope, t.deps);
+    await brandDirFor(t.deps, t.scope);
   };
 
   it('refuses a desktop screenshot in a look\'s phone design before any render, and names the carousel page', async () => {
@@ -109,8 +110,10 @@ describe('a design a person saves', () => {
     // a carousel page is named
     const page = await problems({ template: 'carousel', pages: [{ template: 'post', kind: 'statement', headline: 'Hello' }, design(desk.id)] });
     expect(page.join(' ')).toMatch(/design page 2: "Desk" is a desktop screenshot/);
-    // without deps the picture is not looked at (the engine's own checks only)
-    expect(await designProblems(design(desk.id))).toEqual([]);
+    // without deps the picture is not looked at (the engine's own checks only, against the brand folder given)
+    expect(await designProblems(design(desk.id), undefined, undefined, (await brandDirFor(t.deps, t.scope)).dir)).toEqual([]);
+    // and without the brand folder or the company it is refused: there is no brand of the process to fall back to
+    await expect(designProblems(design(desk.id))).rejects.toThrow(/brand folder/);
   });
 
   it('refuses it on the preview route and when a post is saved, with the same plain message', async () => {
@@ -141,12 +144,13 @@ describe('another currency in a post a person wrote', () => {
   it('warns about the brand\'s other currencies in the caption, a network caption and the image text, in any case', async () => {
     const post = (caption: string, extra: Record<string, unknown> = {}) => ({ caption, networks: {}, design: null, ...extra }) as Parameters<typeof currencyWarnings>[0];
     const money = /another currency/;
-    expect((await currencyWarnings(post('It costs 9 dollars a month'))).join()).toMatch(money);
-    expect((await currencyWarnings(post('It costs 9 DOLLARS a month'))).join()).toMatch(money);
-    expect((await currencyWarnings(post('It costs $9 a month'))).join()).toMatch(money);
-    expect(await currencyWarnings(post('It costs 9 euros a month'))).toEqual([]);
-    expect((await currencyWarnings(post('Fine', { networks: { x: { caption: 'Only 9 dollars' } } }))).join()).toMatch(/^x caption: mentions another currency \("dollars"\)/);
-    const image = await currencyWarnings(post('Fine', { design: { template: 'post', kind: 'statement', headline: 'Only 9 dollars a month' } }));
+    const pack = brandInfoFor({ dir: 'brands/demo' }).money;
+    expect((await currencyWarnings(post('It costs 9 dollars a month'), pack)).join()).toMatch(money);
+    expect((await currencyWarnings(post('It costs 9 DOLLARS a month'), pack)).join()).toMatch(money);
+    expect((await currencyWarnings(post('It costs $9 a month'), pack)).join()).toMatch(money);
+    expect(await currencyWarnings(post('It costs 9 euros a month'), pack)).toEqual([]);
+    expect((await currencyWarnings(post('Fine', { networks: { x: { caption: 'Only 9 dollars' } } }), pack)).join()).toMatch(/^x caption: mentions another currency \("dollars"\)/);
+    const image = await currencyWarnings(post('Fine', { design: { template: 'post', kind: 'statement', headline: 'Only 9 dollars a month' } }), pack);
     expect(image.join()).toMatch(/image text \(headline\): mentions another currency \("dollars"\)/);
   });
 

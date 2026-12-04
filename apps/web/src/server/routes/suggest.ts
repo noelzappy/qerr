@@ -19,7 +19,7 @@ import { HttpError, readJson } from '../http.js';
 import { describeError, logger } from '../log.js';
 import { requireCompany, requireRole } from '../middleware.js';
 import { getAiConfig, getSetting, SETTING_BUDGET, spentThisMonth } from '../services/ai-config.js';
-import { brandState, syncBrand } from '../services/brand-settings.js';
+import { brandDirFor } from '../services/brand-settings.js';
 import { sniffImage } from './vault.js';
 import { dbFor, companyScope, type CompanyScope } from '../scope.js';
 
@@ -88,15 +88,16 @@ export function suggestRoutes(deps: Deps): Hono<AppEnv> {
   };
 
   // Ready checks first, so nothing is fetched or read when the AI could not run anyway; then the library with the stored settings.
-  const withAi = async <T>(scope: CompanyScope, actorId: string, what: string, call: (ai: AI) => Promise<T>): Promise<T> => {
+  const withAi = async <T>(scope: CompanyScope, actorId: string, what: string, call: (ai: AI, brandDir: string) => Promise<T>): Promise<T> => {
     const blocked = await suggestBlocker(scope, deps);
     if (blocked) throw new HttpError(409, blocked);
-    await syncBrand(scope, deps);
+    // The company's own brand folder, handed to the library with the call.
+    const { dir: brandDir } = await brandDirFor(deps, scope);
     const config = await getAiConfig(scope, deps, { actorId });
     const secrets = [...config.providers.map((p) => p.apiKey), ...(config.search ? [config.search.apiKey] : [])].filter(Boolean);
     const { createAI } = await loadAI();
     try {
-      return await call(createAI(config));
+      return await call(createAI(config), brandDir);
     } catch (err) {
       throw aiProblem(err, secrets, what);
     } finally {
@@ -112,7 +113,7 @@ export function suggestRoutes(deps: Deps): Hono<AppEnv> {
   app.post('/brand-from-site', requireRole('owner', 'admin'), (c) => limited(c, async () => {
     const actor = c.get('user');
     const { website } = await readJson(c, siteBody);
-    const out = await withAi(companyScope(c), actor.id, 'brand-from-site', (ai) => ai.suggestBrandFromSite({ brandDir: brandState().dir, website }));
+    const out = await withAi(companyScope(c), actor.id, 'brand-from-site', (ai, brandDir) => ai.suggestBrandFromSite({ brandDir, website }));
     const checked = brandOut.safeParse(out.suggestion ?? {});
     if (!checked.success) throw new HttpError(502, 'The AI\'s answer could not be used. Try again.');
     let host: string | null = null;
@@ -124,7 +125,7 @@ export function suggestRoutes(deps: Deps): Hono<AppEnv> {
   app.post('/picture-description', (c) => limited(c, async () => {
     const actor = c.get('user');
     const picture = await readPicture(c);
-    const out = await withAi(companyScope(c), actor.id, 'picture-description', (ai) => ai.describePicture({ brandDir: brandState().dir, image: { mediaType: picture.type, data: picture.bytes }, hints: picture.hints }));
+    const out = await withAi(companyScope(c), actor.id, 'picture-description', (ai, brandDir) => ai.describePicture({ brandDir, image: { mediaType: picture.type, data: picture.bytes }, hints: picture.hints }));
     const checked = pictureOut.safeParse(out.suggestion ?? {});
     if (!checked.success) throw new HttpError(502, 'The AI\'s answer could not be used. Try again.');
     await audit(companyScope(c), deps, actor, 'ai.describe_picture', picture.itemId ? 'vault_item' : 'upload', picture.itemId, { size: picture.bytes.length, peopleVisible: checked.data.peopleVisible, promptVersion: out.notes?.promptVersion ?? null });

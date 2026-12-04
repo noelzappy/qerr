@@ -3,7 +3,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { decrypt } from './crypto.js';
-import { runSeed, defaultVaultFile } from './seed.js';
+import { seedCompany } from './seed.js';
+import type { LogFn } from './log.js';
 import { getAiConfig } from './services/ai-config.js';
 import { loadAccountsConfig } from './services/buffer-accounts.js';
 import { createTestApp, type TestApp } from './testing.js';
@@ -39,7 +40,12 @@ const capture = () => {
   const lines: Line[] = [];
   return { lines, log: (event: string, fields?: Record<string, unknown>) => { lines.push({ event, fields }); } };
 };
-const deps = () => ({ prisma: t.prisma, config: t.config, now: t.now });
+const deps = () => ({ prisma: t.prisma, config: t.config, now: t.now, storage: t.storage });
+// The demo pack's vault and the secrets; the pack's brand has its own tests (brand-per-company.spec.ts), so it is left out here.
+const PACK = 'brands/demo';
+const runSeed = (scope: typeof t.scope, d: ReturnType<typeof deps>, env: Record<string, string>, log: LogFn, options: { vaultFile?: string } = {}) =>
+  seedCompany(d, scope, PACK, { SEED_BRAND: '0', ...env }, log, options);
+const defaultVaultFile = async () => path.join((await import('./engine/pipeline.js').then((m) => m.pipelineEngine())).root, PACK, 'vault.json');
 const done = (lines: Line[]) => lines.find((l) => l.event === 'seed.done')!.fields!;
 // Everything a key could leak into: logs, the audit table, every settings page.
 async function leaks(lines: Line[]): Promise<string[]> {

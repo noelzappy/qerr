@@ -17,7 +17,7 @@
     "pretest": "prisma generate",
     "test": "vitest run",
     "typecheck": "prisma generate && tsc -p tsconfig.test.json && tsc -p tsconfig.web.json",
-    "seed": "node dist/server/seed-cli.js"
+    "seed": "node scripts/seed-company.ts"
   },
   "dependencies": {
     "@hono/node-server": "2.1.11",

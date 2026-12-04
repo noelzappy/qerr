@@ -25,13 +25,13 @@ describe('gallery pictures as design nodes', () => {
     expect(nodes).toContainEqual({ image: '../../etc/secret.jpg' });
     const out = withoutVaultIds(carousel) as { pages: { gallery: unknown[] }[] };
     expect(out.pages[1].gallery).toEqual([{ image: 'a.jpg', caption: 'Ama' }, { image: '../../etc/secret.jpg' }]);
-    const problems = await designProblems(carousel);
+    const problems = await designProblems(carousel, undefined, undefined, 'brands/demo');
     expect(problems.some((p) => /design page 2 gallery picture 2: image "\.\.\/\.\.\/etc\/secret\.jpg" must be a file under design\/assets\//.test(p))).toBe(true);
   });
   it('refuses a gallery picture outside design/assets that is not a vault photo, naming the picture', async () => {
-    const problems = await designProblems(post([{ image: 'design/assets/demo/object-jar.jpg' }, { image: '../../etc/secret.jpg' }]));
+    const problems = await designProblems(post([{ image: 'design/assets/demo/object-jar.jpg' }, { image: '../../etc/secret.jpg' }]), undefined, undefined, 'brands/demo');
     expect(problems.some((p) => /design gallery picture 2: image "\.\.\/\.\.\/etc\/secret\.jpg" must be a file under design\/assets\//.test(p))).toBe(true);
-    const empty = await designProblems(post([{ image: 'design/assets/demo/object-jar.jpg' }, { image: 'design/assets/demo/scene-market.jpg', vaultItemId: '' }]));
+    const empty = await designProblems(post([{ image: 'design/assets/demo/object-jar.jpg' }, { image: 'design/assets/demo/scene-market.jpg', vaultItemId: '' }]), undefined, undefined, 'brands/demo');
     expect(empty.some((p) => /design gallery picture 2: vaultItemId must be the id of a vault photo/.test(p))).toBe(true);
   });
 });

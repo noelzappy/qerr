@@ -8,7 +8,7 @@ import { pipelineEngine } from './engine/pipeline.js';
 import { engineImport } from './engine/root.js';
 import { copyFor } from './services/look-copy.js';
 import { clearSampleCache, connectLookRenderer, renderStats, sampleCacheSize } from './services/look-render.js';
-import { currentSettings, resetBrandState } from './services/brand-settings.js';
+import { brandDirFor, currentSettings, resetBrandState } from './services/brand-settings.js';
 import { lookEngine, setLookRenderer, shippedLooks, type GateCheck, type GateRenderRequest } from './services/looks.js';
 import { createTestApp, type TestApp } from './testing.js';
 
@@ -251,9 +251,9 @@ describe('what the routes and the gate do with a renderer\'s answers', () => {
     expect(statement.variants.map((v: { name: string }) => v.name)).toEqual(['Stack', 'Mantra']);
     // a post is held to the look's own designs and limits before any drawing
     const eng = await pipelineEngine();
-    expect(eng.designBlockProblems({ template: 'post', kind: 'statement', variant: 1, headline: 'Fresh *bread*' }, { root: eng.root })).toEqual([]);
-    expect(eng.designBlockProblems({ template: 'post', kind: 'statement', variant: 2, headline: 'Fresh *bread*' }, { root: eng.root }).join(' ')).toMatch(/variant/);
-    expect(eng.designBlockProblems({ template: 'post', kind: 'figure', variant: 0, big: '123456789' }, { root: eng.root }).join(' ')).toMatch(/big/);
+    expect(eng.designBlockProblems({ template: 'post', kind: 'statement', variant: 1, headline: 'Fresh *bread*' }, { root: eng.root, brandDir: (await brandDirFor(t.deps, t.scope)).dir })).toEqual([]);
+    expect(eng.designBlockProblems({ template: 'post', kind: 'statement', variant: 2, headline: 'Fresh *bread*' }, { root: eng.root, brandDir: (await brandDirFor(t.deps, t.scope)).dir }).join(' ')).toMatch(/variant/);
+    expect(eng.designBlockProblems({ template: 'post', kind: 'figure', variant: 0, big: '123456789' }, { root: eng.root, brandDir: (await brandDirFor(t.deps, t.scope)).dir }).join(' ')).toMatch(/big/);
   });
 });
 

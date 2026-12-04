@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { pipelineEngine } from './engine/pipeline.js';
-import { resetBrandState } from './services/brand-settings.js';
+import { brandStateFor, resetBrandState } from './services/brand-settings.js';
 import { faceDraws, GOOGLE_FONT_CATEGORIES, GOOGLE_FONTS, googleCssUrl, isGoogleFileUrl, MAX_GOOGLE_PICK_BYTES, parseFontFaces } from './services/google-fonts.js';
 import { createTestApp, type TestApp } from './testing.js';
 
@@ -27,7 +27,7 @@ const LATIN = () => FONT('inter-v20-latin.woff2');
 const LATIN_EXT = () => FONT('inter-v20-latin-ext.woff2');
 // The file Google sends for one subset of one weight: a real woff2, marked with its weight so each stored file can be told apart.
 const fileFor = (subset: string, weight: string) => Buffer.concat([subset === 'latin' ? LATIN() : LATIN_EXT(), Buffer.from(`#${weight}`)]);
-const DIR = () => process.env.BRAND_DIR!;
+const DIR = () => brandStateFor(t.scope).dir;
 const activeBrand = () => JSON.parse(fs.readFileSync(path.join(root, DIR(), 'brand.json'), 'utf8'));
 const packFile = (name: string) => fs.readFileSync(path.join(root, DIR(), 'fonts', name));
 const filesOf = (role: string) => activeBrand().font.files.filter((f: { role: string }) => f.role === role);

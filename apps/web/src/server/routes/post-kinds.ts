@@ -13,7 +13,7 @@ import { Hono } from 'hono';
 import type { AppEnv, Deps } from '../deps.js';
 import { engineImport } from '../engine/root.js';
 import { requireCompany } from '../middleware.js';
-import { brandState, syncBrand } from '../services/brand-settings.js';
+import { brandDirFor } from '../services/brand-settings.js';
 import { companyScope } from '../scope.js';
 
 interface EngineCore { ROOT: string }
@@ -41,10 +41,10 @@ const chart = await engineImport<{ POST_CHART: { min: number; max: number; label
 const FIELD_ORDER = ['label', 'headline', 'sub', 'big', 'unit', 'items', 'quote', 'by', 'image', 'meta', 'tag', 'cta', 'info', 'gallery', 'chart'];
 const LIMITED = ['label', 'headline', 'sub', 'big', 'unit', 'quote', 'by', 'meta', 'tag', 'cta'];
 
-// The brand.json in force (the pack syncBrand wrote), as written, or null.
-function brandInForce(): Record<string, unknown> | null {
+// The company's brand.json (its folder from brandDirFor), as written, or null.
+function brandOf(dir: string): Record<string, unknown> | null {
   try {
-    return JSON.parse(fs.readFileSync(path.join(core.ROOT, brandState().dir, 'brand.json'), 'utf8')) as Record<string, unknown>;
+    return JSON.parse(fs.readFileSync(path.join(core.ROOT, dir, 'brand.json'), 'utf8')) as Record<string, unknown>;
   } catch {
     return null;
   }
@@ -64,8 +64,7 @@ export function postKindsRoutes(deps: Deps): Hono<AppEnv> {
   app.use('*', ...requireCompany(deps));
 
   app.get('/', async (c) => {
-    await syncBrand(companyScope(c), deps);
-    const brand = brandInForce();
+    const brand = brandOf((await brandDirFor(deps, companyScope(c))).dir);
     const direction = directionOf(brand);
     // the look answers from its own brief (postKinds)
     const own = direction ? directions.postKinds(brand) : null;

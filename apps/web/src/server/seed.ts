@@ -1,21 +1,28 @@
-// One-time seed of ONE company, run by hand with the seed CLI (seed-cli.ts: npm run seed --workspace @qerr/web -- --company <slug>),
-// never on start-up. Two independent switches:
+// One-time seed of ONE named company from a brand pack, run by hand (apps/web/scripts/seed-company.ts --company <slug> --pack
+// brands/<name>), never on start-up. seedCompany(deps, scope, pack) only ever writes to that company; another company is never read
+// or changed. Independent parts:
 //
-//   (vault)              the brand pack's vault.json (BRAND_DIR; the owner's confirmed facts) is imported into the company's vault when it
-//                        has never held an item, together with its research topics when none are saved.
-//                        SEED_VAULT=0 turns this off. Once an item exists, or the import has run, it never runs again
-//                        (a marker setting records it, so deleting items later does not bring the seed back).
+//   (vault)              the pack's vault.json (the owner's confirmed facts) is imported into the company's vault when it has never
+//                        held an item, together with its research topics when none are saved. SEED_VAULT=0 turns this off. Once an
+//                        item exists, or the import has run, it never runs again (a marker setting records it, so deleting items
+//                        later does not bring the seed back).
+//   (brand)              the pack's brand.json, its two logos and its body font become the company's brand (Settings, Brand), the
+//                        same way an admin's import does (importBrandPack), only while the company has saved no brand.
+//                        SEED_BRAND=0 turns this off.
 //   SEED_SECRETS_B64     base64 of a JSON object { bufferAccounts, routing, aiProviders, search?, aiMonthlyBudgetUsd? },
 //                        made on the owner's machine by scripts/make-seed-secrets.ts, so keys never pass through chat or git.
+//                        Its keys go to this company only.
 //
 // Every part only fills what is empty, so a second run for the same company changes nothing. Keys go through the
 // same service functions the admin pages use (encrypted with APP_ENCRYPTION_KEY). Nothing here logs, audits or returns
 // a key: logs carry counts, names and field paths, never values.
 import fs from 'node:fs';
+import path from 'node:path';
 import { z } from 'zod';
 import { audit, auditRow, type AuditActor } from './audit.js';
 import type { Deps } from './deps.js';
 import { engineImport } from './engine/root.js';
+import { importBrandPack } from './routes/brand.js';
 import { HttpError } from './http.js';
 import { describeError, type LogFn } from './log.js';
 import { SETTING_BUDGET, SETTING_TOPICS, setSetting } from './services/ai-config.js';
@@ -31,6 +38,7 @@ const SYSTEM: AuditActor = { id: null, email: 'system' };
 const CONFIRMED_BY = "seed (the brand pack's vault.json)";
 
 export interface SeedCounts {
+  brand: number;
   vault: number;
   researchTopics: number;
   bufferAccounts: number;
@@ -42,6 +50,7 @@ export interface SeedCounts {
 
 export interface SeedEnv {
   SEED_VAULT?: string;
+  SEED_BRAND?: string;
   SEED_SECRETS_B64?: string;
   // A search key set directly in the environment is taken once, when no search provider is saved yet.
   BRAVE_SEARCH_API_KEY?: string;
@@ -49,10 +58,14 @@ export interface SeedEnv {
   EXA_API_KEY?: string;
 }
 
-// The brand pack's vault.json (see BRAND_DIR in the engine's core.ts).
-export async function defaultVaultFile(): Promise<string> {
-  const core = await engineImport<{ brandFile(name: string): string }>('core');
-  return core.brandFile('vault.json');
+// The absolute folder of a pack named relative to the repository root (brands/<name>): refused unless it is a folder directly under
+// brands/ that holds a brand.json.
+export async function packFolder(pack: string): Promise<string> {
+  const core = await engineImport<{ ROOT: string }>('core');
+  if (typeof pack !== 'string' || !/^brands\/[a-z0-9][a-z0-9_-]{0,63}$/.test(pack.trim())) throw new Error('Name the pack as brands/<name>');
+  const abs = path.join(core.ROOT, pack.trim());
+  if (!fs.existsSync(path.join(abs, 'brand.json'))) throw new Error('That pack has no brand.json');
+  return abs;
 }
 
 // ---- Vault ----------------------------------------------------------------------------------------------------
@@ -131,6 +144,41 @@ async function seedVault(scope: CompanyScope, deps: Pick<Deps, 'prisma' | 'now'>
     counts.researchTopics = topics.length;
   }
   await setSetting(scope, deps, SETTING_VAULT_SEEDED, deps.now().toISOString());
+}
+
+// ---- Brand ----------------------------------------------------------------------------------------------------
+
+// The pack's brand, as an admin's import of it would save it, while the company has saved no brand of its own.
+async function seedBrand(scope: CompanyScope, deps: Pick<Deps, 'prisma' | 'storage'>, folder: string, log: LogFn, counts: SeedCounts): Promise<void> {
+  if (await dbFor(deps, scope).brandProfile.findUnique({ where: { companyId: scope.companyId } })) return;
+  const core = await engineImport<{ ROOT: string }>('core');
+  let brand: Record<string, unknown>;
+  try { brand = JSON.parse(fs.readFileSync(path.join(folder, 'brand.json'), 'utf8')) as Record<string, unknown>; } catch {
+    log('seed.invalid', { part: 'brand', field: 'brand.json', problem: 'cannot be read as JSON' });
+    return;
+  }
+  // Only files inside the repository are read: the logos the brand names, and its first text font file.
+  const file = (rel: unknown): Buffer | null => {
+    if (typeof rel !== 'string' || !rel) return null;
+    const abs = path.resolve(core.ROOT, rel);
+    const inside = path.relative(core.ROOT, abs);
+    if (inside.startsWith('..') || path.isAbsolute(inside) || !fs.existsSync(abs)) return null;
+    return fs.readFileSync(abs);
+  };
+  const logos = (brand.logos ?? {}) as Record<string, unknown>;
+  const full = file(logos.full), mark = file(logos.mark);
+  if (!full || !mark) { log('seed.invalid', { part: 'brand', field: 'logos', problem: 'the pack names no readable full logo and mark' }); return; }
+  const fonts = Array.isArray((brand.font as { files?: unknown } | undefined)?.files) ? (brand.font as { files: Array<{ role?: unknown; file?: unknown }> }).files : [];
+  const font = file(fonts.find((f) => f.role === 'sans' && typeof f.file === 'string' && f.file.endsWith('.woff2'))?.file);
+  try {
+    const { notes } = await importBrandPack(scope, deps, SYSTEM, { brand, full, mark, font });
+    counts.brand = 1;
+    for (const note of notes) log('seed.note', { part: 'brand', note });
+  } catch (e) {
+    const fields = refusalFields('brand', e);
+    if (!fields.length) throw e;
+    for (const f of fields) log('seed.invalid', { part: 'brand', ...f });
+  }
 }
 
 // ---- Secrets --------------------------------------------------------------------------------------------------
@@ -291,22 +339,33 @@ async function seedSecretsPart(scope: CompanyScope, deps: Pick<Deps, 'prisma' | 
 
 // ---- Entry point ----------------------------------------------------------------------------------------------
 
-export async function runSeed(
+// Seeds one company (the scope, an id the caller checked) from `pack` (brands/<name>) and the environment's secrets. -> the counts,
+// or null when every part is turned off.
+export async function seedCompany(
+  deps: Pick<Deps, 'prisma' | 'config' | 'now' | 'storage'>,
   scope: CompanyScope,
-  deps: Pick<Deps, 'prisma' | 'config' | 'now'>,
+  pack: string,
   env: SeedEnv,
   log: LogFn,
   options: { vaultFile?: string } = {},
 ): Promise<SeedCounts | null> {
+  const folder = await packFolder(pack);
   const wantVault = env.SEED_VAULT !== '0';
+  const wantBrand = env.SEED_BRAND !== '0';
   const secretsB64 = env.SEED_SECRETS_B64?.trim();
   const envSearch = ([['brave', env.BRAVE_SEARCH_API_KEY], ['tavily', env.TAVILY_API_KEY], ['exa', env.EXA_API_KEY]] as const).find(([, k]) => k?.trim());
-  if (!wantVault && !secretsB64 && !envSearch) return null;
+  if (!wantVault && !wantBrand && !secretsB64 && !envSearch) return null;
 
-  const counts: SeedCounts = { vault: 0, researchTopics: 0, bufferAccounts: 0, routes: 0, aiProviders: 0, search: 0, budget: 0 };
+  const counts: SeedCounts = { brand: 0, vault: 0, researchTopics: 0, bufferAccounts: 0, routes: 0, aiProviders: 0, search: 0, budget: 0 };
   const plan: Plan = { secrets: [] };
   if (wantVault) {
-    try { await seedVault(scope, deps, options.vaultFile ?? (await defaultVaultFile()), log, counts); } catch (e) { log('seed.failed', { part: 'vault', error: describeError(e) }); }
+    const vaultFile = options.vaultFile ?? path.join(folder, 'vault.json');
+    if (fs.existsSync(vaultFile)) {
+      try { await seedVault(scope, deps, vaultFile, log, counts); } catch (e) { log('seed.failed', { part: 'vault', error: describeError(e) }); }
+    }
+  }
+  if (wantBrand) {
+    try { await seedBrand(scope, deps, folder, log, counts); } catch (e) { log('seed.failed', { part: 'brand', error: describeError(e) }); }
   }
   if (secretsB64) {
     try { await seedSecretsPart(scope, deps, secretsB64, log, counts, plan); } catch (e) { log('seed.failed', { part: 'secrets', error: describeError(e, plan.secrets) }); }

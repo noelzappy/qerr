@@ -3,7 +3,7 @@
 // caption and the text on the image are scanned with the engine's own function (design/lint.ts foreignMoneyWarning), so a
 // post a person wrote gets the same warning as one the AI drafted. It is a warning: a person decides.
 import type { Post } from '@prisma/client';
-import { brandInfo } from '../brand.js';
+import type { BrandInfo } from '../brand.js';
 import { engineImport } from '../engine/root.js';
 import { splitNetworks } from './post-model.js';
 
@@ -13,8 +13,8 @@ interface EngineLint {
 }
 interface EngineSpec { normaliseDesign(design: unknown): unknown }
 
-export async function currencyWarnings(post: Pick<Post, 'caption' | 'networks' | 'design'>): Promise<string[]> {
-  const money = brandInfo().money;
+// `money`: the company's own (brandInfoFor(its brand folder).money).
+export async function currencyWarnings(post: Pick<Post, 'caption' | 'networks' | 'design'>, money: BrandInfo['money']): Promise<string[]> {
   if (!money) return [];
   const [lint, spec] = await Promise.all([engineImport<EngineLint>('design/lint'), engineImport<EngineSpec>('design/spec')]);
   const brand = { money };

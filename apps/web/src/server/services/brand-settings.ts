@@ -1,11 +1,12 @@
 // The brand people set in Settings, and how the design engine and the AI library get it.
 //
-// The engine and the AI library read a brand pack folder (BRAND_DIR: brand.json, logos and prompts). The web
-// app keeps the brand in the database instead (BrandProfile, DesignReference) and writes it out as a pack folder
-// under state/brand/<hash>/ whenever it changes, then points BRAND_DIR at that folder. syncBrand() does this; it runs at start,
-// after every change and before every job that renders or calls the AI, so several app processes converge on the same folder.
+// The engine and the AI library take a brand pack folder per call (brandDir: brand.json, logos and prompts); neither reads
+// BRAND_DIR. The web app keeps each company's brand in the database (BrandProfile, DesignReference) and writes it out as a pack
+// folder under state/brands/<companyId>/<hash>/ whenever it changes. brandDirFor(deps, scope) does this and returns the folder;
+// every render, check and AI call of a company asks it first and passes that folder on. Nothing here writes process.env, so two
+// companies working at once each draw with their own brand.
 //
-//   no BrandProfile row, no reference briefs -> the configured pack (BRAND_DIR, default brands/demo) as it is
+//   no BrandProfile row, no reference briefs -> the configured pack (BRAND_DIR, default brands/demo), read-only, as it is
 //   no row, reference briefs                 -> a copy of the configured pack with the briefs added
 //   a row                                    -> a pack made from the settings (expandBrand) over the demo pack's values
 //
@@ -16,7 +17,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { BrandProfile, DesignReference } from '@prisma/client';
 import { z } from 'zod';
-import { readBrandInfo, setBrandInfo } from '../brand.js';
 import type { Deps } from '../deps.js';
 import { badRequest } from '../http.js';
 import { engineImport } from '../engine/root.js';
@@ -39,9 +39,11 @@ const engineBrand = await engineImport<EngineBrand>('design/brand');
 const tokens = await engineImport<EngineTokens>('design/tokens');
 const countries = await engineImport<{ isCountryCode(v: unknown): boolean }>('countries');
 
-// The pack named in the environment when the process started (or the default), used whenever the database holds no brand.
-const CONFIGURED_BRAND_DIR = path.relative(core.ROOT, core.brandDir()).split(path.sep).join('/');
-export const STATE_BRAND_DIR = 'state/brand';
+// The pack named in the environment when the process started (or the default, brands/demo). A company that has saved no brand
+// draws with it, read-only, until its first save. BRAND_DIR is read here once and never written.
+export const CONFIGURED_BRAND_DIR = path.relative(core.ROOT, core.brandDir()).split(path.sep).join('/');
+// Each company's brand folders: state/brands/<companyId>/<hash>/ (git-ignored with state/).
+export const STATE_BRANDS_DIR = 'state/brands';
 
 // ---- the settings form ---------------------------------------------------------------------------------------------------
 
@@ -440,7 +442,8 @@ export const bodyFont = (p: AssetProfile): AssetFont | null => {
   const b = assetsOf(p.assets).body;
   return b && b.key === p.fontKey ? { ...b, family: p.fontFamily } : { key: p.fontKey, family: p.fontFamily };
 };
-const PACK = `${STATE_BRAND_DIR}/__PACK__`;
+// The brand file names its own files by this placeholder; writePack replaces it with the folder's final path.
+const PACK = `${STATE_BRANDS_DIR}/__PACK__`;
 
 type AssetProfile = Pick<BrandProfile, 'fontKey' | 'fontFamily'> & { assets?: unknown };
 
@@ -529,7 +532,7 @@ export interface BrandSnapshot {
   references: DesignReference[];
 }
 
-export async function loadSnapshot(scope: CompanyScope, deps: Deps): Promise<BrandSnapshot> {
+export async function loadSnapshot(scope: CompanyScope, deps: Pick<Deps, 'prisma'>): Promise<BrandSnapshot> {
   const [profile, references] = await Promise.all([
     dbFor(deps, scope).brandProfile.findUnique({ where: { companyId: scope.companyId } }),
     dbFor(deps, scope).designReference.findMany({ where: { enabled: true, status: 'ready', brief: { not: null } }, orderBy: { createdAt: 'asc' }, take: 24 }),
@@ -579,35 +582,39 @@ export const brandProblems = (b: Json): string[] => engineBrand.validateBrand(b)
 // ---- writing the pack folder ---------------------------------------------------------------------------------------------
 
 export interface BrandState {
-  // The folder BRAND_DIR points at, relative to the repository root
+  // The company's brand folder, relative to the repository root: state/brands/<companyId>/<hash>, or the configured pack
   dir: string;
   // true while the brand comes from the database but has no uploaded logo: images cannot be made yet
   logosMissing: boolean;
+  // 'pack': nothing is saved yet, so the configured pack (read-only) draws the company's posts
   source: 'pack' | 'database';
   key: string;
 }
 
-let state: BrandState = { dir: CONFIGURED_BRAND_DIR, logosMissing: false, source: 'pack', key: 'pack' };
-export const brandState = (): BrandState => state;
+const packState = (key = 'pack'): BrandState => ({ dir: CONFIGURED_BRAND_DIR, logosMissing: false, source: 'pack', key });
+
+// The last folder written for each company (by company id), so an unchanged brand costs two small queries and no write.
+const states = new Map<string, BrandState>();
+// One materialisation at a time per company; another company's never waits on it.
+const pending = new Map<string, Promise<BrandState>>();
+
+// How long an older folder of a company stays after a newer one is written, so a render that started on it never loses it.
+export const BRAND_FOLDER_GRACE_MS = 3600_000;
 
 const snapshotKey = (s: BrandSnapshot) => JSON.stringify([s.profile?.updatedAt?.toISOString() ?? null, s.references.map((r) => [r.id, r.updatedAt.toISOString()])]);
 
-function point(next: BrandState): void {
-  process.env.BRAND_DIR = next.dir;
-  state = next;
-  try {
-    setBrandInfo(readBrandInfo(path.join(core.ROOT, next.dir, 'brand.json')));
-  } catch (e) {
-    logger.error('brand.info_failed', describeError(e));
-  }
-}
-
 const rel = (abs: string) => path.relative(core.ROOT, abs).split(path.sep).join('/');
 
-// Writes the files to a new folder named by their hash and returns its path relative to the root. An existing folder with
-// the same hash is reused (several processes may write the same brand).
-function writePack(brand: Json, files: Array<{ name: string; body: Buffer }>, fill: (dir: string) => void): string {
-  const root = path.join(core.ROOT, STATE_BRAND_DIR);
+// A company id becomes a folder name: only an id that cannot climb out of state/brands/ is accepted.
+function companyFolder(scope: CompanyScope): string {
+  if (!/^[A-Za-z0-9_-]{1,64}$/.test(scope.companyId)) throw new Error('The company id cannot name a brand folder');
+  return path.join(core.ROOT, STATE_BRANDS_DIR, scope.companyId);
+}
+
+// Writes the files to a new folder of the company named by their hash and returns its path relative to the root. An existing
+// folder with the same hash is reused (several processes may write the same brand).
+function writePack(scope: CompanyScope, brand: Json, files: Array<{ name: string; body: Buffer }>, fill: (dir: string) => void): string {
+  const root = companyFolder(scope);
   fs.mkdirSync(root, { recursive: true });
   const h = createHash('sha256');
   for (const f of files) h.update(f.name).update(f.body);
@@ -620,7 +627,7 @@ function writePack(brand: Json, files: Array<{ name: string; body: Buffer }>, fi
     fs.mkdirSync(tmp, { recursive: true });
     for (const f of files) { fs.mkdirSync(path.dirname(path.join(tmp, f.name)), { recursive: true }); fs.writeFileSync(path.join(tmp, f.name), f.body); }
     // The brand file names its files by their final path.
-    const text = JSON.stringify(brand, null, 2).split(`${STATE_BRAND_DIR}/__PACK__/`).join(`${STATE_BRAND_DIR}/${hash}/`);
+    const text = JSON.stringify(brand, null, 2).split(`${PACK}/`).join(`${rel(final)}/`);
     fs.writeFileSync(path.join(tmp, 'brand.json'), text);
     fill(tmp);
     try { fs.renameSync(tmp, final); } catch { fs.rmSync(tmp, { recursive: true, force: true }); }
@@ -628,11 +635,13 @@ function writePack(brand: Json, files: Array<{ name: string; body: Buffer }>, fi
     // A reused folder counts as new again, so it is not removed while it is still in use.
     try { const now = new Date(); fs.utimesSync(final, now, now); } catch { /* removed meanwhile; the next write makes it again */ }
   }
-  // Old folders are removed after an hour, so a render that started on one never loses it. The folder in force stays.
+  // The company's older folders are removed after the grace period. The folder in force for it stays. Other companies' folders are
+  // never looked at here.
+  const inForce = states.get(scope.companyId)?.dir;
   for (const d of fs.readdirSync(root)) {
     const p = path.join(root, d);
-    if (d === hash || d === path.basename(state.dir)) continue;
-    try { if (Date.now() - fs.statSync(p).mtimeMs > 3600_000) fs.rmSync(p, { recursive: true, force: true }); } catch { /* another process removed it */ }
+    if (d === hash || (inForce && rel(p) === inForce)) continue;
+    try { if (Date.now() - fs.statSync(p).mtimeMs > BRAND_FOLDER_GRACE_MS) fs.rmSync(p, { recursive: true, force: true }); } catch { /* another process removed it */ }
   }
   return rel(final);
 }
@@ -644,10 +653,10 @@ class BrandNotValid extends Error {
 
 // `draft` makes the pack for settings that are not saved (see draftBrandDir): the saved profile's uploads with these settings, or,
 // when nothing is saved, the configured pack.
-async function materialise(scope: CompanyScope, deps: Deps, snap: BrandSnapshot, draft?: { settings: BrandSettings }): Promise<BrandState> {
+async function materialise(scope: CompanyScope, deps: Pick<Deps, 'prisma' | 'storage'>, snap: BrandSnapshot, draft?: { settings: BrandSettings }): Promise<BrandState> {
   const key = snapshotKey(snap);
   const refs = briefs(snap.references);
-  if (!draft && !snap.profile && !refs.length) return { dir: CONFIGURED_BRAND_DIR, logosMissing: false, source: 'pack', key };
+  if (!draft && !snap.profile && !refs.length) return packState(key);
   const files: Array<{ name: string; body: Buffer }> = [];
   let brand: Json;
   let logosMissing = false;
@@ -682,13 +691,13 @@ async function materialise(scope: CompanyScope, deps: Deps, snap: BrandSnapshot,
   brand = withoutUnreadContrast(brand);
   const problems = brandProblems(brand);
   if (problems.length) throw new BrandNotValid(problems, draft ? 'The brand is not valid' : 'The saved brand is not valid');
-  const dir = writePack(brand, files, fill);
+  const dir = writePack(scope, brand, files, fill);
   return { dir, logosMissing, source: snap.profile ? 'database' : 'pack', key };
 }
 
-// A pack folder for settings that are not saved, written the way a saved brand is (same hash-named folders, reused when the same,
-// removed after an hour). BRAND_DIR is not touched: whoever renders with it points BRAND_DIR at `dir` for the time it draws.
-// `logosMissing` is true when a saved brand has no logos yet (nothing can be drawn).
+// A pack folder of the company for settings that are not saved, written the way a saved brand is (same hash-named folders under
+// state/brands/<companyId>/, reused when the same, removed after the grace period). Whoever renders with it passes `dir` as the brand
+// folder. `logosMissing` is true when a saved brand has no logos yet (nothing can be drawn).
 export async function draftBrandDir(scope: CompanyScope, deps: Deps, settings: BrandSettings): Promise<{ dir: string; logosMissing: boolean }> {
   try {
     const made = await materialise(scope, deps, await loadSnapshot(scope, deps), { settings });
@@ -699,29 +708,38 @@ export async function draftBrandDir(scope: CompanyScope, deps: Deps, settings: B
   }
 }
 
-let syncing: Promise<BrandState> | null = null;
-
-// Makes BRAND_DIR match the database. Cheap when nothing changed (two small queries). A brand that cannot be written leaves the
-// last good one in place and is logged.
-export function syncBrand(scope: CompanyScope, deps: Deps): Promise<BrandState> {
-  syncing ??= (async () => {
+// The company's brand folder, written out from the database when its profile, its uploads or its reference briefs changed since the
+// last write (state/brands/<companyId>/<hash>/), or the configured pack while it has saved nothing. Cheap when nothing changed (two
+// small queries). A brand that cannot be written leaves the company's last good folder in force and is logged; a company that never
+// had one gets the configured pack. Never writes process.env.
+export function brandDirFor(deps: Pick<Deps, 'prisma' | 'storage'>, scope: CompanyScope): Promise<BrandState> {
+  const id = scope.companyId;
+  const running = pending.get(id);
+  if (running) return running;
+  const job = (async () => {
+    const last = states.get(id);
     try {
       const snap = await loadSnapshot(scope, deps);
-      if (snapshotKey(snap) === state.key && process.env.BRAND_DIR === state.dir) return state;
+      if (last && snapshotKey(snap) === last.key && fs.existsSync(path.join(core.ROOT, last.dir, 'brand.json'))) return last;
       const next = await materialise(scope, deps, snap);
-      point(next);
+      states.set(id, next);
       return next;
     } catch (e) {
-      logger.error('brand.sync_failed', describeError(e));
-      return state;
+      logger.error('brand.sync_failed', { companyId: id, ...describeError(e) });
+      return last ?? packState();
     } finally {
-      syncing = null;
+      pending.delete(id);
     }
   })();
-  return syncing;
+  pending.set(id, job);
+  return job;
 }
 
-// For tests: forget what was written, so the next sync starts from the configured pack.
+// The company's folder in force as last written (no database read, nothing written): the configured pack until brandDirFor has run.
+// For code that already called brandDirFor in this request, and for tests.
+export const brandStateFor = (scope: CompanyScope): BrandState => states.get(scope.companyId) ?? packState();
+
+// For tests: forget every company's folder in force, so the next brandDirFor reads the database again.
 export function resetBrandState(): void {
-  point({ dir: CONFIGURED_BRAND_DIR, logosMissing: false, source: 'pack', key: 'pack' });
+  states.clear();
 }

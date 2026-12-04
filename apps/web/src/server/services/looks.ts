@@ -938,7 +938,7 @@ export function createLooks(deps: Pick<Deps, 'prisma'>, options: LookOptions = {
   }
 
   // Makes a look the brand's active one. Only a shipped look or one of the brand's own looks that is ready. The brand pack follows on
-  // the next syncBrand (the caller runs it).
+  // the next brandDirFor (the caller runs it).
   async function setActiveLook(scope: CompanyScope, actor: Actor, ref: string) {
     const profile = await dbFor(deps, scope).brandProfile.findUnique({ where: { companyId: scope.companyId }, select: { activeLookRef: true } });
     if (!profile) throw conflict('Save the brand in Settings, Brand first');

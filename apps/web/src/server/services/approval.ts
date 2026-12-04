@@ -6,6 +6,8 @@ import type { Batch, Post } from '@prisma/client';
 import type { Deps } from '../deps.js';
 import { pipelineEngine, type EngineItem } from '../engine/pipeline.js';
 import { isHardWarning } from './approval-rules.js';
+import { brandDirFor } from './brand-settings.js';
+import { brandInfoFor } from '../brand.js';
 import { currencyWarnings } from './currency-check.js';
 import { designProblems, photosOfDesign } from './design-images.js';
 import { POST_KEY_RE, rawBatchForEngine } from './post-model.js';
@@ -43,10 +45,10 @@ async function staleFigureDays(scope: CompanyScope, deps: Pick<Deps, 'prisma'>):
   return typeof v === 'number' ? v : undefined;
 }
 
-export async function itemsForPosts(scope: CompanyScope, deps: Pick<Deps, 'prisma'>, batch: Batch, posts: Post[]): Promise<{ errors: string[]; items: EngineItem[] }> {
+export async function itemsForPosts(scope: CompanyScope, deps: Pick<Deps, 'prisma' | 'storage'>, batch: Batch, posts: Post[]): Promise<{ errors: string[]; items: EngineItem[] }> {
   const engine = await pipelineEngine();
   const raw = rawBatchForEngine(batch, posts, { mediaRoot: NO_MEDIA_ROOT, withDesign: false, withMedia: true, networks: engine.networks });
-  const { errors, batch: valid } = engine.validateBatch(raw, { fallbackName: batch.name, root: engine.root });
+  const { errors, batch: valid } = engine.validateBatch(raw, { fallbackName: batch.name, root: engine.root, brandDir: (await brandDirFor(deps, scope)).dir });
   if (errors.length || !valid) return { errors, items: [] };
   const { routing, accounts } = await routingForPlanning(scope, deps);
   const items = engine.resolveItems(valid, { routing, accounts });
@@ -64,7 +66,8 @@ export async function approvalReport(scope: CompanyScope, deps: Pick<Deps, 'pris
   // The words, networks, dates and design, checked by the engine exactly as a batch file would be.
   const { errors, items } = await itemsForPosts(scope, deps, post.batch, [post]);
   blockers.push(...errors);
-  if (post.design) blockers.push(...(await designProblems(post.design, deps, scope)));
+  const brand = await brandDirFor(deps, scope);
+  if (post.design) blockers.push(...(await designProblems(post.design, deps, scope, brand.dir)));
 
   if (post.design && post.renderStatus !== 'ok') {
     const why = post.renderStatus === 'failed' && post.renderError ? `: ${post.renderError}` : '';
@@ -80,7 +83,7 @@ export async function approvalReport(scope: CompanyScope, deps: Pick<Deps, 'pris
     }
   }
 
-  warnings.push(...(await currencyWarnings(post)));
+  warnings.push(...(await currencyWarnings(post, brandInfoFor(brand).money)));
 
   const staleDays = await staleFigureDays(scope, deps);
   const now = deps.now();

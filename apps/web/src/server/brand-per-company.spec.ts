@@ -1,0 +1,242 @@
+// Each company has its own brand, written out under state/brands/<companyId>/<hash>/ and handed to the engine per call. Two companies
+// rendering one after the other each draw with their own brand; BRAND_DIR is never written; one company never sees another's logo.
+import fs from 'node:fs';
+import path from 'node:path';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { brandInfoFor } from './brand.js';
+import { pipelineEngine, type PipelineEngine } from './engine/pipeline.js';
+import { forCompany, type CompanyScope } from './scope.js';
+import { seedCompany } from './seed.js';
+import { BRAND_FOLDER_GRACE_MS, brandDirFor, brandSettingsSchema, currentSettings, resetBrandState, STATE_BRANDS_DIR, type BrandSettings } from './services/brand-settings.js';
+import { renderPost } from './services/render.js';
+import { createTestApp, type TestApp, type TestCompany } from './testing.js';
+
+let t: TestApp;
+let root: string;
+const made: string[] = [];
+beforeAll(async () => {
+  t = await createTestApp();
+  root = (await pipelineEngine()).root;
+});
+afterAll(async () => {
+  resetBrandState();
+  for (const id of made) fs.rmSync(path.join(root, STATE_BRANDS_DIR, id), { recursive: true, force: true });
+  await t.close();
+});
+beforeEach(async () => {
+  await t.reset();
+  resetBrandState();
+});
+
+const LOGO = (pack: string, f: string) => fs.readFileSync(path.join(root, 'brands', pack, 'logos', f));
+const settings = (name: string, primary: string, accent: string): BrandSettings => brandSettingsSchema.parse({
+  ...currentSettings(null), name, website: `${name.toLowerCase().replace(/[^a-z]/g, '')}.example`, timezone: 'Europe/Berlin',
+  colours: { ...currentSettings(null).colours, primary, accent },
+});
+const A_SETTINGS = settings('Globex Garden', '#2E7D32', '#F9A825');
+const B_SETTINGS = settings('Initech Bakery', '#8E2A1A', '#2A4D8E');
+
+function upload(api: ReturnType<TestApp['api']>, url: string, name: string, body: Buffer) {
+  const form = new FormData();
+  form.set('file', new File([new Uint8Array(body)], name));
+  return api.post(url, form);
+}
+
+// A company with an admin signed in to it.
+async function company(name: string): Promise<{ c: TestCompany; scope: CompanyScope; api: ReturnType<TestApp['api']>; bytes: (url: string) => Promise<Buffer> }> {
+  const c = await t.makeCompany({ name });
+  made.push(c.id);
+  const admin = await t.createUser('admin', { company: c });
+  const cookie = await t.asMember(admin, c);
+  const bytes = async (url: string) => Buffer.from(await (await t.app.request(url, { headers: { cookie } })).arrayBuffer());
+  return { c, scope: { companyId: c.id }, api: t.api(cookie), bytes };
+}
+
+async function saveBrand(api: ReturnType<TestApp['api']>, s: BrandSettings, logos: string) {
+  expect((await api.put('/api/settings/brand', s)).status).toBe(200);
+  expect((await upload(api, '/api/settings/brand/logo/full?wordmarkFrom=360&markGap=39', 'logo.png', LOGO(logos, 'logo-full.png'))).status).toBe(200);
+  expect((await upload(api, '/api/settings/brand/logo/mark', 'mark.png', LOGO(logos, 'logo-mark.png'))).status).toBe(200);
+}
+
+const brandJson = (dir: string) => JSON.parse(fs.readFileSync(path.join(root, dir, 'brand.json'), 'utf8'));
+
+describe('the brand per company', () => {
+  it('writes each company its own folder under state/brands/<companyId>/, and never touches BRAND_DIR', async () => {
+    const before = process.env.BRAND_DIR;
+    const a = await company('A'), b = await company('B');
+    await saveBrand(a.api, A_SETTINGS, 'demo');
+    await saveBrand(b.api, B_SETTINGS, 'pennyhive');
+    const sa = await brandDirFor(t.deps, a.scope), sb = await brandDirFor(t.deps, b.scope);
+    expect(sa.dir).toMatch(new RegExp(`^state/brands/${a.c.id}/[0-9a-f]{16}$`));
+    expect(sb.dir).toMatch(new RegExp(`^state/brands/${b.c.id}/[0-9a-f]{16}$`));
+    expect(brandJson(sa.dir).name).toBe('Globex Garden');
+    expect(brandJson(sb.dir).name).toBe('Initech Bakery');
+    expect(brandJson(sa.dir).logos.mark).toBe(`${sa.dir}/logos/logo-mark.png`);
+    expect(brandInfoFor(sb).name).toBe('Initech Bakery');
+    expect(process.env.BRAND_DIR).toBe(before);
+  });
+
+  it('draws a company with no saved brand with the configured pack, read-only, and says so in Settings, Brand', async () => {
+    const a = await company('A');
+    const state = await brandDirFor(t.deps, a.scope);
+    expect(state).toMatchObject({ dir: 'brands/demo', source: 'pack' });
+    const view = (await a.api.get('/api/settings/brand')).body;
+    expect(view.saved).toBe(false);
+    expect(view.drawnWith).toEqual({ source: 'pack', pack: 'brands/demo' });
+    await a.api.put('/api/settings/brand', A_SETTINGS);
+    expect((await a.api.get('/api/settings/brand')).body.drawnWith).toEqual({ source: 'database', pack: null });
+    // nothing was written into the pack itself
+    expect(fs.existsSync(path.join(root, 'brands', 'demo', 'logos', 'logo-full.png'))).toBe(true);
+    expect(brandJson('brands/demo').name).toBe('Acme Savings');
+  });
+
+  it('reuses the folder for a save that changes nothing, and removes an older folder only after the grace period', async () => {
+    const a = await company('A');
+    await a.api.put('/api/settings/brand', A_SETTINGS);
+    const first = (await brandDirFor(t.deps, a.scope)).dir;
+    await a.api.put('/api/settings/brand', { ...A_SETTINGS, tagline: 'A new line.' });
+    const second = (await brandDirFor(t.deps, a.scope)).dir;
+    expect(second).not.toBe(first);
+    // within the grace period the older folder stays (a render may still be drawing with it)
+    expect(fs.existsSync(path.join(root, first))).toBe(true);
+    const old = new Date(Date.now() - BRAND_FOLDER_GRACE_MS - 60_000);
+    fs.utimesSync(path.join(root, first), old, old);
+    // the same settings saved again: the same folder, and the aged one is gone
+    await a.api.put('/api/settings/brand', { ...A_SETTINGS, tagline: 'A new line.' });
+    expect((await brandDirFor(t.deps, a.scope)).dir).toBe(second);
+    expect(fs.existsSync(path.join(root, first))).toBe(false);
+    expect(fs.existsSync(path.join(root, second, 'brand.json'))).toBe(true);
+  });
+
+  it('gives two companies asking at the same moment each its own brand', async () => {
+    const a = await company('A'), b = await company('B');
+    await a.api.put('/api/settings/brand', A_SETTINGS);
+    await b.api.put('/api/settings/brand', B_SETTINGS);
+    resetBrandState();
+    for (let round = 0; round < 3; round += 1) {
+      const [sa, sb, sa2, sb2] = await Promise.all([brandDirFor(t.deps, a.scope), brandDirFor(t.deps, b.scope), brandDirFor(t.deps, a.scope), brandDirFor(t.deps, b.scope)]);
+      for (const s of [sa, sa2]) expect(brandJson(s.dir).name).toBe('Globex Garden');
+      for (const s of [sb, sb2]) expect(brandJson(s.dir).name).toBe('Initech Bakery');
+      expect(sa.dir.startsWith(`state/brands/${a.c.id}/`)).toBe(true);
+      expect(sb.dir.startsWith(`state/brands/${b.c.id}/`)).toBe(true);
+      resetBrandState();
+    }
+  });
+
+  it('keeps another company\'s folders when one company writes its own', async () => {
+    const a = await company('A'), b = await company('B');
+    await b.api.put('/api/settings/brand', B_SETTINGS);
+    const bDir = (await brandDirFor(t.deps, b.scope)).dir;
+    const old = new Date(Date.now() - BRAND_FOLDER_GRACE_MS - 60_000);
+    fs.utimesSync(path.join(root, bDir), old, old);
+    await a.api.put('/api/settings/brand', A_SETTINGS);
+    await brandDirFor(t.deps, a.scope);
+    expect(fs.existsSync(path.join(root, bDir, 'brand.json'))).toBe(true);
+  });
+});
+
+describe('what the web app shows', () => {
+  it('/api/app holds the app name and no brand', async () => {
+    const a = await company('A');
+    await saveBrand(a.api, A_SETTINGS, 'demo');
+    for (const res of [await t.api().get('/api/app'), await a.api.get('/api/app')]) {
+      expect(res.status).toBe(200);
+      expect(Object.keys(res.body)).toEqual(['appName']);
+      expect(JSON.stringify(res.body)).not.toContain('Globex');
+    }
+  });
+
+  it('serves the company brand and its logo to its members only; signed out there is none', async () => {
+    const a = await company('A'), b = await company('B');
+    await saveBrand(a.api, A_SETTINGS, 'tallyho');
+    const brand = await a.api.get('/api/brand');
+    expect(brand.body).toMatchObject({ name: 'Globex Garden', timezone: 'Europe/Berlin', source: 'database' });
+    expect(brand.body.logo).toMatch(/^\/api\/brand\/logo-mark\.png\?v=[0-9a-f]{16}$/);
+    const mark = await a.api.get('/api/brand/logo-mark.png');
+    expect(mark.status).toBe(200);
+    expect(mark.headers.get('content-type')).toBe('image/png');
+    expect((await a.bytes('/api/brand/logo-mark.png')).equals(LOGO('tallyho', 'logo-mark.png'))).toBe(true);
+
+    // B has saved no brand: it gets the example pack's name and mark, never A's
+    expect((await b.api.get('/api/brand')).body).toMatchObject({ name: 'Acme Savings', source: 'pack' });
+    const bPack = await b.bytes('/api/brand/logo-mark.png');
+    expect(bPack.equals(LOGO('demo', 'logo-mark.png'))).toBe(true);
+    expect(bPack.equals(LOGO('tallyho', 'logo-mark.png'))).toBe(false);
+    // B with a saved brand and no logo yet: no logo at all
+    await b.api.put('/api/settings/brand', B_SETTINGS);
+    expect((await b.api.get('/api/brand')).body).toMatchObject({ name: 'Initech Bakery', logo: null });
+    expect((await b.api.get('/api/brand/logo-mark.png')).status).toBe(404);
+    // B with its own logo gets its own
+    await saveBrand(b.api, B_SETTINGS, 'pennyhive');
+    expect((await b.bytes('/api/brand/logo-mark.png')).equals(LOGO('pennyhive', 'logo-mark.png'))).toBe(true);
+
+    // signed out: no company's brand or logo at all
+    expect((await t.api().get('/api/brand')).status).toBe(401);
+    expect((await t.api().get('/api/brand/logo-mark.png')).status).toBe(401);
+    const oldPath = await t.app.request('/brand/logo-mark.png');
+    expect(oldPath.headers.get('content-type') ?? '').not.toContain('image/png');
+    // a waiting company gets nothing either
+    const waiting = await t.makeCompany({ status: 'waiting' });
+    const w = await t.createUser('editor', { company: waiting });
+    expect((await t.api(await t.asMember(w, waiting)).get('/api/brand')).status).toBe(403);
+  });
+});
+
+describe('seeding one company', () => {
+  it('imports the pack into the named company only', async () => {
+    const a = await company('A'), b = await company('B');
+    const lines: string[] = [];
+    const counts = await seedCompany(t.deps, a.scope, 'brands/pennyhive', {}, (event) => { lines.push(event); });
+    expect(counts).toMatchObject({ brand: 1 });
+    expect(counts!.vault).toBeGreaterThan(0);
+    expect(await forCompany(t.prisma, a.c.id).vaultItem.count()).toBe(counts!.vault);
+    expect(brandInfoFor(await brandDirFor(t.deps, a.scope)).name).toBe('Pennyhive');
+    expect(await forCompany(t.prisma, b.c.id).vaultItem.count()).toBe(0);
+    expect(await forCompany(t.prisma, b.c.id).brandProfile.count()).toBe(0);
+    expect((await brandDirFor(t.deps, b.scope)).source).toBe('pack');
+    // a second run changes nothing
+    expect(await seedCompany(t.deps, a.scope, 'brands/pennyhive', {}, () => {})).toMatchObject({ brand: 0, vault: 0 });
+    await expect(seedCompany(t.deps, a.scope, '../etc', {}, () => {})).rejects.toThrow(/brands\/<name>/);
+  });
+});
+
+let chrome = false;
+try { chrome = !!(await pipelineEngine()).findChrome(); } catch { chrome = false; }
+
+describe.skipIf(!chrome)('two companies rendering, one at a time', () => {
+  it('draws each post with its own company\'s brand, interleaved, and leaves BRAND_DIR alone', async () => {
+    expect(process.env.RENDER_CONCURRENCY ?? '1').toBe('1');
+    const before = process.env.BRAND_DIR;
+    const a = await company('A'), b = await company('B');
+    await saveBrand(a.api, A_SETTINGS, 'demo');
+    await saveBrand(b.api, B_SETTINGS, 'pennyhive');
+    const design = { template: 'post', kind: 'figure', big: '1,200+', unit: 'loaves baked', sub: 'Every one of them by hand this year.' };
+    const postOf = async (c: TestCompany) => {
+      const db = forCompany(t.prisma, c.id);
+      const owner = await t.createUser('editor', { company: c });
+      const batch = await db.batch.create({ data: { companyId: c.id, name: `b-${c.id.slice(0, 6)}`, title: 'Batch', timezone: 'UTC', defaultTime: '09:00', defaultNetworks: ['instagram'], status: 'draft', ownerId: owner.id } });
+      return db.post.create({ data: { companyId: c.id, batchId: batch.id, postKey: 'p1', position: 0, title: 'Post', date: '2027-06-01', time: '09:00', caption: 'Hello', networks: {}, design, media: [], renderStatus: 'queued', sources: [], warnings: [], status: 'draft' } });
+    };
+    const pa = await postOf(a.c), pb = await postOf(b.c);
+
+    // what each render was drawn with: the name in the brand folder the engine was given
+    const engine = await pipelineEngine() as PipelineEngine;
+    const real = engine.renderDesignBlock;
+    const drawn: string[] = [];
+    engine.renderDesignBlock = async (o) => { drawn.push(brandJson(o.brandDir).name); return real(o); };
+    try {
+      await renderPost(t.deps, { companyId: a.c.id, postId: pa.id });
+      await renderPost(t.deps, { companyId: b.c.id, postId: pb.id });
+      await renderPost(t.deps, { companyId: a.c.id, postId: pa.id });
+    } finally {
+      engine.renderDesignBlock = real;
+    }
+    expect(drawn).toEqual(['Globex Garden', 'Initech Bakery', 'Globex Garden']);
+    for (const [c, p] of [[a.c, pa], [b.c, pb]] as const) {
+      const row = await forCompany(t.prisma, c.id).post.findUnique({ where: { id: p.id } });
+      expect(row?.renderStatus, row?.renderError ?? '').toBe('ok');
+      expect((row!.media as Array<{ key: string }>).every((m) => m.key.startsWith(`${c.id}/`))).toBe(true);
+    }
+    expect(process.env.BRAND_DIR).toBe(before);
+  }, 180_000);
+});

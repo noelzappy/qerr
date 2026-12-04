@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { api, ApiError, meFrom, UNAUTHORISED_EVENT, type Me, type MeResponse } from './api';
+import { BRAND_CHANGED_EVENT } from './app-info';
 
 interface SessionValue {
   me: Me | null;
@@ -39,11 +40,13 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       }
     } finally {
       setLoading(false);
+      // The person or their company may have changed: the frame reads the company's brand again.
+      window.dispatchEvent(new Event(BRAND_CHANGED_EVENT));
     }
   }, []);
 
   const signOut = useCallback(async () => {
-    try { await api.post('/api/auth/sign-out'); } finally { setMe(null); }
+    try { await api.post('/api/auth/sign-out'); } finally { setMe(null); window.dispatchEvent(new Event(BRAND_CHANGED_EVENT)); }
   }, []);
 
   useEffect(() => { void refresh(); }, [refresh]);
