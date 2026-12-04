@@ -3,7 +3,8 @@
 //    their email before they can sign in (invited people are confirmed by the invite link itself, see routes/invites.ts);
 //  - sign-up answers alike for a new and a known email: the known address gets an "you already have an account" email instead;
 //  - no role on the user: roles are per company (Membership); a `disabled` flag is kept on the user row;
-//  - the session carries the company it works in (activeCompanyId, set only by POST /api/session/company);
+//  - the session carries the company it works in (activeCompanyId: set by POST /api/session/company, by creating a company and
+//    by accepting an invite; cleared when the person is removed from or leaves that company);
 //  - a disabled user can neither sign in nor keep using a session (the session hook here, and requireUser per request);
 //  - sessions live in the database; the cookie is httpOnly, sameSite lax, and secure in production.
 import { betterAuth } from 'better-auth';

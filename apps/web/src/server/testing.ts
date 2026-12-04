@@ -14,7 +14,7 @@
 //   await t.addMember(other, user, 'editor');   // a membership
 //   const cookies2 = await t.asMember(user, other); // signs in and selects that company
 //   const loner = await t.createUser('editor', { company: null }); // an account in no company
-//   const res = await t.api(cookies).post('/api/users/invites', { email: 'a@b.co', role: 'editor' });
+//   const res = await t.api(cookies).post('/api/team/invites', { email: 'a@b.co', role: 'editor' });
 //   res.status; res.body;                       // parsed JSON (or text); res.headers; res.res is the raw Response
 //
 // What is faked: Buffer and every other outbound call (t.fetchCalls and t.setFetch), jobs (t.jobs records, t.jobs.drain
