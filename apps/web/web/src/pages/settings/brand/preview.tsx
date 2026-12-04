@@ -81,7 +81,7 @@ interface SketchProps { s: BrandSettings; look: BrandLook | null; fallbackChecks
 
 // The sketch of the brand (the pictures of a look are on Settings, Looks).
 function Samples({ s, look, logo, font, className }: SketchProps & { className?: string }) {
-  return <StyleSketch s={s} palette={look?.palette ?? null} logo={logo} font={font} compact className={className} />;
+  return <StyleSketch s={s} palette={look?.palette ?? null} logo={logo} font={font} className={className} />;
 }
 
 // Wide screens: the four sample pages stay beside the form while it is scrolled.

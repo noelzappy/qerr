@@ -5,9 +5,9 @@ import type { CSSProperties, ReactNode } from 'react';
 import { cn } from '@/lib/utils';
 import { groundColours, isDarkColour, mix, type BrandSettings, type Palette } from './brand-types';
 
-interface Props { s: BrandSettings; palette: Palette | null; logo?: string | null; font?: string | null; className?: string; compact?: boolean }
+interface Props { s: BrandSettings; palette: Palette | null; logo?: string | null; font?: string | null; className?: string }
 
-export function StyleSketch({ s, palette, logo, font, className, compact = false }: Props) {
+export function StyleSketch({ s, palette, logo, font, className }: Props) {
   const st = s.style;
   const grounds = { ...groundColours(s.colours, s.roles), ...(palette?.grounds ?? {}) };
   const ink = palette?.text.ink ?? s.roles.text.ink ?? s.colours.dark;
@@ -66,7 +66,7 @@ export function StyleSketch({ s, palette, logo, font, className, compact = false
     },
   ];
   return (
-    <div className={cn('grid gap-3', 'grid-cols-2', className)} aria-label="A sketch of posts in this style">
+    <div className={cn('grid grid-cols-2 gap-3', className)} aria-label="A sketch of posts in this style">
       {tiles.map((t) => <figure key={t.key} className="m-0"><div style={{ borderRadius: radius * 1.5 }} className="overflow-hidden border">{t.node}</div><figcaption className="mt-1 text-[11.5px] text-muted-foreground">{t.label}</figcaption></figure>)}
     </div>
   );

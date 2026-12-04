@@ -72,12 +72,12 @@ export function ApplyLook({ reference, open, onClose, logo }: { reference: Desig
               <div className="grid gap-4 md:grid-cols-2">
                 <section aria-label="Now">
                   <h3 className="mb-2 text-[13px] font-semibold">Now</h3>
-                  <StyleSketch s={data.current.settings} palette={data.current.palette} logo={logo} compact />
+                  <StyleSketch s={data.current.settings} palette={data.current.palette} logo={logo} />
                   <p className="mt-2 text-[12px] text-muted-foreground">{failing(data.current) ? `${failing(data.current)} colour pairs are hard to read.` : 'Every colour pair reads.'}</p>
                 </section>
                 <section aria-label="With this look">
                   <h3 className="mb-2 text-[13px] font-semibold">With this look</h3>
-                  <StyleSketch s={data.proposed.settings} palette={data.proposed.palette} logo={logo} compact />
+                  <StyleSketch s={data.proposed.settings} palette={data.proposed.palette} logo={logo} />
                   <p className="mt-2 text-[12px] text-muted-foreground">{failing(data.proposed) ? `${failing(data.proposed)} colour pairs would be hard to read; posts with faint text get a warning. You can change those colours after applying.` : 'Every colour pair reads.'}</p>
                 </section>
               </div>
