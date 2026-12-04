@@ -229,7 +229,7 @@ export function postCarouselProblems(d: any, where = 'design', opts = {}) {
 
 // Kind, variant and word budgets of a post against the brief of a look written as data (look.ts lookBrief): a kind the look has no composition for is
 // refused; a named variant must exist and holds the post to its own budgets; with no variant a field must fit the roomiest composition of the kind.
-function briefProblems(d: Record<string, any>, where: string, brief: any) {
+function briefProblems(d: Record<string, any>, where: string, brief: Record<string, any>) {
   const e: string[] = [], kinds = brief?.kinds ?? {}, name = clip(brief?.name ?? brief?.id ?? 'look');
   if (!POST_KINDS.includes(d.kind)) return e;
   const entry = Object.hasOwn(kinds, d.kind) ? kinds[d.kind] : null;
@@ -242,7 +242,7 @@ function briefProblems(d: Record<string, any>, where: string, brief: any) {
   }
   for (const [f, { max }] of Object.entries(POST_FIELDS)) {
     if (typeof d[f] !== 'string') continue;
-    const budgets = pool.map((v: any) => v.fields?.[f]?.max).filter((m: any) => Number.isFinite(m));
+    const budgets = pool.map((v: Record<string, any>) => v.fields?.[f]?.max).filter((m: unknown) => Number.isFinite(m));
     if (!budgets.length) continue;
     const room = Math.max(...budgets), n = [...seen(d[f])].length;
     if (n > room && n <= max) e.push(`${where}: ${f} is ${n} characters; the ${name} look draws it with up to ${room}`);
@@ -250,19 +250,19 @@ function briefProblems(d: Record<string, any>, where: string, brief: any) {
   for (const [f, base] of Object.entries(POST_LISTS)) {
     if (!Array.isArray(d[f])) continue;
     // items keep the old rule (every variant counts); an info block or a row of pictures is judged on the variants that draw one
-    const drawing = f === 'items' ? pool : pool.filter((v: any) => v.fields?.[f]);
+    const drawing = f === 'items' ? pool : pool.filter((v: Record<string, any>) => v.fields?.[f]);
     if (!drawing.length) continue;
-    const lo = Math.min(...drawing.map((v: any) => v.fields?.[f]?.min ?? base.min)), hi = Math.max(...drawing.map((v: any) => v.fields?.[f]?.max ?? base.max));
+    const lo = Math.min(...drawing.map((v: Record<string, any>) => v.fields?.[f]?.min ?? base.min)), hi = Math.max(...drawing.map((v: Record<string, any>) => v.fields?.[f]?.max ?? base.max));
     if (d[f].length < lo || d[f].length > hi) e.push(`${where}: the ${name} look draws ${lo} to ${hi} ${f === 'gallery' ? 'pictures in a row' : f === 'info' ? 'info rows' : 'items'}, not ${d[f].length}`);
   }
   // a chart: only where a composition of the pool draws one, of a kind it draws (the look's chart elements list their kinds), with as many points as it takes
   if (d.chart !== undefined && d.chart && typeof d.chart === 'object' && Array.isArray(d.chart.series)) {
-    const drawing = pool.filter((v: any) => v.fields?.chart);
+    const drawing = pool.filter((v: Record<string, any>) => v.fields?.chart);
     if (!drawing.length) e.push(`${where}: the ${name} look draws no chart in a ${d.kind} post${d.variant !== undefined ? ' of this variant' : ''}`);
-    else if (!drawing.some((v: any) => chartKindFor(d.chart, v.fields.chart.kinds ?? []))) e.push(`${where}: the ${name} look draws ${[...new Set(drawing.flatMap((v: any) => v.fields.chart.kinds ?? []))].join(', ') || 'no'} charts in a ${d.kind} post, not this one${d.chart.kind === undefined ? ' (name its kind)' : ''}`);
+    else if (!drawing.some((v: Record<string, any>) => chartKindFor(d.chart, v.fields.chart.kinds ?? []))) e.push(`${where}: the ${name} look draws ${[...new Set(drawing.flatMap((v: Record<string, any>) => v.fields.chart.kinds ?? []))].join(', ') || 'no'} charts in a ${d.kind} post, not this one${d.chart.kind === undefined ? ' (name its kind)' : ''}`);
     else {
-      const n = d.chart.series.length, fits = drawing.filter((v: any) => chartKindFor(d.chart, v.fields.chart.kinds ?? []));
-      const lo = Math.min(...fits.map((v: any) => v.fields.chart.min ?? POST_CHART.min)), hi = Math.max(...fits.map((v: any) => v.fields.chart.max ?? POST_CHART.max));
+      const n = d.chart.series.length, fits = drawing.filter((v: Record<string, any>) => chartKindFor(d.chart, v.fields.chart.kinds ?? []));
+      const lo = Math.min(...fits.map((v: Record<string, any>) => v.fields.chart.min ?? POST_CHART.min)), hi = Math.max(...fits.map((v: Record<string, any>) => v.fields.chart.max ?? POST_CHART.max));
       if (n > 1 && (n < lo || n > hi)) e.push(`${where}: the ${name} look draws charts of ${lo} to ${hi} points, not ${n}`);
     }
   }
