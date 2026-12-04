@@ -120,6 +120,12 @@ export async function designProblems(design: unknown, deps?: Pick<Deps, 'prisma'
     // names their files, so no path from a request reaches the renderer this way.
     if ('graphics' in node) problems.push(`${where}: graphics is filled in from the look's brand graphics when the images are made; leave it out`);
   });
+  // A vault id is looked up in this company only: another company's id is "not found", exactly like one that never existed.
+  if (deps && scope && !problems.length) {
+    for (const { node, item, vaultItemId } of await photosOfDesign(scope, deps, design)) {
+      if (vaultItemId && !item) problems.push(`${nodeName(design, node)}: the design uses a vault photo (${vaultItemId}) that is not in the vault (not found)`);
+    }
+  }
   if (deps && scope && !problems.length) problems.push(...(await screenProblems(scope, deps, design)));
   return problems;
 }
