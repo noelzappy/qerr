@@ -1,14 +1,14 @@
-// brand.json "country": optional, and when set an ISO 3166-1 alpha-2 code in capitals (lib/countries.mjs).
+// brand.json "country": optional, and when set an ISO 3166-1 alpha-2 code in capitals (lib/countries.ts).
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import fs from 'node:fs';
 import path from 'node:path';
 import { ROOT } from './lib/core.mjs';
 import { validateBrand } from './lib/design/brand.mjs';
-import { COUNTRY_CODES, isCountryCode } from './lib/countries.mjs';
+import { COUNTRY_CODES, isCountryCode } from './lib/countries.ts';
 
 const demo = JSON.parse(fs.readFileSync(path.join(ROOT, 'brands/demo/brand.json'), 'utf8'));
-const countryErrors = (country) => validateBrand({ ...demo, country }).filter((e) => /country/.test(e));
+const countryErrors = (country: unknown): string[] => validateBrand({ ...demo, country }).filter((e) => /country/.test(e));
 
 test('brand country: absent is fine, a known code passes, anything else is refused', () => {
   assert.deepEqual(countryErrors(undefined), []);

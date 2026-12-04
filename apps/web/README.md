@@ -19,7 +19,7 @@ never used a real bucket; only the account check's two read-only queries have ru
 
 ## Requirements
 
-- Node 22.12 or newer (the machine used for development has Node 24).
+- Node 22.18 or newer (the machine used for development has Node 24).
 - Postgres 16. The app and pg-boss share one database (pg-boss keeps its tables in the `pgboss` schema).
 - Google Chrome or Chromium, for rendering post images. Set `CHROME_PATH` if neither is in the usual place. JPG conversion uses `sips`
   (macOS) or `ffmpeg`.

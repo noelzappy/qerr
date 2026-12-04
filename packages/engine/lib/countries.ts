@@ -1,7 +1,7 @@
 // The countries a brand may name (brand.json "country"): the ISO 3166-1 alpha-2 codes officially assigned, as two capital letters.
 // A brand's country says where it works, so the AI library can offer the public holidays and observances of that place
 // (packages/ai/src/occasions.mjs). Nothing else reads it.
-export const COUNTRY_CODES = Object.freeze((
+export const COUNTRY_CODES: readonly string[] = Object.freeze((
   'AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ BL BM BN BO BQ BR BS BT BV BW BY BZ CA CC CD CF CG CH CI '
   + 'CK CL CM CN CO CR CU CV CW CX CY CZ DE DJ DK DM DO DZ EC EE EG EH ER ES ET FI FJ FK FM FO FR GA GB GD GE GF GG GH GI GL GM GN GP GQ '
   + 'GR GS GT GU GW GY HK HM HN HR HT HU ID IE IL IM IN IO IQ IR IS IT JE JM JO JP KE KG KH KI KM KN KP KR KW KY KZ LA LB LC LI LK LR LS '
@@ -11,4 +11,4 @@ export const COUNTRY_CODES = Object.freeze((
 ).split(' '));
 
 const KNOWN = new Set(COUNTRY_CODES);
-export const isCountryCode = (v) => typeof v === 'string' && KNOWN.has(v);
+export const isCountryCode = (v: unknown): v is string => typeof v === 'string' && KNOWN.has(v);

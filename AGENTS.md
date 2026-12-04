@@ -19,9 +19,11 @@ These apply to anyone who changes or runs this repository or a Qerr deployment.
    an `unknown`, refresh the status and look in Buffer before anything else; resolve it in the app only once you have
    seen what Buffer holds. Never delete deliveries, edit the database or change the duplicate-protection hash to make a
    post send again. Nothing that may already have reached Buffer is ever retried automatically.
-5. **Run the tests before committing:** `npm test` (the engine and AI tests with `node --test`, the script tests, then the
-   web app's vitest, which needs Postgres) and `npm run typecheck --workspace @qerr/web`. A change in behaviour needs a
-   test that fails without it. Do not skip, delete or loosen a test to get green.
+5. **Run the tests.** Each change runs the focused tests that cover it and `npm run typecheck` (the engine, the AI library and
+   the web app) before it is committed. The full `npm test` (the engine and AI tests with `node --test`, the script tests,
+   then the web app's vitest, which needs Postgres) runs once per batch of related changes (two to four tasks or commits),
+   on the integrated branch, before anything is pushed. A change in behaviour needs a test that fails without it. Do not
+   skip, delete or loosen a test to get green.
 6. **No AI attribution in commits or pull requests.** No `Co-Authored-By`, no `Generated with ...`, no mention of an AI
    tool. A commit message ends with the last line of its body.
 7. **Media, data and state are never committed.** `media/`, `state/` (the saved brand the app writes out under
@@ -36,8 +38,11 @@ These apply to anyone who changes or runs this repository or a Qerr deployment.
 8. **Do not claim what you have not seen.** Qerr has never run against the real Buffer API or a real S3 bucket. Do not
    write that something works with Buffer or Hetzner, or mark a point confirmed in `docs/buffer-api-notes.md`, unless a
    real run showed it.
-9. **Keep the engine (`packages/engine`) and the AI library (`packages/ai`) dependency-free** (Node 20+, standard
-   library only; the AI library may depend on `@qerr/engine` and nothing else). Only `apps/web` has dependencies. Keep
+9. **Keep the engine (`packages/engine`) and the AI library (`packages/ai`) dependency-free** (Node 22.18+, standard
+   library only; the AI library may depend on `@qerr/engine` and nothing else). They are TypeScript run directly by Node's
+   type stripping: erasable syntax only (no enums, namespaces or parameter properties), imports written `./x.ts`, no
+   build step and no runtime dependencies; `typescript` is a root dev dependency that only checks. Only `apps/web` has
+   runtime dependencies. Keep
    `README.md`, `apps/web/README.md` and the `docs/` folder consistent with the code when you change a page, a route, an
    environment variable, a batch field or a design option.
 10. **Design rules.** Images are made by the engine's renderer (`packages/engine/lib/design-render.mjs`, run by the web

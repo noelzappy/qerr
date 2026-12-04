@@ -140,7 +140,7 @@ The short version, on a host with Docker and a proxy:
 
 ### On your machine: local development
 
-You need Node.js 22.12 or newer, Postgres 16 and Google Chrome or Chromium (set `CHROME_PATH` if neither is in the usual place).
+You need Node.js 22.18 or newer, Postgres 16 and Google Chrome or Chromium (set `CHROME_PATH` if neither is in the usual place).
 From the repository root:
 
 ```sh
@@ -462,7 +462,7 @@ npm run test:engine      # node --test in packages/engine (every test*.mjs file,
 npm run test:ai          # node --test in packages/ai
 npm run test:scripts     # node --test for scripts/ (the public export)
 npm run test:web         # vitest in apps/web; needs Postgres, see apps/web/README.md
-npm run typecheck --workspace @qerr/web
+npm run typecheck        # the engine, the AI library and the web app
 ```
 
 `npm test` needs no keys and no network: Buffer, the AI providers and the bucket are faked. The render tests need Google
