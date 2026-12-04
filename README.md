@@ -183,8 +183,15 @@ company app. The staff app has no sign-up: a staff account is made on the server
 npm run create-staff --workspace @qerr/staff -- --email ops@example.com --name "Ops person"   # after npm run build
 ```
 
-Its Companies page is empty for now; approving and declining companies arrive later in this stage. Locally, after the
-company app has migrated the database:
+Its Companies page lists the companies waiting for approval first, then every company, showing only what the owner
+entered at sign-up (company name, website, owner name and email). Staff approve (waiting to active) or decline (waiting to
+declined) a waiting company, which emails every owner, and disable (active to disabled) or re-enable (disabled to active)
+one; any other change answers 409. Disabling ends nothing in Buffer (posts already there stay), and the company's requests
+and jobs are refused from then on. Every action is written to the staff audit log and to the company's own audit log
+(as "Qerr staff"). The page also turns the platform's `waitlist` setting on or off. The routes are `GET /api/companies`
+(`?status=waiting` for the queue), `POST /api/companies/:id/approve|decline|disable|enable` and
+`GET`/`PUT /api/platform/waitlist`, for staff sessions only (401 otherwise). Locally, after the company app has migrated the
+database:
 
 ```sh
 cd apps/staff
@@ -217,8 +224,8 @@ with a message that names the variable, never its value. The main ones:
 | `RENDER_QUEUE_MAX_PER_COMPANY` | How many of one company's previews may wait at once, 1 to 10000, default half of `RENDER_QUEUE_MAX` rounded up. A company past it is answered "busy" at once, so one company cannot fill the queue. Waiting renders are handed out company by company in turn. |
 | `BRAND_DIR` | The brand pack shown until a brand is saved in Settings, and the source of the first vault. Default `brands/demo`. |
 | `APP_NAME` | The app's name in titles, emails and the sign-in page. Default `Qerr`. |
-| `ZEPTOMAIL_API_KEY`, `MAIL_FROM` or `SMTP_*` | Sign-up confirmation, waitlist, invite and reset emails. Without them nobody can sign up, and the admin page shows invite links to copy. |
-| `STAFF_URL`, `STAFF_AUTH_SECRET` | The staff app only: its public address (another origin than `APP_URL`) and its own session secret, 32+ characters, never the same as `BETTER_AUTH_SECRET`. The staff app also reads `DATABASE_URL`, `BETTER_AUTH_SECRET` (to compare), `APP_URL` (to compare origins), `PORT` (default 3001), `TRUSTED_PROXY_HOPS` and `RATE_LIMIT`. |
+| `ZEPTOMAIL_API_KEY`, `MAIL_FROM` or `SMTP_*` | Sign-up confirmation, waitlist (including the staff app's approve and decline emails), invite and reset emails. Without them nobody can sign up, and the admin page shows invite links to copy. |
+| `STAFF_URL`, `STAFF_AUTH_SECRET` | The staff app only: its public address (another origin than `APP_URL`) and its own session secret, 32+ characters, never the same as `BETTER_AUTH_SECRET`. The staff app also reads `DATABASE_URL`, `BETTER_AUTH_SECRET` (to compare), `APP_URL` (to compare origins, and for the link in the approval email; required when mail is set up), `PORT` (default 3001), `TRUSTED_PROXY_HOPS`, `RATE_LIMIT`, and the mail settings (`ZEPTOMAIL_API_KEY`, `MAIL_FROM`, `MAIL_FROM_NAME`, `SMTP_*`, `APP_NAME`) for the approve and decline emails. |
 
 The full list (rate limits, proxies, seeding, mail) is in [apps/web/README.md](apps/web/README.md).
 
@@ -532,7 +539,9 @@ The engine tests, in `packages/engine/`:
 The AI tests are in `packages/ai/test-ai.ts` (fake fetch, no network), the export tests in
 `scripts/test-export-public.ts`, the web app's specs in `apps/web/src/**/*.spec.ts` and the staff app's in
 `apps/staff/src/**/*.spec.ts` (`staff-auth.spec.ts`: staff and company accounts, sessions, cookies and origins never cross;
-no sign-up; the rate limit; the equal-secret refusal).
+no sign-up; the rate limit; the equal-secret refusal; `companies.spec.ts`: every allowed and refused status change, the
+list's exact fields, both audit rows, the owners' emails, the company's next request and job after a change, the waitlist
+setting, and 401 without a staff session).
 
 ## Repository layout
 

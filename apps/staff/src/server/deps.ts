@@ -2,12 +2,15 @@
 import type { PrismaClient } from '@prisma/client';
 import type { StaffAuth } from './auth.js';
 import type { StaffConfig } from './config.js';
+import type { Mailer } from './mail.js';
 import type { StaffLimits } from './rate-limit.js';
 
 export interface StaffDeps {
   prisma: PrismaClient;
   config: StaffConfig;
   now: () => Date;
+  // Approve and decline email the company's owners through it.
+  mailer: Mailer;
   // Built by createStaffApp; callers do not pass these.
   auth: StaffAuth;
   limits: StaffLimits;

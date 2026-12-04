@@ -12,6 +12,7 @@ import { createStaffCreator } from '../../scripts/create-staff.js';
 import { createStaffApp } from './app.js';
 import { loadConfig, type StaffConfig } from './config.js';
 import { createPrisma } from './db.js';
+import { createFakeMailer } from './mail.js';
 
 export const STAFF_TEST_URL = 'http://localhost:3001';
 export const STAFF_TEST_ORIGIN = STAFF_TEST_URL;
@@ -44,10 +45,12 @@ export interface TestStaff {
   password: string;
 }
 
-export async function createStaffTestApp(options: { databaseUrl: string; config?: Record<string, string | undefined> }) {
+export async function createStaffTestApp(options: { databaseUrl: string; config?: Record<string, string | undefined>; mailEnabled?: boolean }) {
   const config = staffTestConfig(options.databaseUrl, options.config);
   const prisma = createPrisma(config.databaseUrl);
-  const { app, deps } = createStaffApp({ prisma, config, now: () => new Date() });
+  // Records what would have been sent (mailer.sent); mailer.fail makes every send throw.
+  const mailer = createFakeMailer(options.mailEnabled ?? true);
+  const { app, deps } = createStaffApp({ prisma, config, mailer, now: () => new Date() });
   const creator = createStaffCreator(prisma);
   let counter = 0;
 
@@ -69,6 +72,7 @@ export async function createStaffTestApp(options: { databaseUrl: string; config?
     return {
       get: (url: string) => call('GET', url),
       post: (url: string, body?: unknown) => call('POST', url, body ?? {}),
+      put: (url: string, body?: unknown) => call('PUT', url, body ?? {}),
     };
   }
 
@@ -96,8 +100,8 @@ export async function createStaffTestApp(options: { databaseUrl: string; config?
   }
 
   return {
-    app, deps, prisma, config, api, createStaff, signIn, signInRaw,
-    reset: () => { deps.limits.clear(); },
+    app, deps, prisma, config, mailer, api, createStaff, signIn, signInRaw,
+    reset: () => { deps.limits.clear(); mailer.sent.length = 0; mailer.fail = false; },
     close: async () => { await prisma.$disconnect(); },
   };
 }

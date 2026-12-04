@@ -40,7 +40,7 @@ openssl rand -base64 32   # run once each for BETTER_AUTH_SECRET, STAFF_AUTH_SEC
 | `BRAND_DIR` | no | Rarely needed: the brand is set in Settings (see "Your own brand"). The starting brand pack: a folder under `brands/`, relative to the repository root, for example `brands/acme`. Empty means the demo pack, `brands/demo`. It must stay inside the repository, and the pack must be in the image (the `Dockerfile` copies `brands/`). |
 | `APP_NAME` | no | The name in page titles, emails and the sign-in page. Default: `Qerr`. |
 | `SEED_SECRETS_B64` | seeding only | One-time secrets seed for the seed command (section 4a). Remove it after the run. `SEED_VAULT=0` leaves the vault out of the seed. |
-| `ZEPTOMAIL_API_KEY`, `MAIL_FROM`, `MAIL_FROM_NAME` | for email | Invites and password resets go through ZeptoMail's HTTP API. `MAIL_FROM` is the sender address, for example `noreply@example.com`; `MAIL_FROM_NAME` defaults to the brand's name. If unset, the admin page shows the invite link to copy instead. |
+| `ZEPTOMAIL_API_KEY`, `MAIL_FROM`, `MAIL_FROM_NAME` | for email | Invites, password resets and the emails staff send when they approve or decline a company go through ZeptoMail's HTTP API (the compose file gives these to the staff container too, with `APP_NAME`). `MAIL_FROM` is the sender address, for example `noreply@example.com`; `MAIL_FROM_NAME` defaults to the brand's name. If unset, the admin page shows the invite link to copy instead. |
 | `STORAGE_DRIVER` | for scheduling | `local` (the default: files stay inside the container and are lost on redeploy, for trying things out only) or `s3`. A real deployment sets `s3` and the `S3_*` values. |
 | `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_PUBLIC_BASE_URL`, `S3_PREFIX` | for scheduling | S3-compatible storage (Hetzner Object Storage was the target), for example endpoint `https://fsn1.your-objectstorage.com`, region `fsn1` (the location), bucket `example-bucket`, public base URL `https://example-bucket.fsn1.your-objectstorage.com`. `S3_PREFIX` defaults to `public/`; allow public read on that prefix only (each company's media sits in `<S3_PREFIX><companyId>/`), in the bucket policy (the app never changes it). Nothing has been sent to a real bucket yet. |
 | `RENDER_CONCURRENCY` | no | How many images the app draws at the same time, 1 to 16, default 1. Each runs its own Chromium, which takes about 300 to 500 MB of memory, so raise `mem_limit` (and `shm_size`) in the compose file with it: about 1.5 GB for 1, plus 500 MB for each one more. Render jobs beyond it wait their turn in the database queue, so a burst of work slows down instead of running the server out of memory. |
@@ -91,8 +91,24 @@ npm run create-staff --workspace @qerr/staff -- --email ops@example.com --name "
 
 It asks for the password twice without showing it (at least 12 characters), or reads the first line of a pipe; it never
 takes the password from the command line or the environment, and prints only the email of the account it made. A company
-account cannot sign in to the staff app, and a staff account cannot sign in to the company app. The staff app's Companies
-page is empty for now; approving and declining companies arrive later in this stage.
+account cannot sign in to the staff app, and a staff account cannot sign in to the company app.
+
+### Approving companies
+
+The staff app's Companies page lists the companies waiting for approval first, then every company. Staff see only what
+the owner entered at sign-up: the company's name and website and the owner's name and email. Each action asks for
+confirmation:
+
+- **Approve** (waiting to active) and **Decline** (waiting to declined) email every owner of the company. If mail is not
+  set up, or a send fails, the change still happens and the page says who was not emailed, so you can tell them yourself.
+- **Disable** (active to disabled) stops the company at once: its people get nothing but the waitlist page, and its jobs
+  refuse to run. It ends nothing in Buffer: posts already sent there stay there, and nothing is deleted or retried.
+- **Re-enable** (disabled to active) lets it back in.
+
+Any other change (for example approving an active company) is refused. Every action writes a row in the staff audit
+log (`staff_audit_logs`, naming the staff member) and one in the company's own audit log, which names the actor only as
+"Qerr staff". The page also turns the waitlist on or off (the platform setting `waitlist`): off, a new company starts
+active without review.
 
 ## 4a. Seeding a new deployment
 

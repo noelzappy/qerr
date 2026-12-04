@@ -7,6 +7,8 @@ import type { StaffAppDeps, StaffDeps, StaffEnv } from './deps.js';
 import { describeError, logger } from './log.js';
 import { HttpError, noStore, originCheck, requestBodyLimit, requestId, requireStaff, securityHeaders, trustedClientIp } from './middleware.js';
 import { createLimits, refundAll, reserveAll, type RateLimiter } from './rate-limit.js';
+import { companyRoutes } from './routes/companies.js';
+import { platformRoutes } from './routes/platform.js';
 import { spaHandler } from './static.js';
 
 export function buildStaffDeps(input: StaffAppDeps): StaffDeps {
@@ -64,6 +66,8 @@ export function createStaffApp(input: StaffAppDeps, options: { webDir?: string }
   // Everything below needs a staff session.
   app.use('/api/*', requireStaff(deps));
   app.get('/api/me', (c) => c.json({ staff: c.get('staff') }));
+  app.route('/api/companies', companyRoutes(deps));
+  app.route('/api/platform', platformRoutes(deps));
 
   app.all('/api/*', (c) => c.json({ error: 'Not found' }, 404));
   app.use('*', spaHandler(options.webDir));
@@ -74,7 +78,7 @@ export function createStaffApp(input: StaffAppDeps, options: { webDir?: string }
     const id = c.get('requestId');
     if (err instanceof HttpError) return c.json({ error: err.message, requestId: id }, err.status);
     if (err instanceof HTTPException) return c.json({ error: err.message || 'The request could not be handled', requestId: id }, err.status);
-    logger.error('request.failed', { requestId: id, method: c.req.method, path: new URL(c.req.url).pathname, ...describeError(err, [deps.config.authSecret]) });
+    logger.error('request.failed', { requestId: id, method: c.req.method, path: new URL(c.req.url).pathname, ...describeError(err, [deps.config.authSecret, deps.config.zepto?.apiKey ?? '', deps.config.smtp?.pass ?? '']) });
     return c.json({ error: 'Something went wrong on our side.', requestId: id }, 500);
   });
 

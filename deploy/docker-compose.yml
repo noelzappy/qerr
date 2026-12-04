@@ -74,6 +74,11 @@ services:
       STAFF_AUTH_SECRET: ${STAFF_AUTH_SECRET:?set STAFF_AUTH_SECRET}
       BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?set BETTER_AUTH_SECRET}
       APP_URL: ${APP_URL:?set APP_URL, for example https://qerr.example.com}
+      # Approve and decline email the company's owners, through the same mail settings as the app.
+      APP_NAME: ${APP_NAME:-}
+      ZEPTOMAIL_API_KEY: ${ZEPTOMAIL_API_KEY:-}
+      MAIL_FROM: ${MAIL_FROM:-}
+      MAIL_FROM_NAME: ${MAIL_FROM_NAME:-}
     networks:
       - default
       - dokploy-network
