@@ -50,6 +50,19 @@ describe('POST /api/session/company', () => {
     expect(me.user).toEqual({ id: user.id, email: user.email, name: user.name });
   });
 
+  it('lets a member choose a company that is waiting, declined or disabled, so the waiting page can show it', async () => {
+    const user = await t.createUser('editor');
+    const cookies = await t.signIn(user);
+    for (const status of ['waiting', 'declined', 'disabled'] as const) {
+      const c = await t.makeCompany({ status });
+      await t.addMember(c, user, 'owner');
+      const res = await t.api(cookies).post('/api/session/company', { companyId: c.id });
+      expect(res.status).toBe(200);
+      expect(res.body.active).toMatchObject({ id: c.id, status });
+      expect((await t.api(cookies).get('/api/me')).body.active).toMatchObject({ id: c.id, status });
+    }
+  });
+
   it('keeps the choice per session: a second sign-in works in its own company', async () => {
     const user = await t.createUser('admin');
     const other = await t.makeCompany();

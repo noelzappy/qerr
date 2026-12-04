@@ -80,7 +80,7 @@ function ShippedCard({ l, kinds, active, canAdd, onUse, onCustomise, busy }: { l
 
 function InUse({ data, kinds, onChange }: { data: LooksAnswer; kinds: string[]; onChange: () => void }) {
   const active = [...data.shipped, ...data.own].find((l) => l.ref === data.activeRef) ?? null;
-  const samples = useLookSamples({ ref: data.activeRef, version: active && 'updatedAt' in active ? active.updatedAt : '' });
+  const samples = useLookSamples(data.activeRef ? { ref: data.activeRef, version: active && 'updatedAt' in active ? active.updatedAt : '' } : null);
   const go = useNavigate();
   const menu: MoreMenuItem[] = [];
   if (active?.source === 'own') menu.push({ label: 'Open', onSelect: () => go(`/settings/looks/${active.slug}`) });

@@ -1,9 +1,10 @@
 import { useState, type FormEvent } from 'react';
-import { Navigate, useLocation, useNavigate } from 'react-router-dom';
+import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { api, ApiError } from '../api';
 import { errorMessage } from '../lib/errors';
 import { useDocumentTitle } from '../hooks';
 import { useSession } from '../session';
+import { CREATE_COMPANY_PATH } from '../lib/company';
 import { AuthLayout } from '../shell/AuthLayout';
 import { Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -34,12 +35,14 @@ export function Login() {
         await api.post('/api/auth/request-password-reset', { email: email.trim(), redirectTo: '/reset-password' });
         setSent(true);
       } else {
-        await api.post('/api/auth/sign-in/email', { email: email.trim(), password });
+        // callbackURL: where a fresh confirmation link lands if the email is not confirmed yet (the server sends one).
+        await api.post('/api/auth/sign-in/email', { email: email.trim(), password, callbackURL: CREATE_COMPANY_PATH });
         await refresh();
         navigate(from && from.startsWith('/') ? from : '/home', { replace: true });
       }
     } catch (err) {
       if (err instanceof ApiError && err.status === 429) setError(errorMessage(err));
+      else if (err instanceof ApiError && err.status === 403 && /not verified/i.test(err.message)) setError('Confirm your email address first. We have sent you a new link; open it, then sign in.');
       else if (err instanceof ApiError && err.status === 403) setError(err.message);
       else if (err instanceof ApiError && err.status === 0) setError(err.message);
       else setError(forgot ? 'That did not work. Check the email address and try again.' : 'The email or password is not right. Check both and try again.');
@@ -53,7 +56,7 @@ export function Login() {
       {notice && !error && <Notice tone="warn">{notice}</Notice>}
       {sent ? (
         <>
-          <Notice tone="good">If that email has an account and email is set up, a reset link is on its way. If nothing arrives within a few minutes, ask an admin to make you a link.</Notice>
+          <Notice tone="good">If that email has an account and email is set up, a reset link is on its way. If nothing arrives within a few minutes, check your spam folder and try again.</Notice>
           <Button variant="outline" onClick={() => { setForgot(false); setSent(false); }}>Back to sign in</Button>
         </>
       ) : (
@@ -63,6 +66,7 @@ export function Login() {
           {error && <Notice tone="bad">{error}</Notice>}
           <Button type="submit" className="w-full max-sm:min-h-11" disabled={busy}>{busy && <Loader2 className="animate-spin" aria-hidden="true" />}{forgot ? 'Send reset link' : 'Sign in'}</Button>
           <Button type="button" variant="ghost" size="sm" onClick={() => { setForgot(!forgot); setError(''); setSent(false); }}>{forgot ? 'Back to sign in' : 'Forgot your password?'}</Button>
+          {!forgot && <p className="text-center text-[13px] text-muted-foreground">New here? <Link to="/signup" className="font-medium text-primary underline underline-offset-4">Sign up</Link></p>}
         </form>
       )}
     </AuthLayout>

@@ -21,7 +21,7 @@ import { StepLook } from './StepLook';
 import { StepChannels } from './StepChannels';
 import { StepAi } from './StepAi';
 import { StepBatch } from './StepBatch';
-import { isCompanyAdmin } from '../../lib/company';
+import { isCompanyAdmin, landingFor } from '../../lib/company';
 
 const SCREENS: Record<StepKey, (p: StepProps) => React.JSX.Element> = { brand: StepBrand, logo: StepLogo, look: StepLook, channels: StepChannels, ai: StepAi, batch: StepBatch };
 
@@ -72,12 +72,15 @@ export function SetupPage() {
   const reload = useCallback(async () => {
     try { const s = await api.get<SetupStatus>('/api/setup'); setStatus(s); setError(''); return s; } catch (e) { setError(errorMessage(e)); return null; }
   }, []);
-  useEffect(() => { if (isCompanyAdmin(me?.role)) void reload(); }, [me?.role, reload]);
+  useEffect(() => { if (isCompanyAdmin(me?.role) && me?.active?.status === 'active') void reload(); }, [me?.role, me?.active?.status, reload]);
   // Each screen starts at the top.
   useEffect(() => { window.scrollTo?.({ top: 0 }); }, [step]);
 
   if (loading) return <div className="flex min-h-dvh items-center justify-center"><LoadingBlock /></div>;
   if (!me) return <Navigate to="/login" replace state={{ from: `/setup${step ? `/${step}` : ''}` }} />;
+  // A company that is not active (or none chosen) has no setup: the server refuses it; send the person where they belong.
+  const landing = landingFor(me);
+  if (landing.kind === 'go') return <Navigate to={landing.to} replace />;
   if (!isCompanyAdmin(me.role)) return <Navigate to="/home" replace />;
   if (status && !step) return <Navigate to={stepPath(resumeStep(status))} replace />;
   // Nothing after the first step can be saved before the brand is.

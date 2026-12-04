@@ -7,7 +7,7 @@ import { LoadingBlock } from '@/components/kit';
 import { ActivityProvider } from './activity';
 import { isWideSettingsPath, visibleSettings } from './nav';
 import { AccountMenu, AdminsOnly, Frame, SearchButton } from './Shell';
-import { isCompanyAdmin, landingFor } from '../lib/company';
+import { isCompanyAdmin, landingFor, PICK_COMPANY_PATH } from '../lib/company';
 
 // `wide` lets a page use the whole content area; the Looks pages are wide without the flag.
 export function SettingsShell({ admin = false, wide = false }: { admin?: boolean; wide?: boolean }) {
@@ -17,6 +17,7 @@ export function SettingsShell({ admin = false, wide = false }: { admin?: boolean
   if (!me) return <Navigate to="/login" replace state={{ from: location.pathname + location.search }} />;
   const landing = landingFor(me);
   if (landing.kind === 'go') return <Navigate to={landing.to} replace />;
+  if (landing.kind === 'select') return <Navigate to={PICK_COMPANY_PATH} replace />;
   const isAdmin = isCompanyAdmin(me.role);
   const sections = visibleSettings(isAdmin);
   const sidebar = (
@@ -52,7 +53,7 @@ export function SettingsShell({ admin = false, wide = false }: { admin?: boolean
     </>
   );
   return (
-    <ActivityProvider>
+    <ActivityProvider key={me.active?.id}>
       <Frame sidebar={sidebar} mobileTitle={<span className="font-semibold">Settings</span>}>
         <div className={cn('mx-auto', wide || isWideSettingsPath(location.pathname) ? 'max-w-none' : 'max-w-4xl')}>{admin && !isAdmin ? <AdminsOnly /> : <Outlet />}</div>
       </Frame>

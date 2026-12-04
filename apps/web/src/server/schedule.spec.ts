@@ -139,7 +139,7 @@ describe('sending drafts', () => {
       expect(c.authorization).toBe(`Bearer ${KEYS[expected]}`);
       expect(c.input!.saveToDraft).toBe(true);
       expect(c.input!.mode).toBe('customScheduled');
-      expect(c.input!.assets[0].image.url).toMatch(/^https:\/\/storage\.test\/bucket\/public\/june\/[0-9a-f]{16}-image-1\.jpg$/);
+      expect(c.input!.assets[0].image.url).toMatch(/^https:\/\/storage\.test\/bucket\/public\/[0-9a-f-]{36}\/june\/[0-9a-f]{16}-image-1\.jpg$/);
     }
     expect(creates.map((c) => c.input!.dueAt).sort()).toEqual([...Array(4).fill('2027-06-01T09:00:00.000Z'), ...Array(4).fill('2027-06-02T09:00:00.000Z')]);
 
@@ -153,7 +153,7 @@ describe('sending drafts', () => {
     // The public prefix holds exactly the approved posts' pictures, once each: the draft post's picture stays private.
     const publicKeys = [...t.storage.objects.keys()].filter((k) => k.startsWith(t.storage.publicConfig.prefix));
     expect(publicKeys).toHaveLength(2);
-    expect(publicKeys.every((k) => k.startsWith('public/june/'))).toBe(true);
+    expect(publicKeys.every((k) => k.startsWith(`public/${t.company.id}/june/`))).toBe(true);
     expect(publicKeys.some((k) => k.includes(posts[2]!.postKey))).toBe(false);
     for (const key of publicKeys) expect(t.storage.objects.get(key)!.contentType).toBe('image/jpeg');
     expect([...t.storage.objects.keys()].filter((k) => !k.startsWith('public/')).every((k) => k.startsWith(`${t.company.id}/renders/`))).toBe(true);

@@ -26,8 +26,14 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       // No company chosen yet: a person with one company works in it; with several, the shell sends them to the picker.
       const landing = landingFor(r);
       if (landing.kind === 'select') {
-        await api.post('/api/session/company', { companyId: landing.companyId });
-        r = await api.get<MeResponse>('/api/me');
+        // If choosing fails the person is still signed in: the picker lists the company and they can try again.
+        try {
+          await api.post('/api/session/company', { companyId: landing.companyId });
+          r = await api.get<MeResponse>('/api/me');
+        } catch (e) {
+          if (e instanceof ApiError && e.status === 401) throw e;
+          setNotice('Your company could not be opened automatically. Choose it to carry on.');
+        }
       }
       setMe(meFrom(r));
     } catch (e) {
