@@ -78,22 +78,9 @@ const weight = z.number().int().min(100).max(900).nullable().default(null);
 // the built-in mono, the body font or a label font of their own. "own" needs its .woff2 uploaded (until then the default is used).
 export const DISPLAY_FONTS = ['body', 'label', 'own'] as const;
 export const LABEL_FONTS = ['mono', 'body', 'own'] as const;
-// The style keys only the classic layouts drew (each role's case and letter spacing, the headline size and its second half, cards
-// and panels, decoration and artwork, what goes beside the logo), and the code design direction a brand once picked (editorial,
-// swiss, retail; the engine has none now, and style.direction is written only to name the active look, by packWithLook). A look sets
-// these itself, so they are never stored or written: a stored brand or a request that still carries them is read without them.
-function dropClassicStyle(v: unknown): unknown {
-  if (!isObj(v)) return v;
-  const { surface: _surface, decoration: _decoration, footer: _footer, direction: _direction, ...rest } = v;
-  if (isObj(rest.type)) {
-    const { scale: _scale, accent: _accent, ...type } = rest.type;
-    rest.type = Object.fromEntries(Object.entries(type).map(([k, r]) => [k, isObj(r) ? (({ case: _case, tracking: _tracking, ...x }) => x)(r) : r]));
-  }
-  return rest;
-}
 // What a look reads from the brand's style besides its colours: each role's font and weight, the photo treatment and the logo's place.
 // (The look the brand draws with is chosen in Settings, Looks, and written into the pack by packWithLook.)
-export const styleSettingsSchema = z.preprocess(dropClassicStyle, z.object({
+export const styleSettingsSchema = z.object({
   type: z.object({
     display: z.object({ font: z.enum(DISPLAY_FONTS).default('body'), weight }).strict().prefault({}),
     body: z.object({ weight }).strict().prefault({}),
@@ -107,17 +94,10 @@ export const styleSettingsSchema = z.preprocess(dropClassicStyle, z.object({
     highlights: list(tokens.STYLE_COLOURS, 'the highlights').default('light'),
   }).strict().prefault({}),
   logo: list(tokens.LOGO_PLACES, 'the logo').default('auto'),
-}).strict()).prefault({});
+}).strict().prefault({});
 export type StyleSettings = z.infer<typeof styleSettingsSchema>;
 
-// The classic layouts' post types (brand.json `series`), which settings saved before the classic templates went still carry: read
-// without them. (The brand's named series are another thing: services/series.ts.)
-function dropClassicSeries(v: unknown): unknown {
-  if (!isObj(v) || !('series' in v)) return v;
-  const { series: _series, ...rest } = v;
-  return rest;
-}
-export const brandSettingsSchema = z.preprocess(dropClassicSeries, z.object({
+export const brandSettingsSchema = z.object({
   name: line(80).pipe(z.string().min(1, 'Give the brand a name')),
   website: line(120).pipe(z.string().min(1, 'Give the website people should visit (it is printed on posts)')),
   tagline: line(160).pipe(z.string().min(1, 'Give a short tagline')),
@@ -155,7 +135,7 @@ export const brandSettingsSchema = z.preprocess(dropClassicSeries, z.object({
   emoji: z.boolean().default(false),
   // Where the wordmark starts in the full logo, and the gap the engine leaves between the mark and the wordmark on dark pages
   logo: z.object({ wordmarkFrom: z.number().int().min(0).max(20000), markGap: z.number().int().min(0).max(20000) }).strict().default({ wordmarkFrom: 0, markGap: 0 }),
-}).strict());
+}).strict();
 
 export type BrandSettings = z.infer<typeof brandSettingsSchema>;
 export type BrandSettingsInput = z.input<typeof brandSettingsSchema>;
@@ -348,8 +328,7 @@ export const advancedSchema = z.object({
 // A whole brand.json (a brand pack's) split for the database: the settings the form can show, and the rest kept as the
 // Advanced fragment so the pack's exact colours, shadows, type and rules survive. Logo and font file paths are dropped.
 // The pack's style block becomes the form's style settings (so it can be edited there), not part of the fragment.
-// (`series`, the classic post types an older pack may still carry, is read as nothing: neither a setting nor kept in the fragment.)
-const IDENTITY_KEYS = ['name', 'website', 'tagline', 'descriptor', 'timezone', 'country', 'language', 'money', 'numbers', 'series', 'voice', 'visualDirection', 'emoji', 'references', 'logos', 'style'];
+const IDENTITY_KEYS = ['name', 'website', 'tagline', 'descriptor', 'timezone', 'country', 'language', 'money', 'numbers', 'voice', 'visualDirection', 'emoji', 'references', 'logos', 'style'];
 export function splitPackBrand(b: Json): { settings: BrandSettings; advanced: Json } {
   const settings = settingsFromBrand(b);
   const advanced: Json = {};

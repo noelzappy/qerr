@@ -48,7 +48,7 @@ const post = (sources: string[], caption: string) => ({
 describe('brand country', () => {
   const SETTINGS = brandSettingsSchema.parse({
     name: 'Globex Garden', website: 'globex.example', tagline: 'Grow with us.', timezone: 'Europe/Dublin', colours: { primary: '#2E7D32', accent: '#F9A825', dark: '#1B2A1E', light: '#F3F7F2' },
-    headlineWeight: 500, corners: 'round', series: [{ key: 'tips', name: 'Garden tips', ground: 'white', accent: 'colour' }], logo: { wordmarkFrom: 0, markGap: 0 },
+    headlineWeight: 500, corners: 'round', logo: { wordmarkFrom: 0, markGap: 0 },
   });
 
   it('is saved with the brand, reaches brand.json and the calendar, and must be a real code', async () => {
