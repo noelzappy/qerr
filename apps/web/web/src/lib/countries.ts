@@ -12,7 +12,7 @@ export const COUNTRY_CODES: readonly string[] = (
   + 'TL TM TN TO TR TT TV TW TZ UA UG UM US UY UZ VA VC VE VG VI VN VU WF WS YE YT ZA ZM ZW'
 ).split(' ');
 
-// The countries whose holidays and observances the AI library's calendar knows (packages/ai/src/occasions.mjs); any other gets
+// The countries whose holidays and observances the AI library's calendar knows (packages/ai/src/occasions.ts); any other gets
 // the global ones only.
 export const CALENDAR_COUNTRIES: readonly string[] = ['GH', 'NG', 'KE', 'ZA', 'GB', 'IE', 'US', 'CA', 'IN', 'AU', 'DE', 'FR', 'NL', 'ES', 'IT'];
 

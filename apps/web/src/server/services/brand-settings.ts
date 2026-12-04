@@ -492,7 +492,7 @@ export function applyAssets(b: Json, s: BrandSettings, p: AssetProfile): Array<{
 
 // ---- what a design reference proposes ----
 //
-// The AI looks at a reference and proposes concrete style settings (packages/ai/src/reference.mjs PROPOSAL_SCHEMA). Its answer
+// The AI looks at a reference and proposes concrete style settings (packages/ai/src/reference.ts PROPOSAL_SCHEMA). Its answer
 // is untrusted: it is checked again here, against the same lists, before it is stored, shown or applied. A proposal only ever
 // changes the colour roles and the style; it is applied over the settings in force only when an admin accepts it.
 const PROPOSAL_COLOURS = [...tokens.GROUND_NAMES, 'ink', 'body', 'muted', 'inverse', 'primary', 'accent'];

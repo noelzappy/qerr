@@ -31,7 +31,7 @@ export const kindFromAi = (kind: string): string => kind.replace(/-/g, '_');
 // Whether the AI may be offered an item at all: confirmed by a person, not deleted, not out of date (sourceProblems) and, for a
 // photo or screen, with a file and its rights settled (rightsProblems). This is the rule that gates an approved post, so a draft
 // never starts from something the approval would refuse. The AI library applies the same rule to what it is sent
-// (packages/ai vault.mjs unusableReason) and rejects a post that cites or pictures anything else.
+// (packages/ai vault.ts unusableReason) and rejects a post that cites or pictures anything else.
 // Cut-outs and graphics are not ordinary pictures: only role 'photo' (and facts, which have it by default) is offered for now.
 export const usableForAi = (item: VaultItem, now: Date): boolean => item.role === 'photo' && sourceProblems(item, { now }).length === 0 && rightsProblems(item).length === 0;
 

@@ -244,16 +244,16 @@ copies `brands/`). Without it the default is `brands/demo`.
 
 **The demo pack** (`brands/demo`) is a fictional brand, Acme Savings: website `acmesavings.example`, time zone
 `Europe/London`, money in euros. Its `vault.json` holds invented facts and
-figures only. `brands/demo/make-assets.mjs` draws its logos and three synthetic demo pictures
+figures only. `brands/demo/make-assets.ts` draws its logos and three synthetic demo pictures
 (`packages/engine/design/assets/demo/object-jar.jpg`, `scene-market.jpg`, `screen-desk.png`) with the engine's Chrome
 helper; those files are committed, so the example batches render on a fresh install. Run
-`node brands/demo/make-assets.mjs` again only after changing a drawing (it needs Chrome).
+`node brands/demo/make-assets.ts` again only after changing a drawing (it needs Chrome).
 
 **The Pennyhive pack** (`brands/pennyhive`) is a second fictional brand, for testing with a finance brand: Pennyhive, a
 savings-club app (website `pennyhive.example`, time zone `Europe/Dublin`, money in euros). Deep green and teal grounds
 with a honey accent, Hanken Grotesk with JetBrains Mono, drawn with its copy of the shipped Retail look (`looks`, named by `style.direction`), so
 every `post` kind draws. Its `vault.json` holds invented facts with round, illustrative figures.
-`brands/pennyhive/make-assets.mjs` draws its logos (`logos/*.svg` as the source and the `logos/*.png` the engine reads)
+`brands/pennyhive/make-assets.ts` draws its logos (`logos/*.svg` as the source and the `logos/*.png` the engine reads)
 with the standard library only, no Chrome. It draws no pictures of its own: its example batch,
 `brands/pennyhive/batches/example-posts.json` (seven `post` designs, one per kind), uses the demo pictures above;
 `batches/example-ledger.json` (eleven posts with a five-page how-it-works carousel, for the shipped Ledger look) uses them and
@@ -264,7 +264,7 @@ default and the pack every test and example uses.
 **The Tallyho pack** (`brands/tallyho`) is a third fictional brand, made to show off the loud look: Tallyho, a polls and
 community app (website `tallyho.example`, time zone `Europe/Dublin`, money in euros). A saturated blue primary, an orange
 accent and a deep purple dark ground, Hanken Grotesk, invented facts with round figures in `vault.json`, and logos (a
-speech bubble with a tick and a heavy monoline "tallyho") drawn by `brands/tallyho/make-assets.mjs` with the standard library
+speech bubble with a tick and a heavy monoline "tallyho") drawn by `brands/tallyho/make-assets.ts` with the standard library
 only. Its `brand.json` names no direction: choose the Loud look in Settings, Brand and look. Its example batch,
 `brands/tallyho/batches/example-posts.json` (eleven `post` designs over every kind), uses photos of the engine's photo library
 (`packages/engine/design/assets/photos/`, recorded in its `CREDITS.md`): those files are git-ignored, so on a fresh clone the
@@ -275,7 +275,7 @@ a product and design studio (website `northbeam.example`, time zone `Europe/Lond
 near-black dark ground, a cream light ground and a yellow accent, set in Inter with JetBrains Mono, with contrast targets
 (display 3.5, accent 3.5) under which the red is the field as it is and the red final word reads on both the dark page and
 cream. It carries a copy of the shipped Studio look (`looks`, named by `style.direction`), which draws its example batch.
-`brands/northbeam/make-assets.mjs` draws its logos with the standard library only (a yellow tile crossed by a beam, and a
+`brands/northbeam/make-assets.ts` draws its logos with the standard library only (a yellow tile crossed by a beam, and a
 heavy lowercase wordmark with a red full stop). Its example batch, `brands/northbeam/batches/example-posts.json` (twelve posts,
 every kind, a carousel of three pages), has invented, illustrative figures and points at photos in
 `packages/engine/design/assets/photos/` (the owner's and CC0 pictures, recorded in its `CREDITS.md`; the files are not
@@ -285,14 +285,14 @@ committed, so put them there before rendering it);
 **The Kettleworks pack** (`brands/kettleworks`) is a fictional café, made to show off the shipped roast look: Kettleworks
 Coffee, a neighbourhood roaster in the invented town of Brookmere (website `kettleworks.example`, time zone `Europe/Dublin`,
 prices in euros). Espresso brown, cream and one bright accent, Fraunces for headlines over Hanken Grotesk, and
-`style.direction` set to `roast` with its own copy of the look. `brands/kettleworks/make-assets.mjs` draws its logos and three
+`style.direction` set to `roast` with its own copy of the look. `brands/kettleworks/make-assets.ts` draws its logos and three
 synthetic pictures (a latte from above, beans, a mug) in the engine's Chrome; they are committed with the pack. Its example
 batch, `brands/kettleworks/batches/example-posts.json` (twelve posts over every kind), uses credited photos in
 `packages/engine/design/assets/photos/` (not committed). `test-brand-kettleworks.ts` keeps the pack and its batch valid.
 
 **The Salt & Ember pack** (`brands/saltandember`) is a fictional grill restaurant, made to show off the shipped plate look:
 Salt & Ember, in the invented city of Cindervale (website `saltandember.example`, time zone `Europe/Dublin`, prices in
-euros), with `style.direction` set to `plate` and its own copy of the look. Its `make-assets.mjs` draws its logos and
+euros), with `style.direction` set to `plate` and its own copy of the look. Its `make-assets.ts` draws its logos and
 synthetic pictures the same way. Its example batch, `brands/saltandember/batches/example-posts.json` (ten posts), uses credited
 photos that are not committed. `test-brand-saltandember.ts` keeps the pack and its batch valid.
 
@@ -300,7 +300,7 @@ photos that are not committed. `test-brand-saltandember.ts` keeps the pack and i
 a what's-on guide for Tallowmere, an invented city (website `outabout.example`, time zone `Europe/London`, prices in
 pounds). A bright orange field, near-black ink and a cream paper, Archivo for text, and `style.direction` set to `guide`
 with its own copy of the shipped guide look in `looks`. Its `vault.json` holds invented plans and round, illustrative
-figures. `brands/outabout/make-assets.mjs` draws its logos with the standard library only. Its example batch,
+figures. `brands/outabout/make-assets.ts` draws its logos with the standard library only. Its example batch,
 `brands/outabout/batches/example-posts.json` (ten `post` designs, one for every composition of the guide look), uses CC0
 photos recorded in `packages/engine/design/assets/photos/CREDITS.md`; the photos themselves are not committed, so put
 them in that folder before rendering it. Use it with `BRAND_DIR=brands/outabout`; `test-brand-outabout.ts` keeps the
@@ -308,7 +308,7 @@ pack and its batch valid.
 
 **Starting your own pack.**
 
-1. Copy the demo: `cp -r brands/demo brands/<your-brand>`, then delete `make-assets.mjs` from the copy (it writes the demo's
+1. Copy the demo: `cp -r brands/demo brands/<your-brand>`, then delete `make-assets.ts` from the copy (it writes the demo's
    files).
 2. Edit `brand.json`: `name`, `website`, `tagline`, `descriptor`, the colours (keep the slot names, such as `gold` or
    `mint`, and give them your colours), the `spelling` rules
@@ -330,7 +330,7 @@ pack and its batch valid.
 
 A pack can hold private facts (`vault.json`) and the brand's own artwork. Keep a real brand's pack in a private repository
 or fork, not in a public one; `npm run export-public` makes a public copy of the repository that leaves out every pack
-but the fictional ones, `brands/demo`, `brands/pennyhive`, `brands/tallyho`, `brands/northbeam`, `brands/kettleworks`, `brands/saltandember` and `brands/outabout` (`PUBLIC_PACKS` in `scripts/export-public.mjs`).
+but the fictional ones, `brands/demo`, `brands/pennyhive`, `brands/tallyho`, `brands/northbeam`, `brands/kettleworks`, `brands/saltandember` and `brands/outabout` (`PUBLIC_PACKS` in `scripts/export-public.ts`).
 
 ## How it works
 
@@ -499,8 +499,8 @@ The engine tests, in `packages/engine/`:
   number format, and with Chrome the 3:1 rule for chart marks and every mark inside the chart's box.
 - `test-design-chrome-lock.ts`: the machine-wide lock that keeps Chromes to `RENDER_CONCURRENCY` (one by default; `QERR_CHROME_LOCK`).
 
-The AI tests are in `packages/ai/test-ai.mjs` (fake fetch, no network), the export tests in
-`scripts/test-export-public.mjs`, and the web app's specs in `apps/web/src/**/*.spec.ts`.
+The AI tests are in `packages/ai/test-ai.ts` (fake fetch, no network), the export tests in
+`scripts/test-export-public.ts`, and the web app's specs in `apps/web/src/**/*.spec.ts`.
 
 ## Repository layout
 
@@ -515,7 +515,7 @@ An npm workspaces monorepo.
 | `batches/` | Two example batch files for the demo brand, to import in the app (Create, New batch, the "Import a batch file" tab, marked Advanced) or to start from. |
 | `deploy/`, `Dockerfile` | The container image and the Docker Compose set-up, with `deploy/check.sh` to try it end to end. |
 | `docs/` | The documentation (below). |
-| `scripts/` | `export-public.mjs`: a public copy of the repository without private brand packs (`npm run export-public`). |
+| `scripts/` | `export-public.ts`: a public copy of the repository without private brand packs (`npm run export-public`). |
 
 At run time the app writes `state/brand/` (the saved brand as a pack) and `out/` (temporary renders) at the repository
 root, and `apps/web/.data/` with the local storage driver. None of them is in git. The lock that keeps Chromes to

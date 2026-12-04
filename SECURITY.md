@@ -18,7 +18,7 @@ may come from the web. Reports we especially want to hear about:
 - spec, batch or vault text escaping the render page's escaping, its Content-Security-Policy or its request blocking
   (`packages/engine/lib/design/`);
 - authentication, authorisation or tenant problems in the web app (`apps/web`);
-- server-side request forgery through the AI research fetcher (`packages/ai/src/safe-fetch.mjs`).
+- server-side request forgery through the AI research fetcher (`packages/ai/src/safe-fetch.ts`).
 
 Known, documented trade-offs are described in [deploy/README.md](deploy/README.md) (Chromium runs without its own
 sandbox inside the container; private files in a publicly readable bucket are protected by unguessable keys).

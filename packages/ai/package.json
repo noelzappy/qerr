@@ -9,13 +9,13 @@
     "node": ">=22.18"
   },
   "exports": {
-    ".": "./src/index.mjs",
+    ".": "./src/index.ts",
     "./package.json": "./package.json"
   },
   "dependencies": {
     "@qerr/engine": "*"
   },
   "scripts": {
-    "test": "node --test --test-concurrency=1 \"test-*.mjs\" \"test-*.ts\""
+    "test": "node --test --test-concurrency=1 \"test-*.ts\""
   }
 }

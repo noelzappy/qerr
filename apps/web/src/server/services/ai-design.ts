@@ -1,7 +1,7 @@
 // The AI designer in the app: "Redesign with AI" on a batch (the redesign-batch job), the design step of "Draft with AI" (Design: AI-designed),
 // and switching a post between its two designs.
 //
-// The AI composes each single post's design in the look's own schema (packages/ai src/design.mjs); the engine validates it, and a trial render of
+// The AI composes each single post's design in the look's own schema (packages/ai src/design.ts); the engine validates it, and a trial render of
 // the post with it (strictOwn: no fallback) runs every check of the finished page; one repair round, then the post keeps the look's design. A
 // design that passes becomes the post's own design (design.composition), saved through the same edit as a person's (patchPost: the usual checks,
 // an approved post goes back to draft, the images are made again). The design it replaces, with its images copied under keys of their own, is

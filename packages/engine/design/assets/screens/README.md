@@ -5,7 +5,7 @@ is ignored by git: screenshots can show real names and amounts, so they never go
 or blur anything real before you use a screenshot, and record where each file came from in `SOURCES.md`.
 
 The demo brand's screen is not here: `../demo/screen-desk.png` is a synthetic desktop screen (committed, drawn by
-`brands/demo/make-assets.mjs`).
+`brands/demo/make-assets.ts`).
 
 Phones: a **pre-framed phone capture**, a transparent PNG or WebP with a realistic phone already drawn around the screen
 (about 660 x 1354 fits the phone layouts). The classic layouts show it as it is and never draw a phone: a plain screenshot is

@@ -93,7 +93,7 @@ The AI looks for things that concern the brand and checks claims already in the 
 Boring and small:
 
 - TypeScript throughout, one repository (this one), one container.
-- **Server:** Node 22.12+ with Hono or Express; Postgres (a small database on the same server); Prisma.
+- **Server:** Node 22.18+ with Hono or Express; Postgres (a small database on the same server); Prisma.
 - **Jobs:** pg-boss on the same Postgres for research runs, drafting, rendering and Buffer calls. No Redis.
 - **Web:** React with Vite, served by the same server.
 - **Auth:** Better Auth, email and password, invite-only: an admin creates the invite, the person sets a password

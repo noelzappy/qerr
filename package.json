@@ -17,10 +17,10 @@
     "test:engine": "npm test --workspace @qerr/engine",
     "test:ai": "npm test --workspace @qerr/ai",
     "test:web": "npm test --workspace @qerr/web",
-    "test:scripts": "node --test scripts/test-*.mjs",
-    "export-public": "node scripts/export-public.mjs",
+    "test:scripts": "node --test scripts/test-*.ts",
+    "export-public": "node scripts/export-public.ts",
     "build": "npm run build --workspace @qerr/web",
-    "typecheck": "tsc -p packages/engine && tsc -p packages/ai && npm run typecheck --workspace @qerr/web && node scripts/typecheck-strict.mjs"
+    "typecheck": "tsc -p packages/engine && tsc -p packages/ai && npm run typecheck --workspace @qerr/web && node scripts/typecheck-strict.ts"
   },
   "devDependencies": {
     "@types/node": "26.6.6",

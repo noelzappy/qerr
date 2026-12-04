@@ -538,10 +538,10 @@ Vault items keep the `status` the file gives them, with no creator and no confir
 mapping: `kind` (`product` becomes `product_note`), `title`, `body`, `sourceUrl`, `sourceNote` to `sourceNotes`, `status`,
 `validFrom`, `validUntil`, `tags`.
 
-Build the secrets on your own machine with `scripts/make-seed-secrets.mjs` (plain Node, from the repository root):
+Build the secrets on your own machine with `scripts/make-seed-secrets.ts` (plain Node, from the repository root):
 
 ```bash
-node apps/web/scripts/make-seed-secrets.mjs --anthropic-env <env file holding AI_ANTHROPIC_API_KEY>
+node apps/web/scripts/make-seed-secrets.ts --anthropic-env <env file holding AI_ANTHROPIC_API_KEY>
 ```
 
 It reads two files at the repository root, both git-ignored, prints only which parts it included, and writes

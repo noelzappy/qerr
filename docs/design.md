@@ -104,7 +104,7 @@ A post and a carousel of post pages are drawn at one size, `feed` (1080 x 1350, 
   or blur anything real first.
 - **The demo pictures** are in `packages/engine/design/assets/demo/`: `object-jar.jpg`, `scene-market.jpg`, `screen-desk.png`,
   `screen-phone.png` (a pre-framed phone capture) and `screen-app.png` (a bare phone screenshot of a made-up app, for a look's `device`),
-  synthetic drawings made by `brands/demo/make-assets.mjs` (no photograph, no real person, place or amount). They are committed
+  synthetic drawings made by `brands/demo/make-assets.ts` (no photograph, no real person, place or amount). They are committed
   so the example batches render on a fresh install; use them as `design/assets/demo/<file>`.
 - **Size.** Give photos at least 1500 px on the long side. The engine measures how much each image is enlarged and warns
   above 1.3x, naming the file, its size and the width it needs. Phones and windows are checked the same way (a 660 px wide
@@ -877,7 +877,7 @@ list, a quote, two photos, two events and an offer) sets a fine Fraunces (opsz 1
 for a statement and an event): full-bleed pictures under the dark laid over them by measured overlays, thin keylines, a menu with dotted price leaders, a
 huge figure between hairlines ("12 hour smoke"), a chef's quote, a reservation with When / Where / Book on rows and a button, a supper club with the
 date on a dark tile and tonight's special with a round price badge. Their fictional brands are `brands/kettleworks` (Kettleworks Coffee) and
-`brands/saltandember` (Salt & Ember); each pack carries its look as a copy (`looks`, `style.direction`), its drawn pictures (`make-assets.mjs`) and an
+`brands/saltandember` (Salt & Ember); each pack carries its look as a copy (`looks`, `style.direction`), its drawn pictures (`make-assets.ts`) and an
 example batch whose pictures are credited photos in `design/assets/photos/` (not committed).
 So does **guide**, a city what's-on guide (ten compositions):
 a bright field in the brand's primary colour with huge capitals in Anton, a heavy condensed face, one or two words of a headline in a black
@@ -925,7 +925,7 @@ look, of another kind, or that the look refuses; a batch's validation holds it t
 goes through every check on the rendered pixels. `renderDesignBlock` never lets it stop a post: when the look refuses it (the look changed
 since) or a check of the finished page refuses it, the page is drawn with the look's own variant and a note names the reason; the result says
 `ownDesign: { asked, used, reasons }`. `strictOwn: true` (the AI designer's trial render) refuses instead. A brand graphic the design names is
-attached with the look's (`postCompositionGraphics` returns both). Who writes one: the AI designer (`packages/ai/src/design.mjs`, docs/ai.md)
+attached with the look's (`postCompositionGraphics` returns both). Who writes one: the AI designer (`packages/ai/src/design.ts`, docs/ai.md)
 and a person in the design editor (the web app's "Edit this post's design"). `picture-probe.ts probePicture` reads a picture's thumbnail and the
 colour of its edges for the AI, in one Chrome behind the lock.
 
