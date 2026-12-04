@@ -319,10 +319,24 @@ describe('relation writes through a company scope', () => {
     expect(await t.prisma.batch.count({ where: { companyId: b.id } })).toBe(1);
   });
 
-  it('allows a plain nested write through a model outside the companies that touches no company rows', async () => {
-    const { user, dbA, rowsA } = await two();
-    await dbA.batch.update({ where: { id: rowsA.Batch!.id as string }, data: { owner: { update: { name: 'Renamed' } } } });
-    expect((await t.prisma.user.findUniqueOrThrow({ where: { id: user.id } })).name).toBe('Renamed');
+  it('writes a relation to a user only by connect or the scalar id: no nested update, delete or other write of the user', async () => {
+    const { a, user, dbA, rowsA } = await two();
+    const other = await t.createUser('editor', { company: null });
+    await t.prisma.membership.create({ data: { userId: other.id, companyId: (await t.makeCompany()).id, role: 'owner' } });
+    const invite = await t.prisma.invite.create({ data: { companyId: a.id, email: 'i@example.test', role: 'editor', tokenHash: 'h'.repeat(64), expiresAt: new Date(Date.now() + 86_400_000), createdById: other.id } });
+    await expect(dbA.invite.update({ where: { id: invite.id }, data: { createdBy: { delete: true } } } as never)).rejects.toThrow(ScopeError);
+    await expect(dbA.invite.update({ where: { id: invite.id }, data: { createdBy: { update: { disabled: true } } } } as never)).rejects.toThrow(ScopeError);
+    for (const write of [{ upsert: { create: { email: 'z@example.test', name: 'z' }, update: { name: 'z' } } }, { disconnect: true }, { connectOrCreate: { where: { id: other.id }, create: { email: 'z@example.test', name: 'z' } } }, { create: { email: 'z@example.test', name: 'z' } }]) {
+      await expect(dbA.invite.update({ where: { id: invite.id }, data: { createdBy: write } } as never)).rejects.toThrow(ScopeError);
+    }
+    await expect(dbA.batch.update({ where: { id: rowsA.Batch!.id as string }, data: { owner: { update: { name: 'Renamed' } } } })).rejects.toThrow(ScopeError);
+    const after = await t.prisma.user.findUniqueOrThrow({ where: { id: other.id } });
+    expect(after.disabled).toBe(false);
+    expect(await t.prisma.membership.count({ where: { userId: other.id } })).toBe(1);
+    // The link itself still moves, by connect or by the scalar id.
+    await dbA.invite.update({ where: { id: invite.id }, data: { createdBy: { connect: { id: user.id } } } as never });
+    await dbA.batch.update({ where: { id: rowsA.Batch!.id as string }, data: { ownerId: other.id } });
+    expect((await t.prisma.invite.findUniqueOrThrow({ where: { id: invite.id } })).createdById).toBe(user.id);
   });
 
   it('refuses a read that goes from a model outside the companies back into company rows', async () => {
@@ -332,6 +346,11 @@ describe('relation writes through a company scope', () => {
     await expect(dbA.batch.findUnique({ where: { id: batch }, include: { owner: { include: { memberships: true, batches: true } } } })).rejects.toThrow(ScopeError);
     await expect(dbA.batch.findUnique({ where: { id: batch }, select: { owner: { select: { batches: { select: { id: true } } } } } })).rejects.toThrow(ScopeError);
     await expect(dbA.batch.findUnique({ where: { id: batch }, include: { owner: { select: { _count: { select: { memberships: true } } } } } })).rejects.toThrow(ScopeError);
+    await expect(dbA.batch.findMany({ include: { owner: { select: { _count: true } } } })).rejects.toThrow(ScopeError);
+    await expect(dbA.batch.findMany({ include: { owner: { select: { _count: {} } } } } as never)).rejects.toThrow(ScopeError);
+    await expect(dbA.batch.findMany({ include: { owner: { include: { _count: true } } } })).rejects.toThrow(ScopeError);
+    // The fluent form reaches the extension as the same nested select, and is refused the same way.
+    await expect(dbA.batch.findUnique({ where: { id: batch } }).owner().memberships()).rejects.toThrow(ScopeError);
     await expect(dbA.user.findUnique({ where: { id: user.id }, include: { memberships: true } })).rejects.toThrow(ScopeError);
     await expect(dbA.batch.findUnique({ where: { id: batch }, include: { company: { include: { batches: true } } } })).rejects.toThrow(ScopeError);
     // Into a model outside the companies, and between company rows, reads pass.

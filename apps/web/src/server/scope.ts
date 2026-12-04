@@ -46,8 +46,8 @@ const RELATIONS = new Map(Prisma.dmmf.datamodel.models.map((m) => [m.name, new M
 const GUARDED = new Set([...COMPANY_MODELS, 'Company']);
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 
-/** Refuses a relation write, anywhere in `data`, that reaches Company or a company model other than through NESTED_CREATES. A relation
- * to another model (a batch's owner, a User) is walked too, at any depth, so a nested write cannot reach company rows through it. */
+/** Refuses a relation write, anywhere in `data`, that reaches Company or a company model other than through NESTED_CREATES, and any
+ * nested write but `connect` on a relation to another model (a batch's owner, a User). */
 export function checkRelationWrites(model: string, data: unknown): void {
   if (Array.isArray(data)) { for (const d of data) checkRelationWrites(model, d); return; }
   if (!isRecord(data)) return;
@@ -55,7 +55,7 @@ export function checkRelationWrites(model: string, data: unknown): void {
     const target = RELATIONS.get(model)?.get(key);
     if (!target || value === undefined) continue;
     if (!GUARDED.has(target)) { checkNestedWrites(target, value); continue; }
-    const child = NESTED_CREATES[model]?.[key];
+    const child = Object.hasOwn(NESTED_CREATES, model) && Object.hasOwn(NESTED_CREATES[model]!, key) ? NESTED_CREATES[model]![key] : undefined;
     if (!child || !isRecord(value) || Object.keys(value).some((k) => k !== 'create')) {
       throw new ScopeError(`${model}.${key}: write the scalar id; a relation to company rows is not written as a nested object`);
     }
@@ -68,29 +68,13 @@ export function checkRelationWrites(model: string, data: unknown): void {
   }
 }
 
-// The data a nested write on a relation to `model` carries, operation by operation; where/connect/disconnect/set/delete name rows
-// of `model` itself (not a company model) and carry no data. An operation this does not know is refused rather than skipped.
-const NESTED_DATA: Record<string, (v: Record<string, unknown>) => unknown[]> = {
-  create: (v) => [v.create],
-  createMany: (v) => [isRecord(v.createMany) ? v.createMany.data : v.createMany],
-  connectOrCreate: (v) => (Array.isArray(v.connectOrCreate) ? v.connectOrCreate : [v.connectOrCreate]).map((x) => (isRecord(x) ? x.create : x)),
-  update: (v) => (Array.isArray(v.update) ? v.update : [v.update]).map(dataOf),
-  updateMany: (v) => (Array.isArray(v.updateMany) ? v.updateMany : [v.updateMany]).map(dataOf),
-  upsert: (v) => (Array.isArray(v.upsert) ? v.upsert : [v.upsert]).flatMap((x) => (isRecord(x) ? [x.create, dataOf(x.update)] : [x])),
-  where: () => [], connect: () => [], disconnect: () => [], set: () => [], delete: () => [], deleteMany: () => [],
-};
-// `update: { where, data }` (a list relation, or a to-one with a filter) or the data itself.
-function dataOf(x: unknown): unknown {
-  return isRecord(x) && 'data' in x && Object.keys(x).every((k) => k === 'data' || k === 'where') ? x.data : x;
-}
-
+// A relation to a model outside the companies (a batch's owner, an invite's creator: a User) is written through a company scope only
+// by `connect`, which sets the link as the scalar id would. Any other nested write (create, update, upsert, delete, disconnect,
+// connectOrCreate, set, ...) would change that row for every company it belongs to (deleting a user removes their memberships
+// everywhere), so it is refused, whatever it carries.
 function checkNestedWrites(model: string, value: unknown): void {
-  if (!isRecord(value)) return;
-  for (const op of Object.keys(value)) {
-    const data = NESTED_DATA[op];
-    if (!data) throw new ScopeError(`${model}: the nested write "${op}" is not available through a company scope`);
-    for (const d of data(value)) checkRelationWrites(model, d);
-  }
+  if (isRecord(value) && Object.keys(value).every((k) => k === 'connect')) return;
+  throw new ScopeError(`${model}: a company scope writes this relation by its id (or connect), never as a nested write`);
 }
 
 /** Refuses an include or select that goes from a model that is not a company model (a User, a Company) into company rows: those rows
@@ -102,9 +86,10 @@ export function checkRelationReads(model: string, args: unknown): void {
     for (const [key, value] of Object.entries(part)) {
       if (value === undefined || value === false) continue;
       if (key === '_count') {
-        const counted = isRecord(value) && isRecord(value.select) ? value.select : {};
-        for (const [k, v] of Object.entries(counted)) if (v && GUARDED.has(RELATIONS.get(model)?.get(k) ?? '') && !SCOPED.has(model)) {
-          throw new ScopeError(`${model}._count.${k}: counts every company's rows; count them through the company scope`);
+        // `_count: true`, `_count: {}` and `_count: { select }` alike: from a model outside the companies that has a relation to
+        // company rows, the counts would be every company's.
+        if (!SCOPED.has(model) && [...(RELATIONS.get(model)?.values() ?? [])].some((t) => GUARDED.has(t))) {
+          throw new ScopeError(`${model}._count: counts every company's rows; count them through the company scope`);
         }
         continue;
       }
