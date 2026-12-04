@@ -140,9 +140,7 @@ describe('sign-up and waitlist templates', () => {
   const hostile = '<img src=x onerror=alert(1)> & Co';
   it('escape every value a person typed in the HTML, and keep it whole in the text', () => {
     for (const m of [
-      verificationEmail({ appName: 'Qerr', name: hostile, link: 'https://app.example/api/auth/verify-email?token=t' }),
-      accountExistsEmail({ appName: 'Qerr', name: hostile, link: 'https://app.example/login' }),
-      waitlistReceivedEmail({ appName: 'Qerr', name: hostile, companyName: hostile }),
+            waitlistReceivedEmail({ appName: 'Qerr', name: hostile, companyName: hostile }),
       waitlistApprovedEmail({ appName: 'Qerr', name: hostile, companyName: hostile, link: 'https://app.example/' }),
       waitlistDeclinedEmail({ appName: 'Qerr', name: hostile, companyName: hostile }),
     ]) {
@@ -151,6 +149,11 @@ describe('sign-up and waitlist templates', () => {
       expect(m.text).toContain(hostile);
       expect(m.subject.length).toBeGreaterThan(0);
     }
+  });
+
+  it('leave the name typed at sign-up out of the emails sent to an address nobody has confirmed', () => {
+    expect(verificationEmail({ appName: 'Qerr', link: 'https://app.example/reset-password?token=t&welcome=1' }).text).not.toMatch(/Hello [^,]/);
+    expect(accountExistsEmail({ appName: 'Qerr', link: 'https://app.example/login' }).text).not.toMatch(/Hello [^,]/);
   });
 
   it('name the company in the waitlist emails', () => {

@@ -61,27 +61,29 @@ export function textEmail(parts: { greeting?: string; paragraphs: string[] }): {
 // Sign-up and the waitlist. Each returns a message for mailer.send(). Task 16 (the staff app) sends the approved and declined ones.
 type Composed = Pick<MailMessage, 'subject' | 'text' | 'html'>;
 
-export function verificationEmail(p: { appName: string; name: string; link: string }): Composed {
+// Sign-up's email: confirming the address and choosing the password are one step (the link is a password-reset token, see
+// auth.ts). No name: whoever signs up types it, and it would go to any address under our sender.
+export function verificationEmail(p: { appName: string; link: string }): Composed {
   return {
     subject: `Confirm your email for ${p.appName}`,
     ...linkEmail({
-      greeting: `Hello ${p.name},`,
-      intro: `Thanks for signing up to ${p.appName}. Confirm this is your email address to finish making your account. The link works for one hour.`,
+      greeting: 'Hello,',
+      intro: `Someone signed up to ${p.appName} with this email address. If it was you, choose your password with this link to confirm the address and finish making your account. The link works for one hour.`,
       link: p.link,
-      linkLabel: 'Confirm my email',
-      outro: 'If you did not sign up, ignore this email: no account is made until the address is confirmed.',
+      linkLabel: 'Confirm and choose a password',
+      outro: 'If it was not you, ignore this email: nobody can use the account without this link.',
     }),
   };
 }
 
-// Sent instead of a verification email when someone signs up with an address that already has an account, so the person
-// who owns the address learns of it and the sign-up form answers the same either way.
-export function accountExistsEmail(p: { appName: string; name: string; link: string }): Composed {
+// Sent instead when someone signs up with an address that already has a confirmed account, so the person who owns the address
+// learns of it and the sign-up form answers the same either way. No name, for the same reason as above.
+export function accountExistsEmail(p: { appName: string; link: string }): Composed {
   return {
     subject: `You already have a ${p.appName} account`,
     ...linkEmail({
-      greeting: `Hello ${p.name},`,
-      intro: `Someone tried to sign up to ${p.appName} with this email address, which already has an account. If it was you, sign in instead. If you have not confirmed your email yet, signing in sends a new link.`,
+      greeting: 'Hello,',
+      intro: `Someone tried to sign up to ${p.appName} with this email address, which already has an account. If it was you, sign in instead.`,
       link: p.link,
       linkLabel: 'Sign in',
       outro: 'If you forgot your password, use "Forgot your password?" on the sign-in page. If it was not you, ignore this email: nothing has changed.',

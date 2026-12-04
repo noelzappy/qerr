@@ -133,7 +133,7 @@ The short version, on a host with Docker and a proxy:
 1. Generate `POSTGRES_PASSWORD`, `BETTER_AUTH_SECRET`, `STAFF_AUTH_SECRET` and `APP_ENCRYPTION_KEY` (`openssl rand -base64 32`
    each) and keep a copy of `APP_ENCRYPTION_KEY` outside the server: without it the stored keys cannot be read.
 2. Set them with `APP_URL`, `STAFF_URL`, `STORAGE_DRIVER=s3` and the `S3_*` values in the platform's environment, then deploy.
-3. Sign in as an owner or admin of a company and follow the guided setup. Accounts belong to companies: a person is an owner, admin or editor of each company they are in, and works in one company at a time. People join by signing up (`/signup`: name, email, password), confirming their email from the link sent to them, and creating a company (`/companies/new`), which they own. A new company waits on the waitlist (`/waiting`) until Qerr staff approve it, unless the platform's `waitlist` setting is off; teammates join by invitation. Sign-up needs email (ZeptoMail or SMTP) to be set up.
+3. Sign in as an owner or admin of a company and follow the guided setup. Accounts belong to companies: a person is an owner, admin or editor of each company they are in, and works in one company at a time. People join by signing up (`/signup`: name and email), confirming their email by choosing a password from the link sent to them, signing in, and creating a company (`/companies/new`), which they own. A new company waits on the waitlist (`/waiting`) until Qerr staff approve it, unless the platform's `waitlist` setting is off; teammates join by invitation. Sign-up needs email (ZeptoMail or SMTP) to be set up.
 
 ### On your machine: local development
 
@@ -154,7 +154,7 @@ export STORAGE_DRIVER=local
 npm run build && npm run migrate && npm start      # or `npm run dev` with `npm run dev:web` for Vite
 ```
 
-Accounts belong to companies: a person is an owner, admin or editor of each company they are in, and works in one company at a time. People join by signing up (`/signup`: name, email, password), confirming their email from the link sent to them, and creating a company (`/companies/new`), which they own. A new company waits on the waitlist (`/waiting`) until Qerr staff approve it, unless the platform's `waitlist` setting is off; teammates join by invitation. Sign-up needs email (ZeptoMail or SMTP) to be set up.
+Accounts belong to companies: a person is an owner, admin or editor of each company they are in, and works in one company at a time. People join by signing up (`/signup`: name and email), confirming their email by choosing a password from the link sent to them, signing in, and creating a company (`/companies/new`), which they own. A new company waits on the waitlist (`/waiting`) until Qerr staff approve it, unless the platform's `waitlist` setting is off; teammates join by invitation. Sign-up needs email (ZeptoMail or SMTP) to be set up.
 Signed in as an owner or admin of a company whose brand was never saved, you land on the guided setup (`/setup`), one screen per step; the logo, channels and AI steps can be left for later:
 
 1. Your brand: the name and the website (the AI offers the rest from the website once it is set up). Saving it starts the

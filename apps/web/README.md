@@ -46,7 +46,7 @@ npm start                                              # or `npm run dev` (reloa
 
 There is no `.env` loader: the variables must be in the process environment. Do not put real keys in a file in the
 repository. The server listens on `PORT` (default 3000) and answers `GET /healthz` with 200 and `{"ok":true}` once the
-database is reachable. Accounts belong to companies: a person is an owner, admin or editor of each company they are in, and works in one company at a time. People join by signing up (`/signup`: name, email, password), confirming their email from the link sent to them, and creating a company (`/companies/new`), which they own. A new company waits on the waitlist (`/waiting`) until Qerr staff approve it, unless the platform's `waitlist` setting is off; teammates join by invitation. Sign-up needs email (ZeptoMail or SMTP) to be set up.
+database is reachable. Accounts belong to companies: a person is an owner, admin or editor of each company they are in, and works in one company at a time. People join by signing up (`/signup`: name and email), confirming their email by choosing a password from the link sent to them, signing in, and creating a company (`/companies/new`), which they own. A new company waits on the waitlist (`/waiting`) until Qerr staff approve it, unless the platform's `waitlist` setting is off; teammates join by invitation. Sign-up needs email (ZeptoMail or SMTP) to be set up.
 
 Then, as an admin, go through the guided setup. After the first sign-in an admin whose brand was never saved lands on it
 (`/setup/<step>`); Home's setup steps open the matching step, and Settings stays the place to change things later:
@@ -491,7 +491,7 @@ When `RATE_LIMIT` is on, each of these answers 429 with `Retry-After` once a buc
 | Password reset request | every request, per email; per address | 5; 20 |
 | Password reset confirm | failures per address (token guessing) | 10 |
 | Invite lookup and accept | failures per address (token guessing) | 20 |
-| Sign-up and "send the link again" | every request, per email; per address | 5; 20 |
+| Sign-up | every request, per email; per address | 5; 20 |
 | AI suggestions (`/api/suggest/*` POSTs) | every request, per person; at most 3 at once per person | 60 |
 
 The per-email buckets mean someone who knows an address can lock that person out of sign-in for 15 minutes. Buckets are in memory and clear on restart. Test apps default to `RATE_LIMIT=off`; pass
@@ -644,13 +644,15 @@ company's audit log shows. Accounts come from sign-up (below) or from an invite 
 
 ### Sign-up, companies and the waitlist
 
-- **Sign-up** (`/signup`, `POST /api/auth/sign-up/email` `{ name, email, password }`, `src/server/routes/signup.ts` in front of
-  Better Auth): answers 200 `{ ok: true }` alike for a new and a known email. A new address gets a link to confirm it (valid one
-  hour); a known one gets an "you already have an account" email and its account is not touched. Nobody is signed in. Without a
-  mail transport sign-up answers 503. Signing in with an unconfirmed email is refused (403) and sends a fresh link;
-  `POST /api/auth/send-verification-email` sends one too. Following the link confirms the address, signs the person in, writes
-  an account audit event `user.signup` (`companyId` null) and opens `/companies/new`. Invited people are confirmed by their
-  invite.
+- **Sign-up** (`/signup`, `POST /api/auth/sign-up/email` `{ name, email }`, `src/server/routes/signup.ts` in front of Better
+  Auth): answers 200 `{ ok: true }` alike for a new and a known email, and signs nobody in. Sign-up takes no password. The
+  account is made with a random password nobody knows, and the address is emailed a link (`/reset-password?token=...&welcome=1`,
+  a password-reset token valid one hour) to confirm it by choosing the password. Setting it marks the email verified, writes the
+  account audit event `user.signup` (`companyId` null) and, like every password reset, ends all of the account's sessions; the
+  person then signs in and lands on `/companies/new`. So someone who signs up with another person's address never gets a way
+  in. Signing up again with an unconfirmed address sends a fresh link; with a confirmed one it sends an "you already have an
+  account" email and changes nothing. Sign-in with an unconfirmed email is refused (403, code `EMAIL_NOT_VERIFIED`). Without a
+  mail transport sign-up answers 503. Invited people are confirmed by their invite. Unconfirmed accounts are not deleted.
 - **Creating a company** (`/companies/new`, `POST /api/companies` `{ name, website? }`, signed in with a confirmed email): makes
   the company (its `slug` from the name, made unique with `-2`, `-3`...), the caller its `owner`, sets it as the session's active
   company and answers 201 `{ company: { id, name, slug, role, status } }`. The status is `waiting`, or `active` when the

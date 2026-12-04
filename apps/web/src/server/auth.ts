@@ -1,7 +1,9 @@
 // Better Auth, configured for the company app:
-//  - email and password only; anyone may sign up (through routes/signup.ts, which limits and shapes the answer), and must confirm
-//    their email before they can sign in (invited people are confirmed by the invite link itself, see routes/invites.ts);
-//  - sign-up answers alike for a new and a known email: the known address gets an "you already have an account" email instead;
+//  - email and password only; anyone may sign up (through routes/signup.ts, which limits and shapes the answer). Sign-up takes no
+//    password: it emails a link to confirm the address by choosing one (the password-reset token), so only someone who reads that
+//    inbox ever gets a password for the account. Until then sign-in is refused (requireEmailVerification); choosing it marks the
+//    email verified. Invited people are confirmed by the invite itself (routes/invites.ts);
+//  - every password reset, the first one included, ends all of the account's sessions;
 //  - no role on the user: roles are per company (Membership); a `disabled` flag is kept on the user row;
 //  - the session carries the company it works in (activeCompanyId, set only by POST /api/session/company);
 //  - a disabled user can neither sign in nor keep using a session (the session hook here, and requireUser per request);
@@ -12,16 +14,13 @@ import { APIError } from 'better-auth/api';
 import type { PrismaClient } from '@prisma/client';
 import type { AppConfig } from './config.js';
 import type { Mailer } from './mail.js';
-import { accountExistsEmail, linkEmail, verificationEmail } from './mail.js';
+import { linkEmail, verificationEmail } from './mail.js';
 import { CLIENT_IP_HEADER } from './middleware.js';
 import { writeAccountAudit } from './scope.js';
 
 export const MIN_PASSWORD_LENGTH = 10;
 export const MAX_PASSWORD_LENGTH = 128;
 const SELF_RESET_TTL_SECONDS = 60 * 60;
-const VERIFY_TTL_SECONDS = 60 * 60;
-// Where the verification link lands, signed in (autoSignInAfterVerification): making the person's first company.
-export const AFTER_VERIFY_PATH = '/companies/new';
 
 export interface AuthInput {
   prisma: PrismaClient;
@@ -48,8 +47,14 @@ export function createAuth({ prisma, config, mailer }: AuthInput) {
       resetPasswordTokenExpiresIn: SELF_RESET_TTL_SECONDS,
       revokeSessionsOnPasswordReset: true,
       // Without mail nothing is sent and the caller still gets the same answer.
+      // An unconfirmed account (made by sign-up) gets the "confirm your email and choose a password" email instead: its link
+      // is the only way into it. Its name is left out, since whoever signed up typed it.
       sendResetPassword: async ({ user, token }) => {
         if (!mailer.enabled) return;
+        if (!user.emailVerified) {
+          await mailer.send({ to: user.email, ...verificationEmail({ appName: config.appName, link: `${resetLink(config, token)}&welcome=1` }) });
+          return;
+        }
         await mailer.send({
           to: user.email,
           toName: user.name,
@@ -63,28 +68,14 @@ export function createAuth({ prisma, config, mailer }: AuthInput) {
           }),
         });
       },
-      // Someone signed up with an address that has an account: tell its owner. Better Auth answers the caller as for a new
-      // address (requireEmailVerification makes it return its generic answer).
-      onExistingUserSignUp: async ({ user }) => {
-        if (!mailer.enabled) return;
-        await mailer.send({ to: user.email, toName: user.name, ...accountExistsEmail({ appName: config.appName, name: user.name, link: `${config.appUrl}/login` }) });
-      },
+      // The first password of a signed-up account proves the address: the account is confirmed and its sign-up audited.
       onPasswordReset: async ({ user }) => {
+        if (!user.emailVerified) {
+          await prisma.user.update({ where: { id: user.id }, data: { emailVerified: true } });
+          await writeAccountAudit(prisma, { actorId: user.id, actorEmail: user.email, action: 'user.signup', entity: 'user', entityId: user.id });
+          return;
+        }
         await writeAccountAudit(prisma, { actorId: user.id, actorEmail: user.email, action: 'user.password_reset', entity: 'user', entityId: user.id });
-      },
-    },
-    emailVerification: {
-      // Sent on sign-up, and again when an unconfirmed person tries to sign in (a lost or expired link).
-      sendOnSignUp: true,
-      sendOnSignIn: true,
-      autoSignInAfterVerification: true,
-      expiresIn: VERIFY_TTL_SECONDS,
-      sendVerificationEmail: async ({ user, url }) => {
-        if (!mailer.enabled) return;
-        await mailer.send({ to: user.email, toName: user.name, ...verificationEmail({ appName: config.appName, name: user.name, link: url }) });
-      },
-      afterEmailVerification: async (user) => {
-        await writeAccountAudit(prisma, { actorId: user.id, actorEmail: user.email, action: 'user.signup', entity: 'user', entityId: user.id });
       },
     },
     user: {
@@ -116,8 +107,6 @@ export function createAuth({ prisma, config, mailer }: AuthInput) {
         '/sign-in/email': { window: 60, max: 60 },
         '/request-password-reset': { window: 60, max: 60 },
         '/reset-password': { window: 60, max: 60 },
-        '/sign-up/email': { window: 60, max: 60 },
-        '/send-verification-email': { window: 60, max: 60 },
       },
     },
     databaseHooks: {

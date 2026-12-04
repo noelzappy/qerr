@@ -98,7 +98,7 @@ export interface Limits {
   suggestInflight: InFlight;
   // Concurrent sign-in requests per email and per address (2 each).
   signinInflight: InFlight;
-  // Sign-up and "send the confirmation link again": every request counts (each sends an email), per email and per address.
+  // Sign-up: every request counts (each sends an email), per email and per address.
   signupEmail: RateLimiter;
   signupIp: RateLimiter;
   clear(): void;
