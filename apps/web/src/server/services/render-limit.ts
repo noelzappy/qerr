@@ -58,12 +58,18 @@ export function createRenderLimiter(limits: { concurrency: () => number; queueMa
 let concurrency = 1;
 let queueMax = DEFAULT_RENDER_QUEUE_MAX;
 
-export function setRenderLimits(next: { concurrency: number; queueMax: number }): void {
+// null: half of queueMax, rounded up (RENDER_QUEUE_MAX_PER_COMPANY unset).
+let queueMaxPerCompany: number | null = null;
+
+export function setRenderLimits(next: { concurrency: number; queueMax: number; queueMaxPerCompany?: number | null }): void {
   concurrency = next.concurrency;
   queueMax = next.queueMax;
+  queueMaxPerCompany = next.queueMaxPerCompany ?? null;
 }
 export const renderConcurrency = (): number => concurrency;
 export const renderQueueMax = (): number => queueMax;
+export const defaultQueueMaxPerCompany = (max: number): number => Math.ceil(max / 2);
+export const renderQueueMaxPerCompany = (): number => queueMaxPerCompany ?? defaultQueueMaxPerCompany(queueMax);
 
 const limiter = createRenderLimiter({ concurrency: renderConcurrency, queueMax: renderQueueMax });
 

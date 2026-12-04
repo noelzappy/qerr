@@ -300,7 +300,7 @@ export function createLookRenderer(deps: Deps): LookRenderer {
         else todo.push(k);
       }
       if (todo.length) {
-        const run = await submit({ brandId: req.scope.companyId, /* Task 3 renames brandId to companyId */ class: 'preview', supersedeKey: `samples:${who(req.userId)}:${lookId(req.look)}`, deadline: Date.now() + PREVIEW_WAIT_MS },
+        const run = await submit({ companyId: req.scope.companyId, class: 'preview', supersedeKey: `samples:${who(req.userId)}:${lookId(req.look)}`, deadline: Date.now() + PREVIEW_WAIT_MS },
           () => drawJobs(req.scope, deps, req.look, todo.map((kind) => ({ kind, index: 0, scenario: 'sample' as const, anyVariant: true })), { withRects: false, brand: bl }));
         if (run.status === 'superseded') return { samples: [], superseded: true };
         if (run.status !== 'done') {
@@ -332,7 +332,7 @@ export function createLookRenderer(deps: Deps): LookRenderer {
         else todo.push(i);
       }
       if (todo.length) {
-        const run = await submit({ brandId: req.scope.companyId, /* Task 3 renames brandId to companyId */ class: 'preview', supersedeKey: `designs:${who(req.userId)}:${lookId(req.look)}:${req.kind}`, deadline: Date.now() + PREVIEW_WAIT_MS },
+        const run = await submit({ companyId: req.scope.companyId, class: 'preview', supersedeKey: `designs:${who(req.userId)}:${lookId(req.look)}:${req.kind}`, deadline: Date.now() + PREVIEW_WAIT_MS },
           () => drawJobs(req.scope, deps, req.look, todo.map((index) => ({ kind: req.kind, index, scenario: 'sample' as const })), { withRects: false, brand: bl }));
         if (run.status === 'superseded') return { designs: [], superseded: true };
         todo.forEach((i, n) => {
@@ -346,7 +346,7 @@ export function createLookRenderer(deps: Deps): LookRenderer {
     },
 
     async previewComposition(req: CompositionPreviewRequest): Promise<CompositionPreview> {
-      const run = await submit({ brandId: req.scope.companyId, /* Task 3 renames brandId to companyId */ class: 'preview', supersedeKey: `design:${who(req.userId)}:${lookId(req.look)}`, deadline: Date.now() + PREVIEW_WAIT_MS },
+      const run = await submit({ companyId: req.scope.companyId, class: 'preview', supersedeKey: `design:${who(req.userId)}:${lookId(req.look)}`, deadline: Date.now() + PREVIEW_WAIT_MS },
         () => drawJobs(req.scope, deps, req.look, [{ kind: req.kind, index: req.index, scenario: req.scenario }], { withRects: req.withRects }));
       if (run.status === 'superseded') return { superseded: true };
       if (run.status !== 'done') return { error: waitError(run.status) };
@@ -360,7 +360,7 @@ export function createLookRenderer(deps: Deps): LookRenderer {
       const jobs = req.targets.flatMap((t) => scenarios.map((scenario) => ({ kind: t.kind, index: t.index, scenario })));
       const unfinished = (why: string): GateCheck[][] => req.targets.map(() => scenarios.map((s) => ({ name: `render:${s}`, passed: false, message: why })));
       const startedAt = Date.now();
-      const run = await submit({ brandId: req.scope.companyId, /* Task 3 renames brandId to companyId */ class: 'gate', supersedeKey: `gate:${who(req.userId)}:${lookId(req.look)}`, deadline: startedAt + GATE_WAIT_MS },
+      const run = await submit({ companyId: req.scope.companyId, class: 'gate', supersedeKey: `gate:${who(req.userId)}:${lookId(req.look)}`, deadline: startedAt + GATE_WAIT_MS },
         () => { const t0 = Date.now(); return drawJobs(req.scope, deps, req.look, jobs, { withRects: false, stop: () => Date.now() - t0 > GATE_RUN_MS }); });
       if (run.status === 'superseded') return unfinished('A newer check of this look replaced this one');
       if (run.status === 'busy') return unfinished('The server is busy drawing other pictures. Run the checks again in a moment');

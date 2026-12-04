@@ -17,8 +17,8 @@ async function main() {
   await assertMigrated(prisma);
   // How many images are drawn at once, and how many previews may wait (RENDER_CONCURRENCY, RENDER_QUEUE_MAX). The engine reads the same
   // RENDER_CONCURRENCY from the environment for its machine-wide Chrome slots.
-  setRenderLimits({ concurrency: config.renderConcurrency, queueMax: config.renderQueueMax });
-  logger.info('render.limits', { concurrency: config.renderConcurrency, queueMax: config.renderQueueMax });
+  setRenderLimits({ concurrency: config.renderConcurrency, queueMax: config.renderQueueMax, queueMaxPerCompany: config.renderQueueMaxPerCompany });
+  logger.info('render.limits', { concurrency: config.renderConcurrency, queueMax: config.renderQueueMax, queueMaxPerCompany: config.renderQueueMaxPerCompany });
   const jobs = createBossJobs({ databaseUrl: config.databaseUrl, renderConcurrency: config.renderConcurrency });
   const now = () => new Date();
   const { app, deps } = createAppAndDeps({
