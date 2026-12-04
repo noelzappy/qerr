@@ -431,3 +431,8 @@ export function lookForPreview(settings: Json, comps: Composition[], order: stri
   const enabled = comps.filter((c) => c.enabled).sort((a, b) => (order.indexOf(a.kind) - order.indexOf(b.kind)) || a.position - b.position);
   return { ...settings, compositions: enabled.map((c) => c.definition) };
 }
+
+// "Add to my look" (and the pages behind it) works only once the brand is saved in Settings, Brand: the server refuses it with a 409 before
+// then. `brandSaved` is null while that is not yet known, which also holds the link back.
+export const canAddDesign = (otherLookInUse: boolean, brandSaved: boolean | null): boolean => otherLookInUse && brandSaved === true;
+export const BRAND_FIRST = 'Save the brand in Settings, Brand first. Until then a design cannot be added to the look in use.';

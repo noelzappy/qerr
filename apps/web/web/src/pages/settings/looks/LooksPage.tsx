@@ -8,6 +8,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { Plus } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAppInfo } from '../../../app-info';
+import { api } from '../../../api';
 import { useDocumentTitle, useLoad } from '../../../hooks';
 import { errorMessage } from '../../../lib/errors';
 import { BusyButton, ConfirmAction, EmptyBlock, ErrorBlock, MoreMenu, Notice, ToneBadge, type MoreMenuItem } from '@/components/kit';
@@ -18,9 +19,10 @@ import { SettingsPage } from '../section';
 import { InspirationPanel } from './Inspiration';
 import { SampleStrip } from './SampleStrip';
 import { SeriesPanel } from './SeriesPanel';
-import { kindOrder, kindsSummary, LOOK_STATUS, lookStatus, originText, whenText } from './look-model';
+import { BRAND_FIRST, canAddDesign, kindOrder, kindsSummary, LOOK_STATUS, lookStatus, originText, whenText } from './look-model';
 import type { LooksAnswer, OwnSummary, ShippedSummary } from './look-types';
 import { afterLookChange, lookApi } from './looks-api';
+import type { BrandView } from '../brand-types';
 import { useLookSamples } from './use-look-samples';
 import { addDesignHref } from './AddDesignPage';
 import { NewLookDialog } from './NewLookDialog';
@@ -101,6 +103,9 @@ function InUse({ data, kinds, onChange }: { data: LooksAnswer; kinds: string[]; 
 export function LooksPage({ tab = 'looks' }: { tab?: Tab }) {
   useDocumentTitle(tab === 'looks' ? 'Looks' : tab === 'series' ? 'Series' : 'Inspiration');
   const data = useLoad(() => lookApi.list(), []);
+  // Only to know whether the brand is saved yet (a design cannot be added to the look in use before).
+  const brand = useLoad(() => api.get<BrandView>('/api/settings/brand'), []);
+  const brandSaved = brand.data ? brand.data.saved : null;
   const navigate = useNavigate();
   const appInfo = useAppInfo();
   const [using, setUsing] = useState<Summary | null>(null);
@@ -130,8 +135,9 @@ export function LooksPage({ tab = 'looks' }: { tab?: Tab }) {
 
             <section id="shipped" aria-labelledby="shipped-title" className="flex scroll-mt-6 flex-col gap-2.5">
               <h2 id="shipped-title" className="text-sm font-semibold">Looks we ship</h2>
+              {brandSaved === false && <p className="text-[12.5px] text-muted-foreground" role="status">{BRAND_FIRST} <Link to="/settings/brand" className="font-medium text-foreground underline underline-offset-2">Open Brand</Link></p>}
               <ul className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-                {d.shipped.map((l) => <ShippedCard key={l.ref} l={l} kinds={kinds} active={d.activeRef === l.ref} canAdd={d.activeRef !== l.ref} busy={copying === l.ref} onUse={() => setUsing(l)} onCustomise={() => void customise(l.ref)} />)}
+                {d.shipped.map((l) => <ShippedCard key={l.ref} l={l} kinds={kinds} active={d.activeRef === l.ref} canAdd={canAddDesign(d.activeRef !== l.ref, brandSaved)} busy={copying === l.ref} onUse={() => setUsing(l)} onCustomise={() => void customise(l.ref)} />)}
               </ul>
             </section>
 

@@ -1,7 +1,7 @@
 // The picture of the post, as the design would draw it now. The parent decides where it sits and whether it sticks.
 import { useEffect, useState, type KeyboardEvent } from 'react';
 import { ChevronLeft, ChevronRight, ImageOff } from 'lucide-react';
-import { Hint, Lines, Notice, SelectField, Spin } from '@/components/kit';
+import { Hint, Lines, Notice, Spin } from '@/components/kit';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { cn } from '@/lib/utils';
@@ -9,23 +9,13 @@ import { failureLine } from '@/lib/errors';
 import type { DesignBlock } from '../types';
 import type { PreviewResult } from './usePreview';
 
-const SIZE_WORDS: Record<string, string> = { feed: 'Feed', wide: 'Wide', story: 'Story', square: 'Square' };
-const RATIO: Record<string, string> = { feed: '1080 / 1350', wide: '1200 / 675', story: '1080 / 1920', square: '1 / 1' };
-
-// The sizes a design lists, in plain words, or none when it has one or no list.
-function listedSizes(design: DesignBlock | null): string[] {
-  const v = design?.sizes;
-  const list = Array.isArray(v) ? v : typeof v === 'string' ? v.split(',') : [];
-  const out = list.map((s) => String(s).trim()).filter((s) => s in SIZE_WORDS);
-  return [...new Set(out)];
-}
+// Posts are made in the feed size only (4:5).
+const FEED_RATIO = '1080 / 1350';
 
 export function PreviewPane({ design, preview }: { design: DesignBlock | null; preview: PreviewResult }) {
-  const { state, images, warnings, problems, error, size, refresh, requestedSize, setRequestedSize } = preview;
+  const { state, images, warnings, problems, error, refresh } = preview;
   const [page, setPage] = useState(0);
   useEffect(() => { if (page > images.length - 1) setPage(Math.max(0, images.length - 1)); }, [images.length, page]);
-  const sizes = listedSizes(design);
-  const shownSize = requestedSize || size || sizes[0] || 'feed';
   const image = images[page] ?? null;
   const updating = state === 'updating';
   const carousel = images.length > 1;
@@ -49,16 +39,10 @@ export function PreviewPane({ design, preview }: { design: DesignBlock | null; p
 
   return (
     <div className="flex flex-col gap-3" onKeyDown={onKey}>
-      {sizes.length > 1 && (
-        <SelectField
-          label="Format" value={shownSize} onValueChange={(v) => { setRequestedSize(v); setPage(0); }}
-          options={sizes.map((s) => ({ value: s, label: SIZE_WORDS[s] ?? s }))}
-        />
-      )}
       <div className="relative">
         <div
           className={cn('mx-auto flex items-center justify-center overflow-hidden rounded-lg border bg-muted/40', image ? 'w-fit max-w-full' : 'w-full')}
-          style={image ? undefined : { aspectRatio: RATIO[shownSize] ?? RATIO.feed, maxHeight: '70vh' }}
+          style={image ? undefined : { aspectRatio: FEED_RATIO, maxHeight: '70vh' }}
         >
           {image ? (
             <img src={image} alt="Preview of the designed image" className={cn('max-h-[70vh] max-w-full object-contain transition-opacity', (updating || problems.length > 0) && 'opacity-60')} />

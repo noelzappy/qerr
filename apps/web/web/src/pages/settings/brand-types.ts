@@ -133,7 +133,7 @@ export const ACCENT_LABEL: Record<string, string> = { muted: 'Second half in gre
 export const LABELS: Record<string, string> = {
   'as-typed': 'As typed', upper: 'Capitals', ...ACCENT_LABEL,
   shadow: 'Soft shadow', outline: 'Outlined', flat: 'Flat',
-  auto: 'Dots on dark pages, lines on dark posters', dots: 'Dots', grid: 'Grid', lines: 'Fine lines', artwork: 'Our artwork', dark: 'Dark pages only', all: 'Every page',
+  auto: 'As laid out', dots: 'Dots', grid: 'Grid', lines: 'Fine lines', artwork: 'Our artwork', dark: 'Dark pages only', all: 'Every page',
   cover: 'Fill the page', corner: 'Top right corner',
   tint: 'Tinted', duotone: 'Duotone', overlay: 'Colour overlay',
   'top-left': 'Top left', 'top-right': 'Top right', 'bottom-left': 'Bottom left', 'bottom-right': 'Bottom right',
