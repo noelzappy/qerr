@@ -1,5 +1,7 @@
 // The AI interface of Qerr (see docs/ai.md).
 //   createAI({ providers, search, budget, log, prices }) -> { draftBatch, research, rewrite, analyseReference, suggestBrandFromSite, describePicture, findOccasions, designBatch }
+//   Every task's input takes `brandDir`, the brand folder it works for (relative to the repository root, e.g. brands/demo): its brand.json
+//   and its own prompts/. It is required: the library has no brand of its own, so one process can work for several brands.
 //   occasionsFor({ country, from, to }) -> the calendar's occasions in a window (no AI, no network)
 import { draftBatch } from './draft.ts';
 import { research } from './research.ts';

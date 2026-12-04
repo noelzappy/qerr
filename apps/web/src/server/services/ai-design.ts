@@ -185,7 +185,7 @@ export async function redesignNow(deps: Deps, payload: { batchId: string; actorI
     };
     let result;
     try {
-      result = await ai.designBatch({ posts: input, check, onProgress: (p) => handle.progress(p) });
+      result = await ai.designBatch({ brandDir: brandState().dir, posts: input, check, onProgress: (p) => handle.progress(p) });
     } finally {
       await config.flush();
     }
@@ -213,7 +213,7 @@ export async function redesignNow(deps: Deps, payload: { batchId: string; actorI
 }
 
 // ---- editing a post's own design (the design editor, opened from the post) ----
-interface EngineOwn { loadLook(o: { root: string }): Json | null }
+interface EngineOwn { loadLook(o: { root: string; dir: string }): Json | null }
 interface EngineLookMod { validateLook(look: unknown, where?: string): string[]; lookWithOwnDesign(look: unknown, comp: unknown): Json }
 interface EngineDraw {
   renderImage(browser: unknown, brand: Json, job: { spec: Json; sizeName: string; outFile: string }, o: { tmpDir: string; quality?: number }): Promise<{ warnings: string[]; els?: Array<{ el: string; x0: number; y0: number; x1: number; y1: number }> }>;
@@ -238,7 +238,7 @@ export async function ownDesignProblems(deps: Deps, postId: string, composition:
   await syncBrand(deps);
   const engine = await pipelineEngine();
   const { brand, look } = await engineMods();
-  const active = brand.loadLook({ root: engine.root });
+  const active = brand.loadLook({ root: engine.root, dir: brandState().dir });
   if (!active) throw new HttpError(409, 'The brand has no look in use, so a post cannot have its own design');
   const problems = look.validateLook(look.lookWithOwnDesign(active, composition), 'look').filter((p) => p.includes('compositions[0]') || !/compositions\[\d+\]/.test(p));
   return problems.slice(0, 30).map((message) => { const m = /^[^:]*: ([A-Za-z0-9_.[\]]+) /.exec(message); return { path: m ? m[1]! : 'definition', message }; });
@@ -293,7 +293,7 @@ export async function ownDesignStart(deps: Deps, postId: string) {
   await syncBrand(deps);
   const engine = await pipelineEngine();
   const { brand } = await engineMods();
-  const look = brand.loadLook({ root: engine.root });
+  const look = brand.loadLook({ root: engine.root, dir: brandState().dir });
   if (!look) throw new HttpError(409, 'The brand has no look in use, so a post cannot have its own design');
   const lookMod = await import('../engine/root.js').then((r) => r.engineImport<{ lookCatalogue(): Json; lookBrief(l: unknown): Json; LIMITS: Json }>('design/look'));
   const dirs = await import('../engine/root.js').then((r) => r.engineImport<{ postCompositionGraphics(look: unknown, spec: unknown): { variant: number } | null }>('design/directions/index'));

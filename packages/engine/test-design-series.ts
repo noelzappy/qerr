@@ -4,8 +4,11 @@ import assert from 'node:assert/strict';
 import { shippedLooks } from './lib/design/directions/index.ts';
 import { lookBrief } from './lib/design/look.ts';
 import { validateDesign } from './lib/design/spec.ts';
-import { validateBatch } from './lib/batch.ts';
+import { validateBatch as validateBatchFor } from './lib/batch.ts';
 import { applySeriesSlot, markProblems, planSeries, seriesDates, seriesListProblems, seriesMark, seriesProblems, seriesRefProblems, seriesVariant } from './lib/design/series.ts';
+import { testBrandDir } from './testlib/brand.ts';
+// The engine validates a batch against the brand folder it is given; these tests use the test brand (testlib/brand.ts).
+const validateBatch = (raw, opts = {}) => validateBatchFor(raw, { brandDir: testBrandDir(), ...opts });
 
 const swiss = () => shippedLooks().swiss;
 const brief = () => lookBrief(swiss());

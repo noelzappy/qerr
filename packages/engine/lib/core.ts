@@ -22,20 +22,32 @@ export function repoPath(rel, root = ROOT) {
 }
 
 // The brand pack: one folder with brand.json, the logos, and optionally vault.json (the web app's first vault) and prompts/
-// (the AI's prompts). BRAND_DIR names it, relative to the repository root, in the environment; it
-// must stay inside the repository.
+// (the AI's prompts). The library never chooses one: every function that reads a brand takes its folder per call (`brandDir`,
+// relative to the repository root), so one process can draw for several brands. packPath() resolves such a folder.
 export const DEFAULT_BRAND_DIR = 'brands/demo';
 
-export function brandDir({ root = ROOT, env = process.env } = {}) {
-  // A blank value (as compose files pass an unset variable) counts as unset.
-  const rel = (env.BRAND_DIR ?? '').trim() || DEFAULT_BRAND_DIR;
+// The absolute path of a brand folder named relative to the repository root; refused unless it names a folder inside it.
+export function packPath(dir, root = ROOT) {
+  if (typeof dir !== 'string' || !dir.trim()) throw new Error('the brand folder is required (brandDir): name a folder inside the repository, for example brands/demo');
+  return insideRoot(dir.trim(), root, 'the brand folder (brandDir) must name a folder inside the repository, for example brands/demo');
+}
+
+function insideRoot(rel, root, message) {
   const abs = path.resolve(root, rel);
   const inside = path.relative(root, abs);
-  if (!inside || inside.startsWith('..') || path.isAbsolute(inside)) throw new Error('BRAND_DIR must name a folder inside the repository, for example brands/demo');
+  if (!inside || inside.startsWith('..') || path.isAbsolute(inside)) throw new Error(message);
   return abs;
 }
 
-// A file of the brand pack, for example brandFile('brand.json').
+// For the command-line tools and the tests only: the folder the environment's BRAND_DIR names (default brands/demo). No library
+// code reads it; a tool resolves it once and passes the folder down.
+export function brandDir({ root = ROOT, env = process.env } = {}) {
+  // A blank value (as compose files pass an unset variable) counts as unset.
+  const rel = (env.BRAND_DIR ?? '').trim() || DEFAULT_BRAND_DIR;
+  return insideRoot(rel, root, 'BRAND_DIR must name a folder inside the repository, for example brands/demo');
+}
+
+// For the command-line tools and the tests only: a file of the environment's brand pack, for example brandFile('brand.json').
 export const brandFile = (name, opts = {}) => path.join(brandDir(opts), name);
 
 // The key must never reach a terminal, a log or a file. Every message passes through here.

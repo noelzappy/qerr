@@ -16,6 +16,7 @@ import { renderImage } from './lib/design/render.ts';
 import { normaliseDesign } from './lib/design/spec.ts';
 import { paletteBrand } from './testlib/retail-copy.ts';
 import { NORMAL, STRESS, MINIMAL } from './testlib/loud-copy.ts';
+import { testBrandDir } from './testlib/brand.ts';
 
 const look = JSON.parse(fs.readFileSync(new URL('./lib/design/looks/loud.look.json', import.meta.url), 'utf8'));
 const walkEls = (els, fn) => { for (const e of els) { fn(e); if (e.children) walkEls(e.children, fn); } };
@@ -104,7 +105,7 @@ const COLOURS = {
 test('every loud composition passes every check from sample, stress and minimal copy, in three sets of brand colours', { skip, timeout: 1800000 }, async () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'qerr-loud-'));
   const browser = await Browser.launch({ chromePath: chrome });
-  const copy = { ...look, origin: 'copy:shipped:loud' }, base = loadBrand();
+  const copy = { ...look, origin: 'copy:shipped:loud' }, base = loadBrand({ dir: testBrandDir() });
   let drawn = 0;
   try {
     for (const [kind, versions] of Object.entries<any>(Object.groupBy<any, any>(look.compositions, (c) => c.kind))) {

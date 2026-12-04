@@ -19,7 +19,7 @@ import { HttpError, readJson } from '../http.js';
 import { describeError, logger } from '../log.js';
 import { requireRole, requireUser } from '../middleware.js';
 import { getAiConfig, getSetting, SETTING_BUDGET, spentThisMonth } from '../services/ai-config.js';
-import { syncBrand } from '../services/brand-settings.js';
+import { brandState, syncBrand } from '../services/brand-settings.js';
 import { sniffImage } from './vault.js';
 
 // The AI reads one picture of at most 5 MB (the provider's limit). The upload page scales pictures down before it asks.
@@ -111,7 +111,7 @@ export function suggestRoutes(deps: Deps): Hono<AppEnv> {
   app.post('/brand-from-site', requireRole('admin'), (c) => limited(c, async () => {
     const actor = c.get('user');
     const { website } = await readJson(c, siteBody);
-    const out = await withAi(actor.id, 'brand-from-site', (ai) => ai.suggestBrandFromSite({ website }));
+    const out = await withAi(actor.id, 'brand-from-site', (ai) => ai.suggestBrandFromSite({ brandDir: brandState().dir, website }));
     const checked = brandOut.safeParse(out.suggestion ?? {});
     if (!checked.success) throw new HttpError(502, 'The AI\'s answer could not be used. Try again.');
     let host: string | null = null;
@@ -123,7 +123,7 @@ export function suggestRoutes(deps: Deps): Hono<AppEnv> {
   app.post('/picture-description', (c) => limited(c, async () => {
     const actor = c.get('user');
     const picture = await readPicture(c);
-    const out = await withAi(actor.id, 'picture-description', (ai) => ai.describePicture({ image: { mediaType: picture.type, data: picture.bytes }, hints: picture.hints }));
+    const out = await withAi(actor.id, 'picture-description', (ai) => ai.describePicture({ brandDir: brandState().dir, image: { mediaType: picture.type, data: picture.bytes }, hints: picture.hints }));
     const checked = pictureOut.safeParse(out.suggestion ?? {});
     if (!checked.success) throw new HttpError(502, 'The AI\'s answer could not be used. Try again.');
     await audit(deps, actor, 'ai.describe_picture', picture.itemId ? 'vault_item' : 'upload', picture.itemId, { size: picture.bytes.length, peopleVisible: checked.data.peopleVisible, promptVersion: out.notes?.promptVersion ?? null });

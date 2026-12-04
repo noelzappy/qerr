@@ -17,19 +17,20 @@ import { usesPostTemplate } from './design/post-spec.ts';
 // Every problem with a design block, as the batch validator would list them. No Chrome needed.
 // A post (and each page of a carousel of posts) is held to the brand's look: its kinds, variants and word budgets (its brief). When the brand's
 // style.direction names none of its looks, nothing can draw it, and the post is refused saying so.
-export function designBlockProblems(design, { root = ROOT } = {}) {
-  const look = loadLook({ root }) ?? undefined;
-  const direction = look ? undefined : loadDirection({ root }) ?? undefined;
-  return validateDesign(design, 'design', { direction, look, emoji: loadEmoji({ root }) });
+// `brandDir` is the brand folder (relative to the root) whose look judges it; every function here takes it per call.
+export function designBlockProblems(design, { root = ROOT, brandDir }: { root?: string; brandDir?: string } = {}) {
+  const look = loadLook({ root, dir: brandDir }) ?? undefined;
+  const direction = look ? undefined : loadDirection({ root, dir: brandDir }) ?? undefined;
+  return validateDesign(design, 'design', { direction, look, emoji: loadEmoji({ root, dir: brandDir }) });
 }
 
 // The brand graphics each picture of a design block places: for a post, and each post page of a carousel, drawn with the brand's own look
 // (brand.looks named by style.direction), the composition the renderer will choose for it and the vault ids its graphic elements name.
 // -> [{ page: null (the post) | index from 0 (a carousel page), kind, variant, name, refs }], only the pictures that place a graphic.
 // Empty for a design that cannot be drawn (rendering it says why). No Chrome; reads only brand.json.
-export function designGraphicNeeds(design, { root = ROOT } = {}) {
+export function designGraphicNeeds(design, { root = ROOT, brandDir }: { root?: string; brandDir?: string } = {}) {
+  const look = loadLook({ root, dir: brandDir });
   if (!usesPostTemplate(design)) return [];
-  const look = loadLook({ root });
   if (!look) return [];
   let spec;
   try { spec = normaliseDesign(design); } catch { return []; }
@@ -46,9 +47,9 @@ export function designGraphicNeeds(design, { root = ROOT } = {}) {
 // The device each picture of a design block is drawn on with the brand's own look: for a post, and each post page of a carousel, the composition the
 // renderer will choose and the device it draws round its picture. -> [{ page: null | index from 0, kind, variant, name, device: 'phone' | 'tablet' }],
 // only the pictures drawn on a device. The app uses it to say, before any render, that a desktop screenshot cannot go on a phone. No Chrome.
-export function designScreenNeeds(design, { root = ROOT } = {}) {
+export function designScreenNeeds(design, { root = ROOT, brandDir }: { root?: string; brandDir?: string } = {}) {
+  const look = loadLook({ root, dir: brandDir });
   if (!usesPostTemplate(design)) return [];
-  const look = loadLook({ root });
   if (!look) return [];
   let spec;
   try { spec = normaliseDesign(design); } catch { return []; }
@@ -65,6 +66,7 @@ export function designScreenNeeds(design, { root = ROOT } = {}) {
 const brandWarnings =(spec, brand) => [...new Set(spec.sizes.flatMap((s) => lintText(textFieldsOf(spec), s, brand)))];
 
 // -> { ok, files: [{ size, slide, file, abs, w, h }], warnings, notes, pdf?, error? }
+// `brandDir` (required): the brand folder, relative to the root, whose brand and look draw the post.
 // `only` limits the sizes rendered (a list of size names). `outDir` is resolved against root; `stem` overrides the file name stem.
 // `slides` limits a carousel's pages rendered (a list of page indexes, from 0).
 // `folio` ({ n, total }): the post's place in its batch, shown in a look's folio cell; without it a single post has no folio.
@@ -74,20 +76,20 @@ const brandWarnings =(spec, brand) => [...new Set(spec.sizes.flatMap((s) => lint
 // drawn (the look changed since and refuses it, or a check of the finished page refuses it), the page is drawn with the look's own variant instead
 // and a note names the reason, so a post's own design never stops a post from being made. `strictOwn` (the AI's trial render) refuses instead.
 // The result says what happened: ownDesign { asked, used, reasons } (used: every page that asked for its own design was drawn with it).
-export async function renderDesignBlock({ root = ROOT, design, postId, outDir, stem, only, slides, png = false, folio, strictOwn = false, log = () => {} }: Record<string, any> = {}): Promise<Record<string, any>> {
+export async function renderDesignBlock({ root = ROOT, brandDir, design, postId, outDir, stem, only, slides, png = false, folio, strictOwn = false, log = () => {} }: Record<string, any> = {}): Promise<Record<string, any>> {
   const fail = (error, extra = {}) => ({ ok: false, files: [], warnings: [], notes: [], error, ...extra });
   let spec, brand;
   const own = { asked: hasOwnDesign(design), used: false, reasons: [] };
   try {
-    let problems = designBlockProblems(design, { root });
+    let problems = designBlockProblems(design, { root, brandDir });
     if (problems.length && own.asked && !strictOwn) {
       // the post's own design no longer passes (the look changed): the post is drawn with the look's variant, and says why
-      const base = designBlockProblems(withoutOwnDesign(design), { root });
+      const base = designBlockProblems(withoutOwnDesign(design), { root, brandDir });
       if (!base.length) { own.reasons.push(...problems.map((p) => p.replace(/^design(?: page \d+)?: composition: /, ''))); design = withoutOwnDesign(design); problems = []; }
     }
     if (problems.length) return fail(problems.join('; '), own.asked ? { ownDesign: own } : {});
     if (!outDir) return fail('outDir is required');
-    brand = loadBrand({ root });
+    brand = loadBrand({ root, dir: brandDir });
     spec = normaliseDesign(design);
   } catch (e) {
     if (e instanceof DesignError) return fail(e.message);

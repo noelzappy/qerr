@@ -15,8 +15,9 @@ import { POST_KINDS } from './lib/design/tokens.ts';
 import { esc, fmt, fmtE } from './lib/design/html.ts';
 import { pngBytes } from './testlib/png.ts';
 import { renderPost, renderPostWithLook, shippedLooks } from './lib/design/directions/index.ts';
+import { testBrandDir } from './testlib/brand.ts';
 
-const brand = loadBrand();
+const brand = loadBrand({ dir: testBrandDir() });
 const PIXEL = 'data:image/png;base64,iVBORw0KGgo=';
 const HOSTILE = [
   '"><script>window.__pwn=1</script>',
@@ -280,7 +281,7 @@ test('charts: hostile labels, kinds, units, numbers and a hostile currency never
   }
   // a hostile currency in the brand's number format is refused by validateBrand and drawn as no currency at all
   for (const cur of ['<b>', '"><script>', 'url(x)', '€;color:red']) {
-    assert.ok(validateBrand({ ...loadBrand(), numbers: { currency: cur } }).some((m) => /numbers\.currency/.test(m)), cur);
+    assert.ok(validateBrand({ ...loadBrand({ dir: testBrandDir() }), numbers: { currency: cur } }).some((m) => /numbers\.currency/.test(m)), cur);
     const body = draw({ unit: 'currency', series: [{ label: 'Jan', value: 1450 }, { label: 'Feb', value: 1600 }] }, { ...brand, numbers: { currency: cur } });
     assert.match(body, /data-chart/);
     assert.ok(!body.includes(cur) && !body.includes(esc(cur)), cur);

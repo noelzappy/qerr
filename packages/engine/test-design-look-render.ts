@@ -18,6 +18,7 @@ import { ELEMENT_TYPES, FORMATS, PHOTO_SHAPES, PHOTO_TREATS, SOURCES, SPLIT_SEPA
 import { renderPost, renderPostWithLook, resolveLook } from './lib/design/directions/index.ts';
 import { COLOUR_NAMES } from './lib/design/directions/kit.ts';
 import { HOSTILE as RETAIL_HOSTILE } from './testlib/retail-copy.ts';
+import { testBrandDir } from './testlib/brand.ts';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const readJson = (f) => JSON.parse(fs.readFileSync(path.join(HERE, 'testlib', 'looks', f), 'utf8'));
@@ -25,7 +26,7 @@ const clone = (v) => JSON.parse(JSON.stringify(v));
 const RETAIL = readJson('retail.sample.json'), SWISS = readJson('swiss.sample.json');
 const PIXEL = 'data:image/png;base64,iVBORw0KGgo=';
 const IMAGE = 'design/assets/demo/object-jar.jpg';
-const baseBrand = loadBrand();
+const baseBrand = loadBrand({ dir: testBrandDir() });
 const ctxFor = (brand = baseBrand) => ({ size: SIZES.feed, brand, image: () => PIXEL, imageSize: () => ({ w: 100, h: 100 }) });
 const brandNamed = (name) => ({ ...baseBrand, name });
 const HOSTILE = [...RETAIL_HOSTILE, '{{x}}', '&lt;b&gt;', '*<b>x</b>* \\n <i>y</i>', 'a · b · c'];

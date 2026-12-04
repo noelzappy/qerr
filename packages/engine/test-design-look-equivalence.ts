@@ -23,6 +23,7 @@ import { MINIMAL as STUDIO_MINIMAL, NORMAL as STUDIO_NORMAL, STRESS as STUDIO_ST
 import { MINIMAL as ROAST_MINIMAL, NORMAL as ROAST_NORMAL, STRESS as ROAST_STRESS } from './testlib/roast-copy.ts';
 import { MINIMAL as PLATE_MINIMAL, NORMAL as PLATE_NORMAL, STRESS as PLATE_STRESS } from './testlib/plate-copy.ts';
 import { MINIMAL as GUIDE_MINIMAL, NORMAL as GUIDE_NORMAL, STRESS as GUIDE_STRESS } from './testlib/guide-copy.ts';
+import { testBrandDir } from './testlib/brand.ts';
 
 const asCopy = (l) => ({ ...l, origin: `copy:shipped:${l.id}` });
 const RETAIL = asCopy(shippedLooks().retail), SWISS = asCopy(shippedLooks().swiss), SOFT = asCopy(shippedLooks().soft), BLOOM = asCopy(shippedLooks().bloom), CLEAN = asCopy(shippedLooks().clean), LOUD = asCopy(shippedLooks().loud), LEDGER = asCopy(shippedLooks().ledger), STUDIO = asCopy(shippedLooks().studio), ROAST = asCopy(shippedLooks().roast), PLATE = asCopy(shippedLooks().plate), GUIDE = asCopy(shippedLooks().guide);
@@ -31,7 +32,7 @@ const COLOURS = {
   dark: paletteBrand({ name: 'Night Kitchen', light: '#EFEAE0', ink: '#10151F', primary: '#1B2A41', gold: '#F2B84B', deep: '#8A5A00' }),
   pale: paletteBrand({ name: 'Pale Mill', light: '#F5F0E6', ink: '#2A2418', primary: '#9C3B16', gold: '#EADFC0', deep: '#9A7B2E' }),
 };
-const brandOf = (colours, look) => { const b = loadBrand(); return { ...b, ...COLOURS[colours], ...(look ? { looks: [look] } : {}), style: { ...b.style, ...(look ? { direction: look.id } : {}) } }; };
+const brandOf = (colours, look) => { const b = loadBrand({ dir: testBrandDir() }); return { ...b, ...COLOURS[colours], ...(look ? { looks: [look] } : {}), style: { ...b.style, ...(look ? { direction: look.id } : {}) } }; };
 const chrome = findChrome();
 const skip = chrome ? false : 'Google Chrome was not found';
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'qerr-look-'));

@@ -20,12 +20,13 @@ import { COLOUR_NAMES, gradientCss } from './lib/design/directions/kit.ts';
 import { graphicsProblems, postProblems } from './lib/design/post-spec.ts';
 import { preparePage } from './lib/design/render.ts';
 import { pngBytes } from './testlib/png.ts';
+import { testBrandDir } from './testlib/brand.ts';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const clone = (v) => JSON.parse(JSON.stringify(v));
 const RETAIL = JSON.parse(fs.readFileSync(path.join(HERE, 'testlib', 'looks', 'retail.sample.json'), 'utf8'));
 const PIXEL = 'data:image/png;base64,iVBORw0KGgo=';
-const brand = loadBrand();
+const brand = loadBrand({ dir: testBrandDir() });
 const REF = '0f8fad5b-d9cb-469f-a165-70867728950e', REF2 = '7c9e6679-7425-40de-944b-e07fc1f90ae7';
 const PAYLOADS = ['red;background:url(//evil.example/x)', '</style><script>window.__pwn=1</script>', 'javascript:alert(1)', '"><img src=x onerror=alert(1)>', 'url(data:text/html,x)', 'x'.repeat(5000)];
 
@@ -325,6 +326,6 @@ test('the graphics a composition places are listed by id, and a post gets those 
   assert.equal(postCompositionGraphics(l, { template: 'post', kind: 'quote', quote: 'x' }), null, 'no composition of the kind');
   assert.equal(postCompositionGraphics({ id: 'broken' }, { template: 'post', kind: 'statement', headline: 'x' }), null, 'an invalid look');
   // a design block with the brand in force (the demo pack, a code direction or none): nothing to hand over
-  assert.deepEqual(designGraphicNeeds({ template: 'post', kind: 'statement', headline: 'Words' }), []);
-  assert.deepEqual(designGraphicNeeds({ template: 'cover', headline: 'Words' }), []);
+  assert.deepEqual(designGraphicNeeds({ template: 'post', kind: 'statement', headline: 'Words' }, { brandDir: testBrandDir() }), []);
+  assert.deepEqual(designGraphicNeeds({ template: 'cover', headline: 'Words' }, { brandDir: testBrandDir() }), []);
 });

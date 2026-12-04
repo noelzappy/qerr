@@ -8,24 +8,25 @@ import { designBlockProblems, renderDesignBlock } from './lib/design-render.ts';
 import { ROOT } from './lib/core.ts';
 import { findChrome } from './lib/design/chrome.ts';
 import { SIZES } from './lib/design/sizes.ts';
+import { testBrandDir } from './testlib/brand.ts';
 
 const root = ROOT;
 const batch = JSON.parse(fs.readFileSync(path.join(root, 'batches', 'example-editorial.json'), 'utf8'));
 
 test('designBlockProblems lists validation errors and is empty for a good block', () => {
-  assert.deepEqual(designBlockProblems(batch.posts[0].design, { root }), []);
-  const bad = designBlockProblems({ template: 'nope' }, { root });
+  assert.deepEqual(designBlockProblems(batch.posts[0].design, { root, brandDir: testBrandDir() }), []);
+  const bad = designBlockProblems({ template: 'nope' }, { root, brandDir: testBrandDir() });
   assert.equal(bad.length, 1);
   assert.match(bad[0], /template must be post \(got "nope"\)/);
-  assert.ok(designBlockProblems(null, { root })[0].includes('must be an object'));
-  assert.match(designBlockProblems({ template: 'text', headline: 'x' }, { root }).join(), /template must be post \(got "text"\)/, 'a classic template is refused');
-  assert.ok(designBlockProblems({ template: 'post', kind: 'statement', headline: 'x', name: 'Bad Name' }, { root }).some((e) => /name must use/.test(e)));
+  assert.ok(designBlockProblems(null, { root, brandDir: testBrandDir() })[0].includes('must be an object'));
+  assert.match(designBlockProblems({ template: 'text', headline: 'x' }, { root, brandDir: testBrandDir() }).join(), /template must be post \(got "text"\)/, 'a classic template is refused');
+  assert.ok(designBlockProblems({ template: 'post', kind: 'statement', headline: 'x', name: 'Bad Name' }, { root, brandDir: testBrandDir() }).some((e) => /name must use/.test(e)));
 });
 
 test('an invalid block returns ok:false with the errors and renders nothing', async () => {
   const out = fs.mkdtempSync(path.join(os.tmpdir(), 'ss-dr-'));
   try {
-    const r = await renderDesignBlock({ root, design: { template: 'nope' }, postId: 'p', outDir: out });
+    const r = await renderDesignBlock({ root, brandDir: testBrandDir(), design: { template: 'nope' }, postId: 'p', outDir: out });
     assert.equal(r.ok, false);
     assert.match(r.error, /template must be post/);
     assert.deepEqual(r.files, []);
@@ -37,7 +38,7 @@ test('real render of the first example post design', { skip: findChrome() ? fals
   const out = fs.mkdtempSync(path.join(os.tmpdir(), 'ss-dr-'));
   try {
     const design = batch.posts[0].design;
-    const r = await renderDesignBlock({ root, design, postId: batch.posts[0].id, outDir: out });
+    const r = await renderDesignBlock({ root, brandDir: testBrandDir(), design, postId: batch.posts[0].id, outDir: out });
     assert.equal(r.ok, true, r.error);
     assert.ok(r.files.length >= 2);
     for (const f of r.files) {

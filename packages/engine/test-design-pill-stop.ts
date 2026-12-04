@@ -19,6 +19,7 @@ import { NORMAL as STUDIO } from './testlib/studio-copy.ts';
 import { NORMAL as LOUD } from './testlib/loud-copy.ts';
 import { NORMAL as ROAST } from './testlib/roast-copy.ts';
 import { NORMAL as GUIDE } from './testlib/guide-copy.ts';
+import { testBrandDir } from './testlib/brand.ts';
 
 // every shipped look whose headline draws pills, with a composition that does and its copy, the headline ending in a pill and a full stop
 const CASES: any[] = [
@@ -27,7 +28,7 @@ const CASES: any[] = [
   ['roast', 'statement', 1, ROAST, 'Fresh beans [[on Thursday]].'],
   ['guide', 'statement', 0, GUIDE, 'Seven days [[out]].'],
 ];
-const brandFor = (id) => { const b = loadBrand(), look = { ...shippedLooks()[id], origin: `copy:shipped:${id}` }; return { ...b, looks: [look], style: { ...b.style, direction: id } }; };
+const brandFor = (id) => { const b = loadBrand({ dir: testBrandDir() }), look = { ...shippedLooks()[id], origin: `copy:shipped:${id}` }; return { ...b, looks: [look], style: { ...b.style, direction: id } }; };
 const specFor = ([id, kind, variant, copy, headline]) => ({ template: 'post', kind, variant, name: `pill-${id}`, ...copy[`${id}/${kind}/${variant}`], headline });
 
 test('every shipped look that draws pills is covered here', () => {

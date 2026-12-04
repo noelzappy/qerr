@@ -17,12 +17,13 @@ import { lookCatalogue, validateLook } from './lib/design/look.ts';
 import { iconSvg } from './lib/design/directions/kit.ts';
 import { renderPostWithLook } from './lib/design/directions/index.ts';
 import { validateDesign } from './lib/design/spec.ts';
+import { testBrandDir } from './testlib/brand.ts';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const clone = (v) => JSON.parse(JSON.stringify(v));
 const SWISS = JSON.parse(fs.readFileSync(path.join(HERE, 'testlib', 'looks', 'swiss.sample.json'), 'utf8'));
 const PIXEL = 'data:image/png;base64,iVBORw0KGgo=';
-const brand = loadBrand();
+const brand = loadBrand({ dir: testBrandDir() });
 const ctx = { size: SIZES.feed, brand, image: () => PIXEL, imageSize: () => ({ w: 600, h: 600 }) };
 const PX = (x, y, w, h) => ({ px: { x, y, w, h } });
 const HOSTILE = ['"><script>window.__pwn=1</script>', 'javascript:alert(1)', 'url(http://evil.example/x.png)', 'red;background:url(x)', '</style>', '__proto__', 'constructor'];

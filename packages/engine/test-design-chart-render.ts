@@ -17,6 +17,7 @@ import { normaliseDesign, validateDesign } from './lib/design/spec.ts';
 import { CHARTS as LEDGER_CHARTS, NORMAL as LEDGER_NORMAL } from './testlib/ledger-copy.ts';
 import { CHARTS as CLEAN_CHARTS, NORMAL as CLEAN_NORMAL } from './testlib/clean-copy.ts';
 import { paletteBrand } from './testlib/retail-copy.ts';
+import { testBrandDir } from './testlib/brand.ts';
 
 const chrome = findChrome();
 const skip = chrome ? false : 'Google Chrome was not found';
@@ -26,7 +27,7 @@ test.before(async () => { if (chrome) browser = await Browser.launch({ chromePat
 test.after(() => { browser?.close(); fs.rmSync(tmp, { recursive: true, force: true }); });
 
 const asCopy = (l) => ({ ...structuredClone(l), origin: `copy:shipped:${l.id}` });
-const brandOf = (look, extra = {}) => { const b = loadBrand(); return { ...b, numbers: { decimal: '.', group: ',', currency: '€', currencyAt: 'before' }, ...extra, looks: [look], style: { ...b.style, direction: look.id } }; };
+const brandOf = (look, extra = {}) => { const b = loadBrand({ dir: testBrandDir() }); return { ...b, numbers: { decimal: '.', group: ',', currency: '€', currencyAt: 'before' }, ...extra, looks: [look], style: { ...b.style, direction: look.id } }; };
 let n = 0;
 const draw = async (brand, spec) => {
   const look = brand.looks[0];

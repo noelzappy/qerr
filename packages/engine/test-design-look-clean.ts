@@ -9,6 +9,7 @@ import { shippedLooks, renderPostWithLook } from './lib/design/directions/index.
 import { loadBrand } from './lib/design/brand.ts';
 import { SIZES } from './lib/design/sizes.ts';
 import { NORMAL, STRESS, MINIMAL } from './testlib/clean-copy.ts';
+import { testBrandDir } from './testlib/brand.ts';
 
 const look = JSON.parse(fs.readFileSync(new URL('./lib/design/looks/clean.look.json', import.meta.url), 'utf8'));
 const walkEls = (els, fn) => { for (const e of els) { fn(e); if (e.children) walkEls(e.children, fn); } };
@@ -77,7 +78,7 @@ test('a look whose logo says `corner` carries no logo by default; a brand that s
   const corner = { ...structuredClone(shippedLooks().clean), origin: 'copy:shipped:clean' };
   corner.logo = { ...corner.logo, default: 'corner' };
   assert.deepEqual(validateLook(corner, 'clean'), []);
-  const m = corner.canvas.feed.margin, brand = loadBrand(), spec = { template: 'post', kind: 'statement', headline: 'x' };
+  const m = corner.canvas.feed.margin, brand = loadBrand({ dir: testBrandDir() }), spec = { template: 'post', kind: 'statement', headline: 'x' };
   const ctx = (b) => ({ size: SIZES.feed, brand: b, image: () => 'data:image/png;base64,iVBORw0KGgo=', imageSize: () => ({ w: 100, h: 100 }) });
   const logoOf = (style) => renderPostWithLook(corner, spec, ctx({ ...brand, style: { ...brand.style, ...style } })).body.match(/<div class="abs k-logo" data-avoid style="([^"]*)"/);
   const { logo: _unset, ...noLogo } = brand.style;

@@ -51,16 +51,16 @@ const MAX_PROMPT_MEDIA = 150;
 export const DRAFT_CHUNK = 4;
 
 export async function draftBatch(rt, input: any = {}) {
-  const { vault, count, period, channels, brand: brandOverride, timezone, recurring } = input;
+  const { vault, count, period, channels, brand: brandOverride, timezone, recurring, brandDir } = input;
   const guidance = typeof input.guidance === 'string' && input.guidance.trim() ? input.guidance.trim().slice(0, 600) : null;
   const progress = reporter(input.onProgress);
   const now = rt.now();
   const root = rt.root ?? ROOT;
-  const brand = readBrand({ root, override: brandOverride });
+  const brand = readBrand({ root, brandDir, override: brandOverride });
   // Every post is designed with the `post` template and a kind, drawn by the brand's look (the shipped Clean look when it names none).
   const direction = directionOf(brand);
   if (!direction) throw new AIError('The brand file\'s style.direction names none of its looks (brand.json looks)', { code: 'config' });
-  const prompt = loadPrompt('draft', { root });
+  const prompt = loadPrompt('draft', { root, brandDir });
   const per = parsePeriod(period);
   const chans = parseChannels(channels);
   const tz = checkTimezone(timezone ?? brand.timezone);
@@ -250,7 +250,7 @@ export async function draftBatch(rt, input: any = {}) {
   progress({ step: 'Checking the whole batch', done: accepted.length, total: n });
   let batch = build(accepted);
   for (let round = 0; round < 2 && batch.posts.length; round++) {
-    const { errors } = validateBatch(batch, { fallbackName: batch.name, root });
+    const { errors } = validateBatch(batch, { fallbackName: batch.name, root, brandDir });
     if (!errors.length) break;
     const bad = new Set();
     const general = [];
@@ -262,7 +262,7 @@ export async function draftBatch(rt, input: any = {}) {
     batch = build(batch.posts.filter((p) => !bad.has(p.id)));
   }
   if (!batch.posts.length) throw new AIError('None of the drafted posts passed the checks', { code: 'no_valid_posts', notes: { promptVersion: prompt.version, rejected } });
-  const final = validateBatch(batch, { fallbackName: batch.name, root });
+  const final = validateBatch(batch, { fallbackName: batch.name, root, brandDir });
   if (final.errors.length) throw new AIError(`The drafted batch failed the engine's validation: ${final.errors.slice(0, 5).join('; ')}`, { code: 'rejected', details: final.errors });
 
   const kindMix: Record<string, any> = {};

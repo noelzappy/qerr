@@ -41,7 +41,9 @@ function normaliseMedia(list, where, errors) {
   });
 }
 
-export function validateBatch(raw, { fallbackName = 'batch', root = ROOT } = {}) {
+// `brandDir` (required): the brand folder, relative to the root, whose look and emoji setting the posts' designs are held to.
+export function validateBatch(raw, { fallbackName = 'batch', root = ROOT, brandDir }: { fallbackName?: string; root?: string; brandDir?: string } = {}) {
+  if (brandDir == null) throw new Error('validateBatch needs the brand folder (brandDir) the batch is validated against');
   const errors = [];
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { errors: ['the batch must be a JSON object'] };
   const name = String(raw.name || fallbackName).replace(/[^A-Za-z0-9._-]/g, '-');
@@ -96,7 +98,7 @@ export function validateBatch(raw, { fallbackName = 'batch', root = ROOT } = {})
       posts.push({ id: p.id, title: p.title ?? p.id, date, time, dueAt: zonedToUtcIso(date, time, raw.timezone), networks });
     }
   });
-  errors.push(...validateBatchDesigns(raw.posts, { emoji: loadEmoji({ root }), ownLook: loadLook({ root }) ?? undefined }));
+  errors.push(...validateBatchDesigns(raw.posts, { emoji: loadEmoji({ root, dir: brandDir }), ownLook: loadLook({ root, dir: brandDir }) ?? undefined }));
   if (errors.length) return { errors };
   const mediaRootRel = raw.mediaRoot;
   return { errors, batch: { name, timezone: raw.timezone, defaultTime: raw.defaultTime, mediaRootRel, mediaRoot: path.resolve(root, mediaRootRel), posts } };

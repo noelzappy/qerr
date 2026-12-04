@@ -10,7 +10,7 @@
 //
 // --content: { brandName?, designs: [ { template: "post", kind, ...fields } ] } (default testlib/direction-sample.json: a fictional
 //   coffee roaster, one design per kind, the synthetic demo pictures). The same design is drawn in every look.
-// --brand: the brand pack (default brands/demo, or BRAND_DIR). Its colours, logo and photo treatment are used as they are; only the
+// --brand: the brand pack (default BRAND_DIR, else brands/demo), resolved once here and passed to the engine. Its colours, logo and photo treatment are used as they are; only the
 //   look changes from column to column. --name replaces the brand's name for the sheet (the content file's brandName does too).
 // --looks: the engine's shipped looks to draw (lib/design/looks/<id>.look.json), each as a copy in the brand (default clean, unless --look
 //   names files). --look: looks written as data in files (testlib/looks/*.sample.json, or a look you wrote), validated first.
@@ -22,7 +22,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { ROOT } from '../lib/core.ts';
+import { ROOT, brandDir } from '../lib/core.ts';
 
 const args = process.argv.slice(2);
 const opt = (name, dflt?) => { const i = args.indexOf(`--${name}`); return i >= 0 ? args[i + 1] : dflt; };
@@ -30,8 +30,7 @@ if (args.includes('--help') || args.includes('-h')) { console.log(fs.readFileSyn
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const contentFile = path.resolve(opt('content', path.join(here, '..', 'testlib', 'direction-sample.json')));
-const brandRel = opt('brand', process.env.BRAND_DIR || 'brands/demo');
-process.env.BRAND_DIR = brandRel;
+const brandRel = opt('brand', path.relative(ROOT, brandDir()));
 const outRoot = path.resolve(ROOT, opt('out', 'out/directions'));
 const thumb = Math.max(200, Math.min(1080, Number(opt('thumb', 400)) || 400));
 if (path.relative(ROOT, outRoot).startsWith('..')) { console.error('--out must stay inside the repository'); process.exit(2); }
@@ -76,7 +75,7 @@ const wanted = opt('variants', 'all');
 const designs = (content.designs ?? []).filter((d) => !kinds || kinds.includes(d.kind));
 if (!directions.length || !designs.length) { console.error('nothing to draw: check --looks, --look, --kinds and the content file'); process.exit(2); }
 
-const base = loadBrand();
+const base = loadBrand({ dir: brandRel });
 const name = opt('name', content.brandName);
 const brandFor = (direction) => ({ ...base, ...(name ? { name } : {}), looks: [LOOKS[direction]], style: { ...base.style, direction } });
 

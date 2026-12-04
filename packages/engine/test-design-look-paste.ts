@@ -15,12 +15,13 @@ import { SIZES } from './lib/design/sizes.ts';
 import { normaliseLook, validateLook } from './lib/design/look.ts';
 import { renderPostWithLook } from './lib/design/directions/index.ts';
 import { COLOUR_NAMES, makeContext } from './lib/design/directions/kit.ts';
+import { testBrandDir } from './testlib/brand.ts';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const clone = (v) => JSON.parse(JSON.stringify(v));
 const RETAIL = JSON.parse(fs.readFileSync(path.join(HERE, 'testlib', 'looks', 'retail.sample.json'), 'utf8'));
 const PIXEL = 'data:image/png;base64,iVBORw0KGgo=';
-const brand = loadBrand();
+const brand = loadBrand({ dir: testBrandDir() });
 const PAYLOADS = ['red;background:url(//evil.example/x)', '</style><script>window.__pwn=1</script>', 'javascript:alert(1)', '"><img src=x onerror=alert(1)>', 'url(data:text/html,x)', 'x'.repeat(5000)];
 const AT = (x, y, w, h) => ({ px: { x, y, w, h } });
 

@@ -21,12 +21,13 @@ import { COLOUR_NAMES, emphasisParts } from './lib/design/directions/kit.ts';
 import { postKinds, renderPostWithLook } from './lib/design/directions/index.ts';
 import { preparePage } from './lib/design/render.ts';
 import { validateDesign } from './lib/design/spec.ts';
+import { testBrandDir } from './testlib/brand.ts';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const clone = (v) => JSON.parse(JSON.stringify(v));
 const SWISS = JSON.parse(fs.readFileSync(path.join(HERE, 'testlib', 'looks', 'swiss.sample.json'), 'utf8'));
 const PIXEL = 'data:image/png;base64,iVBORw0KGgo=';
-const brand = loadBrand();
+const brand = loadBrand({ dir: testBrandDir() });
 const ctx = (b = brand) => ({ size: SIZES.feed, brand: b, image: () => PIXEL, imageSize: () => ({ w: 600, h: 600 }) });
 const HOSTILE = [
   '"><script>window.__pwn=1</script>', '<img src=x onerror="window.__pwn=3">', "';alert(1);//", '</div><svg onload=window.__pwn=4>', 'javascript:alert(5)',

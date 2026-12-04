@@ -24,6 +24,7 @@ import { PRESETS } from './lib/design/directions/primitives/backdrop.ts';
 import { markCrossing } from './lib/design/directions/kit.ts';
 import { renderPostWithLook, shippedLooks } from './lib/design/directions/index.ts';
 import { paletteBrand } from './testlib/retail-copy.ts';
+import { testBrandDir } from './testlib/brand.ts';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const clone = (v) => JSON.parse(JSON.stringify(v));
@@ -31,7 +32,7 @@ const SOFT = { ...clone(shippedLooks().soft), id: 'surfaces', origin: 'copy:ship
 const PX = (x, y, w?, h?) => ({ px: { x, y, w, h } });
 const HOSTILE = ['"><script>window.__pwn=1</script>', 'javascript:alert(1)', 'url(http://evil.example/x.png)', 'red;background:url(x)', '</style>', '__proto__', 'constructor', 'a‮b', 'x'.repeat(5000)];
 const PIXEL = 'data:image/png;base64,iVBORw0KGgo=';
-const ctx = { size: SIZES.feed, brand: loadBrand(), image: () => PIXEL, imageSize: () => ({ w: 600, h: 600 }) };
+const ctx = { size: SIZES.feed, brand: loadBrand({ dir: testBrandDir() }), image: () => PIXEL, imageSize: () => ({ w: 600, h: 600 }) };
 
 // a statement on the pale page: a white disc (key a), a deep block (key b) and a headline that may cross the disc
 const DISC = { type: 'box', place: PX(48, 210, 770, 770), fill: 'paper', radius: 'full', key: 'a' };
@@ -279,7 +280,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'qerr-surfaces-'));
 let browser;
 test.before(async () => { if (chrome) browser = await Browser.launch({ chromePath: chrome, lockFile: path.join(HERE, '..', '..', 'out', 'design.lock') }); });
 test.after(() => { browser?.close(); fs.rmSync(tmp, { recursive: true, force: true }); });
-const brandFor = (look, colours?) => { const b = loadBrand(); return { ...b, ...(colours ?? {}), looks: [look], style: { ...b.style, direction: look.id } }; };
+const brandFor = (look, colours?) => { const b = loadBrand({ dir: testBrandDir() }); return { ...b, ...(colours ?? {}), looks: [look], style: { ...b.style, direction: look.id } }; };
 let shot = 0;
 const draw = async (look, words?, colours?) => renderImage(browser, brandFor(look, colours), { spec: normaliseDesign({ template: 'post', kind: 'statement', name: 'surfaces', ...words }), sizeName: 'feed', outFile: path.join(process.env.SURF_OUT ?? tmp, `draw-${++shot}.png`) }, { tmpDir: tmp });
 

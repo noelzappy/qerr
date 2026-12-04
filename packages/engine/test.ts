@@ -5,9 +5,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { ROOT, maskSecrets, zonedToUtcIso } from './lib/core.ts';
 import { createClient } from './lib/client.ts';
-import { buildInput, contentHash, resolveItems, validateBatch } from './lib/batch.ts';
+import { buildInput, contentHash, resolveItems, validateBatch as validateBatchFor } from './lib/batch.ts';
 import { decide, planRows, runPush, runStatus } from './lib/push.ts';
 import { MEDIA_LIMITS } from './lib/networks.ts';
+import { testBrandDir } from './testlib/brand.ts';
+// The engine validates a batch against the brand folder it is given; these tests use the test brand (testlib/brand.ts).
+const validateBatch = (raw, opts = {}) => validateBatchFor(raw, { brandDir: testBrandDir(), ...opts });
 
 const KEY = 'sk_test_SECRET_KEY_12345';
 const BASE = 'https://media.example.com/launch';
