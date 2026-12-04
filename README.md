@@ -181,6 +181,7 @@ company app. The staff app has no sign-up: a staff account is made on the server
 
 ```sh
 npm run create-staff --workspace @qerr/staff -- --email ops@example.com --name "Ops person"   # after npm run build
+npm run disable-staff --workspace @qerr/staff -- --email ops@example.com                      # ends its sessions; --enable undoes it
 ```
 
 Its Companies page lists the companies waiting for approval first, then every company, showing only what the owner
@@ -539,7 +540,8 @@ The engine tests, in `packages/engine/`:
 The AI tests are in `packages/ai/test-ai.ts` (fake fetch, no network), the export tests in
 `scripts/test-export-public.ts`, the web app's specs in `apps/web/src/**/*.spec.ts` and the staff app's in
 `apps/staff/src/**/*.spec.ts` (`staff-auth.spec.ts`: staff and company accounts, sessions, cookies and origins never cross;
-no sign-up; the rate limit; the equal-secret refusal; `companies.spec.ts`: every allowed and refused status change, the
+no sign-up; the rate limit; the equal-secret refusal; `staff-sessions.spec.ts`: a disabled staff account's open session is
+refused everywhere and ended; `companies.spec.ts`: every allowed and refused status change, the
 list's exact fields, both audit rows, the owners' emails, the company's next request and job after a change, the waitlist
 setting, and 401 without a staff session).
 

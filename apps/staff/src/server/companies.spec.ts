@@ -327,3 +327,27 @@ describe('mail settings', () => {
     expect(ok.appUrl).toBe('http://localhost:3000');
   });
 });
+
+describe('a member’s open session after their company is disabled or declined', () => {
+  it.each([['disable', 'active'], ['decline', 'waiting']] as const)(
+    'after %s, the session cannot act for that company but still works for the member’s other company',
+    async (action, from) => {
+      const a = await web.makeCompany({ status: from, ownerEmail: ownerEmail() });
+      const b = await web.makeCompany({ status: 'active' });
+      await web.addMember(b, a.owner!, 'editor');
+      const cookies = await web.asMember(a.owner!, a);
+      const sessionsBefore = await s.prisma.session.count({ where: { userId: a.owner!.id } });
+
+      expect((await staffApi().post(`/api/companies/${a.id}/${action}`)).status).toBe(200);
+
+      const refused = await web.api(cookies).get('/api/batches');
+      expect(refused.status).toBe(403);
+      expect(refused.body).toMatchObject({ status: action === 'disable' ? 'disabled' : 'declined' });
+      expect((await web.api(cookies).post('/api/batches', { name: 'x' })).status).toBe(403);
+      // the session is not ended: the person switches to their other company and works there
+      expect(await s.prisma.session.count({ where: { userId: a.owner!.id } })).toBe(sessionsBefore);
+      expect((await web.api(cookies).post('/api/session/company', { companyId: b.id })).status).toBe(200);
+      expect((await web.api(cookies).get('/api/batches')).status).toBe(200);
+    },
+  );
+});

@@ -71,6 +71,26 @@ export const requestBodyLimit: MiddlewareHandler<StaffEnv> = bodyLimit({
   onError: (ctx) => ctx.json({ error: 'The request is too large' }, 413),
 });
 
+// Runs before every /api route, Better Auth's own included (sign-in aside, which the session hook in auth.ts already refuses
+// for a disabled account). A request carrying the session of a disabled staff account is refused with 401, and every session of
+// that account is deleted, so it cannot change its password, list sessions or do anything else on an open session. A valid
+// session is kept on the context for requireStaff; no session passes through (sign-in, and requireStaff's own 401).
+export const staffSessionGuard = (deps: Pick<StaffDeps, 'auth' | 'prisma'>): MiddlewareHandler<StaffEnv> => async (c, next) => {
+  const found = await deps.auth.api.getSession({ headers: c.req.raw.headers }).catch(() => null);
+  if (found?.user) {
+    const u = found.user as typeof found.user & { disabled?: boolean };
+    // Read the flag from the table, not a cached session payload, so an account disabled a moment ago is refused at once.
+    const row = await deps.prisma.staffUser.findUnique({ where: { id: u.id }, select: { disabled: true } });
+    if (!row || row.disabled) {
+      await deps.prisma.staffSession.deleteMany({ where: { userId: u.id } });
+      throw new HttpError(401, 'Sign in to continue');
+    }
+    c.set('staff', { id: u.id, email: u.email, name: u.name });
+    c.set('staffSession', { id: found.session.id });
+  }
+  await next();
+};
+
 // Signed in as staff (a StaffSession), and the staff account not disabled; 401 otherwise. Sets 'staff' and 'staffSession'.
 export const requireStaff = (deps: Pick<StaffDeps, 'auth'>): MiddlewareHandler<StaffEnv> => async (c, next) => {
   if (!c.get('staff')) {

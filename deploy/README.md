@@ -93,6 +93,16 @@ It asks for the password twice without showing it (at least 12 characters), or r
 takes the password from the command line or the environment, and prints only the email of the account it made. A company
 account cannot sign in to the staff app, and a staff account cannot sign in to the company app.
 
+To take a staff account away, disable it (`--enable` turns it back on):
+
+```sh
+npm run disable-staff --workspace @qerr/staff -- --email ops@example.com
+```
+
+Disabling ends every session the account has at once. The staff app also refuses, on every request (its own routes and
+the sign-in library's, such as changing the password), a session whose account is disabled however it was disabled, and
+ends that account's sessions when it sees one.
+
 ### Approving companies
 
 The staff app's Companies page lists the companies waiting for approval first, then every company. Staff see only what

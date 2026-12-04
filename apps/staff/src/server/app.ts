@@ -5,7 +5,7 @@ import { HTTPException } from 'hono/http-exception';
 import { createStaffAuth } from './auth.js';
 import type { StaffAppDeps, StaffDeps, StaffEnv } from './deps.js';
 import { describeError, logger } from './log.js';
-import { HttpError, noStore, originCheck, requestBodyLimit, requestId, requireStaff, securityHeaders, trustedClientIp } from './middleware.js';
+import { HttpError, noStore, originCheck, requestBodyLimit, requestId, requireStaff, securityHeaders, staffSessionGuard, trustedClientIp } from './middleware.js';
 import { createLimits, refundAll, reserveAll, type RateLimiter } from './rate-limit.js';
 import { companyRoutes } from './routes/companies.js';
 import { platformRoutes } from './routes/platform.js';
@@ -21,6 +21,8 @@ export function createStaffApp(input: StaffAppDeps, options: { webDir?: string }
 
   app.use('*', requestId, trustedClientIp(deps), securityHeaders(deps));
   app.use('/api/*', noStore, originCheck(deps), requestBodyLimit);
+  // A disabled staff account's session is refused (and all its sessions ended) on every /api route, Better Auth's included.
+  app.use('/api/*', staffSessionGuard(deps));
 
   // 200 only while the database answers.
   app.get('/healthz', async (c) => {

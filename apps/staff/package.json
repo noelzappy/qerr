@@ -13,6 +13,7 @@
     "build": "prisma generate && tsc -p tsconfig.server.json && vite build",
     "start": "node dist/src/server/index.js",
     "create-staff": "node dist/scripts/create-staff.js",
+    "disable-staff": "node dist/scripts/disable-staff.js",
     "pretest": "prisma generate",
     "test": "vitest run",
     "typecheck": "prisma generate && tsc -p tsconfig.test.json && tsc -p tsconfig.web.json"
