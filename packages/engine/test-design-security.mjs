@@ -131,6 +131,7 @@ for (const [which, b0] of [['the demo brand', brand], ['a fully styled brand', s
         assert.equal((html.match(/<img/g) ?? []).length, (base.match(/<img/g) ?? []).length, where);
         assert.deepEqual(attributeNames(html).filter((a) => /^on/i.test(a)), [], where); // no event-handler attribute on any tag
         assert.deepEqual([...new Set(attributeNames(html))].filter((a) => !safeAttr(a)), [], where); // and no attribute the look does not write itself
+        // the markers of the hostile values themselves, not url( or ;background: a look's own styles carry those (data: URIs, fills)
         for (const st of html.match(/ style="[^"]*"/g) ?? []) assert.ok(!/evil\.example|__pwn|javascript:|expression\(/.test(st), `${where}: ${st}`); // spec values never reach a style
       }
     }
