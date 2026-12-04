@@ -671,7 +671,9 @@ is not disabled (`send-batch`, `draft-batch` and `redesign-batch` must name one;
 `analyse-reference` are checked when they do; `render-post`, `refresh-delivery` and the `refresh-sweep` timer have no actor and
 skip this check); and the row the job names (the post, batch or design reference) must be that company's. A job
 that fails the check does nothing: its run ends as failed with the reason ("Refused: the company is not active (disabled)",
-"Refused: the post was not found in this company"), and the handler returns without throwing, so the queue never retries it.
+"Refused: the post was not found in this company"), and the handler returns without throwing, so the queue never retries it. A refused `send-batch` also ends the batch's send record
+(state `refused`, with the reason), so the schedule pages stop showing a send as running; a refused `render-post` marks its
+post's queued render as failed. Only records the job's own company holds are changed.
 A payload with no `companyId` is refused when it is queued and again when it runs. "One waiting job per key" is per company:
 the queue keys each job by `<companyId>:<key>`, so one company's waiting job never stands in for another's. The
 handlers are plain functions (`src/server/jobs/handlers.ts`), so tests call them directly.

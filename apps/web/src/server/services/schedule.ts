@@ -192,6 +192,16 @@ async function writeRun(scope: CompanyScope, deps: Pick<Deps, 'prisma'>, batchId
   await setSetting(scope, deps, settingKey(batchId), JSON.parse(JSON.stringify(run)));
 }
 
+// A send-batch job that refused to start (jobs/handlers.ts jobScope: the company is not active, the person is no longer a member):
+// the batch's send record, left `queued` by requestSend, ends as refused with the reason, so the pages stop showing a send as
+// running. Only a record this company holds for this batch and that is still waiting or running is changed; nothing is written
+// for a batch the company has no record of (it may be another company's), and nothing reaches Buffer.
+export async function endRefusedSend(scope: CompanyScope, deps: Pick<Deps, 'prisma' | 'now'>, batchId: string, reason: string): Promise<void> {
+  const run = await lastRun(scope, deps, batchId);
+  if (!run || (run.state !== 'queued' && run.state !== 'running')) return;
+  await writeRun(scope, deps, batchId, { state: 'refused', mode: run.mode, at: deps.now().toISOString(), ...(run.actorId ? { actorId: run.actorId } : {}), message: `${reason}. Nothing was sent` });
+}
+
 async function lastRun(scope: CompanyScope, deps: Pick<Deps, 'prisma'>, batchId: string): Promise<RunRecord | null> {
   return getSetting<RunRecord | null>(scope, deps, settingKey(batchId), null);
 }
