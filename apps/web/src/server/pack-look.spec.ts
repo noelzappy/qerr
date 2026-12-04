@@ -13,7 +13,7 @@ const { pipelineEngine } = await import('./engine/pipeline.js');
 
 let t: Awaited<ReturnType<typeof createTestApp>>;
 beforeAll(async () => { t = await createTestApp(); await t.reset(); resetBrandState(); });
-afterAll(() => { resetBrandState(); process.env.BRAND_DIR = before; return t.close(); });
+afterAll(() => { resetBrandState(); if (before === undefined) delete process.env.BRAND_DIR; else process.env.BRAND_DIR = before; return t.close(); });
 
 describe('a brand not saved yet', () => {
   it('reports the look its configured pack draws with, the same the renderer reads', async () => {
