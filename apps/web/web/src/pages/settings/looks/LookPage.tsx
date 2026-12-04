@@ -17,13 +17,14 @@ import { CheckTab } from './CheckTab';
 import { DesignsTab } from './DesignsTab';
 import { PublishDialog } from './PublishDialog';
 import { SampleStrip } from './SampleStrip';
-import { collectControls, kindOrder, LOOK_STATUS, lookForPreview, lookStatus, mapProblems, settingsOf, settingsProblems, writeSetting } from './look-model';
+import { BRAND_FIRST, canAddDesign, collectControls, kindOrder, LOOK_STATUS, lookForPreview, lookStatus, mapProblems, settingsOf, settingsProblems, writeSetting } from './look-model';
 import { isOwn, type LooksAnswer, type OwnDetail, type Problem } from './look-types';
 import { afterLookChange, lookApi } from './looks-api';
 import { SettingsTab } from './settings/SettingsTab';
 import { LookSamples } from './settings/LookSamples';
 import { USE_MESSAGE } from './LooksPage';
 import { addDesignHref } from './AddDesignPage';
+import { useBrandSaved } from './use-brand-saved';
 import { useLookSamples } from './use-look-samples';
 
 const TABS = [{ id: 'settings', label: 'Settings' }, { id: 'designs', label: 'Designs' }, { id: 'check', label: 'Check' }] as const;
@@ -44,6 +45,8 @@ export function LookPage({ initial, list, activeRef, onActive }: { initial: OwnD
   const [copying, setCopying] = useState(false);
   const cat = list.catalogue;
   const inUse = activeRef === look.ref;
+  const brandSaved = useBrandSaved();
+  const canAdd = canAddDesign(!!activeRef && !inUse, brandSaved);
 
   const saved = useMemo(() => JSON.stringify(settingsOf(look.definition)), [look.definition]);
   const dirty = JSON.stringify(draft) !== saved;
@@ -62,7 +65,7 @@ export function LookPage({ initial, list, activeRef, onActive }: { initial: OwnD
   const target = useMemo(() => (invalid ? null : { look: lookForPreview(draft, look.compositions, order) }), [invalid, draft, look.compositions]);
   const samples = useLookSamples(target);
   // "Add to my look" from this look's samples (each the first enabled design of its kind), while another look is in use
-  const addHref = activeRef && !inUse ? (kind: string) => {
+  const addHref = canAdd ? (kind: string) => {
     const designs = look.compositions.filter((c) => c.kind === kind).sort((a, b) => a.position - b.position);
     const i = designs.findIndex((c) => c.enabled);
     return i >= 0 ? addDesignHref(look.ref, kind, i) : null;
@@ -120,6 +123,7 @@ export function LookPage({ initial, list, activeRef, onActive }: { initial: OwnD
       )}
       {status === 'attention' && look.problems?.[0] && <Notice tone="warn">{look.problems[0]}</Notice>}
 
+      {brandSaved === false && activeRef && !inUse && <p className="text-[12.5px] text-muted-foreground" role="status">{BRAND_FIRST}</p>}
       {tab !== 'settings' && <SampleStrip state={samples} kinds={order} lookName={look.name} compact className="max-w-xl" addHref={addHref} />}
 
       <nav aria-label="Parts of the look" className="-mb-2">
@@ -145,7 +149,7 @@ export function LookPage({ initial, list, activeRef, onActive }: { initial: OwnD
           </div>
         </div>
       )}
-      {tab === 'designs' && <DesignsTab look={look} list={list} onLook={(l) => apply(l, dirty)} canAddToActive={!!activeRef && !inUse} />}
+      {tab === 'designs' && <DesignsTab look={look} list={list} onLook={(l) => apply(l, dirty)} canAddToActive={canAdd} />}
       {tab === 'check' && <CheckTab look={look} catalogue={cat} onReload={() => void reload()} />}
 
       {publishing && <PublishDialog look={look} inUse={inUse} onClose={() => setPublishing(false)} onPublished={(l) => apply(l, dirty)} />}
