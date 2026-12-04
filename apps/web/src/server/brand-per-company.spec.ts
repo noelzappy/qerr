@@ -197,6 +197,36 @@ describe('a brand that cannot be written', () => {
   });
 });
 
+describe('a company saving its first brand', () => {
+  it('is refused, not drawn with the demo pack it drew with before, when that brand cannot be written out', async () => {
+    const b = await company('B');
+    // never saved: the demo pack, now cached for B
+    expect(await brandDirFor(t.deps, b.scope)).toMatchObject({ dir: 'brands/demo', source: 'pack' });
+    expect((await b.api.get('/api/brand')).body).toMatchObject({ name: 'Acme Savings', source: 'pack' });
+    // B's stored files cannot be read back while it saves its first brand (no restart in between)
+    const real = t.storage.getObject.bind(t.storage);
+    const spy = vi.spyOn(t.storage, 'getObject').mockImplementation(async (key: string) => {
+      if (key.startsWith(`${b.c.id}/`)) throw new Error('storage is down');
+      return real(key);
+    });
+    try {
+      // its first saved brand, logos included (as an import writes it in one go), lands without the cached demo state being touched
+      await forCompany(t.prisma, b.c.id).brandProfile.create({ data: {
+        companyId: b.c.id, settings: B_SETTINGS as object, logoFullKey: `${b.c.id}/brand/full.png`, logoFullWidth: 720, logoFullHeight: 160, logoMarkKey: `${b.c.id}/brand/mark.png`,
+      } });
+      await expect(brandDirFor(t.deps, b.scope)).rejects.toBeInstanceOf(BrandUnavailable);
+      expect((await b.api.get('/api/brand')).status).toBe(409);
+      expect((await b.api.get('/api/settings/brand')).body.drawnWith).toMatchObject({ source: 'unavailable' });
+    } finally {
+      spy.mockRestore();
+    }
+    // once storage answers (here: the logos are really there), B draws with its own brand
+    await t.storage.putObject(`${b.c.id}/brand/full.png`, LOGO('pennyhive', 'logo-full.png'), 'image/png');
+    await t.storage.putObject(`${b.c.id}/brand/mark.png`, LOGO('pennyhive', 'logo-mark.png'), 'image/png');
+    expect(brandInfoFor(await brandDirFor(t.deps, b.scope)).name).toBe('Initech Bakery');
+  });
+});
+
 describe('post kinds per company', () => {
   it('answers each company with its own look, interleaved with the other company\'s brand writes', async () => {
     const a = await company('A'), b = await company('B');

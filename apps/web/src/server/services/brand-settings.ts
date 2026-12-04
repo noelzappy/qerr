@@ -746,7 +746,9 @@ export function brandDirFor(deps: Pick<Deps, 'prisma' | 'storage'>, scope: Compa
       logger.error('brand.sync_failed', { companyId: id, ...describeError(e) });
       // The company's own last good folder, or nothing: a company whose brand cannot be written (or read) is never drawn, drafted or
       // checked with another brand, the demo pack included (that is only for a company that has never saved one).
-      if (last) return last;
+      // A cached demo pack is not the company's own: once it has saved a brand, that state must not stand in for it.
+      if (last?.source === 'database') return last;
+      states.delete(id);
       throw new BrandUnavailable(e);
     } finally {
       pending.delete(id);
@@ -756,9 +758,19 @@ export function brandDirFor(deps: Pick<Deps, 'prisma' | 'storage'>, scope: Compa
   return job;
 }
 
-// The company's folder in force as last written (no database read, nothing written): the demo pack until brandDirFor has run.
-// For code that already called brandDirFor in this request, and for tests.
-export const brandStateFor = (scope: CompanyScope): BrandState => states.get(scope.companyId) ?? packState();
+// The company's folder in force as last written (no database read, nothing written), for tests that already called brandDirFor.
+// Never a fallback: before brandDirFor has answered for the company it throws.
+export function brandStateFor(scope: CompanyScope): BrandState {
+  const state = states.get(scope.companyId);
+  if (!state) throw new Error('brandStateFor: brandDirFor has not answered for this company yet');
+  return state;
+}
+
+// Writes the company's folder again after a change that is already saved (a reference, its brief). A brand that cannot be
+// written out now is logged by brandDirFor and refused where it is used (render, AI, approval), so it does not undo the change.
+export async function refreshBrandDir(deps: Pick<Deps, 'prisma' | 'storage'>, scope: CompanyScope): Promise<void> {
+  await brandDirFor(deps, scope).catch((e: unknown) => { if (!(e instanceof BrandUnavailable)) throw e; });
+}
 
 // For tests: forget every company's folder in force, so the next brandDirFor reads the database again.
 export function resetBrandState(): void {

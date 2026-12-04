@@ -283,7 +283,7 @@ describe('POST /api/settings/brand/google-font', () => {
   it('still reads a Google font stored with one weight, before fonts came in several', async () => {
     const api = await admin();
     expect((await api.get('/api/settings/brand')).status).toBe(200);
-    const keys = ['brand/old/display-latin.woff2', 'brand/old/display-latin-ext.woff2'];
+    const keys = [`${t.company.id}/brand/old/display-latin.woff2`, `${t.company.id}/brand/old/display-latin-ext.woff2`];
     await t.storage.putObject(keys[0]!, fileFor('latin', '600'), 'font/woff2');
     await t.storage.putObject(keys[1]!, fileFor('latin-ext', '600'), 'font/woff2');
     const settings = (await api.get('/api/settings/brand')).body.settings;

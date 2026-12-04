@@ -10,9 +10,9 @@ A private web app where a brand's team keeps a store of facts, news and pictures
 its world. An AI uses that store to draft batches of social posts with finished images. A person approves
 each post; approved posts are scheduled through one or more Buffer accounts.
 
-Each deployment serves one brand. An admin sets it in Settings (identity, logos, colours, type, series, voice, visual
-direction and design references), or imports a brand pack there. Until then the pack named by `BRAND_DIR` is shown (see
-"Brand packs" in the README). It is not a general social media manager, and it never posts anything a person has not
+Each company has its own brand. Its admin sets it in Settings (identity, logos, colours, type, series, voice, visual
+direction and design references), or imports a brand pack there. Until the company first saves one, the fictional demo pack
+`brands/demo` is shown, read-only (see "Brand packs" in the README). It is not a general social media manager, and it never posts anything a person has not
 approved.
 
 ## 2. Decisions
