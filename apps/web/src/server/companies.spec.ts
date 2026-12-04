@@ -72,8 +72,8 @@ describe('POST /api/session/company', () => {
     expect((await t.api(first).get('/api/me')).body.active.id).toBe(t.company.id);
     expect((await t.api(second).get('/api/me')).body.active.id).toBe(other.id);
     // the role is the one in that company
-    expect((await t.api(first).get('/api/users')).status).toBe(200);
-    expect((await t.api(second).get('/api/users')).status).toBe(403);
+    expect((await t.api(first).get('/api/team')).status).toBe(200);
+    expect((await t.api(second).get('/api/team')).status).toBe(403);
   });
 
   it('forgets a company the person has left', async () => {
@@ -106,7 +106,7 @@ describe('company routes', () => {
 
   it('refuse an editor on an owner and admin route with 403', async () => {
     const editor = await t.createUser('editor');
-    const res = await t.api(await t.signIn(editor)).get('/api/users');
+    const res = await t.api(await t.signIn(editor)).get('/api/team');
     expect(res.status).toBe(403);
   });
 

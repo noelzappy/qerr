@@ -65,7 +65,7 @@ describe('research-run', () => {
       ],
       checks: [{ vaultItemId: existing.id, verdict: 'outdated', sourceUrls: ['https://example.com/c'], note: 'The rate changed to 1.5%' }, { vaultItemId: 'missing', verdict: 'ok', sourceUrls: [], note: '' }],
     };
-    await t.jobs.enqueue('research-run', { companyId: t.company.id, actorId: 'someone' });
+    await t.jobs.enqueue('research-run', { companyId: t.company.id, actorId: person.id });
     await t.jobs.drain(t.deps);
 
     expect(fake.calls[0]!.input.topics).toEqual(['mobile money rules']);
