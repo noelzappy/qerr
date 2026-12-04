@@ -1,12 +1,10 @@
-// The kit every design direction composes with: the context a composition's render(ctx) receives, and the builders (type, rules,
-// folio, meta row, photo shapes and treatments, framed print, frame, sticker, highlight bar, wordmark pattern, accent block, fit-to-width
-// headline, corner logo). A composition is trusted engine code, but its WORDS are untrusted: they reach the page only as Markup, and
+// The kit the look interpreter (directions/interpret.mjs) composes with: the context a look's composition is drawn in, and the builders (type,
+// rules, folio, meta row, photo shapes and treatments, framed print, frame, sticker, highlight bar, wordmark pattern, accent block, fit-to-width
+// headline, corner logo). The interpreter is trusted engine code, but a post's WORDS are untrusted: they reach the page only as Markup, and
 // Markup comes only from ctx.fmt()/ctx.text()/ctx.items() and the m`` tag, which escape. A builder that takes html refuses anything
 // that is not Markup, so a raw `${spec.headline}` cannot be written by accident. Positions and sizes are numbers (checked finite and
-// written through px()); colours are names from the post's palette (--c-*); fonts are the direction's roles (--f-*).
-import { esc, fmtE, hs, px } from '../../../design/templates/common.mjs';
-import { paletteCss } from './colour.mjs';
-import { fontAlias } from '../font-library.mjs';
+// written through px()); colours are names from the post's palette (--c-*); fonts are the look's roles (--f-*).
+import { esc, fmtE, hs, px } from '../html.mjs';
 import { ICONS } from '../icons.mjs';
 import { backdropGeometry } from './backdrop-geom.mjs';
 import { ART_BLENDS, ART_LIMITS, artGeometry } from './art-geom.mjs';
@@ -775,17 +773,6 @@ export function makeContext(args) {
     };
   }
   return c;
-}
-
-// The page's root: palette, font stacks and the grain as custom properties, then the composition's markup.
-export function rootCss({ palette, tokens, brand, grain, emoji = false, symbols = false }) {
-  const stack = (role) => {
-    const f = tokens.fonts[role];
-    const brandOwn = (role === 'display' && brand.font.display !== brand.font.family) || (role === 'label' && brand.font.label !== brand.font.mono);
-    const own = role === 'display' ? 'var(--display)' : role === 'label' ? 'var(--label)' : null;
-    return `${brandOwn && own ? `${own},` : ''}'${fontAlias(f.family)}',${emoji ? "'VF Emoji'," : ''}${symbols ? "'VF Symbols'," : ''}${f.fallback.replace(/"/g, "'")}`;
-  };
-  return [paletteCss(palette), `--f-display:${stack('display')}`, `--f-text:${stack('text')}`, `--f-label:${stack('label')}`, `--f-mono:${stack('mono')}`, `--k-grain:${grain}`].join(';');
 }
 
 // A fine noise as an SVG data: URI (feTurbulence), declared as a custom property; numbers only. Fully percent-encoded, so the value

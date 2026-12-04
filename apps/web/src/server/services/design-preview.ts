@@ -18,7 +18,7 @@ import { DEFAULT_BRAND_ID } from './looks.js';
 import { assertInside } from './post-model.js';
 
 type Json = Record<string, unknown>;
-export const PREVIEW_SIZES = ['feed', 'wide', 'story', 'square'] as const;
+export const PREVIEW_SIZES = ['feed'] as const;
 
 export interface DesignPreviewResult {
   ok: boolean;

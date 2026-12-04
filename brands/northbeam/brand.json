@@ -201,33 +201,6 @@
   "style": {
     "direction": "studio"
   },
-  "series": {
-    "work-notes": {
-      "name": "Work notes",
-      "ground": "dark",
-      "accent": "colour"
-    },
-    "the-report": {
-      "name": "The report",
-      "ground": "dark",
-      "accent": "colour"
-    },
-    "open-roles": {
-      "name": "Open roles",
-      "ground": "light",
-      "accent": "colour"
-    },
-    "studio-events": {
-      "name": "Studio events",
-      "ground": "dark",
-      "accent": "colour"
-    },
-    "field-notes": {
-      "name": "Field notes",
-      "ground": "light",
-      "accent": "muted"
-    }
-  },
   "spelling": [
     {
       "wrong": "North[ -]beam",
@@ -242,16 +215,10 @@
   ],
   "lint": {
     "headlineMaxChars": {
-      "feed": 60,
-      "wide": 48,
-      "story": 60,
-      "square": 50
+      "feed": 60
     },
     "subMaxChars": {
-      "feed": 110,
-      "wide": 90,
-      "story": 110,
-      "square": 90
+      "feed": 110
     }
   },
   "contrast": {

@@ -86,7 +86,7 @@ describe('importing an engine batch', () => {
     expect(text).toContain('2027-02-31');
     expect(text).toContain('duplicate id');
     expect(text).toContain('caption is required');
-    expect(text).toContain('template must be one of');
+    expect(text).toContain('template must be post');
     expect(second.body.details.length).toBeGreaterThanOrEqual(4);
     expect(await t.prisma.batch.count()).toBe(0);
   });
@@ -94,7 +94,7 @@ describe('importing an engine batch', () => {
   it('refuses a design picture that is not under design/assets or a vault photo', async () => {
     const { api } = await t.signedIn('editor');
     const raw = example();
-    raw.posts = [{ ...raw.posts[0], design: { template: 'photo', headline: 'Hello *there*', image: '/etc/hosts.jpg' } }];
+    raw.posts = [{ ...raw.posts[0], design: { template: 'post', kind: 'photo', headline: 'Hello *there*', image: '/etc/hosts.jpg' } }];
     const res = await api.post('/api/batches/import', { json: raw });
     expect(res.status).toBe(422);
     expect(res.body.details.join('\n')).toContain('must be a file under design/assets/');
@@ -229,7 +229,7 @@ describe('post keys that are only dots', () => {
     expect(res.status).toBe(409);
     expect(res.body.blockers.join(' ')).toContain('cannot be used for files');
     const { renderPost } = await import('./services/render.js');
-    await t.prisma.post.update({ where: { id: posts[0]!.id }, data: { design: { template: 'photo', headline: 'Hi *x*', image: 'design/assets/photos/cocoa-pods.jpg' } } });
+    await t.prisma.post.update({ where: { id: posts[0]!.id }, data: { design: { template: 'post', kind: 'photo', headline: 'Hi *x*', image: 'design/assets/photos/cocoa-pods.jpg' } } });
     await renderPost(t.deps, { postId: posts[0]!.id });
     expect((await t.prisma.post.findUniqueOrThrow({ where: { id: posts[0]!.id } })).renderStatus).toBe('failed');
   });

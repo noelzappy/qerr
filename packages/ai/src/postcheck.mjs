@@ -17,7 +17,7 @@ import { WEB_FACT_WARNING } from './draft-tools.mjs';
 const ID_OK = /^[A-Za-z0-9._-]+$/;
 const DATE_OK = /^\d{4}-\d{2}-\d{2}$/;
 const TIME_OK = /^([01]\d|2[0-3]):[0-5]\d$/;
-const IMAGE_KEEP = new Set(['image', 'template', 'series', 'ground', 'accent', 'tick', 'layout', 'name', 'statusFill', 'kind', 'textAt', 'scrim', 'key', 'focal']);
+const IMAGE_KEEP = new Set(['image', 'template', 'name', 'kind', 'key', 'focal']);
 const len = (s) => [...s].length;
 const hashtags = (t) => (t.match(/(^|\s)#[\p{L}\p{N}_]+/gu) ?? []).length;
 const isObj = (v) => v && typeof v === 'object' && !Array.isArray(v);
@@ -143,14 +143,14 @@ function pictureProblems(design, ctx) {
 }
 
 // The engine's own checks of a design block, against the look the brand draws with (its compositions, variants and budgets).
-const designProblems = (design, ctx) => validateDesign(design, 'design', { series: [], direction: ctx.direction ?? null, look: lookOfBrand(ctx.brand) ?? undefined, emoji: ctx.brand?.emoji === true });
+const designProblems = (design, ctx) => validateDesign(design, 'design', { look: lookOfBrand(ctx.brand) ?? undefined, emoji: ctx.brand?.emoji === true });
 // The image text as the brand allows it: no emoji (the default), or, when the brand turns them on, whole standard emoji only and at most three
 // per text (engine emoji.mjs). A repair, not a refusal: the words stay.
 const emojiAsAllowed = (design, ctx) => mapStrings(design, (s) => limitEmoji(s, { on: ctx.brand?.emoji === true }));
 
-// A `post` design (a brand with a design direction): the kind must be one its direction can draw, only fields that kind's
-// compositions draw, every text within its budget, at most one emphasis phrase (1 to 4 words, never the whole text), and no
-// `variant` (checkPost removes one; the engine varies it). Everything else is the engine's own validator
+// A `post` design: the kind must be one the brand's look can draw, only fields that kind's
+// compositions draw, every text within its budget, at most one emphasis phrase (1 to 4 words, never the whole text), and a
+// `variant` only of those the look has. Everything else is the engine's own validator
 // (designProblems). Returns a list of problems.
 function postKindProblems(design, ctx) {
   if (design.template === 'carousel' && Array.isArray(design.pages)) return design.pages.flatMap((p, i) => (p?.template === 'post' ? onePostKindProblems(p, ctx).map((x) => `carousel page ${i + 1}: ${x}`) : []));
@@ -161,7 +161,7 @@ function onePostKindProblems(design, ctx) {
   if (d.template !== 'post') return out;
   const brief = kindBrief(ctx.direction, d.kind, ctx.brand);
   if (!brief) {
-    if (typeof d.kind === 'string') out.push(`kind "${String(d.kind).slice(0, 20)}" cannot be drawn in the "${ctx.direction}" direction; use one of: ${directionKinds(ctx.direction, ctx.brand).join(', ')}`);
+    if (typeof d.kind === 'string') out.push(`kind "${String(d.kind).slice(0, 20)}" cannot be drawn in the "${ctx.direction}" look; use one of: ${directionKinds(ctx.direction, ctx.brand).join(', ')}`);
     return out;
   }
   const visible = (v) => [...seenText(v)].length;
@@ -176,7 +176,7 @@ function onePostKindProblems(design, ctx) {
     if (variant && !variant.fields[f] && spec) { out.push(`the ${variant.name} variant of ${d.kind} does not draw ${f}; remove it or choose another variant (it takes: ${Object.keys(variant.fields).join(', ')})`); continue; }
     if (!spec) { out.push(`a ${d.kind} post does not draw ${f}; remove it (this kind takes: ${Object.keys(brief.fields).join(', ')})`); continue; }
     if (f === 'items') {
-      if (Array.isArray(v)) v.forEach((t, i) => { if (typeof t === 'string' && visible(t) > spec.chars) out.push(`items[${i}] is ${visible(t)} characters; this direction draws items of at most ${spec.chars}. Shorten it and keep the items parallel in length`); });
+      if (Array.isArray(v)) v.forEach((t, i) => { if (typeof t === 'string' && visible(t) > spec.chars) out.push(`items[${i}] is ${visible(t)} characters; this look draws items of at most ${spec.chars}. Shorten it and keep the items parallel in length`); });
       continue;
     }
     // an info block and a row of round pictures: within the design's own counts (a named variant's, else any that draws one)
@@ -205,7 +205,7 @@ function onePostKindProblems(design, ctx) {
       if (/\{\{/.test(v) && !spec.icons) out.push(`the headline has {{icon}} marks, but no ${d.kind} design of this look draws icons; remove them`);
     }
     const budget = variant?.fields[f]?.max ?? spec.budget;
-    if (budget && visible(v) > budget) out.push(`${f} is ${visible(v)} characters; a ${d.kind} post${variant ? ` in the ${variant.name} variant` : ''} in the "${ctx.direction}" direction draws at most ${budget}. Shorten it to about ${Math.max(10, Math.floor(budget * 0.75))}`);
+    if (budget && visible(v) > budget) out.push(`${f} is ${visible(v)} characters; a ${d.kind} post${variant ? ` in the ${variant.name} variant` : ''} in the "${ctx.direction}" look draws at most ${budget}. Shorten it to about ${Math.max(10, Math.floor(budget * 0.75))}`);
     const marks = emphasisIn(v);
     if (EMPHASIS_FIELDS.includes(f)) {
       const stars = (v.match(/\*/g) ?? []).length;
@@ -328,8 +328,6 @@ export function checkPost(raw, ctx) {
     if (!r.problems.length) reasons.push(...imageKindProblems(design, ctx), ...pictureProblems(raw.design, ctx));
     design = r.design; photoIds = r.ids;
     if (!r.problems.length) {
-      const dropVariant = (p) => { if (p?.template !== 'post' || p.variant === undefined || kindBrief(ctx.direction, p.kind, ctx.brand)?.variants) return p; const { variant: _v, ...rest } = p; repairs.push('variant removed: the design direction chooses the variant itself'); return rest; };
-      design = design.template === 'carousel' && Array.isArray(design.pages) ? { ...design, pages: design.pages.map(dropVariant) } : dropVariant(design);
       // a post of a named series: the app sets its date, kind, design and mark from the plan (never the model)
       if (raw.series !== undefined) {
         const s = seriesOfPost(raw, design, date, ctx);

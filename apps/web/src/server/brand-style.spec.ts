@@ -1,5 +1,5 @@
 // The style layer in Settings: colour roles set one by one, the type roles' fonts and weights, the photo treatment and the logo's
-// place, and the fonts they upload. The keys only the classic layouts drew are never stored or written. Every value is checked by the form's schema and by the engine's validateBrand.
+// place, and the fonts they upload. The keys only the classic layouts drew are refused, never stored or written. Every value is checked by the form's schema and by the engine's validateBrand.
 import fs from 'node:fs';
 import path from 'node:path';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -19,14 +19,13 @@ afterAll(() => { resetBrandState(); return t.close(); });
 beforeEach(async () => { await t.reset(); resetBrandState(); });
 
 const engine = await import('@qerr/engine/design/brand' as string) as { validateBrand(b: unknown): string[] };
-const tokens = await import('@qerr/engine/design/tokens' as string) as { DIRECTIONS: string[] };
 const DEMO = (f: string) => fs.readFileSync(path.join(root, 'brands', 'demo', f));
 const INTER = () => fs.readFileSync(path.join(root, 'packages', 'engine', 'design', 'fonts', 'inter-v20-latin.woff2'));
 const activeBrand = () => JSON.parse(fs.readFileSync(path.join(root, process.env.BRAND_DIR!, 'brand.json'), 'utf8'));
 const BEFORE = {
   name: 'Globex Garden', website: 'globex.example', tagline: 'Grow with us.', descriptor: '', timezone: 'Europe/London', language: 'British English', money: null,
   colours: { primary: '#2E7D32', accent: '#F9A825', dark: '#1B2A1E', light: '#F3F7F2' }, headlineWeight: 500, corners: 'soft',
-  series: [{ key: 'tips', name: 'Tips', ground: 'gold-pale', accent: 'colour' }, { key: 'dark', name: 'Dark', ground: 'ink', accent: 'muted' }], spellings: [], voice: '', visualDirection: '',
+  spellings: [], voice: '', visualDirection: '',
   logo: { wordmarkFrom: 0, markGap: 0 },
 };
 const S = (extra: Record<string, unknown> = {}): BrandSettings => brandSettingsSchema.parse({ ...BEFORE, ...extra });
@@ -34,11 +33,13 @@ const STYLE = {
   type: { display: { font: 'body', weight: 700 }, body: { weight: null }, label: { font: 'body', weight: 600 } },
   photo: { treatment: 'duotone', strength: 0.5, colour: 'primary', shadows: 'dark', highlights: 'warm' }, logo: 'bottom-right',
 };
-// What the classic layouts alone drew: a brand saved before, or a form that still sends them, carries these.
+// The classic post types (brand.json `series`, gone with the classic templates; not the brand's named series).
+const CLASSIC_SERIES = [{ key: 'tips', name: 'Tips', ground: 'gold-pale', accent: 'colour' }, { key: 'dark', name: 'Dark', ground: 'ink', accent: 'muted' }];
+// What the classic layouts alone drew, and the code design direction a brand once picked.
 const CLASSIC = {
   type: { display: { font: 'body', case: 'upper', tracking: 0.02, weight: 700 }, body: { case: 'as-typed', tracking: null, weight: null }, label: { font: 'body', case: 'as-typed', tracking: 0, weight: 600 }, scale: 1.1, accent: 'none' },
   surface: 'outline', decoration: { kind: 'grid', on: 'all', alpha: 0.1, fit: 'cover', opacity: 1 },
-  photo: { treatment: 'duotone', strength: 0.5, colour: 'primary', shadows: 'dark', highlights: 'warm' }, logo: 'bottom-right', footer: 'pill',
+  photo: { treatment: 'duotone', strength: 0.5, colour: 'primary', shadows: 'dark', highlights: 'warm' }, logo: 'bottom-right', footer: 'pill', direction: 'swiss',
 };
 const STYLE_WRITTEN = { type: { display: {}, body: {}, label: {} }, photo: { treatment: 'none', strength: 0.5, colour: 'primary', shadows: 'dark', highlights: 'light' }, logo: 'auto' };
 
@@ -54,8 +55,7 @@ describe('the style settings', () => {
   it('fill in to the look before the style layer, so settings saved before it (with the older ground names) keep working', async () => {
     const s = S();
     expect(s.roles).toEqual({ grounds: {}, text: {}, accents: {}, surfaces: {}, slabs: {} });
-    expect(s.style).toEqual({ type: { display: { font: 'body', weight: null }, body: { weight: null }, label: { font: 'mono', weight: null } }, photo: { treatment: 'none', strength: 0.5, colour: 'primary', shadows: 'dark', highlights: 'light' }, logo: 'auto', direction: null });
-    expect(s.series.map((x) => x.ground)).toEqual(['warm', 'dark']);
+    expect(s.style).toEqual({ type: { display: { font: 'body', weight: null }, body: { weight: null }, label: { font: 'mono', weight: null } }, photo: { treatment: 'none', strength: 0.5, colour: 'primary', shadows: 'dark', highlights: 'light' }, logo: 'auto' });
     const b = expandBrand(s);
     expect(engine.validateBrand(b)).toEqual([]);
     expect(b.style).toEqual(STYLE_WRITTEN);
@@ -66,7 +66,7 @@ describe('the style settings', () => {
     expect('surface' in read.style).toBe(false);
     const api = await admin();
     expect((await api.put('/api/settings/brand', BEFORE)).status).toBe(200);
-    expect(activeBrand().series.tips.ground).toBe('warm');
+    expect(activeBrand()).not.toHaveProperty('series');
   });
 
   it('check every field against its list or range and refuse anything else', async () => {
@@ -84,36 +84,38 @@ describe('the style settings', () => {
     expect(await t.prisma.brandProfile.count()).toBe(0);
   });
 
-  it('save a brand sent without the classic post types (series): the pack gets the default one and passes the engine', async () => {
-    const { series: _series, ...noSeries } = BEFORE;
-    expect(brandSettingsSchema.parse(noSeries).series).toEqual([{ key: 'posts', name: 'Posts', ground: 'light', accent: 'muted' }]);
+  it('refuse the classic post types (series) in a request, and never read a row saved with them', async () => {
+    expect(brandSettingsSchema.safeParse({ ...BEFORE, series: CLASSIC_SERIES }).success).toBe(false);
+    expect(expandBrand(S())).not.toHaveProperty('series');
     const api = await admin();
-    const put = await api.put('/api/settings/brand', noSeries);
-    expect(put.status).toBe(200);
-    expect(activeBrand().series).toEqual({ posts: { name: 'Posts', ground: 'light', accent: 'muted' } });
-    expect(engine.validateBrand(activeBrand())).toEqual([]);
-    // a list it is given is still checked
-    expect((await api.put('/api/settings/brand', { ...noSeries, series: [] })).status).toBe(400);
+    expect((await api.put('/api/settings/brand', { ...BEFORE, series: CLASSIC_SERIES })).status).toBe(400);
+    expect(await t.prisma.brandProfile.count()).toBe(0);
+    // a row that still carries them is not the settings in force: the configured pack is
+    await t.prisma.brandProfile.create({ data: { settings: { ...BEFORE, series: CLASSIC_SERIES } } });
+    expect(currentSettings(await t.prisma.brandProfile.findUniqueOrThrow({ where: { id: 'brand' } })).name).not.toBe('Globex Garden');
+    // the engine refuses a brand file that still names them
+    expect(engine.validateBrand({ ...expandBrand(S()), series: { posts: { name: 'Posts', ground: 'light', accent: 'muted' } } }).join('; ')).toMatch(/"series" is no longer read/);
   });
 
-  it('never store or write the keys only the classic layouts drew, from a request or a row saved before', async () => {
-    // read without them, whether a form sends them or a row was saved with them
-    const s = S({ style: CLASSIC });
-    expect(s.style).toEqual({ ...STYLE, direction: null });
-    const b = expandBrand(s);
-    for (const k of ['surface', 'decoration', 'footer']) expect(b.style, k).not.toHaveProperty(k);
-    for (const k of ['scale', 'accent']) expect((b.style as { type: object }).type, k).not.toHaveProperty(k);
-    for (const r of ['display', 'body', 'label']) for (const k of ['case', 'tracking']) expect((b.style as { type: Record<string, object> }).type[r], `${r}.${k}`).not.toHaveProperty(k);
-    expect(engine.validateBrand(b)).toEqual([]);
+  it('refuse the keys only the classic layouts drew, from a request or a row saved before, and never store or write them', async () => {
+    expect(brandSettingsSchema.safeParse({ ...BEFORE, style: CLASSIC }).success).toBe(false);
+    const one: Array<Record<string, unknown>> = [
+      { surface: 'outline' }, { decoration: { kind: 'grid', on: 'all' } }, { footer: 'pill' }, { direction: 'swiss' },
+      { type: { scale: 1.1 } }, { type: { accent: 'none' } }, { type: { display: { case: 'upper' } } }, { type: { label: { tracking: 0 } } },
+    ];
+    for (const extra of one) expect(brandSettingsSchema.safeParse({ ...BEFORE, style: { ...STYLE, ...extra, type: { ...STYLE.type, ...(extra.type as object) } } }).success, JSON.stringify(extra)).toBe(false);
     const api = await admin();
-    expect((await api.put('/api/settings/brand', { ...BEFORE, style: CLASSIC })).status).toBe(200);
-    const stored = (await t.prisma.brandProfile.findUniqueOrThrow({ where: { id: 'brand' } })).settings as { style: Record<string, unknown> & { type: Record<string, Record<string, unknown>> } };
-    for (const k of ['surface', 'decoration', 'footer']) expect(stored.style, k).not.toHaveProperty(k);
-    for (const k of ['scale', 'accent']) expect(stored.style.type, k).not.toHaveProperty(k);
-    for (const r of ['display', 'body', 'label']) for (const k of ['case', 'tracking']) expect(stored.style.type[r], `${r}.${k}`).not.toHaveProperty(k);
+    expect((await api.put('/api/settings/brand', { ...BEFORE, style: CLASSIC })).status).toBe(400);
+    expect((await api.post('/api/settings/brand/preview', { ...BEFORE, style: { ...STYLE, surface: 'outline' } })).status).toBe(400);
+    expect(await t.prisma.brandProfile.count()).toBe(0);
+    await t.prisma.brandProfile.create({ data: { settings: { ...BEFORE, style: CLASSIC } } });
+    expect(currentSettings(await t.prisma.brandProfile.findUniqueOrThrow({ where: { id: 'brand' } })).name).not.toBe('Globex Garden');
+    // the settings a look reads are written as given, and nothing else
+    expect((await api.put('/api/settings/brand', { ...BEFORE, style: STYLE })).status).toBe(200);
     const written = activeBrand().style;
     for (const k of ['surface', 'decoration', 'footer']) expect(written, k).not.toHaveProperty(k);
     expect(written.type.display).toEqual({ weight: 700 });
+    expect(engine.validateBrand(activeBrand())).toEqual([]);
   });
 
   it('write the style block a look reads: the type roles\' weights, the photo treatment and the logo', () => {
@@ -132,57 +134,26 @@ describe('the style settings', () => {
   });
 });
 
-describe('the design direction', () => {
-  const STYLE_BEFORE = STYLE_WRITTEN;
-
-  it('is none by default, and a brand without one writes exactly the style block it wrote before', () => {
-    expect(S().style.direction).toBeNull();
-    expect(brandSettingsSchema.parse({ ...BEFORE, style: { direction: null } }).style.direction).toBeNull();
-    expect('direction' in engineStyle(S().style)).toBe(false);
-    expect(JSON.stringify(engineStyle(S().style))).toBe(JSON.stringify(STYLE_BEFORE));
-    expect(JSON.stringify(expandBrand(S()).style)).toBe(JSON.stringify(STYLE_BEFORE));
-  });
-
-  it('is written into the style block when chosen, and the engine accepts every one of its directions', () => {
-    for (const direction of tokens.DIRECTIONS) {
-      const b = expandBrand(S({ style: { direction } }));
-      expect((b.style as { direction: string }).direction).toBe(direction);
-      expect(engine.validateBrand(b)).toEqual([]);
-    }
-  });
-
-  it('is saved, comes back through GET, reaches the pack folder in use and is refused when it is not in the list', async () => {
+describe('the code design direction (gone with the classic templates)', () => {
+  it('is never a setting: a request that names one is refused, a pack\'s style.direction names its look, and the style block never carries it', async () => {
+    expect(brandSettingsSchema.safeParse({ ...BEFORE, style: { direction: 'swiss' } }).success).toBe(false);
+    expect(JSON.stringify(engineStyle(S().style))).toBe(JSON.stringify(STYLE_WRITTEN));
+    expect(JSON.stringify(expandBrand(S()).style)).toBe(JSON.stringify(STYLE_WRITTEN));
+    // a pack's style.direction names the look it draws with (Settings, Looks), so it is not a form setting
+    const pack = JSON.parse(DEMO('brand.json').toString('utf8'));
+    pack.style = { ...pack.style, direction: 'clean' };
+    expect(splitPackBrand(pack).settings.style).not.toHaveProperty('direction');
+    expect(splitPackBrand(pack).advanced.style).toBeUndefined();
+    const proposal = { colours: {}, display: { case: 'as-typed' }, label: { case: 'upper' }, accent: 'none', surface: 'flat', decoration: { kind: 'none' }, photo: { treatment: 'none' } };
+    expect(applyProposal(S(), proposal as never).style).not.toHaveProperty('direction');
     const api = await admin();
-    expect((await api.get('/api/settings/brand')).body.settings.style.direction).toBeNull();
-    const put = await api.put('/api/settings/brand', S({ style: { direction: 'swiss' } }));
+    expect((await api.put('/api/settings/brand', { ...BEFORE, style: { direction: 'swiss' } })).status).toBe(400);
+    // a newly saved brand starts on the Clean look
+    const put = await api.put('/api/settings/brand', S());
     expect(put.status).toBe(200);
-    expect(put.body.settings.style.direction).toBe('swiss');
-    expect((await api.get('/api/settings/brand')).body.settings.style.direction).toBe('swiss');
-    // Every post is drawn by a look: a newly saved brand starts on the Clean look, which the pack names over the saved setting.
+    expect(put.body.settings.style).not.toHaveProperty('direction');
     expect(activeBrand().style.direction).toBe('clean');
     expect(engine.validateBrand(activeBrand())).toEqual([]);
-    expect((await api.put('/api/settings/brand', S({ style: { direction: null } }))).status).toBe(200);
-    expect((await api.get('/api/settings/brand')).body.settings.style.direction).toBeNull();
-    expect(activeBrand().style.direction).toBe('clean');
-    for (const bad of ['cubist', '', 'Swiss', 7, ['swiss']]) {
-      expect((await api.put('/api/settings/brand', { ...BEFORE, style: { direction: bad } })).status, String(bad)).toBe(400);
-      expect((await api.post('/api/settings/brand/preview', { ...BEFORE, style: { direction: bad } })).status, String(bad)).toBe(400);
-    }
-  });
-
-  it('is kept when a reference proposal is applied and when a brand pack is read back into the form', () => {
-    const proposal = { colours: {}, display: { case: 'as-typed' }, label: { case: 'upper' }, accent: 'none', surface: 'flat', decoration: { kind: 'none' }, photo: { treatment: 'none' } };
-    const next = applyProposal(S({ style: { direction: 'retail' } }), proposal as never);
-    expect(next.style.direction).toBe('retail');
-    expect('surface' in next.style).toBe(false);
-    const pack = JSON.parse(DEMO('brand.json').toString('utf8'));
-    pack.style = { ...pack.style, direction: 'editorial' };
-    expect(splitPackBrand(pack).settings.style.direction).toBe('editorial');
-    expect(settingsFromBrand(pack).style.direction).toBe('editorial');
-    expect(splitPackBrand(pack).advanced.style).toBeUndefined();
-    // a direction the engine does not know is read as none, not as an error
-    pack.style.direction = 'cubist';
-    expect(settingsFromBrand(pack).style.direction).toBeNull();
   });
 });
 

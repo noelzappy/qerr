@@ -1,11 +1,11 @@
 // node --test   (looks as data wired into the engine: shippedLooks(), validateBrand with brand.looks and style.direction, post designs held to a data
-// look's kinds, variants and budgets, postKinds(brand) in the shape of the code directions. Pure: no Chrome.)
+// look's kinds, variants and budgets, postKinds(brand). Pure: no Chrome.)
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { brandFile } from './lib/core.mjs';
 import { loadBrand, validateBrand } from './lib/design/brand.mjs';
-import { compositionsFor, lookBrief, lookOfBrand, postKinds, shippedLooks } from './lib/design/directions/index.mjs';
+import { lookBrief, lookOfBrand, postKinds, shippedLooks } from './lib/design/directions/index.mjs';
 import { validateLook } from './lib/design/look.mjs';
 import { validateDesign } from './lib/design/spec.mjs';
 
@@ -26,11 +26,11 @@ test('shippedLooks: retail, swiss, soft, bloom, clean, loud, ledger, studio, roa
   }
 });
 
-test('validateBrand: brand.looks are checked in full, with the problems named by where they are; style.direction names a shipped id or one of the looks', () => {
+test('validateBrand: brand.looks are checked in full, with the problems named by where they are; style.direction names one of the looks', () => {
   const b = raw(), own = copyOf('swiss', 'my-swiss');
   assert.deepEqual(validateBrand({ ...b, looks: [own], style: { ...b.style, direction: 'my-swiss' } }), []);
-  assert.deepEqual(validateBrand({ ...b, style: { ...b.style, direction: 'swiss' } }), []);
-  assert.ok(validateBrand({ ...b, style: { ...b.style, direction: 'my-swiss' } }).some((e) => /direction must be one of/.test(e)), 'the look is not in the brand');
+  // the code directions are gone: a shipped id the brand holds no copy of is not a look of the brand, nor is an id it does not hold
+  for (const d of ['swiss', 'editorial', 'my-swiss']) assert.ok(validateBrand({ ...b, style: { ...b.style, direction: d } }).some((e) => /direction must name one of the brand's own looks/.test(e)), d);
   const bad = structuredClone(own);
   bad.compositions[2].elements[1].sizes = [100, 200];
   const errs = validateBrand({ ...b, looks: [own, bad].map((l, i) => ({ ...l, id: `l${i}` })) });
@@ -55,28 +55,30 @@ test('a post design is held to a data look: kind, variant and the budgets of the
   // a look with no composition of a kind refuses that kind
   const thin = { ...look, compositions: look.compositions.filter((c) => c.kind !== 'quote') };
   refused({ kind: 'quote', quote: 'Said' }, /has no quote composition/, { look: thin });
-  // without a look the direction is looked up among the engine's: an own id is not one
-  refused({ kind: 'statement', headline: 'x' }, /not one of/, { direction: 'my-swiss' });
+  // a direction that names none of the brand's looks draws nothing (the code directions are gone)
+  for (const direction of ['my-swiss', 'retail']) refused({ kind: 'statement', headline: 'x' }, /names none of its looks/, { direction });
 });
 
-test('postKinds: the kinds, fields, budgets and variants of a brand\'s direction, the same shape for a data look as for a code direction', () => {
+test('postKinds: the kinds, fields, budgets and variants of the brand\'s look', () => {
   const b = loadBrand();
-  const code = postKinds({ ...b, style: { ...b.style, direction: 'retail' } });
-  assert.deepEqual(Object.keys(code), ['statement', 'figure', 'list', 'quote', 'photo', 'event', 'offer']);
-  assert.deepEqual(code.statement.variants.map((v) => v.name), compositionsFor('retail', 'statement').map((c) => c.name));
-  assert.deepEqual(Object.keys(code.list), ['required', 'fields', 'variants']);
-  // the shipped retail look drawn as data gives the same kinds, required fields, budgets and variant names as the code retail
+  // a brand that names no look draws with the shipped Clean look
+  const clean = postKinds({ ...b, style: { ...b.style, direction: undefined } });
+  assert.deepEqual(Object.keys(clean), ['statement', 'figure', 'list', 'quote', 'photo', 'event', 'offer']);
+  assert.deepEqual(clean.statement.variants.map((v) => v.name), lookBrief(shippedLooks().clean).kinds.statement.variants.map((v) => v.name));
   const own = copyOf('retail', 'my-retail');
   const data = postKinds({ ...b, looks: [own], style: { ...b.style, direction: 'my-retail' } });
-  assert.deepEqual(Object.keys(data), Object.keys(code));
-  for (const kind of Object.keys(code)) {
-    assert.deepEqual(data[kind].required, code[kind].required, kind);
-    assert.deepEqual(data[kind].variants.map((v) => v.name), code[kind].variants.map((v) => v.name), kind);
-    for (const [f, spec] of Object.entries(code[kind].fields)) {
-      if (['focal', 'zoom'].includes(f)) continue;
-      assert.deepEqual(data[kind].fields[f]?.budget, spec.budget, `${kind}.${f} budget`);
-    }
+  assert.deepEqual(Object.keys(data), ['statement', 'figure', 'list', 'quote', 'photo', 'event', 'offer']);
+  assert.deepEqual(Object.keys(data.list), ['required', 'fields', 'variants']);
+  const brief = lookBrief(own);
+  for (const kind of Object.keys(data)) {
+    assert.deepEqual(data[kind].variants.map((v) => v.name), brief.kinds[kind].variants.map((v) => v.name), kind);
+    for (const [f, spec] of Object.entries(data[kind].fields)) if (spec.budget !== undefined) assert.equal(spec.budget, Math.min(spec.max, ...brief.kinds[kind].variants.filter((v) => v.fields[f]).map((v) => v.fields[f].max ?? spec.max)), `${kind}.${f} budget`);
   }
+  // the retail budgets: a figure's line under the number takes 125 characters, a quote 145
+  assert.equal(data.figure.fields.sub.budget, 125);
+  assert.equal(data.quote.fields.quote.budget, 145);
+  // a direction that names none of the brand's looks draws nothing
+  assert.deepEqual(postKinds({ ...b, style: { ...b.style, direction: 'retail' } }), {});
   assert.equal(lookOfBrand({ ...b, looks: [own], style: { direction: 'my-retail' } }), own);
   assert.equal(lookOfBrand({ ...b, looks: [own], style: { direction: 'retail' } }), null);
   assert.deepEqual(lookBrief(own).kinds.event.variants[0].fields.meta, { required: true, max: 40 });

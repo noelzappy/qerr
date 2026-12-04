@@ -172,7 +172,7 @@ export function applySuggestion(d: BrandDraft, s: BrandSuggestion): { draft: Bra
 }
 
 // The first save of the brand: until then the form holds the example brand. Its words (tagline, description, voice, spellings,
-// currency, post types and their names, colour roles set one by one) belong to that example and are not carried over; its colours,
+// currency, colour roles set one by one) belong to that example and are not carried over; its colours,
 // type and shapes are a neutral start that the logo and look steps change. A brand that was saved before keeps everything except
 // the fields this step edits.
 export function brandSettingsFor(base: BrandSettings, d: BrandDraft, firstSave: boolean): BrandSettings {
@@ -182,7 +182,6 @@ export function brandSettingsFor(base: BrandSettings, d: BrandDraft, firstSave: 
     ...base, ...words,
     money: null,
     spellings: [],
-    series: [{ key: 'posts', name: 'Posts', ground: 'light', accent: 'muted' }],
     roles: { grounds: {}, text: {}, accents: {}, surfaces: {}, slabs: {} },
     visualDirection: '',
   };

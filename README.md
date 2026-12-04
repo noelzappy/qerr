@@ -33,8 +33,7 @@ Qerr is a web app (`apps/web`). Home, Create, Facts, Pictures, Publish, Activity
 Under it are two libraries with no dependencies, which the app imports:
 
 - **The engine** (`packages/engine`, `@qerr/engine`). It renders finished, on-brand post images with headless Google
-  Chrome or Chromium (post pages drawn by a look, poster pages with one strong picture, editorial pages with ledger and
-  passbook cards, real product screens in framed phones and desktop windows, photo posts, and carousels with a PDF; see
+  Chrome or Chromium: every post is drawn by a look, as a single page or a carousel of pages with a PDF (see
   [docs/design.md](docs/design.md)). A look can also draw bar, line, area, donut and progress charts and sparklines from a post's
   numbers, a phone or tablet round a bare screenshot, a quote with one portrait, decorative letter swashes, up to five sizes
   of type on a page, words that cross a shape's edge on purpose, pattern backgrounds and, where the brand turns them on,
@@ -96,10 +95,11 @@ A look is data (`brand.looks`, named by `style.direction` in the pack the app wr
 may copy one and change it. **Clean** is the default: a newly saved brand starts on the shipped Clean look, there is always a
 look in use, and a pack whose `brand.json` carries no look draws with Clean too. Every fictional pack carries a copy of the
 shipped look it shows off, and until a brand is saved the app reports and draws that look. A brand has no layouts of its own.
-See "Design directions and the post template" and "Looks as data" in [docs/design.md](docs/design.md).
+See "The post template" and "Looks as data" in [docs/design.md](docs/design.md).
 
 ### Looks
 
+Looks are the design system: every post is a `post` (or a carousel of them) drawn by a look, and there are no other templates.
 The engine ships eleven looks, 123 designs in all. A brand picks one in the guided setup or in Settings, Looks, and may
 copy it and change any design in the visual design editor.
 
@@ -204,8 +204,8 @@ in Settings, Channels, under Buffer accounts.
 
 **The brand is set in Settings, Brand and look**, and the app keeps it in its database: identity (name, website,
 tagline, what the brand does, time zone, language, currency), logos, colours, type (each role's font built in, picked
-from a curated list of Google Fonts that the server downloads once in every weight the role uses, or uploaded), series,
-voice, visual direction, and an Advanced section with a `brand.json` fragment, a dot map and the import of a brand
+from a curated list of Google Fonts that the server downloads once in every weight the role uses, or uploaded),
+voice, visual direction, and an Advanced section with a `brand.json` fragment and the import of a brand
 pack. While people pick
 colours, the page shows the colours posts will use and the contrast checks. Every value passes the engine's own
 `validateBrand` before it is saved. Behind the scenes the app writes the saved brand out as a pack folder under
@@ -229,14 +229,13 @@ Inspiration are tabs of the same page. See "Looks as data" in [docs/design.md](d
 A brand can also live in files: a **brand pack**, one folder under `brands/`. Until an admin saves a brand, the app
 shows the pack named by `BRAND_DIR` (the demo by default) and seeds its first vault from that pack's `vault.json`. An
 existing pack moves into the app through Settings, Brand and look, Advanced, "Import a brand pack": choose its
-`brand.json`, its two logos and its optional `map.json`. The pack's exact colours and rules are kept.
+`brand.json` and its two logos. The pack's exact colours and rules are kept.
 
 | File | Needed | What it is |
 | --- | --- | --- |
-| `brand.json` | yes | Name, website, tagline, descriptor, colours (grounds, text, accents, gradient, surfaces), shadows, radii, window and phone chrome, fonts, logo paths, series, spelling rules, length guidance, contrast targets and photo thresholds. Optional `timezone`, `country` (ISO 3166-1 alpha-2: the AI's calendar of holidays), `money` and `emoji` (true lets post images carry up to three standard emoji per text). Every value is checked on load; a wrong one stops with the full list. See "The brand file" in [docs/design.md](docs/design.md). |
+| `brand.json` | yes | Name, website, tagline, descriptor, colours (grounds, text, accents, gradient, surfaces), shadows, radii, window and phone chrome, fonts, logo paths, spelling rules, length guidance, contrast targets and photo thresholds, the `style` (type weights, photo treatment, logo place, the look in use) and the brand's `looks`. Optional `timezone`, `country` (ISO 3166-1 alpha-2: the AI's calendar of holidays), `money` and `emoji` (true lets post images carry up to three standard emoji per text). Every value is checked on load; a wrong one stops with the full list. See "The brand file" in [docs/design.md](docs/design.md). |
 | `logos/logo-full.png`, `logos/logo-mark.png` | yes | The full colour logo (the mark, then the wordmark) and the mark alone, transparent PNGs. `brand.json` names them by paths relative to the repository root, for example `brands/demo/logos/logo-full.png`. |
 | `vault.json` | no | The first vault: facts, figures and research topics the app imports once, into an empty database (see [apps/web/README.md](apps/web/README.md)). |
-| `map.json` | no | A dot map for the `closing` template's `map: true`: a grid, regions of cells and the regions to light. |
 | `prompts/<name>.md` | no | Replaces the AI library's `draft`, `research`, `rewrite` or `reference` prompt for this brand (see [docs/ai.md](docs/ai.md)). |
 
 **Choosing the pack.** `BRAND_DIR` names it, relative to the repository root, in the environment (a blank value counts
@@ -244,8 +243,8 @@ as unset). It must be a folder inside the repository, and in a container the pac
 copies `brands/`). Without it the default is `brands/demo`.
 
 **The demo pack** (`brands/demo`) is a fictional brand, Acme Savings: website `acmesavings.example`, time zone
-`Europe/London`, money in euros. Its `map.json` is an invented island and its `vault.json` holds invented facts and
-figures only. `brands/demo/make-assets.mjs` draws its logos, the map and three synthetic demo pictures
+`Europe/London`, money in euros. Its `vault.json` holds invented facts and
+figures only. `brands/demo/make-assets.mjs` draws its logos and three synthetic demo pictures
 (`packages/engine/design/assets/demo/object-jar.jpg`, `scene-market.jpg`, `screen-desk.png`) with the engine's Chrome
 helper; those files are committed, so the example batches render on a fresh install. Run
 `node brands/demo/make-assets.mjs` again only after changing a drawing (it needs Chrome).
@@ -253,9 +252,9 @@ helper; those files are committed, so the example batches render on a fresh inst
 **The Pennyhive pack** (`brands/pennyhive`) is a second fictional brand, for testing with a finance brand: Pennyhive, a
 savings-club app (website `pennyhive.example`, time zone `Europe/Dublin`, money in euros). Deep green and teal grounds
 with a honey accent, Hanken Grotesk with JetBrains Mono, drawn with its copy of the shipped Retail look (`looks`, named by `style.direction`), so
-every `post` kind draws. Its `vault.json` holds invented facts with round, illustrative figures; its `map.json` is an invented coastline.
+every `post` kind draws. Its `vault.json` holds invented facts with round, illustrative figures.
 `brands/pennyhive/make-assets.mjs` draws its logos (`logos/*.svg` as the source and the `logos/*.png` the engine reads)
-and the map with the standard library only, no Chrome. It draws no pictures of its own: its example batch,
+with the standard library only, no Chrome. It draws no pictures of its own: its example batch,
 `brands/pennyhive/batches/example-posts.json` (seven `post` designs, one per kind), uses the demo pictures above;
 `batches/example-ledger.json` (eleven posts with a five-page how-it-works carousel, for the shipped Ledger look) uses them and
 three photos recorded in `packages/engine/design/assets/photos/CREDITS.md` (not committed: put them there before rendering). Use it
@@ -310,9 +309,9 @@ pack and its batch valid.
 **Starting your own pack.**
 
 1. Copy the demo: `cp -r brands/demo brands/<your-brand>`, then delete `make-assets.mjs` from the copy (it writes the demo's
-   files), and delete `map.json` unless you will draw your own.
+   files).
 2. Edit `brand.json`: `name`, `website`, `tagline`, `descriptor`, the colours (keep the slot names, such as `gold` or
-   `mint`, and give them your colours), `series` (the keys become the `series` values in batches), the `spelling` rules
+   `mint`, and give them your colours), the `spelling` rules
    (each `{ "wrong": "<pattern>", "flags": "", "right": "<correct form>" }`) and the logo paths, which must point into your
    folder.
 3. Replace the two logos with your own transparent PNGs. Set `logos.fullSize` to the full logo's pixel size,
@@ -325,7 +324,7 @@ pack and its batch valid.
    not show and texts are warned about, or remove `money` to allow every currency.
 5. Write `vault.json` with the brand's own confirmed facts, in the demo's format.
 6. Optionally add `prompts/draft.md`, `research.md`, `rewrite.md` or `reference.md` (start from `packages/ai/src/prompts/`,
-   keep the version line), and a `map.json` from data you may use.
+   keep the version line).
 7. Import the pack in Settings, Brand and look, Advanced (or set `BRAND_DIR=brands/<your-brand>` and restart the app),
    render one post and look at the image.
 
@@ -468,11 +467,10 @@ The engine tests, in `packages/engine/`:
   using the uploaded URLs. `test-presign.mjs`: query-string presigning (`lib/storage/presign.mjs`).
 - `test-buffer-delete.mjs`: `deletePost` (`lib/buffer-delete.mjs`, an unverified mutation) against a fake Buffer.
 - `test-design-render.mjs`: `renderDesignBlock` (`lib/design-render.mjs`, the render job's entry point).
-- `test-design.mjs`, `test-design-editorial.mjs`, `test-design-poster.mjs`, `test-design-website.mjs`,
-  `test-design-edge.mjs`: spec validation, file names, enlargement and contrast maths, brand lint, line placement, layout
-  checks, the editorial and poster templates, the carousel PDF read back from its bytes, and real renders of every
-  template through `renderDesignBlock`.
-- `test-design-security.mjs`: hostile text in every field of every template stays inert; the page's
+- `test-design.mjs`, `test-design-website.mjs`, `test-design-edge.mjs`: spec validation (one template, `post`), file names,
+  enlargement and contrast maths, brand lint, layout checks, the brand tokens, the picture edge, and real renders of
+  posts.
+- `test-design-security.mjs`: hostile text in every field of every kind, in every shipped look, stays inert; the page's
   Content-Security-Policy and request blocking.
 - `test-design-directions.mjs`, `test-design-look*.mjs`, `test-design-post-carousel.mjs`, `test-design-series.mjs`: the
   `post` template, looks as data (the schema, the renderer, every shipped look through every check,
@@ -511,7 +509,7 @@ An npm workspaces monorepo.
 | Path | What it is |
 | --- | --- |
 | `apps/web/` (`@qerr/web`) | The web app: a Hono server, Postgres through Prisma, pg-boss jobs, and a React client built into `dist/web` (see [apps/web/README.md](apps/web/README.md)). The only workspace with dependencies. |
-| `packages/engine/` (`@qerr/engine`) | The engine: `lib/` (batch validation, the Buffer client, the push loop, storage, the design renderer) and `design/` (brand CSS, templates, fonts and the asset folders, including the committed demo pictures in `design/assets/demo/`), and its tests. No dependencies. The app imports its modules as `@qerr/engine/<module>`, for example `@qerr/engine/batch`. |
+| `packages/engine/` (`@qerr/engine`) | The engine: `lib/` (batch validation, the Buffer client, the push loop, storage, the design renderer) and `design/` (the brand and kit stylesheets, fonts and the asset folders, including the committed demo pictures in `design/assets/demo/`), and its tests. No dependencies. The app imports its modules as `@qerr/engine/<module>`, for example `@qerr/engine/batch`. |
 | `packages/ai/` (`@qerr/ai`) | Drafting, research, rewriting and design-reference analysis (`src/`, with the versioned prompts) and its tests. No third-party dependencies; it uses the engine's validators. |
 | `brands/` | Brand packs, one folder each; `brands/demo` (the fictional Acme Savings) is the default, `brands/pennyhive` (the fictional Pennyhive, with its own example batch) a second test brand, `brands/tallyho` (the fictional Tallyho) the loud look's brand, `brands/northbeam` (the fictional Northbeam) the studio look's, `brands/kettleworks` (the fictional Kettleworks Coffee) the roast look's, `brands/saltandember` (the fictional Salt & Ember) the plate look's and `brands/outabout` (the fictional Outabout, a what's-on guide) the guide look's. |
 | `batches/` | Two example batch files for the demo brand, to import in the app (Create, New batch, the "Import a batch file" tab, marked Advanced) or to start from. |
@@ -529,12 +527,12 @@ per further slot (`QERR_CHROME_LOCK` moves it).
 - [apps/web/README.md](apps/web/README.md): the web app: install, commands, environment variables, the brand, seeding,
   roles, jobs, AI and known limits.
 - [deploy/README.md](deploy/README.md): deploying with Docker Compose (Dokploy as the worked example).
-- [docs/design.md](docs/design.md): the images: every template and option, the `post` template and looks as data,
+- [docs/design.md](docs/design.md): the images: the `post` template and looks as data,
   pictures and screenshots, the automatic checks, the photo rules.
 - [docs/batch-format.md](docs/batch-format.md): every field of a batch, including the `design` block.
 - [docs/ai.md](docs/ai.md): the AI library: its interface, configuration, checks, safety rules, prompts and cost logging.
 - [docs/buffer-api-notes.md](docs/buffer-api-notes.md): what Qerr relies on in Buffer's API, and what is unconfirmed.
 - [docs/spec/web-app.md](docs/spec/web-app.md): the original design of the web app.
-- [packages/engine/design/README.md](packages/engine/design/README.md): the templates, the fonts and the asset folders.
+- [packages/engine/design/README.md](packages/engine/design/README.md): the stylesheets, the fonts and the asset folders.
 - [AGENTS.md](AGENTS.md): rules for anyone, person or AI agent, who changes or runs this repository.
 - [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md).

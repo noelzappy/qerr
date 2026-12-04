@@ -214,15 +214,16 @@ The post editor and Brand and look use it, as do the other forms.
 - **Facts** and **Pictures**: a fact has its own page, `/vault/:id` (`/vault/new` adds one); a picture has `/library/:id`, and
   uploading is the page `/library/upload` (`/library?upload=1` redirects there). The lists keep their filters in the URL.
 - **Settings:** Team and the AI provider forms are dialogs. **Channels** (`/settings/channels`, `pages/Channels.tsx`) holds the Buffer accounts (compact rows, a menu with Edit, Check key and Delete, dialogs as before; `/settings/accounts`, `/admin/accounts` and `/admin/routing` redirect here, `#accounts` scrolls to them) above the table of where each network posts. With no account the page is the "Connect Buffer" empty state and the table is disabled; with one account every row's account is preselected.
-- Brand and look has eight sections at `/settings/brand/<identity|logos|colours|type|surfaces|post-types|voice|advanced>`
-  (`#logos` still opens the Logos section; `/settings/brand/direction` and `#direction` go to Looks). Uploads and Advanced save the moment
+- Brand and look has seven sections at `/settings/brand/<identity|logos|colours|type|surfaces|voice|advanced>`
+  (`#logos` still opens the Logos section; `#series` and `#post-types`, the classic post types' former section, open Colours;
+  `/settings/brand/direction` and `#direction` go to Looks). Uploads and Advanced save the moment
   they are done; everything else waits for Save. The old Design direction tab is gone: choosing a look is **Settings, Looks**. Colours has
-  **Contrast for large headlines** (Standard 4.5, High 7, or Custom 3 to 7, with a note below 4.5; `brand/contrast-display.tsx`, drawn by the kit's `PresetNumber`). "Series" is
-  called "Post types". "Other currencies to flag" is a list of words; a stored pattern that the list cannot show is edited under Advanced.
+  **Contrast for large headlines** (Standard 4.5, High 7, or Custom 3 to 7, with a note below 4.5; `brand/contrast-display.tsx`, drawn by the kit's `PresetNumber`). The brand has no post types (the classic
+  series) any more; a brand's named series are in Settings, Looks, Series. "Other currencies to flag" is a list of words; a stored pattern that the list cannot show is edited under Advanced.
   Choices are drawn as what they look like (`brand/pickers.tsx`, on the Looks `CardChoice` and `PictureThumb`): the photo treatment as a
   treated picture (As shot, Tinted, Duotone, Colour overlay), the decoration as pattern tiles, the logo's place as page diagrams, the
   second half of a headline as samples in the brand's colours, a weight as an "Ag" strip of nine (with "Brand's own" first where it
-  applies), and a post type's page colour as swatches (`RolePicker`). The numbers are presets first (`brand/preset-fields.tsx`, the kit's
+  applies). The numbers are presets first (`brand/preset-fields.tsx`, the kit's
   `PresetNumber`, whose `empty` choice stands for "Brand's own"): letter spacing, headline size, decoration strength, artwork opacity,
   photo strength, each preset with a tiny picture of its value; a typed number out of range holds the Save bar. The logo offsets offer
   "Measured" (read from the uploaded logo in the browser) and a "Measure from the logo" button (`brand/logo-offsets.tsx`). With a logo,

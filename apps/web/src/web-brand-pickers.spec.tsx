@@ -20,7 +20,6 @@ const radioValues = (html: string) => inputs(html).filter((i) => i.type === 'rad
 
 const COLOURS = { primary: '#2F6B5A', accent: '#FFB300', dark: '#1D2026', light: '#F3F1EC' };
 const STYLE: StyleSettings = {
-  direction: null,
   type: { display: { weight: null, font: 'own' }, body: { weight: 600 }, label: { weight: null, font: 'mono' } },
   photo: { treatment: 'tint', strength: 0.5, colour: 'primary', shadows: 'dark', highlights: 'light' }, logo: 'bottom-right',
 };

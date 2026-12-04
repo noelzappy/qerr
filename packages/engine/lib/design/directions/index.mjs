@@ -1,19 +1,11 @@
-// The design directions: a registry { direction -> kind -> [composition, ...] } and the function that draws a `post` design.
-//
-// A composition is trusted engine code in its direction's own files (directions/<name>/compositions.mjs):
-//   { id: 'editorial/statement/0', name, describe, fields: [the spec fields it draws], words: { headline: 60, ... } (the most
-//     characters per field it is designed for), ground: 'paper' | 'field' | 'dark' | 'accent' (the page colour), calm?: { maxShare }
-//     (a deliberate empty area, see checks.mjs), fit?: { pad, top, bottom } (the margins the fit check holds text to), dark?: true
-//     (the page is dark, for the logo), roles?: ['display', 'text', 'label', 'mono'] (the font roles it uses; default all),
-//     accepts?(spec) -> boolean (false when the composition cannot draw this content, for example a rule on the length of a part of the
-//     headline: the next variant of the kind is used instead, see renderPost), render(ctx) -> { html, classes? } }
-// render(ctx) gets the context of directions/kit.mjs. See docs/design.md ("Design directions and the post template").
+// The `post` template: a post is drawn with a look written as data (lib/design/look.mjs), validated first and drawn by the interpreter
+// (directions/interpret.mjs) with the kit (directions/kit.mjs). The brand's look is the entry of brand.looks its style.direction names, or the
+// shipped Clean look for a brand that names none (lookOfBrand). See docs/design.md ("Looks as data: the schema").
 import { DesignError } from '../errors.mjs';
-import { DIRECTIONS } from '../tokens.mjs';
 import { palette } from './colour.mjs';
 import { displayTarget } from '../checks.mjs';
 import { fontFacesFor } from '../font-library.mjs';
-import { grainUri, makeContext, numberElements, rootCss } from './kit.mjs';
+import { grainUri, makeContext, numberElements } from './kit.mjs';
 import fs from 'node:fs';
 import { canonicalJson, compositionDevice, compositionGraphicRefs, lookBrief, lookWithOwnDesign, normaliseLook, postCompositionProblems, validateLook } from '../look.mjs';
 import { POST_FIELDS, POST_ITEMS, POST_KINDS, POST_LISTS, POST_REQUIRED, seenText } from '../post-spec.mjs';
@@ -26,27 +18,6 @@ import crypto from 'node:crypto';
 import { CHART_UNITS, POST_CHART } from '../chart.mjs';
 import { levelsOf } from '../look-static.mjs';
 import { LEVELS } from '../look-desc.mjs';
-import { COMPOSITIONS as EDITORIAL } from './editorial/compositions.mjs';
-import { TOKENS as EDITORIAL_TOKENS } from './editorial/tokens.mjs';
-import { COMPOSITIONS as RETAIL } from './retail/compositions.mjs';
-import { TOKENS as RETAIL_TOKENS } from './retail/tokens.mjs';
-import { COMPOSITIONS as SWISS } from './swiss/compositions.mjs';
-import { TOKENS as SWISS_TOKENS } from './swiss/tokens.mjs';
-
-export const DIRECTION_TOKENS = { editorial: EDITORIAL_TOKENS, swiss: SWISS_TOKENS, retail: RETAIL_TOKENS };
-export const REGISTRY = { editorial: EDITORIAL, swiss: SWISS, retail: RETAIL };
-const GROUNDS = ['paper', 'field', 'dark', 'accent', 'soft'];
-const FIELDS = ['label', 'headline', 'sub', 'big', 'unit', 'items', 'quote', 'by', 'image', 'meta', 'tag'];
-
-// The compositions of a kind in a direction (a list, empty when the direction has none yet).
-export const compositionsFor = (direction, kind) => (Object.hasOwn(REGISTRY, direction) && Object.hasOwn(REGISTRY[direction], kind) ? REGISTRY[direction][kind] : []);
-
-// Every composition, flat: { direction, kind, variant, comp }.
-export function allCompositions() {
-  const out = [];
-  for (const [direction, kinds] of Object.entries(REGISTRY)) for (const [kind, list] of Object.entries(kinds)) list.forEach((comp, variant) => out.push({ direction, kind, variant, comp }));
-  return out;
-}
 
 // The variant a post gets when it names none: a hash of its name and words, so a batch varies but a re-render never changes.
 export function chooseVariant(spec, count) {
@@ -55,42 +26,6 @@ export function chooseVariant(spec, count) {
   let h = 2166136261;
   for (const ch of seed) { h ^= ch.codePointAt(0); h = Math.imul(h, 16777619); }
   return (h >>> 0) % count;
-}
-
-// Every problem with the registry: ids that do not match their place, unknown fields, missing render, duplicate ids.
-export function registryProblems() {
-  const errors = [], ids = new Set();
-  for (const d of DIRECTIONS) if (!Object.hasOwn(REGISTRY, d) || !Object.hasOwn(DIRECTION_TOKENS, d)) errors.push(`directions: ${d} is not registered`);
-  for (const { direction, kind, variant, comp } of allCompositions()) {
-    const where = `directions: ${direction}/${kind}/${variant}`;
-    if (comp.id !== `${direction}/${kind}/${variant}`) errors.push(`${where}: the id is "${comp.id}"; it must be "${direction}/${kind}/${variant}"`);
-    if (ids.has(comp.id)) errors.push(`${where}: the id is used twice`);
-    ids.add(comp.id);
-    if (typeof comp.name !== 'string' || !comp.name || typeof comp.describe !== 'string' || !comp.describe) errors.push(`${where}: needs a name and a describe`);
-    if (!Array.isArray(comp.fields) || !comp.fields.length || comp.fields.some((f) => !FIELDS.includes(f))) errors.push(`${where}: fields must list fields of a post (${FIELDS.join(', ')})`);
-    if (!comp.words || typeof comp.words !== 'object' || Object.keys(comp.words).some((k) => !FIELDS.includes(k) || !(comp.words[k] > 0))) errors.push(`${where}: words must give a character budget per field`);
-    if (!GROUNDS.includes(comp.ground)) errors.push(`${where}: ground must be one of ${GROUNDS.join(', ')}`);
-    if (comp.calm !== undefined && !(comp.calm?.maxShare > 0.45 && comp.calm.maxShare <= 0.8)) errors.push(`${where}: calm.maxShare must be a number above 0.45 and up to 0.8`);
-    if (comp.accepts !== undefined && typeof comp.accepts !== 'function') errors.push(`${where}: accepts must be a function`);
-    if (typeof comp.render !== 'function') errors.push(`${where}: render must be a function`);
-  }
-  return errors;
-}
-
-// The font faces a composition needs: the direction's roles it uses, minus the roles the brand brought its own font for.
-export function fontNeeds(tokens, comp, brand) {
-  const roles = comp.roles ?? ['display', 'text', 'label', 'mono'];
-  const own = { display: brand.font.display !== brand.font.family, label: brand.font.label !== brand.font.mono };
-  const needs = new Map();
-  for (const role of roles) {
-    if (own[role]) continue;
-    const f = tokens.fonts[role];
-    for (const face of f.faces) {
-      const key = `${f.family}|${face.style}`;
-      needs.set(key, { family: f.family, style: face.style, weights: [...new Set([...(needs.get(key)?.weights ?? []), ...face.weights])].sort((a, b) => a - b) });
-    }
-  }
-  return [...needs.values()];
 }
 
 // (every word the page may set picks the font subsets: the fields, the list items, an info block's labels and values and the pictures' names)
@@ -103,24 +38,18 @@ const wordsOfPage = (spec, brand, folioText) => [brand.name, folioText, ...['lab
 
 // The template function of a `post`: (spec, ctx) -> { body, bodyClass, bodyAttrs, sheet, css, warnings, fit, post }.
 // ctx: { size, brand, counter?, folio?, date?, image(path), imageSize(path) } as for every page (render.mjs preparePage).
+// The brand's look (brand.looks, the one its style.direction names; the shipped Clean look for a brand that names none) is drawn by the
+// interpreter, after validation.
 export function renderPost(spec, ctx) {
-  const brand = ctx.brand, direction = brand.style?.direction;
-  // the brand's look (brand.looks, written as data, named by style.direction; the shipped Clean look for a brand that names none) is drawn by
-  // the interpreter, after validation
-  const own = lookOfBrand(brand);
-  if (own) return renderPostWithLook(own, spec, ctx, { shipped: false });
-  if (!DIRECTIONS.includes(direction) || !Object.hasOwn(REGISTRY, direction)) throw new DesignError(`the brand's design direction "${String(direction).slice(0, 30)}" is not one of ${DIRECTIONS.join(', ')}`);
-  const list = compositionsFor(direction, spec.kind);
-  if (!list.length) throw new DesignError(`the ${direction} direction has no ${spec.kind} composition yet`);
-  const { variant, used, fellBackFrom } = pickVariant(spec, list, direction);
-  const comp = list[used], tokens = DIRECTION_TOKENS[direction];
-  return draw({ spec, ctx, comp, tokens, direction, used, fellBackFrom, code: true });
+  const own = lookOfBrand(ctx.brand);
+  if (!own) throw new DesignError(`the brand's style.direction "${String(ctx.brand?.style?.direction).slice(0, 30)}" names none of its looks`);
+  return renderPostWithLook(own, spec, ctx, { shipped: false });
 }
 
 // The variant a post gets and the one that draws it: the named or hashed variant, then the next that accepts the words (see renderPost).
-function pickVariant(spec, list, direction) {
+function pickVariant(spec, list, id) {
   const variant = spec.variant ?? chooseVariant({ ...spec, name: spec.name }, list.length);
-  if (!Number.isInteger(variant) || variant < 0 || variant >= list.length) throw new DesignError(`the ${direction} direction has ${list.length} ${spec.kind} variant${list.length === 1 ? '' : 's'} (0 to ${list.length - 1}), not ${String(variant).slice(0, 8)}`);
+  if (!Number.isInteger(variant) || variant < 0 || variant >= list.length) throw new DesignError(`the ${id} look has ${list.length} ${spec.kind} variant${list.length === 1 ? '' : 's'} (0 to ${list.length - 1}), not ${String(variant).slice(0, 8)}`);
   // A composition may decline content it cannot draw well (accepts(spec) is false): the next variant of the kind, in order and
   // wrapping round, is used instead. When none accepts it, the post is refused.
   let used = variant;
@@ -133,7 +62,7 @@ function pickVariant(spec, list, direction) {
     if (!fits(list[used])) for (let i = 1; i < list.length; i++) { const j = (variant + i) % list.length; if (fits(list[j])) { used = j; break; } }
   }
   for (let i = 0; i < list.length && typeof list[used].accepts === 'function' && !list[used].accepts(spec); i++) used = (used + 1) % list.length;
-  if (typeof list[used].accepts === 'function' && !list[used].accepts(spec)) throw new DesignError(`no ${spec.kind} composition of the ${direction} direction can draw these words`);
+  if (typeof list[used].accepts === 'function' && !list[used].accepts(spec)) throw new DesignError(`no ${spec.kind} composition of the ${id} look can draw these words`);
   return { variant, used, fellBackFrom: used === variant ? null : list[variant].id };
 }
 
@@ -205,13 +134,13 @@ export function renderPostWithLook(look, spec, ctx, { shipped = false } = {}) {
   if (spec.composition !== undefined) {
     const own = ownDesign(look, spec);
     if (own.problem) throw new DesignError(`this post's own design cannot be drawn: ${own.problem}`);
-    return draw({ spec, ctx, comp: own.comp, tokens: tokensFromLook(own.look, ctx.brand), direction: own.look.id, used: 0, fellBackFrom: null, code: false, look: own.look, own: true });
+    return draw({ spec, ctx, comp: own.comp, tokens: tokensFromLook(own.look, ctx.brand), direction: own.look.id, used: 0, fellBackFrom: null, look: own.look, own: true });
   }
   const list = r.comps[spec.kind] ?? [];
   if (!list.length) throw new DesignError(`the ${r.look.id} look has no ${spec.kind} composition`);
   const { used, fellBackFrom } = pickVariant(spec, list, r.look.id);
   const comp = list[used], tokens = tokensFromLook(r.look, ctx.brand);
-  return draw({ spec, ctx, comp, tokens, direction: r.look.id, used, fellBackFrom, code: false, look: r.look });
+  return draw({ spec, ctx, comp, tokens, direction: r.look.id, used, fellBackFrom, look: r.look });
 }
 
 // A post's own composition resolved with the look: { look, comp } (the adapted composition), or { problem } (why it cannot draw this post).
@@ -279,7 +208,7 @@ function lookStack(tokens, role, fonts) {
   const f = tokens.fonts[role], e = tailOf(fonts);
   return f.brandVar ? `var(${f.brandVar}),${e}${f.fallback.replace(/"/g, "'")}` : `'${fontAlias(f.family)}',${e}${f.fallback.replace(/"/g, "'")}`;
 }
-// the colour emoji faces and the currency fallback a page needs, added to its fonts; the page's font stacks then name them (a code direction: rootCss)
+// the colour emoji faces and the currency fallback a page needs, added to its fonts; the page's font stacks then name them
 const withEmoji = (fonts, words) => {
   const e = emojiFacesFor(words), s = symbolFacesFor(words);
   return { css: fonts.css + e.css + s.css, files: [...fonts.files, ...e.files, ...s.files], emoji: !!e.css, symbols: !!s.css };
@@ -297,18 +226,15 @@ export function rotatedGround(look, ground, spec) {
   return rot[h % rot.length];
 }
 
-function draw({ spec, ctx, comp, tokens, direction, used, fellBackFrom, code, look, own = false }) {
+function draw({ spec, ctx, comp, tokens, direction, used, fellBackFrom, look, own = false }) {
   const brand = ctx.brand;
   const c = makeContext({ spec, brand, tokens, direction, kind: spec.kind, variant: used, comp, size: ctx.size, image: ctx.image, imageSize: ctx.imageSize, counter: ctx.counter, folio: ctx.folio, date: ctx.date });
   if (c.hasImage === false && comp.fields.includes('image') && spec.kind === 'photo') throw new DesignError('a photo post needs an image');
   let out;
-  if (code) out = comp.render(c);
-  else {
-    // a look is data a person wrote: whatever the kit refuses on a look that passed the validator is a refusal of that look, never a bare engine error
-    try { out = renderComposition(look, comp.data, c); } catch (e) {
-      if (e instanceof DesignError) throw e;
-      throw new DesignError(`the ${look.id} look cannot draw its ${comp.name} composition (${comp.id}): ${String(e?.message ?? e).replace(/[^\x20-\x7e]/g, '?').slice(0, 160)}`);
-    }
+  // a look is data a person wrote: whatever the kit refuses on a look that passed the validator is a refusal of that look, never a bare engine error
+  try { out = renderComposition(look, comp.data, c); } catch (e) {
+    if (e instanceof DesignError) throw e;
+    throw new DesignError(`the ${look.id} look cannot draw its ${comp.name} composition (${comp.id}): ${String(e?.message ?? e).replace(/[^\x20-\x7e]/g, '?').slice(0, 160)}`);
   }
   const made = typeof out === 'string' ? out : out?.html;
   if (typeof made !== 'string') throw new Error(`${comp.id}: render must return { html }`);
@@ -323,39 +249,30 @@ function draw({ spec, ctx, comp, tokens, direction, used, fellBackFrom, code, lo
   const pal0 = palette(brand, comp.bodyOnField ? Math.max(displayTarget(brand), Number(brand.contrast?.sub) || 0) : displayTarget(brand));
   // accentAsType "field": the emphasised phrase is set in the deep field colour (always readable on the page and on a pale tint), not the accent
   const pal = look?.colour?.accentAsType === 'field' ? { ...pal0, accentType: pal0.field } : pal0;
-  let fonts, root, html, ground = code ? comp.ground : rotatedGround(look, comp.groundOf(spec), spec), sheet, rootClass;
-  if (code) {
-    html = numberElements(made);
-    const words = wordsOfPage(spec, brand, (c.folio.n ? tokens.folio(c.folio.n, c.folio.total) : ''));
-    fonts = withEmoji(fontFacesFor(fontNeeds(tokens, comp, brand), words), words);
-    root = `--bg:var(--c-${ground === 'accent' ? 'gold' : ground === 'soft' ? 'soft' : ground});${rootCss({ palette: pal, tokens, brand, grain: grainUri(tokens.grain), emoji: fonts.emoji, symbols: fonts.symbols })}`;
-    sheet = ['kit', direction]; rootClass = `d-${direction}`;
-  } else {
-    let inner = made;
-    let bg = ground === 'accent' ? 'gold' : ground === 'soft' ? 'soft' : ground === 'tint' ? 'light-tint' : ground === 'field' && look.colour.field === 'dark' ? 'dark' : ground;
-    if (look.colour.logic === 'one-accent') {
-      // the accent plan of the page (what the brand's accent reaches by measured contrast): a page on the dark ground keeps it when the accent reads
-      // there; when it does not, but reads on paper, the page takes the light ground and every dark-page colour turns into its light-page one
-      const p = accentPlan(brand, pal), lightPage = !p.word.dark && p.word.paper;
-      const vars = { 'accent-type': pal.primary, 'accent-dark': pal.primary, 'on-accent': p.onFill.colour, muted: p.mutedPaper, 'muted-dark': p.mutedDark };
-      if (lightPage && bg === 'dark') { Object.assign(vars, { white: pal.ink, dark: pal.paper, field: pal.paper, 'on-field': pal.ink, 'body-dark': pal.body, 'muted-dark': p.mutedPaper }); bg = 'paper'; }
-      inner = c.scope(vars, made);
-    }
-    // the logo's wordmark takes the ink of the ground the page actually has (this post's ground, after a dark page turned light), not of the
-    // grounds the composition may have
-    c.dark = bg === 'dark' || bg === 'field';
-    html = numberElements(inner);
-    const words = wordsOfPage(spec, brand, (c.folio.n ? tokens.folio(c.folio.n, c.folio.total) : ''));
-    fonts = withEmoji(fontFacesFor(fontNeedsFor(look, fontUsage(look, comp.data), brand), words), words);
-    const e = fonts;
-    root = `--bg:var(--c-${bg});${paletteCss(pal)};--f-display:${lookStack(tokens, 'display', e)};--f-text:${lookStack(tokens, 'text', e)};--f-label:${lookStack(tokens, 'label', e)};--f-mono:${lookStack(tokens, 'mono', e)};--k-grain:${grainUri(tokens.grain)};${lookRoot(look, tokens)}`;
-    sheet = ['kit']; rootClass = 'k-look';
+  const ground = rotatedGround(look, comp.groundOf(spec), spec);
+  let inner = made;
+  let bg = ground === 'accent' ? 'gold' : ground === 'soft' ? 'soft' : ground === 'tint' ? 'light-tint' : ground === 'field' && look.colour.field === 'dark' ? 'dark' : ground;
+  if (look.colour.logic === 'one-accent') {
+    // the accent plan of the page (what the brand's accent reaches by measured contrast): a page on the dark ground keeps it when the accent reads
+    // there; when it does not, but reads on paper, the page takes the light ground and every dark-page colour turns into its light-page one
+    const p = accentPlan(brand, pal), lightPage = !p.word.dark && p.word.paper;
+    const vars = { 'accent-type': pal.primary, 'accent-dark': pal.primary, 'on-accent': p.onFill.colour, muted: p.mutedPaper, 'muted-dark': p.mutedDark };
+    if (lightPage && bg === 'dark') { Object.assign(vars, { white: pal.ink, dark: pal.paper, field: pal.paper, 'on-field': pal.ink, 'body-dark': pal.body, 'muted-dark': p.mutedPaper }); bg = 'paper'; }
+    inner = c.scope(vars, made);
   }
+  // the logo's wordmark takes the ink of the ground the page actually has (this post's ground, after a dark page turned light), not of the
+  // grounds the composition may have
+  c.dark = bg === 'dark' || bg === 'field';
+  const html = numberElements(inner);
+  const words = wordsOfPage(spec, brand, (c.folio.n ? tokens.folio(c.folio.n, c.folio.total) : ''));
+  const fonts = withEmoji(fontFacesFor(fontNeedsFor(look, fontUsage(look, comp.data), brand), words), words);
+  const root = `--bg:var(--c-${bg});${paletteCss(pal)};--f-display:${lookStack(tokens, 'display', fonts)};--f-text:${lookStack(tokens, 'text', fonts)};--f-label:${lookStack(tokens, 'label', fonts)};--f-mono:${lookStack(tokens, 'mono', fonts)};--k-grain:${grainUri(tokens.grain)};${lookRoot(look, tokens)}`;
+  const sheet = ['kit'], rootClass = 'k-look';
   // a post's own design is named for what it is, never as variant 0 of the look
   const compId = own ? `${direction}/${spec.kind}/own` : comp.id;
   const body = `<div class="cv post ${rootClass}${classes ? ` ${classes}` : ''}" data-kind="${spec.kind}" data-comp="${compId}"${comp.calm ? ` data-calm="${comp.calm.maxShare}"` : ''}${comp.levels ? ` data-levels="${Math.trunc(comp.levels.max)}" data-ratio="${num4(comp.levels.ratio)}"` : ''} style="${root}">${html}${c.logoHtml()}</div>`;
   const m = tokens.margin;
-  const f = look ? (comp.fitSpec === 'frame' ? { pad: tokens.frame.t + tokens.frame.pad, top: tokens.frame.t + tokens.frame.pad, bottom: tokens.frame.t + tokens.frame.pad } : comp.fitSpec && typeof comp.fitSpec === 'object' ? comp.fitSpec : {}) : comp.fit ?? {};
+  const f = comp.fitSpec === 'frame' ? { pad: tokens.frame.t + tokens.frame.pad, top: tokens.frame.t + tokens.frame.pad, bottom: tokens.frame.t + tokens.frame.pad } : comp.fitSpec && typeof comp.fitSpec === 'object' ? comp.fitSpec : {};
   return {
     body, bodyClass: 'post-page', bodyAttrs: 'data-post="1"', sheet, css: fonts.css, warnings,
     fit: { pad: f.pad ?? m.left, top: f.top ?? m.top, bottom: f.bottom ?? m.bottom },
@@ -389,8 +306,8 @@ let defaultCopy = null;
 // The default look as a brand carries a shipped look, a copy of it (origin "copy:shipped:clean"; packWithLook in the web app writes the same).
 export const defaultLook = () => (defaultCopy ??= deepFreeze({ ...structuredClone(shippedLooks()[DEFAULT_LOOK]), origin: `copy:shipped:${DEFAULT_LOOK}` }));
 
-// The look a brand draws with: its own look the direction names (an entry of brand.looks with that id); for a brand that names no direction,
-// the shipped Clean look (defaultLook). null: a code direction (editorial, swiss, retail), or a direction that names no look of the brand.
+// The look a brand draws with: its own look style.direction names (an entry of brand.looks with that id); for a brand that names none, the
+// shipped Clean look (defaultLook). null when style.direction names no look of the brand (validateBrand refuses such a brand file).
 export function lookOfBrand(brand) {
   if (!brand || typeof brand !== 'object') return null;
   const direction = brand.style?.direction;
@@ -398,12 +315,12 @@ export function lookOfBrand(brand) {
   return Array.isArray(brand.looks) && typeof direction === 'string' ? brand.looks.find((l) => l && typeof l === 'object' && l.id === direction) ?? null : null;
 }
 
-// What a brand's direction draws, in the shape the AI library and the post editor read for any direction:
+// What a brand's look draws, in the shape the AI library and the post editor read:
 // { [kind]: { required: [fields], fields: { field: { max, budget? } | { min, max, chars } | {} }, variants: [{ variant, name, describe }] } }, only the kinds
-// with a composition. A look written as data is read from its brief (look.mjs lookBrief); with no named variant any composition may draw a post, so a
-// field's budget is the smallest any variant draws it with. The brand's direction may be a code direction (editorial, swiss, retail) or its own look.
+// with a composition, read from the look's brief (look.mjs lookBrief); with no named variant any composition may draw a post, so a field's budget is the
+// smallest any variant draws it with. {} when the brand's style.direction names none of its looks.
 export function postKinds(brand) {
-  const direction = brand?.style?.direction, own = lookOfBrand(brand);
+  const own = lookOfBrand(brand);
   const out = {};
   if (own) {
     const brief = lookBrief(own);
@@ -424,23 +341,6 @@ export function postKinds(brand) {
       }
       out[kind] = { required: POST_REQUIRED[kind] ?? [], fields, variants: vs.map((v) => ({ variant: v.index, name: v.name, describe: v.describe, ...(v.device ? { device: v.device } : {}) })) };
     }
-    return out;
-  }
-  for (const kind of POST_KINDS) {
-    const comps = compositionsFor(direction, kind);
-    if (!comps.length) continue;
-    const names = new Set(POST_REQUIRED[kind] ?? []);
-    for (const c of comps) for (const f of c.fields) names.add(f);
-    const fields = {};
-    for (const f of names) {
-      if (f === 'image' || f === 'focal' || f === 'zoom') { fields[f] = {}; continue; }
-      if (f === 'items') { fields[f] = { min: POST_ITEMS.min, max: POST_ITEMS.max, chars: Math.min(POST_ITEMS.chars, ...comps.filter((c) => c.fields.includes(f)).map((c) => c.words?.items ?? POST_ITEMS.chars)) }; continue; }
-      const hard = POST_FIELDS[f]?.max;
-      if (!hard) continue;
-      const drawn = comps.filter((c) => c.fields.includes(f)).map((c) => c.words?.[f] ?? hard);
-      fields[f] = { max: hard, ...(drawn.length ? { budget: Math.min(hard, ...drawn) } : {}) };
-    }
-    out[kind] = { required: POST_REQUIRED[kind] ?? [], fields, variants: comps.map((c, variant) => ({ variant, name: c.name, describe: c.describe })) };
   }
   return out;
 }

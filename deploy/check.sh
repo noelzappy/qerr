@@ -49,7 +49,7 @@ docker exec "$app" /usr/local/bin/chromium-container --version
 echo "== 5. the engine renders one text page (the render job's own entry point)"
 docker exec -w /srv/qerr "$app" node --input-type=module -e '
 import { renderDesignBlock } from "./packages/engine/lib/design-render.mjs";
-const r = await renderDesignBlock({ design: { template: "text", headline: "Save together,\n*see every step.*", sub: "Container render test." }, postId: "check", outDir: "out" });
+const r = await renderDesignBlock({ design: { template: "post", kind: "statement", headline: "Save together,\n*see every step.*", sub: "Container render test." }, postId: "check", outDir: "out" });
 if (!r.ok) { console.error(r.error); process.exit(1); }
 for (const f of r.files) console.log(`${f.file} ${f.w}x${f.h}`);
 '

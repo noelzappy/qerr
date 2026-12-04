@@ -5,9 +5,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { DEFAULT_BRAND_DIR, ROOT, brandDir, brandFile } from './lib/core.mjs';
-import { loadBrand, loadSeries, validateBrand } from './lib/design/brand.mjs';
+import { loadBrand, validateBrand } from './lib/design/brand.mjs';
 import { lintText } from './lib/design/lint.mjs';
-import { lbl } from './design/templates/editorial.mjs';
 
 const good = () => JSON.parse(fs.readFileSync(brandFile('brand.json'), 'utf8'));
 
@@ -18,7 +17,7 @@ test('without BRAND_DIR the default pack is used, and it is a complete brand', (
   assert.equal(brandFile('brand.json', { env: {} }), path.join(ROOT, DEFAULT_BRAND_DIR, 'brand.json'));
   const brand = loadBrand();
   assert.ok(brand.name && brand.logoFullSrc.startsWith('data:image/png;base64,') && brand.logoMarkSrc.startsWith('data:image/png;base64,'));
-  assert.ok(loadSeries().length > 0);
+  assert.equal('series' in good(), false, 'the classic post types are gone from the pack');
 });
 
 test('BRAND_DIR comes from the environment, relative to the repository root; a .env file is not read', () => {
@@ -69,12 +68,9 @@ test('web addresses are left alone by the spelling rules, whatever the brand\'s 
   assert.match(w('Acmesavings is here').join('\n'), /"Acmesavings" should be written "AcmeSavings"/);
 });
 
-test('mono labels keep the case of camel-cased names and web addresses, and upper-case the rest', () => {
-  assert.match(lbl('About AcmeSavings'), /class="lbl n"/);
-  assert.match(lbl('Watch on YouTube'), /class="lbl n"/);
-  assert.match(lbl('acme.example.com'), /class="lbl n"/);
-  assert.match(lbl('The numbers'), /class="lbl"/);
-  assert.match(lbl('MYTH'), /class="lbl"/);
+test('brand.json: the classic post types ("series") are gone, and a pack that still has them is refused', () => {
+  const problems = validateBrand({ ...good(), series: { posts: { name: 'Posts', ground: 'light', accent: 'muted' } } });
+  assert.ok(problems.some((p) => /"series" is no longer read/.test(p)), problems.join('; '));
 });
 
 test('brand.json: a brand\'s own "layouts" are gone, and a pack that still has them is refused', () => {

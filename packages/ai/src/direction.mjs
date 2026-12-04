@@ -1,9 +1,8 @@
 // Every brand designs its images with ONE template, `post`, and says what each post is (its kind); the brand's look decides how it is
-// drawn: the look its brand file names (brand.json style.direction naming an entry of brand.looks), the shipped Clean look when it names
-// none, or one of the engine's code directions. This file reads the kinds, fields and word budgets from the engine (the look's brief,
-// lib/design/look.mjs, or the directions registry, lib/design/directions, and lib/design/post-spec.mjs), so the model is told exactly what
-// the renderer will accept and nothing is written twice. The compositions' budgets are the most characters per field they are designed for.
-import { DIRECTIONS } from '@qerr/engine/design/tokens';
+// drawn: the look its brand file names (brand.json style.direction naming an entry of brand.looks), or the shipped Clean look when it names
+// none. This file reads the kinds, fields and word budgets from the engine (the look's brief, lib/design/look.mjs, and lib/design/post-spec.mjs),
+// so the model is told exactly what the renderer will accept and nothing is written twice. The compositions' budgets are the most characters
+// per field they are designed for.
 import { INFO_KEYS, INLINE, POST_FIELDS, POST_ITEMS, POST_KINDS, POST_LISTS, POST_REQUIRED } from '@qerr/engine/design/post-spec';
 import { ICON_NAMES } from '@qerr/engine/design/icons';
 import { CHART_HIGHLIGHTS, CHART_UNITS, POST_CHART, SHARE_KINDS } from '@qerr/engine/design/chart';
@@ -25,41 +24,21 @@ function inlineOf(look, kind) {
   for (const c of Array.isArray(look?.compositions) ? look.compositions : []) if (c?.kind === kind) walk(c.elements);
   return out;
 }
-import { compositionsFor, lookBrief, lookOfBrand } from '@qerr/engine/design/directions/index';
+import { lookBrief, lookOfBrand } from '@qerr/engine/design/directions/index';
 
 // What the brand's posts are drawn with: the id of its look (lookOfBrand: the look style.direction names, or the shipped Clean look for a
-// brand that names none), or a code direction; null only for a direction the engine does not know.
-export const directionOf = (brand) => lookOfBrand(brand)?.id ?? (DIRECTIONS.includes(brand?.style?.direction) ? brand.style.direction : null);
+// brand that names none); null when its style.direction names none of its looks.
+export const directionOf = (brand) => lookOfBrand(brand)?.id ?? null;
 
 // The fields that take the `*emphasis*` marker.
 export const EMPHASIS_FIELDS = Object.entries(POST_FIELDS).filter(([, f]) => f.emphasis).map(([k]) => k).concat('quote');
 
-// THE ADAPTER: the one place that reads the engine for what a brand's look can draw: the look's brief (describeLook) or a code direction's
-// registry (lib/design/directions + post-spec.mjs), in one shape: { [kind]: { required: [fields], fields: { field: { max, budget? } | { min, max,
-// chars } | {} } } }, leaving out every kind with nothing to draw it. Nothing below knows where the description comes from.
-// With no `variant` the engine may pick any composition of a kind, so a field's budget is the smallest any composition draws it with.
+// THE ADAPTER: the one place that reads the engine for what a brand's look can draw (its brief, describeLook), in one shape: { [kind]: { required:
+// [fields], fields: { field: { max, budget? } | { min, max, chars } | {} }, variants } }, leaving out every kind with nothing to draw it. Nothing below
+// knows where the description comes from. {} when `direction` is not the brand's look.
 function describeKinds(direction, brand) {
   const own = lookOfBrand(brand);
-  if (own && own.id === direction) return describeLook(own);
-  const out = {};
-  for (const kind of POST_KINDS) {
-    const comps = compositionsFor(direction, kind);
-    if (!comps.length) continue;
-    const required = POST_REQUIRED[kind] ?? [];
-    const names = new Set(required);
-    for (const c of comps) for (const f of c.fields) names.add(f);
-    const fields = {};
-    for (const f of names) {
-      if (f === 'image' || f === 'focal' || f === 'zoom') { fields[f] = {}; continue; }
-      if (f === 'items') { fields[f] = { min: POST_ITEMS.min, max: POST_ITEMS.max, chars: Math.min(POST_ITEMS.chars, ...comps.filter((c) => c.fields.includes(f)).map((c) => c.words?.items ?? POST_ITEMS.chars)) }; continue; }
-      const hard = POST_FIELDS[f]?.max;
-      if (!hard) continue;
-      const drawn = comps.filter((c) => c.fields.includes(f)).map((c) => c.words?.[f] ?? hard);
-      fields[f] = { max: hard, ...(drawn.length ? { budget: Math.min(hard, ...drawn) } : {}) };
-    }
-    out[kind] = { required, fields };
-  }
-  return out;
+  return own && own.id === direction ? describeLook(own) : {};
 }
 
 // A look written as data (brand.looks, the one style.direction names): every kind it has a composition for, each with its VARIANTS (the
@@ -118,17 +97,10 @@ export const directionKinds = (direction, brand) => Object.keys(describeKinds(di
 export const directionBrief = (direction, brand) => ({ direction, template: 'post', kinds: describeKinds(direction, brand) });
 
 // The brand's look in the shape of the engine's lookBrief ({ name, kinds: { kind: { variants: [{ index, name, fields: { f: { max } } }] } } }), for
-// planning named series against it: the look written as data (its own, or the shipped Clean look), else a code direction's compositions.
+// planning named series against it (its own look, or the shipped Clean look); null when its style.direction names none of its looks.
 export function seriesBrief(brand) {
-  const direction = directionOf(brand), own = lookOfBrand(brand);
-  if (own) return lookBrief(own);
-  if (!direction) return null;
-  const kinds = {};
-  for (const kind of POST_KINDS) {
-    const comps = compositionsFor(direction, kind);
-    if (comps.length) kinds[kind] = { variants: comps.map((c, index) => ({ index, name: c.name, describe: c.describe, fields: Object.fromEntries(c.fields.map((f) => [f, c.words?.[f] ? { max: c.words[f] } : {}])) })) };
-  }
-  return { id: direction, name: direction, kinds };
+  const own = lookOfBrand(brand);
+  return own ? lookBrief(own) : null;
 }
 
 // The emphasis phrases of a text: the parts between asterisks.

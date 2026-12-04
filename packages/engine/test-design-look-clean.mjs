@@ -5,7 +5,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { validateLook, lookBrief } from './lib/design/look.mjs';
-import { shippedLooks } from './lib/design/directions/index.mjs';
+import { shippedLooks, renderPostWithLook } from './lib/design/directions/index.mjs';
+import { loadBrand } from './lib/design/brand.mjs';
+import { SIZES } from './lib/design/sizes.mjs';
 import { NORMAL, STRESS, MINIMAL } from './testlib/clean-copy.mjs';
 
 const look = JSON.parse(fs.readFileSync(new URL('./lib/design/looks/clean.look.json', import.meta.url), 'utf8'));
@@ -69,4 +71,19 @@ test('the test copy names every composition (sample, stress, minimal)', () => {
   const want = [], seen = {};
   for (const c of look.compositions) { const i = seen[c.kind] ?? 0; seen[c.kind] = i + 1; want.push(`clean/${c.kind}/${i}`); }
   for (const set of [NORMAL, STRESS, MINIMAL]) assert.deepEqual(Object.keys(set).sort(), want.sort());
+});
+
+test('a look whose logo says `corner` carries no logo by default; a brand that set style.logo to a corner gets its logo there', () => {
+  const corner = { ...structuredClone(shippedLooks().clean), origin: 'copy:shipped:clean' };
+  corner.logo = { ...corner.logo, default: 'corner' };
+  assert.deepEqual(validateLook(corner, 'clean'), []);
+  const m = corner.canvas.feed.margin, brand = loadBrand(), spec = { template: 'post', kind: 'statement', headline: 'x' };
+  const ctx = (b) => ({ size: SIZES.feed, brand: b, image: () => 'data:image/png;base64,iVBORw0KGgo=', imageSize: () => ({ w: 100, h: 100 }) });
+  const logoOf = (style) => renderPostWithLook(corner, spec, ctx({ ...brand, style: { ...brand.style, ...style } })).body.match(/<div class="abs k-logo" data-avoid style="([^"]*)"/);
+  const { logo: _unset, ...noLogo } = brand.style;
+  assert.equal(renderPostWithLook(corner, spec, ctx({ ...brand, style: noLogo })).body.includes('k-logo'), false);
+  for (const at of ['top-left', 'top-right', 'bottom-left', 'bottom-right']) {
+    const [h, v] = [at.endsWith('right') ? `right:${m.right}px` : `left:${m.left}px`, at.startsWith('bottom') ? `bottom:${m.bottom}px` : `top:${m.top}px`];
+    assert.equal(logoOf({ logo: at })?.[1], `${h};${v}`, at);
+  }
 });

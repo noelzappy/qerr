@@ -1,5 +1,5 @@
 // The brand Qerr works for, read from the brand pack folder in force (BRAND_DIR, see packages/engine/lib/core.mjs, which
-// syncBrand points at the brand saved in Settings): the name, website, time zone and series the web app shows, and the file
+// syncBrand points at the brand saved in Settings): the name, website and time zone the web app shows, and the file
 // of the logo mark. Colours and fonts stay with the design engine, which reads the same folder when it renders.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -12,7 +12,6 @@ export interface BrandInfo {
   timezone: string;
   // Where the brand works (brand.json "country", ISO 3166-1 alpha-2), or null when the brand does not say.
   country: string | null;
-  series: Array<{ key: string; name: string }>;
   logoMarkFile: string | null;
   // The brand's money (brand.json "money"): what it is, and a pattern (matched without regard to case) of other currencies.
   money: { local: string; foreign: string } | null;
@@ -44,9 +43,6 @@ export function readBrandInfo(file: string = core.brandFile('brand.json')): Bran
   } catch (e) {
     throw new Error(`The brand pack is not usable: ${path.relative(core.ROOT, file)} could not be read (${(e as Error).message}). Set BRAND_DIR to a folder under brands/.`);
   }
-  const series = raw.series && typeof raw.series === 'object' && !Array.isArray(raw.series)
-    ? Object.entries(raw.series as Record<string, { name?: unknown }>).map(([key, s]) => ({ key, name: text(s?.name, key) }))
-    : [];
   const tz = text(raw.timezone, 'UTC');
   const mark = (raw.logos as { mark?: unknown } | undefined)?.mark;
   let logoMarkFile: string | null = null;
@@ -62,7 +58,6 @@ export function readBrandInfo(file: string = core.brandFile('brand.json')): Bran
     tagline: text(raw.tagline, ''),
     timezone: validTimeZone(tz) ? tz : 'UTC',
     country: typeof raw.country === 'string' && /^[A-Z]{2}$/.test(raw.country) ? raw.country : null,
-    series,
     logoMarkFile,
     money: typeof m?.foreign === 'string' && m.foreign ? { local: typeof m.local === 'string' ? m.local : '', foreign: m.foreign } : null,
   };

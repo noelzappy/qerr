@@ -652,9 +652,9 @@ describe('approval going stale', () => {
   });
 
   it('also revokes posts that use the item as a design photo', async () => {
-    const w = await world({ posts: [{ key: 'a', status: 'approved', design: { template: 'photo', headline: 'Hello *x*', image: 'design/assets/photos/p.jpg', vaultItemId: 'x' } }, { key: 'b', status: 'approved' }] });
+    const w = await world({ posts: [{ key: 'a', status: 'approved', design: { template: 'post', kind: 'photo', headline: 'Hello *x*', image: 'design/assets/photos/p.jpg', vaultItemId: 'x' } }, { key: 'b', status: 'approved' }] });
     const photo = await t.prisma.vaultItem.create({ data: { kind: 'photo', title: 'P', body: '', status: 'confirmed', fileKey: 'vault/p.jpg', fileName: 'p.jpg', licence: 'own', createdById: w.owner.user.id } });
-    await t.prisma.post.update({ where: { id: w.posts[0]!.id }, data: { design: { template: 'photo', headline: 'Hello *x*', image: 'design/assets/photos/p.jpg', vaultItemId: photo.id } } });
+    await t.prisma.post.update({ where: { id: w.posts[0]!.id }, data: { design: { template: 'post', kind: 'photo', headline: 'Hello *x*', image: 'design/assets/photos/p.jpg', vaultItemId: photo.id } } });
     expect((await w.owner.api.patch(`/api/vault/${photo.id}`, { licence: 'rights_to_confirm' })).status).toBe(200);
     expect((await t.prisma.post.findUniqueOrThrow({ where: { id: w.posts[0]!.id } })).status).toBe('draft');
     expect((await t.prisma.post.findUniqueOrThrow({ where: { id: w.posts[1]!.id } })).status).toBe('approved');

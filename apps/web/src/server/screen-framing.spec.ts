@@ -1,18 +1,23 @@
 // A screen picture is either a pre-framed phone capture (transparent) or a plain (desktop) screenshot, worked out from the
-// stored file the way the engine does it. The AI is told which, and a design that puts one in the wrong layout is refused before
-// any render, whoever wrote it.
+// stored file the way the engine does it. The AI is told which, and a design that puts one in the wrong design (a desktop screenshot
+// in a look's phone design) is refused before any render, whoever wrote it.
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { vaultForAi } from './services/ai-vault.js';
+import { currentSettings, resetBrandState, syncBrand } from './services/brand-settings.js';
 import { currencyWarnings } from './services/currency-check.js';
 import { designProblems } from './services/design-images.js';
 import { ensureScreenFraming, framingOfBytes } from './services/screen-framing.js';
 import { seedBatch } from './testing-batches.js';
 import { createTestApp, type TestApp } from './testing.js';
 
+const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..');
 let t: TestApp;
 beforeAll(async () => { t = await createTestApp(); });
-afterAll(() => t.close());
-beforeEach(() => t.reset());
+afterAll(() => { resetBrandState(); return t.close(); });
+beforeEach(async () => { await t.reset(); resetBrandState(); });
 
 // A PNG header of the given colour type (6 = with alpha, 2 = without) followed by an IDAT chunk, enough for the engine's header test.
 const chunk = (name: string, len: number) => { const b = Buffer.alloc(8 + len + 4); b.writeUInt32BE(len, 0); b.write(name, 4, 'latin1'); return b; };
@@ -29,7 +34,8 @@ const screen = (title: string, bytes: Buffer | null, extra: Record<string, unkno
   if (bytes) await t.storage.putObject(key, bytes, 'image/png');
   return t.prisma.vaultItem.create({ data: { kind: 'screen', title, body: '', status: 'confirmed', ...(bytes ? { fileKey: key, fileName: `${title}.png`, contentType: 'image/png', size: bytes.length } : {}), licence: 'own', ...extra } });
 })();
-const design = (template: string, id: string, extra: Record<string, unknown> = {}) => ({ template, headline: 'Every euro, *on record*', image: `design/assets/screens/vault-${id}.png`, vaultItemId: id, ground: 'cool', ...extra });
+// A photo post in the ledger look's first photo design, which draws a phone round its picture.
+const design = (id: string, extra: Record<string, unknown> = {}) => ({ template: 'post', kind: 'photo', variant: 0, headline: 'Every euro, *on record*', image: `design/assets/screens/vault-${id}.png`, vaultItemId: id, ...extra });
 
 describe('the engine test, on stored bytes', () => {
   it('says phone for a transparent PNG, desktop for an opaque one, nothing for a GIF', async () => {
@@ -80,40 +86,54 @@ describe('what the AI is told', () => {
 });
 
 describe('a design a person saves', () => {
-  it('refuses a desktop screenshot in the phone layout, and a phone capture in a desktop screen, before any render', async () => {
+  // The brand saved, and the shipped ledger look made its look (its photo/0 design draws a phone round the picture).
+  const useLedger = async ({ logos = false } = {}) => {
+    const api = t.api(await t.signIn(await t.createUser('admin')));
+    await t.prisma.brandProfile.create({ data: { settings: currentSettings(null) as object } });
+    expect((await api.put('/api/settings/looks/active', { ref: 'shipped:ledger' })).status).toBe(200);
+    // a preview is drawn only once the brand has its logos (the demo pack's here)
+    for (const [kind, file] of logos ? [['full?wordmarkFrom=360&markGap=39', 'logo-full.png'], ['mark', 'logo-mark.png']] : []) {
+      const form = new FormData();
+      form.set('file', new File([new Uint8Array(fs.readFileSync(path.join(REPO_ROOT, 'brands', 'demo', 'logos', file!)))], file!));
+      expect((await api.post(`/api/settings/brand/logo/${kind}`, form)).status).toBe(200);
+    }
+    await syncBrand(t.deps);
+  };
+
+  it('refuses a desktop screenshot in a look\'s phone design before any render, and names the carousel page', async () => {
+    await useLedger();
     const phone = await screen('Phone', PHONE), desk = await screen('Desk', DESKTOP);
     const problems = (d: unknown) => designProblems(d, t.deps);
-    expect(await problems(design('product', desk.id))).toEqual([expect.stringMatching(/design: "Desk" is a desktop screenshot, but this layout shows a phone and needs a phone screen/)]);
-    expect(await problems(design('product', phone.id))).toEqual([]);
-    expect(await problems(design('screen', desk.id, { device: 'desktop' }))).toEqual([]);
-    expect(await problems(design('screen', phone.id, { device: 'desktop' }))).toEqual([expect.stringMatching(/"Phone" is a phone screen, but this layout shows a desktop screenshot/)]);
-    expect(await problems(design('screen', desk.id))).toHaveLength(1); // the screen template shows a phone unless it says desktop
+    expect(await problems(design(desk.id))).toEqual([expect.stringMatching(/design: "Desk" is a desktop screenshot, but this design draws a phone round a phone screenshot/)]);
+    expect(await problems(design(phone.id))).toEqual([]);
     // a carousel page is named
-    const page = await problems({ template: 'carousel', pages: [{ template: 'closing' }, design('product', desk.id)] });
+    const page = await problems({ template: 'carousel', pages: [{ template: 'post', kind: 'statement', headline: 'Hello' }, design(desk.id)] });
     expect(page.join(' ')).toMatch(/design page 2: "Desk" is a desktop screenshot/);
     // without deps the picture is not looked at (the engine's own checks only)
-    expect(await designProblems(design('product', desk.id))).toEqual([]);
+    expect(await designProblems(design(desk.id))).toEqual([]);
   });
 
   it('refuses it on the preview route and when a post is saved, with the same plain message', async () => {
+    await useLedger({ logos: true });
     const desk = await screen('Desk', DESKTOP);
     const api = await editor();
-    const preview = await api.post('/api/posts/preview-design', { design: design('product', desk.id) });
+    const preview = await api.post('/api/posts/preview-design', { design: design(desk.id) });
     expect(preview.status).toBe(422);
-    expect(preview.body.details.join(' ')).toMatch(/"Desk" is a desktop screenshot, but this layout shows a phone/);
+    expect(preview.body.details.join(' ')).toMatch(/"Desk" is a desktop screenshot, but this design draws a phone/);
     const user = await t.createUser('editor');
     const { posts } = await seedBatch(t, user, { posts: [{ key: 'a' }] });
-    const saved = await api.patch(`/api/posts/${posts[0]!.id}`, { design: design('product', desk.id) });
+    const saved = await api.patch(`/api/posts/${posts[0]!.id}`, { design: design(desk.id) });
     expect(saved.status).toBe(422);
-    expect(saved.body.details.join(' ')).toMatch(/"Desk" is a desktop screenshot, but this layout shows a phone/);
+    expect(saved.body.details.join(' ')).toMatch(/"Desk" is a desktop screenshot, but this design draws a phone/);
   });
 
   it('keeps a post with a wrong screen from being approved', async () => {
+    await useLedger();
     const desk = await screen('Desk', DESKTOP);
     const user = await t.createUser('editor');
-    const { posts } = await seedBatch(t, user, { posts: [{ key: 'a', design: design('product', desk.id) }] });
+    const { posts } = await seedBatch(t, user, { posts: [{ key: 'a', design: design(desk.id) }] });
     const res = await (await editor()).get(`/api/posts/${posts[0]!.id}`);
-    expect(res.body.blockers.join(' ')).toMatch(/is a desktop screenshot, but this layout shows a phone/);
+    expect(res.body.blockers.join(' ')).toMatch(/is a desktop screenshot, but this design draws a phone/);
   });
 });
 
@@ -126,7 +146,7 @@ describe('another currency in a post a person wrote', () => {
     expect((await currencyWarnings(post('It costs $9 a month'))).join()).toMatch(money);
     expect(await currencyWarnings(post('It costs 9 euros a month'))).toEqual([]);
     expect((await currencyWarnings(post('Fine', { networks: { x: { caption: 'Only 9 dollars' } } }))).join()).toMatch(/^x caption: mentions another currency \("dollars"\)/);
-    const image = await currencyWarnings(post('Fine', { design: { template: 'closing', headline: 'Only 9 dollars a month' } }));
+    const image = await currencyWarnings(post('Fine', { design: { template: 'post', kind: 'statement', headline: 'Only 9 dollars a month' } }));
     expect(image.join()).toMatch(/image text \(headline\): mentions another currency \("dollars"\)/);
   });
 

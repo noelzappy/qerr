@@ -11,9 +11,6 @@ export interface Box { x: number; y: number; w: number; h: number }
 // The engine's post sizes (lib/design/sizes.mjs), with a short name for the frame's tag.
 export const POST_SIZES: Record<string, { w: number; h: number; label: string }> = {
   feed: { w: 1080, h: 1350, label: 'Feed 4:5' },
-  square: { w: 1080, h: 1080, label: 'Square' },
-  story: { w: 1080, h: 1920, label: 'Story 9:16' },
-  wide: { w: 1200, h: 675, label: 'Wide 16:9' },
 };
 export const ZOOM = { min: 1, max: 3, step: 0.1 };
 

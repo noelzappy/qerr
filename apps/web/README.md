@@ -87,7 +87,7 @@ The pages are in `web/src/pages`, the shared pieces in `web/src/components` and 
   (admins) says where each step stands, read from what is saved, plus `progress` (`done`, `skipped`, `left`, `finished`);
   `PUT /api/setup/progress` takes `{ step, state: 'done'|'skipped' }`, `{ left: true }` or `{ finished: true }`. An admin with
   no saved brand who has neither left nor finished the setup is sent to it from Home. The first save of the brand keeps none of
-  the example brand's words (tagline, description, voice, spellings, currency, post types). The brand step keeps its typing in
+  the example brand's words (tagline, description, voice, spellings, currency). The brand step keeps its typing in
   the tab's sessionStorage across a reload. Its "Fill in from your website" button calls `POST /api/suggest/brand-from-site`
   (`{ website, name }` in, `{ descriptor?, tagline?, voice?, colours? }` out) only while the AI is ready, hides itself when the
   route answers 404, 405 or 501, fills only empty fields (or earlier suggestions) and marks what it filled. The logo step reads
@@ -169,10 +169,10 @@ An admin sets the brand in **Settings, Brand and look** (`/api/settings/brand`, 
   offset and time now, a short list of likely zones (the one chosen, this browser's, places on the same clock, UTC) and a search over
   every zone by city or offset; "From this browser" marks the zone the browser is in.
 - **Design direction:** the old "Design direction" tab is gone: choosing how kinds of post are drawn is **Settings, Looks** (below). The
-  brand setting `style.direction` stays in the settings (an older choice keeps working; an active look overrides it in the pack).
-  `GET /api/posts/post-kinds` (admin and editor) tells the post editor the brand's direction, each kind's fields and required fields,
-  the look (variant) names of the direction's compositions, and the field limits, all read from the engine's registry; with a look in
-  force the editor also reads `GET /api/looks/brief` (see Settings, Looks). The limits also give the counted lists (`items`, `info`,
+  brand settings hold no direction: the pack's `style.direction` is written by the app only to name the active look, and a stored or
+  imported `direction` or `series` is dropped. `GET /api/posts/post-kinds` (admin and editor) tells the post editor the brand's look,
+  each kind's fields and required fields, the names of the look's designs of each kind, and the field limits, all read from the engine's
+  looks; the editor also reads `GET /api/looks/brief` (see Settings, Looks). The limits also give the counted lists (`items`, `info`,
   `gallery`: `{ min, max, chars }`), the fixed `infoKeys`, the `icons` a headline may name and the `chart` limits (`{ min, max, chars, kinds,
   units }`). The post editor then shows only what the look's designs draw: Pill and Icon on the headline (stored as `[[words]]` and
   `{{name}}`), the Button words (`cta`), Info rows (a fixed label, added by tapping it, and a short line each), Round pictures (2 to 5 from the Pictures page, each
@@ -206,9 +206,8 @@ An admin sets the brand in **Settings, Brand and look** (`/api/settings/brand`, 
 - **Type:** each role's font (headlines, body, labels): built in (Inter for
   the body; headlines in the body or label font; labels in IBM Plex Mono or the body font), a family from the curated
   Google Fonts list (in every weight the role is drawn at), or a woff2 file of your own. See "Google Fonts" below.
-- **Logo placement and photo look** (Surfaces and photos): where the logo sits (it moves on posters, editorial pages and photo posts, with what
-  shares its edge; a layout's own logo block stays where the layout puts it) and the photo treatment, whose colour is judged on the
-  photo as treated. See "The brand file" in [docs/design.md](../../docs/design.md).
+- **Logo placement and photo look** (Surfaces and photos): the corner the logo goes to in a look that places it in the brand's corner,
+  and the photo treatment, whose colour is judged on the photo as treated. See "The brand file" in [docs/design.md](../../docs/design.md).
 - Choices on this page are drawn as pictures (photo treatments, the logo's place), and the photo strength is a preset with
   "Custom…" for the exact value. The look sets case, letter spacing, headline size, cards and panels, decoration and what goes
   beside the logo, so the brand stores none of them: a brand saved before, or a pack imported, that carries them is read without
@@ -218,9 +217,9 @@ An admin sets the brand in **Settings, Brand and look** (`/api/settings/brand`, 
 - **Voice and visual direction:** in the team's own words, with names to spell exactly, and the switch for emoji in post images
   (off by default; on, each text on an image may carry up to three standard emoji, never the brand name).
 
-The page has seven sections, each with its own address: `/settings/brand/<identity|logos|colours|type|surfaces|voice|advanced>` (`/settings/brand#logos`, used by the setup checklist, still opens Logos; `#series` and `#post-types`, the classic post types' former section, open Colours: the brand no longer edits the engine's `series`, which the server keeps (a default one when none is given) only because the engine's brand check still asks for it; `/settings/brand/direction` and `#direction` go to Settings, Looks). Uploads (logos, fonts) and Advanced save the moment they are done; everything else is one form that waits for Save, and asks before it is left with changes. "Other currencies to flag" is a list of words; a stored pattern that the list cannot show is edited under Advanced. Type and Surfaces and photos open on one line, "Your look lays out the posts", pointing to Settings, Looks, and show what a look reads: each role's font and font file (a look such as Clean takes its fonts from the brand), the photo treatment and the logo's place.
-- **Advanced:** a `brand.json` fragment merged over the rest, a dot map, and "Import a brand pack", which moves a pack's
-  `brand.json`, logos and map in at once and keeps its exact colours and rules.
+The page has seven sections, each with its own address: `/settings/brand/<identity|logos|colours|type|surfaces|voice|advanced>` (`/settings/brand#logos`, used by the setup checklist, still opens Logos; `#series` and `#post-types`, the classic post types' former section, open Colours: the brand file has no `series` any more (the engine's brand check refuses one, and so do the brand settings: a request that sends one is refused, and a stored brand that still carries one is not read); `/settings/brand/direction` and `#direction` go to Settings, Looks). Uploads (logos, fonts) and Advanced save the moment they are done; everything else is one form that waits for Save, and asks before it is left with changes. "Other currencies to flag" is a list of words; a stored pattern that the list cannot show is edited under Advanced. Type and Surfaces and photos open on one line, "Your look lays out the posts", pointing to Settings, Looks, and show what a look reads: each role's font and font file (a look such as Clean takes its fonts from the brand), the photo treatment and the logo's place.
+- **Advanced:** a `brand.json` fragment merged over the rest, and "Import a brand pack", which moves a pack's
+  `brand.json` and logos in at once and keeps its exact colours and rules.
 
 **Settings, Looks, Inspiration** (the design references; `/settings/looks/inspiration`, and `/settings/references` redirects there) takes pictures the team likes. A background job (`analyse-reference`) sends each one to
 the drafting provider's model with the versioned `reference` prompt. The model writes a style brief (summary, palette,
@@ -398,7 +397,7 @@ The public routes:
 
 | Route | Sign-in needed | Answers |
 |---|---|---|
-| `GET /api/app` | no | `{ appName, brand: { name, website, timezone, series: [{ key, name }], logo } }`. Public on purpose: the sign-in page needs it, and it holds nothing that is not on the brand's own posts. `logo` is `/brand/logo-mark.png?v=<version>`, or `null` while the saved brand has no logos. |
+| `GET /api/app` | no | `{ appName, brand: { name, website, timezone, logo } }`. Public on purpose: the sign-in page needs it, and it holds nothing that is not on the brand's own posts. `logo` is `/brand/logo-mark.png?v=<version>`, or `null` while the saved brand has no logos. |
 | `GET /brand/logo-mark.png` | no | The brand's logo mark, for the app's frame; 404 when there is none. |
 
 `appName` is `APP_NAME`, or `Qerr`. A vault that has already been seeded is never replaced.

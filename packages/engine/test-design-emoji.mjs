@@ -46,8 +46,8 @@ test('emoji in a post: refused when the brand has them off; on, at most three re
   assert.deepEqual(post({ tag: `${'x'.repeat(14)}${ZWJ_FAMILY}` }, true), [], '14 letters and a family are 16');
   assert.match(post({ tag: `${'x'.repeat(15)}🎉` }, true).join(), /tag is 17 characters; the most is 16/);
   // validateDesign passes the setting through
-  assert.deepEqual(validateDesign({ template: 'post', kind: 'statement', headline: 'Hi 🎉' }, 'design', { direction: 'editorial', emoji: true }), []);
-  assert.match(validateDesign({ template: 'post', kind: 'statement', headline: 'Hi 🎉' }, 'design', { direction: 'editorial' }).join(), /emoji are off/);
+  assert.deepEqual(validateDesign({ template: 'post', kind: 'statement', headline: 'Hi 🎉' }, 'design', { emoji: true }), []);
+  assert.match(validateDesign({ template: 'post', kind: 'statement', headline: 'Hi 🎉' }, 'design', {}).join(), /emoji are off/);
 });
 
 test('emoji messages never echo the text; hostile and odd input is refused cleanly', () => {

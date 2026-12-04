@@ -57,7 +57,7 @@ export function createAppAndDeps(input: AppDeps | Deps, options: { webDir?: stri
     const state = await syncBrand(deps);
     const b = brandInfo();
     const logo = b.logoMarkFile && !state.logosMissing ? `/brand/logo-mark.png?v=${encodeURIComponent(path.basename(state.dir))}` : null;
-    return c.json({ appName: deps.config.appName, brand: { name: b.name, website: b.website, timezone: b.timezone, series: b.series, logo } });
+    return c.json({ appName: deps.config.appName, brand: { name: b.name, website: b.website, timezone: b.timezone, logo } });
   });
 
   // The brand's logo mark for the web app's header. The address changes with the brand (?v=), so it may be cached.

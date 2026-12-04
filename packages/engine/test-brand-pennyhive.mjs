@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { ENGINE_DIR, ROOT } from './lib/core.mjs';
-import { loadBrand, loadLook, loadSeries } from './lib/design/brand.mjs';
+import { loadBrand, loadLook } from './lib/design/brand.mjs';
 import { validateBatchDesigns } from './lib/design/batch.mjs';
 import { POST_KINDS } from './lib/design/post-spec.mjs';
 import { postKinds, shippedLooks } from './lib/design/directions/index.mjs';
@@ -18,13 +18,12 @@ const file = path.join(PACK, 'brand.json');
 const batch = JSON.parse(fs.readFileSync(path.join(PACK, 'batches', 'example-posts.json'), 'utf8'));
 const seen = (v) => [...String(v).replace(/\*/g, '')].length;
 
-test('the Pennyhive pack loads as a complete brand, with its logos, fonts and map', () => {
+test('the Pennyhive pack loads as a complete brand, with its logos and fonts', () => {
   const brand = loadBrand({ file });
   assert.equal(brand.name, 'Pennyhive');
   assert.ok(brand.logoFullSrc.startsWith('data:image/png;base64,') && brand.logoMarkSrc.startsWith('data:image/png;base64,'));
   assert.equal(brand.font.family, 'Hanken Grotesk');
   assert.ok(brand.fontFaces.length > 0);
-  assert.ok(brand.map && brand.map.regions.length === 3);
   assert.deepEqual(brand.darkGrounds.sort(), ['dark', 'deep']);
 });
 
@@ -48,7 +47,7 @@ test('the Pennyhive spelling rules catch the wrong forms and leave the brand nam
 test('the Pennyhive example batch covers every post kind and fits the pack\'s look', () => {
   const raw = JSON.parse(fs.readFileSync(file, 'utf8')), brand = loadBrand({ file }), look = loadLook({ file }), kinds = postKinds(raw);
   assert.equal(look.id, 'retail');
-  assert.deepEqual(validateBatchDesigns(batch.posts, { series: loadSeries({ file }), look }), []);
+  assert.deepEqual(validateBatchDesigns(batch.posts, { look }), []);
   assert.deepEqual([...new Set(batch.posts.map((p) => p.design.kind))].sort(), [...POST_KINDS].sort());
   for (const p of batch.posts) {
     const d = p.design;
@@ -66,7 +65,7 @@ test('the Pennyhive Ledger batch fits the shipped Ledger look, with a how-it-wor
   const brand = loadBrand({ file }), ledger ={ ...shippedLooks().ledger, origin: 'copy:shipped:ledger' };
   const lb = JSON.parse(fs.readFileSync(path.join(PACK, 'batches', 'example-ledger.json'), 'utf8'));
   assert.deepEqual(validateBatch(lb, { fallbackName: 'example-ledger' }).errors, []);
-  assert.deepEqual(validateBatchDesigns(lb.posts, { series: loadSeries({ file }) }), []);
+  assert.deepEqual(validateBatchDesigns(lb.posts, {}), []);
   assert.ok(lb.posts.length >= 8);
   const pages = lb.posts.flatMap((p) => (p.design.template === 'carousel' ? p.design.pages.map((d) => [p, d]) : [[p, p.design]]));
   assert.deepEqual([...new Set(pages.map(([, d]) => d.kind))].sort(), [...POST_KINDS].sort());

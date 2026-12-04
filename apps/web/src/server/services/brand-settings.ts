@@ -1,6 +1,6 @@
 // The brand people set in Settings, and how the design engine and the AI library get it.
 //
-// The engine and the AI library read a brand pack folder (BRAND_DIR: brand.json, logos, optional map.json and prompts). The web
+// The engine and the AI library read a brand pack folder (BRAND_DIR: brand.json, logos and prompts). The web
 // app keeps the brand in the database instead (BrandProfile, DesignReference) and writes it out as a pack folder
 // under state/brand/<hash>/ whenever it changes, then points BRAND_DIR at that folder. syncBrand() does this; it runs at start,
 // after every change and before every job that renders or calls the AI, so several app processes converge on the same folder.
@@ -25,14 +25,13 @@ import { brandScope, looksFor, packWithLook } from './looks.js';
 
 interface EngineCore { ROOT: string; DEFAULT_BRAND_DIR: string; brandDir(opts?: { root?: string; env?: Record<string, string | undefined> }): string }
 interface EngineBrand {
-  validateBrand(b: unknown): string[]; mapProblems(m: unknown): string[]; canonicalGrounds(g: unknown): Record<string, string>;
+  validateBrand(b: unknown): string[]; canonicalGrounds(g: unknown): Record<string, string>;
   familyWeights(b: unknown): Record<string, number[]>; nearestWeight(available: readonly number[], want: number): number | null; weightRanges(weights: readonly number[]): Map<number, string>;
 }
 interface EngineTokens {
-  GROUND_NAMES: string[]; ACCENT_STYLES: string[]; SERIES_KEY: RegExp; groundName(g: unknown): string | null; isDarkColour(hex: string): boolean;
-  TYPE_CASES: string[]; ACCENT_DEVICES: string[]; SURFACES: string[]; DECORATIONS: string[]; DECORATION_ON: string[]; ARTWORK_FITS: string[];
-  PHOTO_TREATMENTS: string[]; STYLE_COLOURS: string[]; LOGO_PLACES: string[]; FOOTERS: string[];
-  DIRECTIONS: string[]; POST_KINDS: string[];
+  GROUND_NAMES: string[]; ACCENT_STYLES: string[]; groundName(g: unknown): string | null; isDarkColour(hex: string): boolean;
+  TYPE_CASES: string[]; SURFACES: string[]; DECORATIONS: string[]; DECORATION_ON: string[];
+  PHOTO_TREATMENTS: string[]; STYLE_COLOURS: string[]; LOGO_PLACES: string[]; POST_KINDS: string[];
 }
 
 const core = await engineImport<EngineCore>('core');
@@ -51,8 +50,6 @@ const line = (max: number) => z.string().trim().max(max).refine((s) => !/[\r\n]/
 const validZone = (tz: string) => { try { new Intl.DateTimeFormat('en', { timeZone: tz }); return true; } catch { return false; } };
 const validPattern = (p: string) => { try { new RegExp(p, 'i'); return true; } catch { return false; } };
 
-// The design directions a brand can be drawn in (the engine's own list).
-export const DIRECTIONS: readonly string[] = tokens.DIRECTIONS;
 export const CORNERS = ['square', 'soft', 'round'] as const;
 export const HEADLINE_WEIGHTS = [300, 400, 500, 600, 700] as const;
 
@@ -81,21 +78,9 @@ const weight = z.number().int().min(100).max(900).nullable().default(null);
 // the built-in mono, the body font or a label font of their own. "own" needs its .woff2 uploaded (until then the default is used).
 export const DISPLAY_FONTS = ['body', 'label', 'own'] as const;
 export const LABEL_FONTS = ['mono', 'body', 'own'] as const;
-// The style keys only the classic layouts drew (each role's case and letter spacing, the headline size and its second half, cards
-// and panels, decoration and artwork, what goes beside the logo). A look sets these itself, so they are never stored or written:
-// a stored brand or a request that still carries them is read without them.
-function dropClassicStyle(v: unknown): unknown {
-  if (!isObj(v)) return v;
-  const { surface: _surface, decoration: _decoration, footer: _footer, ...rest } = v;
-  if (isObj(rest.type)) {
-    const { scale: _scale, accent: _accent, ...type } = rest.type;
-    rest.type = Object.fromEntries(Object.entries(type).map(([k, r]) => [k, isObj(r) ? (({ case: _case, tracking: _tracking, ...x }) => x)(r) : r]));
-  }
-  return rest;
-}
-// What a look reads from the brand's style besides its colours: each role's font and weight, the photo treatment, the logo's place,
-// and the look the brand draws with (written by the app from Settings, Looks).
-export const styleSettingsSchema = z.preprocess(dropClassicStyle, z.object({
+// What a look reads from the brand's style besides its colours: each role's font and weight, the photo treatment and the logo's place.
+// (The look the brand draws with is chosen in Settings, Looks, and written into the pack by packWithLook.)
+export const styleSettingsSchema = z.object({
   type: z.object({
     display: z.object({ font: z.enum(DISPLAY_FONTS).default('body'), weight }).strict().prefault({}),
     body: z.object({ weight }).strict().prefault({}),
@@ -109,9 +94,7 @@ export const styleSettingsSchema = z.preprocess(dropClassicStyle, z.object({
     highlights: list(tokens.STYLE_COLOURS, 'the highlights').default('light'),
   }).strict().prefault({}),
   logo: list(tokens.LOGO_PLACES, 'the logo').default('auto'),
-  // The design direction `post` designs are drawn in (brand.json style.direction); none until one is chosen.
-  direction: list(tokens.DIRECTIONS, 'the design direction').nullable().default(null),
-}).strict()).prefault({});
+}).strict().prefault({});
 export type StyleSettings = z.infer<typeof styleSettingsSchema>;
 
 export const brandSettingsSchema = z.object({
@@ -145,17 +128,6 @@ export const brandSettingsSchema = z.object({
   // to the pack as contrast.display only when set.
   contrastDisplay: z.number().min(3, 'Choose a ratio from 3 to 7').max(7, 'Choose a ratio from 3 to 7').nullable().default(null),
   style: styleSettingsSchema,
-  // The classic layouts' post types (brand.json `series`). No form edits them any more and no look reads them, but the engine's
-  // validateBrand still asks for at least one, so a request without them keeps what it is given or gets the one default.
-  series: z.array(z.object({
-    key: z.string().regex(tokens.SERIES_KEY, 'Use lowercase letters, digits and -'),
-    name: line(40).pipe(z.string().min(1)),
-    // A ground by its name, or by its older name (white, tint, mint, gold-pale, ink), which is kept as the new name.
-    ground: z.string().refine((g) => !!tokens.groundName(g), `Choose one of ${tokens.GROUND_NAMES.join(', ')}`).transform((g) => tokens.groundName(g)!),
-    accent: z.string().refine((a) => tokens.ACCENT_STYLES.includes(a), `Choose one of ${tokens.ACCENT_STYLES.join(', ')}`),
-  }).strict()).min(1, 'Keep at least one series').max(16)
-    .refine((list) => new Set(list.map((s) => s.key)).size === list.length, 'Two series have the same key')
-    .default(() => [{ key: 'posts', name: 'Posts', ground: 'light', accent: 'muted' }]),
   spellings: z.array(z.object({ wrong: line(80).pipe(z.string().min(1)), right: line(80).pipe(z.string().min(1)) }).strict()).max(30).default([]),
   voice: z.string().trim().max(4000).default(''),
   visualDirection: z.string().trim().max(4000).default(''),
@@ -269,7 +241,6 @@ export function expandBrand(s: BrandSettings, base: Json = baseBrand()): Json {
   font.accentWeight = Math.max(100, s.headlineWeight - 100);
   b.font = font;
   b.poster = { ...(base.poster as Json), headlineWeight: Math.min(900, s.headlineWeight + 200), slabs: { myth: slabMyth, fact: slabFact }, slabRadius: r.slab };
-  b.series = Object.fromEntries(s.series.map((x) => [x.key, { name: x.name, ground: tokens.groundName(x.ground) ?? x.ground, accent: x.accent }]));
   b.spelling = s.spellings.map((x) => ({ wrong: escapeRe(x.wrong), flags: '', right: x.right }));
   b.logos = { ...(base.logos as Json), wordmarkFrom: s.logo.wordmarkFrom, markGap: s.logo.markGap };
   b.style = engineStyle(s.style);
@@ -285,8 +256,6 @@ export function engineStyle(st: StyleSettings): Json {
     type: { display: role(st.type.display), body: role(st.type.body), label: role(st.type.label) },
     photo: { ...st.photo },
     logo: st.logo,
-    // Written only when one is chosen, so a brand without one keeps its brand.json exactly as before.
-    ...(st.direction ? { direction: st.direction } : {}),
   };
 }
 
@@ -298,7 +267,6 @@ export function styleSettingsFrom(style: unknown): StyleSettings {
   const parsed = styleSettingsSchema.safeParse({
     type: { display: role(t.display), body: role(t.body), label: role(t.label) },
     photo: s.photo, logo: s.logo,
-    direction: typeof s.direction === 'string' && tokens.DIRECTIONS.includes(s.direction) ? s.direction : null,
   });
   return parsed.success ? parsed.data : styleSettingsSchema.parse({});
 }
@@ -306,7 +274,6 @@ export function styleSettingsFrom(style: unknown): StyleSettings {
 // The settings that describe a brand.json as closely as the form can (used to fill the form before anything is saved).
 export function settingsFromBrand(b: Json): BrandSettings {
   const g = (o: unknown, k: string, d = '') => (isObj(o) && typeof o[k] === 'string' ? o[k] as string : d);
-  const series = isObj(b.series) ? Object.entries(b.series).map(([key, v]) => ({ key, name: g(v, 'name', key), ground: tokens.groundName(g(v, 'ground', 'light')) ?? 'light', accent: g(v, 'accent', 'muted') })) : [];
   const grounds = engineBrand.canonicalGrounds(b.grounds);
   const weight = isObj(b.font) && typeof b.font.headlineWeight === 'number' ? b.font.headlineWeight : 400;
   const radius = isObj(b.radius) && typeof b.radius.card === 'number' ? b.radius.card : 8;
@@ -323,7 +290,6 @@ export function settingsFromBrand(b: Json): BrandSettings {
     contrastDisplay: isObj(b.contrast) && typeof b.contrast.display === 'number' && b.contrast.display >= 3 && b.contrast.display <= 7 ? b.contrast.display : null,
     roles: {},
     style: styleSettingsFrom(b.style),
-    series: series.length ? series : undefined,
     spellings: [],
     voice: typeof b.voice === 'string' ? b.voice : '',
     visualDirection: typeof b.visualDirection === 'string' ? b.visualDirection : '',
@@ -356,13 +322,12 @@ export function canonicalAdvanced(extra: Json): Json {
 
 export const advancedSchema = z.object({
   advanced: z.record(z.string(), z.unknown()).refine((o) => JSON.stringify(o).length <= 200_000, 'Keep the Advanced settings under 200 KB'),
-  map: z.unknown().nullable(),
 }).strict();
 
 // A whole brand.json (a brand pack's) split for the database: the settings the form can show, and the rest kept as the
 // Advanced fragment so the pack's exact colours, shadows, type and rules survive. Logo and font file paths are dropped.
 // The pack's style block becomes the form's style settings (so it can be edited there), not part of the fragment.
-const IDENTITY_KEYS = ['name', 'website', 'tagline', 'descriptor', 'timezone', 'country', 'language', 'money', 'numbers', 'series', 'voice', 'visualDirection', 'emoji', 'references', 'logos', 'style'];
+const IDENTITY_KEYS = ['name', 'website', 'tagline', 'descriptor', 'timezone', 'country', 'language', 'money', 'numbers', 'voice', 'visualDirection', 'emoji', 'references', 'logos', 'style'];
 export function splitPackBrand(b: Json): { settings: BrandSettings; advanced: Json } {
   const settings = settingsFromBrand(b);
   const advanced: Json = {};
@@ -549,7 +514,7 @@ export const proposalSchema = z.object({
   colours: z.object(Object.fromEntries(PROPOSAL_COLOURS.map((k) => [k, hex.optional()]))).strict(),
   display: z.object({ case: caseOf, tracking: z.number().min(-0.1).max(0.3).optional(), weight: z.number().int().min(100).max(900).optional() }).strict(),
   label: z.object({ case: caseOf, tracking: z.number().min(-0.1).max(0.3).optional(), font: z.enum(['mono', 'body']).optional() }).strict(),
-  accent: z.string().refine((v) => tokens.ACCENT_DEVICES.includes(v) && v !== 'series'),
+  accent: z.string().refine((v) => tokens.ACCENT_STYLES.includes(v)),
   surface: z.string().refine((v) => tokens.SURFACES.includes(v)),
   decoration: z.object({ kind: z.string().refine((v) => tokens.DECORATIONS.includes(v) && v !== 'artwork'), on: z.string().refine((v) => tokens.DECORATION_ON.includes(v)).optional() }).strict(),
   photo: z.object({ treatment: z.string().refine((v) => tokens.PHOTO_TREATMENTS.includes(v)), strength: z.number().min(0).max(1).optional() }).strict(),
@@ -641,7 +606,6 @@ export function withoutUnreadContrast(b: Json, validate: (b: Json) => string[] =
 
 // What is wrong with a brand.json, in the engine's words.
 export const brandProblems = (b: Json): string[] => engineBrand.validateBrand(b);
-export const mapProblems = (m: unknown): string[] => engineBrand.mapProblems(m);
 
 // ---- writing the pack folder ---------------------------------------------------------------------------------------------
 
@@ -710,7 +674,7 @@ class BrandNotValid extends Error {
 }
 
 // `draft` makes the pack for settings that are not saved (see draftBrandDir): the saved profile's uploads with these settings, or,
-// when nothing is saved, the configured pack with the draft's design direction.
+// when nothing is saved, the configured pack.
 async function materialise(deps: Deps, snap: BrandSnapshot, draft?: { settings: BrandSettings }): Promise<BrandState> {
   const key = snapshotKey(snap);
   const refs = briefs(snap.references);
@@ -720,12 +684,10 @@ async function materialise(deps: Deps, snap: BrandSnapshot, draft?: { settings: 
   let logosMissing = false;
   let fill: (dir: string) => void = () => {};
   if (!snap.profile) {
-    // The configured pack with the briefs added: its logos stay where they are, its map and prompts are copied.
+    // The configured pack with the briefs added: its logos stay where they are, its prompts are copied.
     const from = path.join(core.ROOT, CONFIGURED_BRAND_DIR);
     brand = JSON.parse(fs.readFileSync(path.join(from, 'brand.json'), 'utf8')) as Json;
-    if (draft?.settings.style.direction) brand.style = { ...(isObj(brand.style) ? brand.style : {}), direction: draft.settings.style.direction };
     fill = (dir) => {
-      if (fs.existsSync(path.join(from, 'map.json'))) fs.copyFileSync(path.join(from, 'map.json'), path.join(dir, 'map.json'));
       if (fs.existsSync(path.join(from, 'prompts'))) fs.cpSync(path.join(from, 'prompts'), path.join(dir, 'prompts'), { recursive: true });
     };
   } else {
@@ -744,7 +706,6 @@ async function materialise(deps: Deps, snap: BrandSnapshot, draft?: { settings: 
     }
     // The uploaded fonts (body, display, label), already named in the brand by applyAssets.
     for (const f of made.files) files.push({ name: f.name, body: await deps.storage.getObject(f.key) });
-    if (p.map) files.push({ name: 'map.json', body: Buffer.from(JSON.stringify(p.map)) });
   }
   if (refs.length) brand.references = refs;
   // The active look (Settings, Looks), written as `looks` with style.direction naming it, (packWithLook, looks.ts).

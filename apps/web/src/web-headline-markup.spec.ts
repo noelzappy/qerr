@@ -8,9 +8,9 @@ import {
 } from '../web/src/pages/batches/editor/headline-markup';
 
 const { markProblems: engineMarkProblems, pillMarks, iconMarks } = await engineImport<{ markProblems(t: string, f: string): string[]; pillMarks(): RegExp; iconMarks(): RegExp }>('design/post-spec');
-// the engine's formatter of an editorial headline (design/templates/common.mjs, outside the package's exports)
-const commonUrl = new URL('../../../packages/engine/design/templates/common.mjs', import.meta.url).href;
-const { fmtE } = (await import(/* @vite-ignore */ commonUrl)) as { fmtE(s: string): string };
+// the engine's formatter of a headline with its marks (lib/design/html.mjs, outside the package's exports)
+const htmlUrl = new URL('../../../packages/engine/lib/design/html.mjs', import.meta.url).href;
+const { fmtE } = (await import(/* @vite-ignore */ htmlUrl)) as { fmtE(s: string): string };
 
 const runsOf = (v: string): Run[] => { const p = parseMarkup(v); if (!p.ok) throw new Error(p.reason); return p.runs; };
 // Where words sit in the editor's text: the offsets of `words` in plainText.

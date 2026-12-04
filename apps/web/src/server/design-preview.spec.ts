@@ -18,7 +18,7 @@ beforeAll(async () => {
 afterAll(() => t.close());
 beforeEach(() => t.reset());
 
-const DESIGN = { template: 'cover', headline: 'Every euro, *on record*', image: 'design/assets/photos/cocoa-pods.jpg' };
+const DESIGN = { template: 'post', kind: 'photo', headline: 'Every euro, *on record*', image: 'design/assets/photos/cocoa-pods.jpg' };
 const editor = async () => t.api(await t.signIn(await t.createUser('editor')));
 
 // Stands in for the renderer: writes one picture where the real one would, and remembers what it was asked for.
@@ -53,15 +53,15 @@ describe('POST /api/posts/preview-design', () => {
     const res = await api.post('/api/posts/preview-design', { design: { template: 'nonsense' } });
     expect(res.status).toBe(422);
     expect(res.body.error).toBe('The post is not valid');
-    expect(res.body.details.join(' ')).toContain('template must be one of');
+    expect(res.body.details.join(' ')).toContain('template must be post');
 
-    const noHeadline = await api.post('/api/posts/preview-design', { design: { template: 'cover', image: DESIGN.image } });
+    const noHeadline = await api.post('/api/posts/preview-design', { design: { template: 'post', kind: 'photo', image: DESIGN.image } });
     expect(noHeadline.status).toBe(422);
     expect(noHeadline.body.details.join(' ')).toContain('headline');
 
     // The same design, saved on a post, gives the same problems.
     const { posts } = await seedBatch(t, await t.createUser('editor'), { posts: [{ key: 'p1', images: [] }] });
-    const saved = await api.patch(`/api/posts/${posts[0]!.id}`, { design: { template: 'cover', image: DESIGN.image } });
+    const saved = await api.patch(`/api/posts/${posts[0]!.id}`, { design: { template: 'post', kind: 'photo', image: DESIGN.image } });
     expect(saved.status).toBe(422);
     expect(saved.body.details.map((d: string) => d.replace(/^post p1: /, ''))).toEqual(noHeadline.body.details);
   });
@@ -109,11 +109,12 @@ describe('previewDesign', () => {
     expect(fs.readdirSync(path.join(root, 'out', 'design-preview'))).toEqual([]);
   });
 
-  it('draws the size asked for when the design makes it, else its first size', async () => {
+  it('draws the size asked for when the design makes it, else its first size (a post makes feed only)', async () => {
     const calls: Array<Record<string, unknown>> = [];
-    await previewDesign(t.deps, { template: 'photo', headline: 'Hello', image: DESIGN.image, sizes: ['wide', 'story'] }, { size: 'story', lock: withRenderSlot, render: fakeRender(calls) });
-    await previewDesign(t.deps, { template: 'photo', headline: 'Hello', image: DESIGN.image, sizes: ['wide', 'story'] }, { size: 'square', lock: withRenderSlot, render: fakeRender(calls) });
-    expect(calls.map((c) => c.only)).toEqual([['story'], ['wide']]);
+    await previewDesign(t.deps, { ...DESIGN, sizes: ['feed'] }, { size: 'feed', lock: withRenderSlot, render: fakeRender(calls) });
+    await previewDesign(t.deps, DESIGN, { size: 'story', lock: withRenderSlot, render: fakeRender(calls) });
+    expect(calls.map((c) => c.only)).toEqual([['feed'], ['feed']]);
+    await expect(previewDesign(t.deps, { ...DESIGN, sizes: ['wide', 'story'] }, { size: 'story', lock: withRenderSlot, render: fakeRender(calls) })).rejects.toThrow(/not valid/);
   });
 
   it('reports a design that cannot be drawn as an answer, not an error', async () => {

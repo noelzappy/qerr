@@ -78,7 +78,6 @@ describe('brand colour swatches', () => {
 });
 
 const STYLE: StyleSettings = {
-  direction: null,
   type: { display: { weight: null, font: 'body' }, body: { weight: null }, label: { weight: null, font: 'mono' } },
   photo: { treatment: 'duotone', strength: 0.5, colour: 'primary', shadows: 'dark', highlights: 'light' }, logo: 'auto',
 };

@@ -4,7 +4,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import { brandCssVars, styleClasses } from './brand.mjs';
 import { RUNTIME } from './runtime.mjs';
-import { esc } from '../../design/templates/common.mjs';
+import { esc } from './html.mjs';
 import { SYMBOLS_ALIAS, symbolFacesFor } from './font-library.mjs';
 
 // No remote or file sources of any kind. Scripts: only the one inline runtime script, by nonce (it contains no spec data).
@@ -14,11 +14,9 @@ export const cspFor = (nonce) => `default-src 'none'; img-src data:; font-src da
 // One @font-face per font file; the family names and unicode-ranges were validated when the brand file was loaded.
 export const fontFaceCss = (brand) => brand.fontFaces.map((f) => `@font-face{font-family:"${f.family}";src:url("${f.src}") format("woff2");font-weight:${f.weight};font-style:normal;unicode-range:${f.range}}`).join('');
 
-// The engine's own extra stylesheets, by name: a template asks for one (sheet: 'layout') and gets this fixed file, placed after
-// the brand's. Nothing from a spec, a batch or the brand file is ever a stylesheet.
-const SHEETS = { layout: fs.readFileSync(new URL('../../design/layout.css', import.meta.url), 'utf8') };
-// The design directions' stylesheets (design/directions/): the shared kit, and one per direction, loaded only for that direction's pages.
-for (const name of ['kit', 'editorial', 'swiss', 'retail']) SHEETS[name] = fs.readFileSync(new URL(`../../design/directions/${name}.css`, import.meta.url), 'utf8');
+// The engine's own extra stylesheets, by name: a page asks for one (sheet: 'kit') and gets this fixed file, placed after the brand's.
+// Nothing from a spec, a batch or the brand file is ever a stylesheet. kit: the look interpreter's classes (design/directions/kit.css).
+const SHEETS = { kit: fs.readFileSync(new URL('../../design/directions/kit.css', import.meta.url), 'utf8') };
 
 // sheet: the name of one engine stylesheet, or a list of names, placed in order. css: engine-made CSS for this page (the font faces of
 // lib/design/font-library.mjs, built from the engine's own files); never anything from a spec.

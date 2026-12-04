@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { ENGINE_DIR, ROOT } from './lib/core.mjs';
-import { loadBrand, loadSeries } from './lib/design/brand.mjs';
+import { loadBrand } from './lib/design/brand.mjs';
 import { validateBatchDesigns } from './lib/design/batch.mjs';
 import { postProblems, POST_KINDS } from './lib/design/post-spec.mjs';
 import { lookBrief } from './lib/design/look.mjs';
@@ -57,7 +57,7 @@ test('the Northbeam spelling rules catch the wrong forms and leave the brand nam
 test('the Northbeam example batch covers every post kind and fits the studio look', () => {
   const brand = loadBrand({ file }), brief = lookBrief(studio);
   assert.ok(batch.posts.length >= 8);
-  assert.deepEqual(validateBatchDesigns(batch.posts, { series: loadSeries({ file }), look: studio }), []);
+  assert.deepEqual(validateBatchDesigns(batch.posts, { look: studio }), []);
   const designs = batch.posts.flatMap((p) => (p.design.template === 'carousel' ? p.design.pages.map((d, i) => [`${p.id} page ${i + 1}`, d]) : [[p.id, p.design]]));
   assert.deepEqual([...new Set(designs.map(([, d]) => d.kind))].sort(), [...POST_KINDS].sort());
   assert.ok(batch.posts.some((p) => p.design.template === 'carousel'), 'a carousel, to show Swipe');

@@ -3,11 +3,10 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { brandSettingsSchema, resetBrandState } from './services/brand-settings.js';
 import { createTestApp, type TestApp } from './testing.js';
 
-const tokens = await import('@qerr/engine/design/tokens' as string) as { DIRECTIONS: string[]; POST_KINDS: string[] };
+const tokens = await import('@qerr/engine/design/tokens' as string) as { POST_KINDS: string[] };
 const postSpec = await import('@qerr/engine/design/post-spec' as string) as { POST_FIELDS: Record<string, { max: number }>; POST_ITEMS: Record<string, number>; POST_REQUIRED: Record<string, string[]> };
-const registry = await import('@qerr/engine/design/directions/index' as string) as { compositionsFor(d: string, k: string): Array<{ name: string; describe: string; fields: string[] }> };
-type Variants = Record<string, { variants: Array<{ variant: number; name: string; describe: string }> }>;
-const directions = registry as unknown as { shippedLooks(): Record<string, unknown>; postKinds(brand: unknown): Variants };
+type Variants = Record<string, { fields: Record<string, unknown>; variants: Array<{ variant: number; name: string; describe: string }> }>;
+const directions = await import('@qerr/engine/design/directions/index' as string) as { shippedLooks(): Record<string, unknown>; postKinds(brand: unknown): Variants };
 
 let t: TestApp;
 beforeAll(async () => { t = await createTestApp(); });
@@ -17,9 +16,11 @@ beforeEach(async () => { await t.reset(); resetBrandState(); });
 const BRAND = {
   name: 'Globex Garden', website: 'globex.example', tagline: 'Grow with us.', descriptor: '', timezone: 'Europe/London', language: 'British English', money: null,
   colours: { primary: '#2E7D32', accent: '#F9A825', dark: '#1B2A1E', light: '#F3F7F2' }, headlineWeight: 500, corners: 'soft',
-  series: [{ key: 'tips', name: 'Tips', ground: 'warm', accent: 'colour' }], spellings: [], voice: '', visualDirection: '', logo: { wordmarkFrom: 0, markGap: 0 },
+  spellings: [], voice: '', visualDirection: '', logo: { wordmarkFrom: 0, markGap: 0 },
 };
-const ORDER = ['label', 'headline', 'sub', 'big', 'unit', 'items', 'quote', 'by', 'image', 'meta', 'tag'];
+const ORDER = ['label', 'headline', 'sub', 'big', 'unit', 'items', 'quote', 'by', 'image', 'meta', 'tag', 'cta', 'info', 'gallery', 'chart'];
+// every shipped look's kinds: the fields a kind lists are those some shipped look (or the brand's own look) draws
+const shipped = Object.entries(directions.shippedLooks()).map(([id, look]) => directions.postKinds({ style: { direction: id }, looks: [look] }));
 
 describe('GET /api/posts/post-kinds', () => {
   it('needs a signed-in editor or admin', async () => {
@@ -35,7 +36,7 @@ describe('GET /api/posts/post-kinds', () => {
     const clean = directions.postKinds({ style: { direction: 'clean' }, looks: [directions.shippedLooks().clean] });
     expect(res.body.kinds.map((k: { kind: string }) => k.kind)).toEqual(tokens.POST_KINDS);
     for (const k of res.body.kinds) {
-      const used = new Set(tokens.DIRECTIONS.flatMap((d) => registry.compositionsFor(d, k.kind).flatMap((c) => c.fields)));
+      const used = new Set(shipped.flatMap((s) => Object.keys(s[k.kind]?.fields ?? {})));
       expect(k.fields).toEqual(ORDER.filter((f) => used.has(f)));
       expect(k.required).toEqual(postSpec.POST_REQUIRED[k.kind]);
       expect(k.variants).toEqual((clean[k.kind]?.variants ?? []).map((v) => ({ variant: v.variant, name: v.name, describe: v.describe })));
@@ -51,9 +52,9 @@ describe('GET /api/posts/post-kinds', () => {
     });
   });
 
-  it('reports the look the saved brand draws with and its layouts of each kind, whatever its direction setting', async () => {
+  it('reports the look the saved brand draws with and its layouts of each kind', async () => {
     const admin = t.api(await t.signIn(await t.createUser('admin')));
-    expect((await admin.put('/api/settings/brand', brandSettingsSchema.parse({ ...BRAND, style: { direction: 'swiss' } }))).status).toBe(200);
+    expect((await admin.put('/api/settings/brand', brandSettingsSchema.parse(BRAND))).status).toBe(200);
     expect((await admin.get('/api/posts/post-kinds')).body.direction).toBe('clean');
     expect((await admin.put('/api/settings/looks/active', { ref: 'shipped:soft' })).status).toBe(200);
     const res = await admin.get('/api/posts/post-kinds');

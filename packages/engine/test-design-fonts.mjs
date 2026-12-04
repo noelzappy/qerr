@@ -1,5 +1,5 @@
 // node --test   (font weights: which weights each type role is drawn at, how several weights of one family are declared, what
-// brand.json may say about font files, and, in a real browser, that a bold role is drawn with the true bold face. The render at
+// brand.json may say about font files, and, in a real browser, that a look's bold headline is drawn with the true bold face. The render at
 // the end needs Google Chrome and is skipped without it.)
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -9,7 +9,7 @@ import { ENGINE_DIR, ROOT, brandFile } from './lib/core.mjs';
 import { FIXED_ROLE_WEIGHTS, MAX_FONT_FILES, MAX_ROLE_FONT_FILES, familyWeights, loadBrand, nearestWeight, roleWeights, validateBrand, weightRanges } from './lib/design/brand.mjs';
 import { Browser, findChrome } from './lib/design/chrome.mjs';
 import { buildPage, fontFaceCss } from './lib/design/page.mjs';
-import { TEMPLATE_FNS } from './lib/design/builtin-layouts.mjs';
+import { renderPostWithLook, shippedLooks } from './lib/design/directions/index.mjs';
 import { SIZES } from './lib/design/sizes.mjs';
 import { forSize, normaliseDesign } from './lib/design/spec.mjs';
 
@@ -19,12 +19,11 @@ const PLEX = (w) => `design/fonts/ibm-plex-mono-v23-${w}-latin.woff2`;
 const LATIN = 'U+0000-00FF';
 
 test('the stylesheets set no weight that roleWeights does not know about', () => {
-  // every font-weight in the stylesheets and in the inline styles of the templates is a role's weight variable or one of the
+  // every font-weight in the brand stylesheet and in the inline styles the engine writes is a role's weight variable or one of the
   // fixed weights; a new literal weight must be added to FIXED_ROLE_WEIGHTS (so that Google fonts bring it too)
   const sources = [
-    ...['brand.css', 'layout.css'].map((f) => path.join(ENGINE_DIR, 'design', f)),
-    ...fs.readdirSync(path.join(ENGINE_DIR, 'design', 'templates')).map((f) => path.join(ENGINE_DIR, 'design', 'templates', f)),
-    ...fs.readdirSync(path.join(ENGINE_DIR, 'lib', 'design')).filter((f) => f.endsWith('.mjs')).map((f) => path.join(ENGINE_DIR, 'lib', 'design', f)),
+    path.join(ENGINE_DIR, 'design', 'brand.css'),
+    ...fs.readdirSync(path.join(ENGINE_DIR, 'lib', 'design'), { recursive: true }).filter((f) => f.endsWith('.mjs')).map((f) => path.join(ENGINE_DIR, 'lib', 'design', f)),
   ];
   const fixed = new Set(Object.values(FIXED_ROLE_WEIGHTS).flat());
   let seen = 0;
@@ -38,7 +37,10 @@ test('the stylesheets set no weight that roleWeights does not know about', () =>
       else if (v !== 'inherit') assert.ok(fixed.has(Number(v)), `${path.basename(file)}: font-weight ${v} is not in FIXED_ROLE_WEIGHTS`);
     }
   }
-  assert.ok(seen > 20, `only ${seen} font-weight declarations found`);
+  // the classic stylesheet held most literal weights; a look's weights are its own values (\${...}), so few literal ones remain. The scan
+  // must still find them: the matcher reads a declaration, and the sources hold at least one.
+  assert.deepEqual([...'a{font-weight:600}'.matchAll(/font-weight:([^;}"'`\s]+)/g)].map((m) => m[1]), ['600']);
+  assert.ok(seen >= 1, `only ${seen} font-weight declarations found`);
 });
 
 test('the weights of each role follow the brand: headline, accent, poster, body and label weights', () => {
@@ -129,11 +131,16 @@ function brandWith(dir, ranges, extra = {}) {
   return loadBrand({ file: path.join(dir, 'brand.json') });
 }
 
-// The page, drawn, and the fonts Chrome used for the text of the headline (CSS.getPlatformFontsForNode, through a second
-// DevTools session on the same tab) and for its accent phrase; and a picture of the headline.
-async function drawn(browser, brand, spec) {
+// A statement post drawn by a copy of the shipped Clean look whose headlines are set at `weight` (Clean draws them in the brand's
+// display face): the page, the fonts Chrome used for the text of the headline (CSS.getPlatformFontsForNode, through a second DevTools
+// session on the same tab), its weight, and a picture of the page.
+const SPEC = forSize(normaliseDesign({ template: 'post', kind: 'statement', variant: 0, headline: 'Every weight a true one' }), 'feed');
+async function drawn(browser, brand, weight) {
   const S = SIZES.feed;
-  const t = TEMPLATE_FNS[spec.template](forSize(normaliseDesign(spec), 'feed'), { size: S, brand, image: () => '', imageSize: () => ({ w: 1, h: 1 }) });
+  const look = structuredClone(shippedLooks().clean);
+  look.origin = 'copy:shipped:clean';
+  look.type.display.weight = weight;
+  const t = renderPostWithLook(look, SPEC, { size: S, brand, image: () => '', imageSize: () => null }, { shipped: false });
   const before = new Set((await browser.send('Target.getTargets')).targetInfos.map((x) => x.targetId));
   const page = await browser.page(S.w, S.h);
   try {
@@ -150,35 +157,34 @@ async function drawn(browser, brand, spec) {
       assert.ok(nodeId, selector);
       return (await send('CSS.getPlatformFontsForNode', { nodeId })).fonts.map((f) => f.postScriptName || f.familyName);
     };
-    const box = await page.evaluate('(() => { const r = document.querySelector("[data-role=headline]").getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; })()');
-    const weights = await page.evaluate('[getComputedStyle(document.querySelector("[data-role=headline]")).fontWeight, getComputedStyle(document.querySelector("[data-role=headline] em")).fontWeight]');
-    return { headline: await fontsOf('[data-role=headline]'), accent: await fontsOf('[data-role=headline] em'), weights, png: await page.screenshotPng(), box };
+    const weightOf = await page.evaluate('getComputedStyle(document.querySelector("[data-role=headline]")).fontWeight');
+    return { headline: await fontsOf('[data-role=headline]'), weight: weightOf, png: await page.screenshotPng() };
   } finally { await page.close(); }
 }
 
-test('end to end: a bold role is drawn with the true bold face, a light one with the light face, and never with a synthetic bold', { skip: chrome ? false : NO_CHROME_SKIP }, async () => {
+test('end to end: a look\'s bold headline is drawn with the true bold face, a light one with the light face, and never with a synthetic bold', { skip: chrome ? false : NO_CHROME_SKIP }, async () => {
   const dir = path.join(ROOT, 'out', `test-fonts-render-${process.pid}`);
   fs.mkdirSync(dir, { recursive: true });
   const shots = process.env.QERR_FONT_SHOTS; // a folder to keep the pictures in, to look at them
   const browser = await Browser.launch({ chromePath: chrome });
   try {
-    const spec = { template: 'text', headline: 'Every weight *a true one*', accent: 'weight', series: Object.keys(RAW.series)[0] };
-    // headlines at 600, the accent at 400: as declared by weightRanges([400, 500])
+    // headlines at 600: as declared by weightRanges([400, 500]), the 500 file draws them (the nearest to 600)
     const ranges = [...weightRanges([400, 500])];
-    const heavy = brandWith(dir, ranges, { font: { headlineWeight: 600, accentWeight: 400 } });
-    const a = await drawn(browser, heavy, spec);
-    assert.deepEqual(a.weights, ['600', '400']);
-    // (the fonts of a node include those of the text inside it: the headline holds the accent phrase)
-    assert.deepEqual(a.headline.sort(), ['IBMPlexMono-Medium', 'IBMPlexMono-Regular'], 'the headline is drawn with the 500 file, the nearest to 600');
-    assert.deepEqual(a.accent, ['IBMPlexMono-Regular'], 'the accent is drawn with the 400 file');
+    const declared = brandWith(dir, ranges);
+    const a = await drawn(browser, declared, 600);
+    assert.equal(a.weight, '600');
+    assert.deepEqual(a.headline, ['IBMPlexMono-Medium'], 'the headline is drawn with the 500 file, the nearest to 600');
+    // a light headline (400) is drawn with the 400 file
+    assert.deepEqual((await drawn(browser, declared, 400)).headline, ['IBMPlexMono-Regular']);
     // the 500 face stands in for 600 as it is: the headline at 600 looks exactly like the headline at 500 (no synthetic bold)
-    const b = await drawn(browser, brandWith(dir, ranges, { font: { headlineWeight: 500, accentWeight: 400 } }), spec);
-    assert.deepEqual(b.headline.sort(), ['IBMPlexMono-Medium', 'IBMPlexMono-Regular']);
+    const b = await drawn(browser, declared, 500);
+    assert.deepEqual(b.headline, ['IBMPlexMono-Medium']);
     assert.ok(a.png.equals(b.png), 'the 600 headline differs from the 500 one: the browser made a bold of its own');
-    // declared at their own weights only, the same two files leave 600 to a synthetic bold, which this check sees
-    const c = await drawn(browser, brandWith(dir, [[400, '400'], [500, '500']], { font: { headlineWeight: 600, accentWeight: 400 } }), spec);
-    assert.deepEqual(c.headline.sort(), ['IBMPlexMono-Medium', 'IBMPlexMono-Regular']);
-    assert.ok(!c.png.equals(a.png), 'a synthetic bold should have changed the picture');
+    // declared at their own weights only, the same two files would leave 600 to a synthetic bold; a look's page turns synthesis off
+    // (kit.css: font-synthesis:none), so the 500 face is still drawn as it is
+    const c = await drawn(browser, brandWith(dir, [[400, '400'], [500, '500']]), 600);
+    assert.deepEqual(c.headline, ['IBMPlexMono-Medium']);
+    assert.ok(c.png.equals(a.png), 'the browser made a bold of its own on a look page');
     if (shots) for (const [n, x] of [['ranges-600', a], ['ranges-500', b], ['exact-600-synthetic', c]]) fs.writeFileSync(path.join(shots, `fonts-${n}.png`), x.png);
   } finally {
     browser.close();

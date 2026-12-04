@@ -214,28 +214,6 @@
   "style": {
     "direction": "roast"
   },
-  "series": {
-    "drink-of-the-week": {
-      "name": "Drink of the week",
-      "ground": "warm",
-      "accent": "colour"
-    },
-    "on-the-menu": {
-      "name": "On the menu",
-      "ground": "dark",
-      "accent": "colour"
-    },
-    "regulars": {
-      "name": "Regulars",
-      "ground": "light",
-      "accent": "muted"
-    },
-    "roastery-notes": {
-      "name": "Roastery notes",
-      "ground": "soft",
-      "accent": "muted"
-    }
-  },
   "spelling": [
     {
       "wrong": "Kettle[ -]works",
@@ -250,16 +228,10 @@
   ],
   "lint": {
     "headlineMaxChars": {
-      "feed": 60,
-      "wide": 48,
-      "story": 60,
-      "square": 50
+      "feed": 60
     },
     "subMaxChars": {
-      "feed": 110,
-      "wide": 90,
-      "story": 110,
-      "square": 90
+      "feed": 110
     }
   },
   "contrast": {

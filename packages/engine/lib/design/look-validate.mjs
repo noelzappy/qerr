@@ -1,5 +1,5 @@
 // Looks as data: the validator (see look.mjs). validateLook(look, where, opts) returns a list of plain sentences, empty when the look
-// can be drawn, in the style of layout.mjs validateLayout: every message is prefixed with where the problem is, quotes only short
+// can be drawn: every message is prefixed with where the problem is, quotes only short
 // plain values (a text that is not a short run of letters, digits, spaces and . _ + - is never echoed, so no payload comes back in
 // a message), and is at most 200 characters. A look is untrusted data: unknown keys are refused at every level, and so is any key
 // named render, __proto__, constructor or prototype, and any value that is not plain JSON.

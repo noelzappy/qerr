@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { ENGINE_DIR, ROOT } from './lib/core.mjs';
-import { loadBrand, loadDirection, loadSeries } from './lib/design/brand.mjs';
+import { loadBrand, loadDirection } from './lib/design/brand.mjs';
 import { validateBatchDesigns } from './lib/design/batch.mjs';
 import { POST_KINDS } from './lib/design/post-spec.mjs';
 import { validateDesign } from './lib/design/spec.mjs';
@@ -44,7 +44,7 @@ test(`the ${NAME} example batch covers every post kind, fits the look and names 
   const brand = loadBrand({ file }), look = lookOfBrand(brand), kinds = postKinds(brand);
   assert.equal(look?.id, LOOK);
   assert.ok(batch.posts.length >= 8);
-  assert.deepEqual(validateBatchDesigns(batch.posts, { series: loadSeries({ file }) }), []);
+  assert.deepEqual(validateBatchDesigns(batch.posts, {}), []);
   assert.deepEqual([...new Set(batch.posts.map((p) => p.design.kind))].sort(), [...POST_KINDS].sort());
   for (const p of batch.posts) {
     const d = p.design;

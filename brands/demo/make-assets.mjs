@@ -10,7 +10,6 @@
 //                                                          app screen), for the layouts that show a phone (drawn without Chrome)
 //   packages/engine/design/assets/demo/screen-app.png      a bare phone screenshot of a made-up app (no transparency, no phone round
 //                                                          it), for a look's device, which draws the phone (testlib/screens.mjs, no Chrome)
-//   brands/demo/map.json                                   an invented island in three regions, for the dot map
 import fs from 'node:fs';
 import path from 'node:path';
 import { ENGINE_DIR, ROOT } from '../../packages/engine/lib/core.mjs';
@@ -46,23 +45,6 @@ const MARK = `
     });
   };`;
 
-// An invented island: a wobbly ellipse on a 32 x 40 grid, cut into three bands from north to south.
-function islandMap() {
-  const cols = 32, rows = 40, names = ['North Reach', 'Midlands', 'South Cape'];
-  const regions = names.map((name) => ({ name, cells: [], sum: [0, 0] }));
-  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
-    const a = Math.atan2(r - 20, c - 16), wobble = 1 + 0.12 * Math.sin(a * 3) + 0.07 * Math.cos(a * 5);
-    if (((c - 16) / 13) ** 2 + ((r - 20) / 18) ** 2 > wobble ** 2) continue;
-    const reg = regions[r < 14 ? 0 : r < 26 ? 1 : 2];
-    reg.cells.push(c, r); reg.sum[0] += c; reg.sum[1] += r;
-  }
-  return {
-    _source: 'Invented for the demo brand by brands/demo/make-assets.mjs; not a real place.',
-    grid: { cols, rows }, lit: ['Midlands', 'South Cape'],
-    regions: regions.map(({ name, cells, sum }) => ({ name, capital: sum.map((v) => Math.round((v / (cells.length / 2)) * 10) / 10), cells })),
-  };
-}
-
 // A pre-framed phone capture, 660 x 1354 like the website's: transparent outside a rounded dark frame, and in it a pale app screen
 // with a navy header, a balance card, a coral progress bar and a few list rows (no words, no real amount).
 const hex = (c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16));
@@ -96,8 +78,6 @@ function phoneCapture() {
 async function main() {
   fs.writeFileSync(out('packages/engine/design/assets/demo/screen-phone.png'), phoneCapture());
   fs.writeFileSync(out('packages/engine/design/assets/demo/screen-app.png'), appScreen(645, 1398, { accent: SKY, second: CORAL }));
-  const map = islandMap();
-  fs.writeFileSync(out('brands/demo/map.json'), `{\n  "_source": ${JSON.stringify(map._source)},\n  "grid": ${JSON.stringify(map.grid)},\n  "lit": ${JSON.stringify(map.lit)},\n  "regions": [\n${map.regions.map((r) => `    ${JSON.stringify(r)}`).join(',\n')}\n  ]\n}\n`);
   const chromePath = findChrome();
   if (!chromePath) throw new Error(NO_CHROME);
   const browser = await Browser.launch({ chromePath });

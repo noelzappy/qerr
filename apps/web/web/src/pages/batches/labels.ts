@@ -28,25 +28,6 @@ export const POST_FILTERS = [
   { value: 'warnings', label: 'Has warnings' },
 ];
 
-// Every layout a post's design may use, as the design engine names them (packages/engine/lib/design/builtin-layouts.mjs, plus
-// the carousel). The page cover is not here: it is made for a profile, never inside a batch.
-export const TEMPLATES: Array<{ value: string; label: string }> = [
-  { value: 'object', label: 'Photo under a headline: A styled photograph under a big headline, with one phrase in the brand colour.' },
-  { value: 'number', label: 'One big figure: One large figure with a line under it, and an optional photo.' },
-  { value: 'product', label: 'Framed phone screen: A headline beside a phone screenshot that already has its phone frame.' },
-  { value: 'myth-fact', label: 'Myth and fact: A myth on a dark colour panel and the fact on a pale one.' },
-  { value: 'closing', label: 'Closing page: The last page: the tagline, large, on the dark page.' },
-  { value: 'cover', label: 'Cover: The opening page: a photo, a headline and a sub line.' },
-  { value: 'text', label: 'Text: A big headline on its own, or with a table or card under it.' },
-  { value: 'ledger', label: 'Ledger table: A headline over a ruled table of up to 10 rows, with cells you can circle.' },
-  { value: 'passbook', label: 'Passbook page: A ruled page of days with ticks, and an optional member card beside it.' },
-  { value: 'stats', label: 'Figures: One big figure and up to three smaller figures side by side.' },
-  { value: 'screen', label: 'App screen: A headline with a screenshot of the app, on a phone or in a window.' },
-  { value: 'photo-story', label: 'Photo story: A photograph with a headline and sub line telling its story.' },
-  { value: 'photo', label: 'Photo post: A full-page photograph with the headline over a dark fade.' },
-  { value: 'carousel', label: 'Carousel of pages: Two to ten pages that are swiped through, with a PDF made from them.' },
-];
-
 export interface DeliveryState { tone: Tone; label: string; help: string; unknown: boolean }
 
 // What a delivery means for a person, in words. An uncertain answer is never presented as success or failure.
