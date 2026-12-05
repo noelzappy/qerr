@@ -57,6 +57,8 @@ the public prefix (for example `public/`; it must end with `/` and must not star
 the access key id and the secret key. Save, then "Test the connection" (it writes, reads back and deletes one file under
 `_probe/`). The key id and secret are stored encrypted with `APP_ENCRYPTION_KEY` and shown afterwards only by their last
 four characters. Both apps (company and staff) use the same row; the company app follows a save within a few seconds.
+Set it before the deployment is in use: a later change of endpoint, bucket or prefix moves no file, so every picture, render
+and template pack already stored stays in the old place and can no longer be found (copy the files across first).
 Until storage is saved, the company app answers every upload, render and send with "Storage is not set up yet. A staff
 member sets it in the staff panel, Storage." Allow public read on the public prefix only (each company's media sits in
 `<public prefix><companyId>/`), in the bucket policy: the apps never change the bucket's policy or ACLs. Nothing has been

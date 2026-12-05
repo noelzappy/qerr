@@ -116,6 +116,13 @@ export function storageProblems(input: StorageInput, options: { isProduction: bo
 
 interface S3ConfigModule { loadS3Config(env: Record<string, string | undefined>): unknown }
 
+// The engine names the settings by their old variable names; the page calls them by its own labels.
+const PAGE_NAMES: Array<[RegExp, string]> = [
+  [/S3_ENDPOINT/g, 'Endpoint'], [/S3_REGION/g, 'Region'], [/S3_BUCKET/g, 'Bucket'], [/S3_PUBLIC_BASE_URL/g, 'Public base URL'],
+  [/S3_PREFIX/g, 'Public prefix'], [/S3_ACCESS_KEY_ID/g, 'Access key id'], [/S3_SECRET_ACCESS_KEY/g, 'Secret key'], [/S3_PATH_STYLE/g, 'Path-style addresses'],
+];
+export const pageNames = (message: string): string => PAGE_NAMES.reduce((m, [re, name]) => m.replace(re, name), message.replace(/^The storage settings are not usable:\s*/, ''));
+
 export function storageRoutes(deps: StaffDeps): Hono<StaffEnv> {
   const app = new Hono<StaffEnv>();
   const row = () => deps.prisma.platformStorage.findUnique({ where: { id: PLATFORM_STORAGE_ID } });
@@ -172,7 +179,9 @@ export function storageRoutes(deps: StaffDeps): Hono<StaffEnv> {
         const s3 = await engineImport<S3ConfigModule>('storage/s3');
         s3.loadS3Config(s3EnvOf(fields, keyId ?? 'kept-key-id', secret ?? 'kept-secret-key'));
       } catch (err) {
-        return c.json({ error: 'The storage settings are not valid', problems: [{ field: 'driver', message: describeError(err, logSecretsOf(deps.config)).message }] }, 400);
+        // Masked with this request's own keys too (not held yet), and the engine's variable names given as the page's field names.
+        const message = describeError(err, [...logSecretsOf(deps.config), keyId ?? '', secret ?? '']).message;
+        return c.json({ error: 'The storage settings are not valid', problems: [{ field: 'driver', message: pageNames(message) }] }, 400);
       }
     }
 

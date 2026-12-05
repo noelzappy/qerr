@@ -7,7 +7,7 @@ These apply to anyone who changes or runs this repository or a Qerr deployment.
    mail keys and `SEED_SECRETS_B64`. Buffer and AI keys
    live encrypted in the database: an owner or admin enters them in Settings (Buffer accounts; AI and search), and the app shows
    only their last four characters. The storage access key id and S3 secret access key live encrypted in the database too: a
-   staff member enters them once in the staff panel (Storage), and both apps show only their last four characters. Never put a
+   staff member enters them once in the staff panel (Storage), and the staff panel shows only their last four characters. Never put a
    key in a file git tracks, a command line, a message, a test, a log line, a batch or a document, and never return one to the
    browser. Errors and logs are masked by the app and the engine; keep it that way.
 2. **Never send a batch live without the owner's explicit go-ahead in the conversation.** An earlier "yes" for drafts is

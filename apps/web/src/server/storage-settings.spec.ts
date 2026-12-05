@@ -1,6 +1,6 @@
 // Storage is configured once, by a staff member in the staff panel (the PlatformStorage row): the app reads the row, decrypts the keys
 // and builds its driver. No row: a local directory in development and tests, a clear refusal in production.
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { logSecretsOf, loadConfig } from './config.js';
 import { createKeyring, decrypt, encrypt } from './crypto.js';
 import { describeError } from './log.js';
@@ -66,6 +66,42 @@ describe('the storage a staff member saved', () => {
     const res = await app.request(`/api/vault/${item.id}/file-url`, { headers: { cookie: await t.signIn(owner), origin: t.config.appOrigin } });
     expect(res.status).toBe(503);
     expect(((await res.json()) as { error: string }).error).toBe(STORAGE_NOT_SET_UP);
+  });
+
+  it('in production with nothing saved, the unsigned public file route answers 404 as on S3, not the deployment state', async () => {
+    const app = createAppAndDeps({ ...t.deps, storage: settings({ isProduction: true }) }).app;
+    const res = await app.request('/_local-public/public/x.png');
+    expect(res.status).toBe(404);
+  });
+
+  it('keeps the driver it holds when the database does not answer a re-check, and does not refuse every call', async () => {
+    await saveS3();
+    const bucket = fakeBucket();
+    let at = Date.parse('2026-12-05T10:00:00Z');
+    const s = settings({ fetchImpl: bucket.fetchImpl, now: () => new Date(at) });
+    await s.headObject('co/a.png');
+    at += STORAGE_RECHECK_MS + 1;
+    const spy = vi.spyOn(t.prisma.platformStorage, 'findUnique').mockRejectedValueOnce(new Error('connection lost'));
+    try {
+      await s.headObject('co/b.png');
+    } finally {
+      spy.mockRestore();
+    }
+    expect(bucket.calls.at(-1)!.url).toBe('https://fsn1.objects.example.test/first-bucket/co/b.png');
+  });
+
+  it('follows a second save even when it has the same updatedAt as the first', async () => {
+    await saveS3();
+    const bucket = fakeBucket();
+    let at = Date.parse('2026-12-05T10:00:00Z');
+    const s = settings({ fetchImpl: bucket.fetchImpl, now: () => new Date(at) });
+    await s.headObject('co/a.png');
+    const { updatedAt } = await t.prisma.platformStorage.findUniqueOrThrow({ where: { id: PLATFORM_STORAGE_ID } });
+    await saveS3({ bucket: 'second-bucket' });
+    await t.prisma.$executeRaw`UPDATE "platform_storage" SET "updatedAt" = ${updatedAt}`;
+    at += STORAGE_RECHECK_MS + 1;
+    await s.headObject('co/a.png');
+    expect(bucket.calls.at(-1)!.url).toContain('/second-bucket/');
   });
 
   it('in development and tests with no saved settings, a local directory under the web app with the public prefix "public/"', async () => {

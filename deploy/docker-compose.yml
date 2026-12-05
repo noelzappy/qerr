@@ -25,6 +25,9 @@ services:
       APP_URL: ${APP_URL:?set APP_URL, for example https://qerr.example.com}
       BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?set BETTER_AUTH_SECRET}
       APP_ENCRYPTION_KEY: ${APP_ENCRYPTION_KEY:?set APP_ENCRYPTION_KEY}
+      # Key rotation: set these on app and staff together, to the same values, or the two apps cannot read each other's stored keys.
+      # APP_ENCRYPTION_KEY_VERSION: ${APP_ENCRYPTION_KEY_VERSION:-1}
+      # APP_ENCRYPTION_KEY_OLD: ${APP_ENCRYPTION_KEY_OLD:-}
       # Storage is not an environment variable: a staff member sets it once in the staff app, Storage (stored encrypted).
       CHROME_PATH: /usr/local/bin/chromium-container
       # How many images are drawn at once (1 to 16, one Chrome each), and how many previews may wait before the app answers "busy".
@@ -84,6 +87,9 @@ services:
       MAIL_FROM_NAME: ${MAIL_FROM_NAME:-}
       # The app's encryption key: the Storage page stores the bucket's key id and secret encrypted with it, and both apps read them.
       APP_ENCRYPTION_KEY: ${APP_ENCRYPTION_KEY:?set APP_ENCRYPTION_KEY}
+      # Key rotation: the same values as the app's, set on both together (see the app service).
+      # APP_ENCRYPTION_KEY_VERSION: ${APP_ENCRYPTION_KEY_VERSION:-1}
+      # APP_ENCRYPTION_KEY_OLD: ${APP_ENCRYPTION_KEY_OLD:-}
       # Previews are drawn one at a time: RENDER_CONCURRENCY is deliberately not passed, so the engine's lock allows one Chrome.
       CHROME_PATH: /usr/local/bin/chromium-container
     networks:

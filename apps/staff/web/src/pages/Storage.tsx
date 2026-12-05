@@ -96,6 +96,7 @@ export function Storage() {
       {notice && <p role="status" className="notice">{notice}</p>}
       {error && <p role="alert" className="error">{error}</p>}
 
+      {saved.configured && <p className="muted">Changing the endpoint, bucket or prefix later does not move any file: pictures, renders and template packs already stored stay in the old place and can no longer be found. Change them only before the deployment is in use, or copy the files across first.</p>}
       <form className="storage-form" onSubmit={submit}>
         <fieldset>
           <legend>Kind</legend>

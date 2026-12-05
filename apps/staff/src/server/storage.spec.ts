@@ -1,5 +1,8 @@
 // Storage is configured once, here: a staff member saves it in the Storage page, it is stored encrypted in the one PlatformStorage
 // row, and both apps build their driver from that row. No storage environment variable is read.
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { decrypt as webDecrypt, encrypt as webEncrypt } from '../../../web/src/server/crypto.js';
 import { createPlatformStorage as webPlatformStorage } from '../../../web/src/server/storage/index.js';
@@ -7,10 +10,12 @@ import { createTestApp, testConfig, testDatabaseUrl, type TestApp } from '../../
 import { logSecretsOf } from './config.js';
 import { decrypt, encrypt } from './crypto.js';
 import { describeError } from './log.js';
-import { storageProblems, type StorageInput } from './routes/storage.js';
+import { pageNames, storageProblems, type StorageInput } from './routes/storage.js';
 import { createPlatformStorage } from './storage/index.js';
 import { PLATFORM_STORAGE_ID } from './storage/settings.js';
 import { createStaffTestApp, staffTestConfig } from './testing.js';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
 
 // Made-up keys for buckets that are never reached: every request goes to the fake bucket below.
 const KEY_ID = `TESTKEYID${Math.random().toString(36).slice(2, 12).toUpperCase()}`;
@@ -59,6 +64,21 @@ describe('the stored-secret cipher, shared with the company app', () => {
   });
 });
 
+// crypto.ts and storage/settings.ts are copies of the company app's (the staff app imports nothing from apps/web). The shared vector
+// catches a format break; this catches any other drift.
+describe('the copies of the company app\'s files', () => {
+  const read = (rel: string) => fs.readFileSync(path.resolve(here, rel), 'utf8');
+  it('crypto.ts is the company app\'s below its two-line header', () => {
+    expect(read('crypto.ts').split('\n').slice(2).join('\n')).toBe(read('../../../web/src/server/crypto.ts'));
+  });
+  it('createSettingsStorage is the company app\'s, line for line', () => {
+    const body = (s: string) => s.slice(s.indexOf('export function createSettingsStorage'), s.indexOf('\n}\n', s.indexOf('export function createSettingsStorage')));
+    const staff = body(read('storage/settings.ts'));
+    expect(staff.length).toBeGreaterThan(1000);
+    expect(staff).toBe(body(read('../../../web/src/server/storage/settings.ts')));
+  });
+});
+
 describe('save validation', () => {
   const check = (over: Partial<StorageInput>, o: { isProduction?: boolean; hasKeys?: boolean } = {}) =>
     storageProblems({ ...S3, ...over }, { isProduction: o.isProduction ?? false, hasKeys: o.hasKeys ?? false }).problems.map((p) => p.field);
@@ -86,6 +106,9 @@ describe('save validation', () => {
     expect(check({ region: '' })).toEqual(['region']);
     expect(check({ region: '', endpoint: 'https://fsn1.your-objectstorage.com' })).toEqual([]);
     expect(check({ publicBaseUrl: 'ftp://cdn.example.test' })).toEqual(['publicBaseUrl']);
+  });
+  it('names the engine\'s refusals by the page\'s labels, not by variable names', () => {
+    expect(pageNames('The storage settings are not usable:\n  - S3_ENDPOINT must use https\n  - S3_REGION is not set')).toBe('- Endpoint must use https\n  - Region is not set');
   });
   it('needs both keys on the first S3 save, and neither once they are saved', () => {
     expect(check({ accessKeyId: undefined, secretAccessKey: undefined })).toEqual(['accessKeyId', 'secretAccessKey']);
