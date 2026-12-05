@@ -68,7 +68,7 @@ const JSON_LIMIT = 1024 * 1024;
 // A pack upload or publish carries a document of up to 24 MB plus multipart overhead.
 export const PACK_BODY_LIMIT = 32 * 1024 * 1024;
 
-// The only routes with a larger body limit, by path (POST only). Every other /api route keeps JSON_LIMIT. The pack routes (task 7b)
+// The only routes with a larger body limit, by path (POST only). Every other /api route keeps JSON_LIMIT. The pack routes
 // are mounted under these paths; nothing else is added here without a reason.
 export const BODY_LIMITS: Readonly<Record<string, number>> = Object.freeze({
   '/api/packs/upload': PACK_BODY_LIMIT,

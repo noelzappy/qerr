@@ -5,7 +5,7 @@
 //   Draft again from the website  POST /api/templates/draft with the saved brand's website, then the setup's templates step shows the run
 //                                 (pages/setup/StepTemplates.tsx); until the brand is saved it is off and says to save the brand first
 //   Check and publish             the look's publish (the gate) after a change made it a draft again
-//   Edit rule                     Stage 2's TemplateRule (PATCH /api/settings/looks/:slug/compositions/:id/rule)
+//   Edit rule                     the TemplateRule editor (PATCH /api/settings/looks/:slug/compositions/:id/rule)
 // Editors read all of it and change nothing; the server refuses each of these routes to them.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';

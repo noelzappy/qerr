@@ -540,8 +540,8 @@ below to them, and the page shows them no control for it).
   and admins also get: **Tweak** (`SimpleTweaks`, as in the setup: the brand's colours by role, colour logic, typeface, designs on or off)
   for an own look; **Make a copy to tweak** for a shipped look (`POST /api/settings/looks/duplicate`, then the copy's samples, tweaks and
   "Use it": publish, then `PUT .../active`); **Draft again from the website** (`POST /api/templates/draft`, then the setup's templates step
-  shows the run); **Check and publish** after a change made the look a draft again; and **Edit rule** per design (Stage 2's
-  `TemplateRule`, `PATCH /api/settings/looks/:slug/compositions/:id/rule`).
+  shows the run); **Check and publish** after a change made the look a draft again; and **Edit rule** per design (the
+  `TemplateRule` editor, `PATCH /api/settings/looks/:slug/compositions/:id/rule`).
 - **Library** (`PackLibrary.tsx`): the listed packs from `GET /api/packs`, the starter pack among them (for browsing and import; it is left
   out only of the drafter's candidates and the setup's "pick another look"), each look with its stored previews; and the company's
   imported looks (`GET /api/packs/imports`) with how many designs wait to be published. Owners and admins also get **Try with my brand**
