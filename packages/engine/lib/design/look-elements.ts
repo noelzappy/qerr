@@ -72,8 +72,20 @@ export interface ElementSpec {
   required?: string[];
   own: Record<string, Descriptor>;
   common: string[];
+  // which of the post's pictures it draws, and where (PICTURE_DRAWS); only the types that draw one declare it
+  picture?: PictureDraw;
+  reads?: PictureSource;
+  readsWhen?: Record<string, string>;
   [key: string]: any;
 }
+// Where an element type draws a picture: the post's main picture, a full-bleed background, a smaller element (a brand graphic or cut-out),
+// or decided by its place ('by-place': a picture that fills the page is a background, any other a main picture; placements.ts).
+export const PICTURE_DRAWS = Object.freeze(['main', 'background', 'element', 'by-place'] as const);
+export type PictureDraw = (typeof PICTURE_DRAWS)[number];
+// The pictures an element may draw: the post's image, its portrait picture (avatar), its row of round pictures (gallery), or a brand graphic
+// the composition names by its vault id (graphic).
+export const PICTURE_SOURCES = Object.freeze(['image', 'avatar', 'gallery', 'graphic'] as const);
+export type PictureSource = (typeof PICTURE_SOURCES)[number];
 // A primitive's module (directions/primitives/*.ts): its element spec, and the functions the static checks and the kit call.
 export interface PrimitiveModule {
   SPEC: ElementSpec & { required: string[] };
@@ -306,6 +318,21 @@ const ELEMENTS_BASE: Record<string, ElementSpec> = {
 };
 const PRIM: Record<string, ElementSpec> = Object.fromEntries(Object.entries(PRIMITIVES).map(([k, m]) => [k, { ...m.SPEC }]));
 for (const [k, spec] of Object.entries(PRIM)) { delete spec.required; spec.own = { ...spec.own }; ELEMENTS_BASE[k] = spec; }
+// ---- the pictures each element type draws, and where ----
+// Every element type that draws one of the post's pictures or a brand graphic says which (reads) and in what placement (picture); readsWhen:
+// it draws the picture only when these own properties have these values (a slanted split shows the picture only when its upper part is one).
+// test-design-rule-placements.ts holds every type whose code draws a picture to a declaration here. A usage rule's placements are judged on
+// them (directions/index.ts pictureUses): a type that draws a picture without a declaration would leave that picture with no placement.
+const PICTURES: Record<string, { picture: PictureDraw; reads: PictureSource; readsWhen?: Record<string, string> }> = {
+  photo: { picture: 'by-place', reads: 'image' },
+  'taped-photo': { picture: 'main', reads: 'image' },
+  device: { picture: 'main', reads: 'image' },
+  'photo-row': { picture: 'main', reads: 'gallery' },
+  avatar: { picture: 'main', reads: 'avatar' },
+  seam: { picture: 'background', reads: 'image', readsWhen: { upper: 'photo' } },
+  graphic: { picture: 'element', reads: 'graphic' },
+};
+for (const [k, p] of Object.entries(PICTURES)) ELEMENTS_BASE[k] = { ...ELEMENTS_BASE[k], ...p };
 export const ELEMENTS: Readonly<Record<string, ElementSpec>> = Object.freeze({ ...ELEMENTS_BASE });
 export const ELEMENT_TYPES = Object.keys(ELEMENTS);
 // The own properties an element must give (the others have defaults).

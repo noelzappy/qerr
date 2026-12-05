@@ -367,6 +367,27 @@ When the chosen variant (named, or chosen by hash) does not accept the post, the
 the render's notes say which one was drawn instead; when none accepts it, the post is refused. The shipped retail look's Mantra uses it
 for its 22 character rule.
 
+### Picture placements
+
+A vault picture's usage rule says where a design may draw it: `main` (the post's picture, framed, cropped to a shape, taped on, in a
+phone, a portrait picture or a round picture of a gallery), `background` (a picture that fills the whole page) or `element` (a brand
+graphic or cut-out the composition places). Each element type that draws a picture declares which picture it reads (`reads`: `image`,
+`avatar`, `gallery` or `graphic`) and its placement (`picture` in `lib/design/look-elements.ts`): `photo-row`, `taped-photo`, `device`
+and `avatar` are `main`; `graphic` is `element`; a slanted split (`seam`) whose upper part is the picture is `background`; a `photo` is
+`by-place`, a `background` when, at the top of the composition, its place fills the page (`inset: "page"`, or pixels or anchors that
+reach every edge), else `main`. The check is mechanical: no scrim or overlay changes it. `test-design-rule-placements.ts` reads the code
+of every element type and fails when one that draws a picture declares nothing.
+
+`usedComposition(look, spec, { shipped })` (`directions/index.ts`) names the look's composition that draws a post,
+`{ kind, variant, name, fellBackFrom?, own? }`, chosen by the same function as the renderer (`pickVariant`), so a variant passed over
+for a post without a picture, or one that declines the words, is reported as the renderer reports it. A post with its own design
+(`design.composition`) is judged on the look's variant it falls back to when a check on the page refuses its own design (`own: true`);
+`null` when no composition of the look takes the post. `pictureUses(look, spec, { shipped })` lists each picture the post uses,
+`{ field, ref, vaultId, placement }`: `field` is `image`, `avatar`, `gallery[<index>]` or `graphic:<id>`; `vaultId` is the vault
+item a `vault:<id>` ref or a graphic names; with an own design, the placements of both designs. A picture of the post that no design
+draws has placement `null`, and a usage rule refuses it. A carousel is asked page by page. `postCompositionGraphics` and
+`postCompositionDevice` use the same chooser (`postComposition`).
+
 ### Carousels of post pages
 
 A carousel may be made of post pages, drawn by the brand's look like single posts:
@@ -1054,6 +1075,7 @@ second photo too).
 | `lookOfBrand(brand)` | same | the entry of `brand.looks` `style.direction` names; the shipped Clean look (`defaultLook()`) when the brand names none; null when `style.direction` names none of its looks |
 | `lookBrief(look)` | same, and `@qerr/engine/design/look` | the kinds, variants, fields and budgets of a raw look |
 | `postCompositionDevice(look, spec)`, `compositionDevice(comp)`, `designScreenNeeds(design)` | `directions/index`, `look`, `lib/design-render.ts` | the device (`phone`, `tablet` or none) the composition that will draw a post draws round its picture; a variant of `lookBrief` and `postKinds` says `device` too |
+| `usedComposition(look, spec, { shipped })`, `pictureUses(look, spec, { shipped })`, `PLACEMENTS` | `directions/index`, `design/placements` | the look's composition that draws a post (with an own design: the variant it falls back to) and each picture it uses with its placement (main, background, element; see "Picture placements") |
 | `validateBrand(raw)` | `design/brand.ts` | validates `brand.looks` (at most `MAX_LOOKS` = 20, each through `validateLook`, problems prefixed `brand.json: looks[i]`, ids unique, origin `copy:...`) and accepts `style.direction` only as the id of one of the brand's looks |
 | `validateDesign(d, where, { look })` | `design/spec.ts` | a `post` design held to the kinds, variants and budgets of a data look (`postProblems(d, where, { brief })`); without `look` only the post's own fields and limits are checked |
 | `validateLook`, `validateLooks`, `lookCatalogue`, `normaliseLook`, `lookHash`, `MAX_LOOKS` | `design/look.ts` | as above |
