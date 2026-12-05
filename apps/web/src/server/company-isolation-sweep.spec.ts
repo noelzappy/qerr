@@ -18,6 +18,7 @@ import { aiImport, appRoot } from './engine/root.js';
 import { handlerFor } from './jobs/handlers.js';
 import { COMPANY_MODELS, dbFor, forCompany } from './scope.js';
 import { currentSettings, resetBrandState } from './services/brand-settings.js';
+import { seedStarterPack, STARTER_SLUG } from './services/packs.js';
 import { setLookRenderer } from './services/looks.js';
 import type { MediaEntry } from './services/post-model.js';
 import { privateKey, storageForCompany } from './storage/types.js';
@@ -58,7 +59,7 @@ vi.mock('./ai.js', async (importOriginal) => ({
 }));
 
 // One of everything in one company, made through its owner's API where the API makes it.
-async function fill(company: TestCompany, tag: string): Promise<Side> {
+async function fill(company: TestCompany, tag: string, packLook: string): Promise<Side> {
   const owner = company.owner!;
   const cookies = await t.asMember(owner, company);
   const api = t.api(cookies);
@@ -76,6 +77,9 @@ async function fill(company: TestCompany, tag: string): Promise<Side> {
   const look = ok(await api.post('/api/settings/looks/duplicate', { source: 'shipped:retail', slug: `look-${tag}`, name: `Look ${tag}` }), 'look').look;
   ids.lookSlug = look.slug;
   ids.composition = look.compositions[0].id;
+  // a look imported from the template library's starter pack (the library itself is global: every company reads the same); each side
+  // imports another look, so A's slug is not one of B's own
+  ids.importSlug = ok(await api.post(`/api/packs/${STARTER_SLUG}/versions/1/import`, { lookId: packLook }), 'pack import').look.slug;
   ids.series = ok(await api.post('/api/settings/series', { name: `Series ${tag}`, kind: 'statement', cadence: 'weekly' }), 'series').series.id;
   // Buffer account and route (keys made at run time, never written here)
   const key = `buf-${tag}-${Math.random().toString(36).slice(2, 14)}`;
@@ -125,11 +129,12 @@ async function fill(company: TestCompany, tag: string): Promise<Side> {
 beforeAll(async () => {
   t = await createTestApp();
   resetBrandState();
+  await seedStarterPack(t.deps);
   const companyA = t.company as TestCompany;
   companyA.owner = await t.createUser('owner', { name: 'Owner A' });
   const companyB = await t.makeCompany({ ownerEmail: 'owner-b@example.test', name: 'Company B' });
-  a = await fill(companyA, 'zebrafinch');
-  b = await fill(companyB, 'kingfisher');
+  a = await fill(companyA, 'zebrafinch', 'clean');
+  b = await fill(companyB, 'kingfisher', 'loud');
   // Every id A holds: each company row's own id and every id it names (its company, its people, its other rows).
   aIds = new Set([a.company.id, a.owner.id, a.member.id]);
   const scoped = forCompany(t.prisma, a.company.id) as unknown as Record<string, { findMany(): Promise<Array<Record<string, unknown>>> }>;
@@ -161,10 +166,11 @@ const ROW_PARAMS: Record<string, (s: Side) => string> = {
   'vault/:id': (s) => s.ids.vault!,
   'looks/:slug': (s) => s.ids.lookSlug!,
   'looks/:ref': (s) => `own:${s.ids.lookSlug}`,
+  'imports/:slug': (s) => s.ids.importSlug!,
   'media/:rel': (s) => s.ids.rel!,
 };
 // The missing value of each parameter; a media name stays the same, under a missing post.
-const MISSING_PARAMS: Record<string, string> = { 'looks/:slug': 'no-such-look', 'looks/:ref': 'own:no-such-look', 'media/:rel': 'image-1.jpg' };
+const MISSING_PARAMS: Record<string, string> = { 'looks/:slug': 'no-such-look', 'imports/:slug': 'no-such-look', 'looks/:ref': 'own:no-such-look', 'media/:rel': 'image-1.jpg' };
 const NOT_ROW_IDS: Record<string, string> = {
   '/api/invites/:token': 'an invitation is found by its secret token, by anyone holding the link (invites.spec.ts)',
   '/api/looks/designs/:kind': 'a design kind from a fixed list; it draws the company\'s own look (looks-isolation.spec.ts)',
@@ -172,6 +178,9 @@ const NOT_ROW_IDS: Record<string, string> = {
   '/api/settings/brand/font/:role': 'a font role from a fixed list, read from the company\'s own brand',
   '/api/settings/brand/logo/:which': 'a logo slot from a fixed list, in the company\'s own brand',
   '/api/settings/looks/fonts/:family/:file': 'a bundled font file by name, read from the company\'s own brand folder',
+  '/api/packs/:slug/versions/:version': 'global, read-only catalogue: a pack by slug and a version by number, the same for every company (packs-scope.spec.ts)',
+  '/api/packs/:slug/versions/:version/try': 'global, read-only catalogue: draws a pack look with the company\'s own brand, nothing stored (packs-scope.spec.ts)',
+  '/api/packs/:slug/versions/:version/import': 'global, read-only catalogue: copies a pack look into the company as its own new look (packs-scope.spec.ts)',
 };
 // A body that gets each route past its input checks, so the lookup of the id is what answers.
 const BODIES: Record<string, unknown> = {
@@ -201,6 +210,7 @@ const BODIES: Record<string, unknown> = {
   'PATCH /api/vault/:id': { title: 'Taken' },
   'PATCH /api/vault/:id/rule': { maxUses: 7 },
   'PATCH /api/settings/looks/:slug/compositions/:id/rule': { maxUses: 7 },
+  'POST /api/packs/imports/:slug/update': { confirm: true },
   'POST /api/vault/:id/file': 'upload',
 };
 const SCHEDULE_QUERY: Record<string, string> = { 'GET /api/schedule/batches/:id/plan': '?mode=draft' };

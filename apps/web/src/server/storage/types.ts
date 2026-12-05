@@ -86,3 +86,29 @@ export function storageForCompany(storage: Storage, scope: { companyId: string }
     publicUrl: (key) => storage.publicUrl(ownPublic(key)),
   };
 }
+
+// Template pack files and previews (the Qerr library, shared by every company): `packs/<packId>/<version>/<sha>.<ext>`, written only by
+// the staff app when it publishes a version. They are not secret (every active company may read them) and never change, so their keys
+// carry no random segment; they never sit under the public prefix (startup refuses an S3_PREFIX that starts with `packs/`).
+export const PACK_PREFIX = 'packs/';
+export const isPackKey = (key: string): boolean => key.startsWith(PACK_PREFIX);
+
+// What the company app may do with pack keys: read them, check them and sign a link to them. Never write or delete one, and never reach
+// a key outside `packs/` (a company's own keys go through storageForCompany).
+export interface PackStorage {
+  headObject(key: string): Promise<StoredObjectInfo>;
+  getObject(key: string): Promise<Buffer>;
+  presignGet(key: string, ttlSeconds: number): Promise<string>;
+}
+export function packStorage(storage: Storage): PackStorage {
+  const pack = (key: string) => {
+    assertSafeKey(key);
+    if (!isPackKey(key)) throw new StorageError('Object not found', 'not_found');
+    return key;
+  };
+  return {
+    headObject: async (key) => storage.headObject(pack(key)),
+    getObject: async (key) => storage.getObject(pack(key)),
+    presignGet: async (key, ttl) => storage.presignGet(pack(key), ttl),
+  };
+}

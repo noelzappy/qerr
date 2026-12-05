@@ -454,6 +454,36 @@ try changes without touching posts.
 | `DELETE /api/settings/looks/:slug` | refused while active (the only change that is) |
 | `GET /api/looks/brief` | any signed-in person: `{ look }`, the active look's kinds, variants, fields and budgets (`lookBrief`), or `{ look: null }` |
 
+**The template library** (`/api/packs`, `src/server/routes/packs.ts`, `src/server/services/packs.ts`; docs/design.md, "Packs in the
+company app") offers every company the same template packs: portable sets of looks the staff app publishes (tables `packs`,
+`pack_versions`, `pack_files`, global, read only; files in storage under `packs/<packId>/<version>/<sha>.<ext>`). At every start
+(`index.ts`, after the migration check) the server seeds the **starter pack** `qerr-starter` (the engine's shipped looks,
+`shippedPack()`, listed): a new version only when the shipped looks changed (`packHash`), one version however many servers start at once,
+and no company's look changes (a failure is logged, `pack.seed_failed`, and the server starts anyway). Any member reads the library; owners
+and admins try a pack look with their brand, import it and update it. An **import** checks the whole version again (the manifest's hash,
+every stored file's sha256 and bytes, `validatePackWithRules` with the bytes) and makes a **draft own look**: the look as the pack has it
+(its definition's `origin` as the pack wrote it, nothing added), a free slug from its name (`clean-2`: a shipped id is never an own slug),
+the row's `origin` `pack:<slug>@<version>` (display only), `packVersionId`, `packLookId` and `importedHash`, and one usage rule per design:
+the pack's rule for that slot (`<kind>/<index>`) or the template default. It is drawn only once published (the gate) and made active, like
+any own look. An **update** is only ever a person's (`{ confirm: true }`); publishing or seeding a new version changes nothing in a
+company. `importedHash` is the sha256 of the look's settings and every design in order with its draft (when it has one), `enabled` flag
+and rule columns, so a changed rule or a design switched off is an edit too. Unedited: in place, each design gets the new version's
+design for its slot as its **draft** (nothing changes in what is drawn until it is published through the gate), a slot the look lacks
+is added switched off with the pack's rule, rules are kept, the settings become the version's and the look is a draft again. Edited, or in
+use while the version changes its settings: the version becomes a new look beside it (`<slug>-2`), a draft; the edited look stays as it
+was. Audited `look.import` and `look.pack_update` (`mode`, `from`, `to`). Packs are named by slug and versions by number; no row id of
+the library is ever answered. `createOwnLook(scope, actor, { settings, compositions: [{ kind, definition, enabled, rule?, gate? }],
+rowOrigin, provenance? })` in `services/looks.ts` is the one creator of an own look made whole (the import here, the template drafter).
+
+| Route | Does |
+|---|---|
+| `GET /api/packs` | any member: `{ packs: [{ slug, name, description, starter, version, publishedAt, looks: [{ id, name, description, kinds }], previews: [{ lookId, kind, index, url }] }] }`, the listed packs with their latest version (`kinds`: designs per kind; `previews`: the stored previews with signed links, none for the starter pack) |
+| `GET /api/packs/:slug/versions/:version` | any member: `{ pack: { ..., latest, looks: [{ id, name, description, origin, kinds: { <kind>: [{ index, name, describe }] }, rules }], files: [{ sha256, kind, name, licence, source, credit }], previews } }`; 404 for a hidden pack or a version it does not have |
+| `POST /api/packs/:slug/versions/:version/try` | owner or admin: `{ lookId, kinds? }`, the look drawn with the company's brand by the look preview renderer: `{ samples }`, nothing stored; 501 without a renderer |
+| `POST /api/packs/:slug/versions/:version/import` | owner or admin: `{ lookId }`: 201 `{ look }`, the new draft own look; 422 with `details` when the version does not pass its checks (nothing is written), 409 at 20 looks |
+| `GET /api/packs/imports` | any member: `{ imports: [{ slug, name, status, pack: { slug, name }, version, lookId, edited, updateAvailable, latestVersion }] }`: `updateAvailable` when a newer listed version of the pack holds the same look |
+| `POST /api/packs/imports/:slug/update` | owner or admin: `{ confirm: true }`: `{ mode: 'in-place' \| 'new', look, reason? }` (above); 409 when nothing newer holds the look or the look was not imported; 404 for a look the company does not have |
+
 **Named series** (`/api/settings/series`, `src/server/routes/series.ts`, `src/server/services/series.ts`, owners and admins; table `brand_series`,
 in the baseline migration `0001_baseline`). A series is a recurring format of the brand ("Tip of the week"): a `kind` of post, up to three of the
 active look's designs of that kind (`variants`, remembered with the look they were chosen in, `lookRef`, and ignored while another look is in
@@ -614,7 +644,7 @@ that names the variable, never its value.
 | `LOCAL_STORAGE_DIR` | Directory for the `local` driver, default `.data/storage` (relative to `apps/web/`) |
 | `S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_PUBLIC_BASE_URL` | Required with `STORAGE_DRIVER=s3` (the engine's `loadS3Config`). `S3_PUBLIC_BASE_URL` is the public address of the bucket; Buffer is given URLs under it. |
 | `S3_REGION` | Region, for Hetzner the location (`fsn1`, `nbg1`, `hel1`). Taken from the endpoint when it is a Hetzner `*.your-objectstorage.com` host; required otherwise. |
-| `S3_PREFIX` | The public prefix, default `public/`. Vault files, renders and brand files stay private; only what is about to be sent is copied under this prefix, in the company's own folder (`<S3_PREFIX><companyId>/<batch>/...`). The bucket is publicly readable, so private objects are protected only by an unguessable key: `<companyId>/vault/<random>/<id>/<name>` and `<companyId>/renders/<random>/<batchId>/<postKey>/<sha>-<name>` (every key starts with the company id; a read, signed link or delete of another company's key answers as not found, and the local-storage route needs the session's active company), where `<random>` is 32 random bytes in base64url (43 characters) drawn per object and stored in the database. |
+| `S3_PREFIX` | The public prefix, default `public/`. Vault files, renders and brand files stay private; only what is about to be sent is copied under this prefix, in the company's own folder (`<S3_PREFIX><companyId>/<batch>/...`). The bucket is publicly readable, so private objects are protected only by an unguessable key: `<companyId>/vault/<random>/<id>/<name>` and `<companyId>/renders/<random>/<batchId>/<postKey>/<sha>-<name>` (every key starts with the company id; a read, signed link or delete of another company's key answers as not found, and the local-storage route needs the session's active company), where `<random>` is 32 random bytes in base64url (43 characters) drawn per object and stored in the database. The template library's files and previews sit under `packs/<packId>/<version>/` (shared by every company, read only in this app, written only by the staff app), so the start refuses an `S3_PREFIX` that starts with `packs/`. |
 | `S3_PATH_STYLE` | `false` for virtual-hosted style addressing; default is path style |
 | `CHROME_PATH` | Path to the Chrome or Chromium executable, read by the design engine. Unset, it looks for Chrome, then Chromium, in the usual places. Without either, rendering fails with a message that says so. |
 | `RENDER_CONCURRENCY` | How many images are drawn at the same time, each in its own Chrome: a whole number from 1 to 16, default 1. It caps every render together, through the render queue (`services/render-queue.ts`, `services/render-limit.ts`): the render-post job, the AI designer's trial drawings, the post and design editors' previews, the Looks pages' pictures and the look checks. The job runner holds up to eight times that many render-post jobs, at most that many of one company (a pg-boss group per company), so the others of a busy company wait in the database while another company's are taken; the queue then hands them out company by company, and the engine's machine-wide lock has as many slots. Allow about 300 to 500 MB of memory for each. Any other value stops the server at start with a message that names the variable. |

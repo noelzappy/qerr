@@ -4,7 +4,7 @@ import type { AppEnv, Deps } from '../deps.js';
 import type { LocalStorage } from '../storage/local.js';
 import { requireActiveCompany, requireMember } from '../middleware.js';
 import { companyScope } from '../scope.js';
-import { assertCompanyKey, assertSafeKey, StorageError } from '../storage/types.js';
+import { assertCompanyKey, assertSafeKey, isPackKey, StorageError } from '../storage/types.js';
 
 const isLocal = (s: Deps['storage']): s is LocalStorage => s.kind === 'local';
 
@@ -14,7 +14,8 @@ export function localStorageRoutes(deps: Deps): Hono<AppEnv> {
   async function serve(key: string, scope: { companyId: string } | null) {
     try {
       assertSafeKey(key);
-      if (scope) assertCompanyKey(scope, key);
+      // a template pack's file or preview (packs/...) is shared by every active company; any other key must be the company's own
+      if (scope && !isPackKey(key)) assertCompanyKey(scope, key);
     } catch {
       return new Response(JSON.stringify({ error: 'Not found' }), { status: 404, headers: { 'content-type': 'application/json' } });
     }
@@ -41,7 +42,8 @@ export function localStorageRoutes(deps: Deps): Hono<AppEnv> {
     try { return decodeURIComponent(raw); } catch { return null; }
   };
 
-  // /api/_local-storage/<key>?exp=&sig=: needs the session's active company, and only that company's keys answer (404 otherwise).
+  // /api/_local-storage/<key>?exp=&sig=: needs the session's active company, and only that company's keys answer (404 otherwise), and
+  // the template library's shared keys under packs/.
   app.get('/api/_local-storage/*', requireMember(deps), requireActiveCompany, async (c) => {
     const storage = deps.storage;
     if (!isLocal(storage)) return c.json({ error: 'Not found' }, 404);

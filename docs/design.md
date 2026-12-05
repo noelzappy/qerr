@@ -1160,3 +1160,30 @@ new hash. **`shippedPack()`** is the engine's shipped looks as the starter pack 
 Tests: `packages/engine/test-design-pack.ts` (the starter pack passes; each attack and each limit is refused with its path; the hash),
 the pack case in `test-design-security.ts` (hostile names and an SVG posing as a picture, never echoed) and
 `packages/ai/test-pack-rules.ts` (the rules).
+
+### Packs in the company app
+
+The web app reads the library and imports from it; it never publishes (the staff app does). Its code: `apps/web/src/server/services/packs.ts`
+and `routes/packs.ts` (`/api/packs`, see `apps/web/README.md`), and the own-look writes in `services/looks.ts`.
+
+- **Seeding.** At every start the server writes the engine's shipped looks (`shippedPack()`) as the listed pack `qerr-starter`, a new
+  version only when `packHash` is new. Two servers starting at once leave one pack and one version: the unique keys (`slug`;
+  `[packId, hash]`) turn the loser's write into a read of the winner's row. No company's look changes.
+- **Storage.** Pack files and previews are stored under `packs/<packId>/<version>/<sha>.<ext>`. These keys are not secret: every active
+  company may read them, they never change, and they hold no company's data, so unlike a company's private keys they carry no random
+  segment. The company app reaches them only through `packStorage` (`storage/types.ts`: read, check and sign keys under `packs/`; no
+  write, no delete), and the local driver's signed link serves a `packs/` key to a member of any active company. They are never under
+  the public prefix: the start refuses an `S3_PREFIX` that starts with `packs/`.
+- **Reading a file.** Every time a stored file is read (`readPackFile`), its sha256 is recomputed and its bytes sniffed against the
+  kind and type its row records; a file changed in storage is refused, naming the pack and the file's hash, never its key.
+- **Import.** The whole version is checked again first: the stored manifest against the hash it was published with, every file read
+  as above, and the document with its bytes through `validatePackWithRules(doc, { withData: true })`. Any problem refuses the import and
+  writes nothing. The look is copied as the pack has it: its definition keeps the pack's `origin` (`starter` or `copy:shipped:<id>`)
+  and takes the company's slug as its id; no allowance is added. Provenance lives on the row only: `origin = 'pack:<slug>@<version>'`
+  (display data, never parsed as a look reference), `packVersionId`, `packLookId`, `importedHash`. Each design gets the pack's rule
+  for its slot (`<kind>/<index>`), validated by `validateUsageRule(rule, 'template')`, or the template default.
+- **Updates** (Call 5) are a person's choice, never automatic. `importedHash` is the sha256 of the canonical JSON of the look's settings
+  and every design in order, each with its draft when it has one, its `enabled` flag and its rule's columns. While it holds, an update
+  puts the new version's designs into drafts (what is drawn changes only through publish and the gate); otherwise, or when a look in
+  use would change its settings, the new version becomes a new own look beside it.
+- **Trying** a pack look draws it with the company's own brand through the look preview renderer and stores nothing.
