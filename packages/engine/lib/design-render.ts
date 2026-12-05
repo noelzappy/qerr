@@ -69,18 +69,29 @@ export function designScreenNeeds(design, { root = ROOT, brandDir }: { root?: st
 // shows (lint.ts textFieldsOf). A design that is not a post (or cannot be normalised) has no pages; with no look, every page has a null
 // composition and every picture a null placement. No Chrome; reads only brand.json.
 export function designRuleUses(design, { root = ROOT, brandDir }: { root?: string; brandDir?: string } = {}) {
+  return designRuleUsesMany([design], { root, brandDir })[0];
+}
+
+// designRuleUses for many designs read with one look: brand.json is read and parsed once per call, not once per design (the app counts
+// the uses of a company's posts with it). The result is in the order of `designs`.
+export function designRuleUsesMany(designs, { root = ROOT, brandDir }: { root?: string; brandDir?: string } = {}) {
   if (!brandDir) throw new Error("designRuleUses needs the company's brand folder (brandDir)");
-  if (!usesPostTemplate(design)) return { pages: [], texts: [] };
-  let spec;
-  try { spec = normaliseDesign(design); } catch { return { pages: [], texts: [] }; }
-  const look = loadLook({ root, dir: brandDir });
-  const pictures = spec.template === 'carousel' && Array.isArray(spec.pages) ? spec.pages.map((p, i) => [i, p]) : [[null, spec]];
-  const pages = [];
-  for (const [page, s] of pictures) {
-    if (!s || s.template !== 'post') continue;
-    pages.push({ page, composition: look ? usedComposition(look, s) : null, pictures: pictureUses(look, s) });
-  }
-  return { pages, texts: textFieldsOf(spec).map((f) => f.text).filter((t) => typeof t === 'string' && t !== '') };
+  if (!Array.isArray(designs)) throw new Error('designRuleUsesMany needs a list of designs');
+  let look;
+  let loaded = false;
+  return designs.map((design) => {
+    if (!usesPostTemplate(design)) return { pages: [], texts: [] };
+    let spec;
+    try { spec = normaliseDesign(design); } catch { return { pages: [], texts: [] }; }
+    if (!loaded) { look = loadLook({ root, dir: brandDir }); loaded = true; }
+    const pictures = spec.template === 'carousel' && Array.isArray(spec.pages) ? spec.pages.map((p, i) => [i, p]) : [[null, spec]];
+    const pages = [];
+    for (const [page, s] of pictures) {
+      if (!s || s.template !== 'post') continue;
+      pages.push({ page, composition: look ? usedComposition(look, s) : null, pictures: pictureUses(look, s) });
+    }
+    return { pages, texts: textFieldsOf(spec).map((f) => f.text).filter((t) => typeof t === 'string' && t !== '') };
+  });
 }
 
 const brandWarnings =(spec, brand) => [...new Set(spec.sizes.flatMap((s) => lintText(textFieldsOf(spec), s, brand)))];

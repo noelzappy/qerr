@@ -204,6 +204,34 @@ export async function photosOfDesigns(db: Pick<ScopedDb, 'vaultItem'>, designs: 
   });
 }
 
+// For counting a rule's uses (usage-history.ts): of the vault pictures `asked`, the ones each design shows, by the same matching as
+// photosOfDesigns (a vaultItemId, or an image file name exactly one photo or screen of the company has), without loading whole rows. A
+// file name can only match an asked picture if it is that picture's own, so only the asked pictures' names, and the other pictures
+// with those names (to tell whether a name is unique), are read: two queries of ids and names, however many designs there are.
+export async function askedPicturesOfDesigns(db: Pick<ScopedDb, 'vaultItem'>, designs: unknown[], asked: string[]): Promise<string[][]> {
+  const want = new Set(asked);
+  const nodesOf = designs.map(designNodes);
+  const byName = new Map<string, string | null>(); // file name -> the one picture with it (null: more than one)
+  const valid = [...want].filter((i) => /^[0-9a-f-]{36}$/i.test(i));
+  if (valid.length && nodesOf.some((list) => list.some((n) => typeof n.image === 'string' && typeof n.vaultItemId !== 'string'))) {
+    const names = (await db.vaultItem.findMany({ where: { id: { in: valid }, kind: { in: ['photo', 'screen'] }, deletedAt: null, fileName: { not: null } }, select: { fileName: true } }))
+      .map((i) => i.fileName!);
+    if (names.length) {
+      for (const i of await db.vaultItem.findMany({ where: { kind: { in: ['photo', 'screen'] }, deletedAt: null, fileName: { in: [...new Set(names)] } }, select: { id: true, fileName: true } })) {
+        byName.set(i.fileName!, byName.has(i.fileName!) ? null : i.id);
+      }
+    }
+  }
+  return nodesOf.map((list) => {
+    const ids = new Set<string>();
+    for (const node of list) {
+      const id = typeof node.vaultItemId === 'string' ? node.vaultItemId : typeof node.image === 'string' ? byName.get(path.posix.basename(node.image)) : undefined;
+      if (id && want.has(id)) ids.add(id);
+    }
+    return [...ids];
+  });
+}
+
 // ---- copying vault files next to a run ---------------------------------------------------------------------------------------
 
 const IMAGE_EXT_BY_TYPE: Record<string, string> = { 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp', 'image/gif': '.gif' };

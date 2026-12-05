@@ -6,18 +6,21 @@
 // of every fact it cites (sources), every vault picture it chooses itself (its picture, portrait and row of pictures: photosOfDesigns)
 // and each composition of the active own look that draws it (one per carousel page, counted once). A brand graphic a composition
 // places is part of the template and is not counted (owner's ruling, eligibility.ts). Only this company's posts are read.
+import { Prisma } from '@prisma/client';
 import type { Deps } from '../deps.js';
 import type { RuleTemplate, Use } from '../ai.js';
 import { pipelineEngine } from '../engine/pipeline.js';
 import { brandDirFor } from './brand-settings.js';
 import { REACHED_BUFFER } from './delivery-state.js';
-import { photosOfDesigns, withoutVaultIds } from './design-images.js';
+import { askedPicturesOfDesigns, withoutVaultIds } from './design-images.js';
 import { looksFor, parseRef } from './looks.js';
 import { rulesFor } from './rules.js';
 import { dbFor, type CompanyScope, type ScopedDb } from '../scope.js';
 
 /** What the count reads posts and pictures through: the company's client, or the approval's transaction (posts.ts approveChecked). */
-export type PostReader = Pick<ScopedDb, 'post' | 'vaultItem'>;
+export type UsageReader = Pick<ScopedDb, 'post' | 'vaultItem'>;
+// its earlier name
+export type PostReader = UsageReader;
 
 /** The look a post is drawn with and its template rules: the brand's active look (the one the brand pack is written with) and, when it
  * is an own look, its compositions as the checker reads them; a shipped look has no template rules. */
@@ -36,14 +39,21 @@ export function templateOf(templates: Map<string, RuleTemplate>, c: { kind: stri
 }
 
 export interface UsageContext {
-  db?: PostReader;
+  // read through this (the approval's transaction, after the company's lock); else the company's client
+  db?: UsageReader;
   // the company's brand folder and the look in force, when the caller has them already
   brandDir?: string;
   look?: LookInForce;
 }
 
 /** The counted uses of the facts, pictures and templates named, one per post that uses any of them (with only the named ids), leaving
- * out `excludePostId` (the post being checked). */
+ * out `excludePostId` (the post being checked).
+ *
+ * What is read, and why nothing can be missed: a rule's count and gap run over the company's whole history, so no post is left out by
+ * date. Only posts that count are read (approved, or a delivery in Buffer or unknown), and of them only those that can use what is
+ * asked: posts citing one of the facts (sources), and, when pictures or templates are asked about, posts that have a design. Only the
+ * fields the count needs are read. Pictures are matched with askedPicturesOfDesigns (ids and file names only), and the templates that
+ * draw each design with one reading of the brand's look for the whole list (designRuleUsesMany). */
 export async function usesFor(
   scope: CompanyScope, deps: Pick<Deps, 'prisma' | 'storage'>,
   opts: { factIds: string[]; pictureIds: string[]; templateRefs: string[]; excludePostId?: string },
@@ -53,30 +63,34 @@ export async function usesFor(
   if (!facts.size && !pictures.size && !templates.size) return [];
   const db = ctx.db ?? dbFor(deps, scope);
   const needDesign = pictures.size > 0 || templates.size > 0;
-  const posts = await db.post.findMany({
+  const posts: Array<{ id: string; batchId: string; date: string; sources: string[]; design?: unknown }> = await db.post.findMany({
     where: {
       ...(opts.excludePostId ? { id: { not: opts.excludePostId } } : {}),
-      OR: [{ status: 'approved' }, { deliveries: { some: { status: { in: [...REACHED_BUFFER] } } } }],
-      // without pictures or templates asked for, only the posts that cite one of the facts
-      ...(needDesign ? {} : { sources: { hasSome: [...facts] } }),
+      AND: [
+        { OR: [{ status: 'approved' }, { deliveries: { some: { status: { in: [...REACHED_BUFFER] } } } }] },
+        { OR: [...(facts.size ? [{ sources: { hasSome: [...facts] } }] : []), ...(needDesign ? [{ design: { not: Prisma.DbNull } }] : [])] },
+      ],
     },
-    select: { id: true, batchId: true, date: true, sources: true, design: true },
+    select: { id: true, batchId: true, date: true, sources: true, design: needDesign },
     orderBy: [{ date: 'asc' }, { id: 'asc' }],
   });
 
-  const photos = pictures.size ? await photosOfDesigns(db, posts.map((p) => p.design)) : posts.map(() => []);
-  let drawnBy: (design: unknown) => string[] = () => [];
+  const shown = pictures.size ? await askedPicturesOfDesigns(db, posts.map((p) => p.design), [...pictures]) : posts.map(() => []);
+  let drawnBy: string[][] = posts.map(() => []);
   if (templates.size) {
     const engine = await pipelineEngine();
     const brandDir = ctx.brandDir ?? (await brandDirFor(deps, scope)).dir;
     const look = ctx.look ?? (await lookInForce(scope, deps));
-    drawnBy = (design) => {
-      if (!design) return [];
-      const refs = engine.designRuleUses(withoutVaultIds(design), { root: engine.root, brandDir }).pages
+    const designed = posts.map((p) => (p.design ? withoutVaultIds(p.design) : null));
+    const read = engine.designRuleUsesMany(designed.filter((d) => d !== null), { root: engine.root, brandDir });
+    let k = 0;
+    drawnBy = designed.map((d) => {
+      if (d === null) return [];
+      const refs = read[k++]!.pages
         .map((p) => (p.composition ? templateOf(look.templates, p.composition)?.ref : undefined))
-        .filter((r): r is string => !!r);
+        .filter((r): r is string => !!r && templates.has(r));
       return [...new Set(refs)];
-    };
+    });
   }
 
   const out: Use[] = [];
@@ -84,8 +98,8 @@ export async function usesFor(
     const use: Use = {
       postId: p.id, batchId: p.batchId, date: p.date,
       factIds: [...new Set(p.sources)].filter((id) => facts.has(id)),
-      pictureIds: [...new Set(photos[i]!.map((ph) => ph.item?.id ?? ph.vaultItemId).filter((id): id is string => !!id))].filter((id) => pictures.has(id)),
-      templateRefs: drawnBy(p.design).filter((r) => templates.has(r)),
+      pictureIds: shown[i]!,
+      templateRefs: drawnBy[i]!,
     };
     if (use.factIds.length || use.pictureIds.length || use.templateRefs.length) out.push(use);
   });

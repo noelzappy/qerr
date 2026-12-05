@@ -179,21 +179,29 @@ The pages are in `web/src/pages`, the shared pieces in `web/src/components` and 
   own design, the look's design it falls back to), every caption and every text of the image, and its occasion (`calendarEntryId`).
   Uses are counted from the posts every time, never stored: a post approved, or with a delivery in Buffer or whose answer was unknown
   (even once removed), counts once as a use of each of its facts, chosen pictures and designs; another company's posts never count.
+  A past post's designs are worked out with today's look, like everything derived: a design it was drawn with that the look no longer
+  has does not count. A brand graphic a design places is checked (where it is drawn, its days and networks) but never counted, so a
+  graphic's count, gap and per-batch limit refuse nothing. The count reads only the posts that count and can use what is asked (those
+  citing the facts, and those with a design when pictures or designs are asked), their ids, dates, sources and designs only, and reads
+  the brand's look once per count.
   - **Approval** (`POST /api/posts/:id/approve`, `POST /api/posts/batches/:batchId/approve-all`, every role): each broken rule is a
-    blocker, `Usage rule: <reason>`, shown on the post page with the others. Both routes approve through one function that checks
-    everything, then takes the company's advisory lock (`pg_advisory_xact_lock(<class>, hashtext(companyId))`) in a transaction,
-    checks the rules again with the uses as they are then and writes the approval, so two approvals cannot both take a rule's last
-    use or land inside one gap; approve all goes one post at a time. A post edited while it was being approved is refused ("This post
-    changed while it was being approved"). No role or setting approves past a rule. A fact the rules refuse for its window is not
-    also listed as "only valid until". An item or design with no rule row refuses the post ("This is a fault in the app: tell an
-    admin") and is logged as `rules.missing`; so does a page that no design of the look can draw, a picture the engine cannot
-    place and a design of the active own look without a rule.
+    blocker, `Usage rule: <reason>`, shown on the post page with the others. Both routes approve through one function that works out
+    the post's rule check once, shows it in the report, then takes the company's advisory lock
+    (`pg_advisory_xact_lock(<class>, hashtext(companyId))`) in a transaction and checks again with the rules, calendar entries and
+    uses as they are then, all read through that transaction, before it writes the approval; so two approvals cannot both take a
+    rule's last use or land inside one gap. Approve all goes one post at a time. A post edited while it was being approved is
+    refused ("This post changed while it was being approved"). No role or setting approves past a rule. A fact the rules refuse for
+    its window is not also listed as "only valid until". What cannot be checked is refused: an item or design with no rule row
+    ("This is a fault in the app: tell an admin", logged as `rules.missing`), a page no design of the look can draw, a picture the
+    design draws nowhere, and a page drawn by a design the active own look's rules do not have (logged as `rules.template_missing`).
+    A picture drawn in two places (a post's own design and the design it falls back to) needs both allowed.
   - **Before every send** (the send plan, draft and live): a rule broken now (a rule tightened, a gap filled by another post) is one
     more `Approval no longer holds: Usage rule: …` problem on each of the post's rows, and nothing is sent for it. Nothing already
     in Buffer is changed, deleted or sent again because a rule changed.
-  - **Render** (the `render-post` job): only the rules the design decides, before any file is copied or drawn: where each picture
-    is drawn, a picture's topics, and the drawing design's `when` and `networks`. The post fails with `renderError` "The design
-    breaks a usage rule: …". Counts and gaps wait for approval, so a draft can be seen while its date is fixed.
+  - **Render** (the `render-post` job): only the rules the design decides: where each picture is drawn, a picture's topics, and the
+    drawing design's `when` and `networks`. It runs after the pictures are found and copied to the run's scratch folder (a missing
+    or deleted one keeps its own error) and before anything is drawn. The post fails with `renderError` "The design breaks a usage
+    rule: …". Counts and gaps wait for approval, so a draft can be seen while its date is fixed.
   - **A post's occasion**: `PATCH /api/posts/:id`, `POST /api/batches/:id/posts` and the posts of `POST /api/batches` take
     `calendarEntryId` (one of the company's calendar entries, or null; another company's or a missing one answers 404). Changing it,
     like the date, takes an approval back.

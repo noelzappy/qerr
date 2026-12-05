@@ -152,10 +152,11 @@ const APPROVAL_LOCK_CLASS = 52_017_208;
 // last use, or a gap, goes to one post only. The lock is taken before the final check and held until the approval is committed.
 // No role and no setting skips any of it.
 async function approveChecked(scope: CompanyScope, deps: Deps, actor: Actor, post: PostWithBatch, opts: { bulk: boolean; refuseWarnings: boolean }): Promise<ApproveResult> {
-  const report = await approvalReport(scope, deps, post);
+  // the rule check's input is worked out once: the report runs it with the uses as they are, the transaction again under the lock
+  const finalCheck = await prepareRuleCheck(scope, deps, post);
+  const report = await approvalReport(scope, deps, post, finalCheck);
   const reasons = [...report.blockers, ...(opts.refuseWarnings ? report.warnings.map((w) => `Warning: ${w}`) : [])];
   if (reasons.length) return { ok: false, blockers: reasons };
-  const finalCheck = await prepareRuleCheck(scope, deps, post);
   return dbFor(deps, scope).$transaction(async (tx) => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(${APPROVAL_LOCK_CLASS}::int, hashtext(${scope.companyId}::text))`;
     // the post as it is now: one changed (or approved) since the report was made is not approved on that report

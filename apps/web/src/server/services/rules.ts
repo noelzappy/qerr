@@ -16,7 +16,7 @@ import { auditRow, type AuditActor } from '../audit.js';
 import { loadRules, type Placement, type RuleFact, type RulePicture, type RuleProblem, type RuleTarget, type RuleTemplate, type RuleWorld, type UsageRuleInput } from '../ai.js';
 import type { Deps, Role } from '../deps.js';
 import { badRequest, HttpError, notFound } from '../http.js';
-import { dbFor, isCompanyAdmin, type CompanyScope } from '../scope.js';
+import { dbFor, isCompanyAdmin, type CompanyScope, type ScopedDb } from '../scope.js';
 import { orderCompositions, parseRef } from './looks.js';
 
 export const PICTURE_KINDS: readonly string[] = Object.freeze(['photo', 'screen']);
@@ -174,9 +174,10 @@ export function rulesFor(deps: Pick<Deps, 'prisma'>) {
   /** The rules of the facts and pictures named, and of the compositions of the look `lookRef` (an own look; a shipped look has no
    * template rules), as the checker reads them. An id that is not this company's, or whose item was deleted, or that names a
    * picture as a fact (or the other way), is left out: the checker refuses what it cannot find. Throws MissingRuleError for a
-   * target that exists without a rule row. */
-  async function world(scope: CompanyScope, opts: { factIds?: string[]; pictureIds?: string[]; lookRef: string | null }): Promise<RuleTargets> {
-    const db = dbFor(deps, scope);
+   * target that exists without a rule row. `db`: read through it (the approval's transaction, after the company's lock); else the
+   * company's client. */
+  async function world(scope: CompanyScope, opts: { factIds?: string[]; pictureIds?: string[]; lookRef: string | null }, through?: Pick<ScopedDb, 'vaultItem' | 'brandLook'>): Promise<RuleTargets> {
+    const db = through ?? dbFor(deps, scope);
     const factIds = new Set(opts.factIds ?? []), pictureIds = new Set(opts.pictureIds ?? []);
     const ids = [...new Set([...factIds, ...pictureIds])];
     const items = ids.length ? await db.vaultItem.findMany({ where: { id: { in: ids }, deletedAt: null }, include: { rule: true } }) : [];

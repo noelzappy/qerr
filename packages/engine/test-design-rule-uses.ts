@@ -1,9 +1,10 @@
 // designRuleUses (lib/design-render.ts): what the app's usage rules judge in a stored design block, read with the brand's look: per post
 // page, the look's composition that draws it and each picture's placement, and the texts the image shows. No Chrome.
 import './testlib/network-guard.ts'; // first: guards a focused run too
+import fs from 'node:fs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { designRuleUses } from './lib/design-render.ts';
+import { designRuleUses, designRuleUsesMany } from './lib/design-render.ts';
 import { loadLook } from './lib/design/brand.ts';
 import { normaliseDesign } from './lib/design/spec.ts';
 import { pictureUses, usedComposition } from './lib/design/directions/index.ts';
@@ -44,4 +45,16 @@ test('with no look to draw with, the composition is null and every picture has n
   const out = designRuleUses(PHOTO, { brandDir: 'brands/no-such-pack' });
   assert.equal(out.pages[0].composition, null);
   assert.deepEqual(out.pages[0].pictures.map((p) => p.placement), [null]);
+});
+
+test('many designs: the same answer as one at a time, with brand.json read once for the whole list', (t) => {
+  const designs = [PHOTO, STATEMENT, { template: 'nonsense' }, { template: 'carousel', pages: [STATEMENT, PHOTO] }, PHOTO];
+  const one = designs.map((d) => designRuleUses(d, { brandDir }));
+  const reads = t.mock.method(fs, 'readFileSync');
+  const many = designRuleUsesMany(designs, { brandDir });
+  const brandReads = reads.mock.calls.filter((c) => String(c.arguments[0]).endsWith('brand.json')).length;
+  reads.mock.restore();
+  assert.deepEqual(many, one);
+  assert.equal(brandReads, 1);
+  assert.throws(() => designRuleUsesMany(designs, {}), /brand folder/);
 });

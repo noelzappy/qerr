@@ -7,10 +7,12 @@ import path from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { pipelineEngine } from './engine/pipeline.js';
 import { logger } from './log.js';
-import { forCompany } from './scope.js';
-import { currentSettings, resetBrandState } from './services/brand-settings.js';
+import { dbFor, forCompany } from './scope.js';
+import { brandDirFor, currentSettings, resetBrandState } from './services/brand-settings.js';
 import { setLookRenderer } from './services/looks.js';
-import { MISSING_RULE } from './services/post-rules.js';
+import { photosOfDesign, withoutVaultIds } from './services/design-images.js';
+import { MISSING_RULE, pageTemplates, prepareRuleCheck } from './services/post-rules.js';
+import { lookInForce, templateOf, usesFor } from './services/usage-history.js';
 import { createVaultItemFromSystem } from './services/vault.js';
 import { seedBatch, seedBufferAccounts } from './testing-batches.js';
 import { createTestApp, type TestApp } from './testing.js';
@@ -284,5 +286,163 @@ describe("a post's occasion", () => {
     expect(without.status).toBe(201);
     const plain = await t.db.post.findFirstOrThrow({ where: { batchId: batch.id, calendarEntryId: null } });
     expect(await blockersOf(editor.api, plain.id)).toContain('Usage rule: fact "Open day offer" is only for occasions you mark (Open day), and this post names none');
+  });
+});
+
+describe('fail closed: what cannot be checked is refused', () => {
+  it('a page no design of the look can draw', async () => {
+    const { admin, editor } = await people();
+    const comps = await activeOwnLook(admin.api);
+    for (const c of comps.filter((x) => x.kind === 'statement')) {
+      const r = await admin.api.patch(`/api/settings/looks/mine/compositions/${c.id}`, { enabled: false });
+      expect(r.status, JSON.stringify(r.body)).toBe(200);
+    }
+    const { posts } = await seed(editor.user, [{ key: 'a', design: STATEMENT, images: [] }]);
+    expect(await blockersOf(editor.api, posts[0]!.id)).toContain('This post cannot be drawn by any design of the look, so its usage rules cannot be checked. Change its words, its picture or its design');
+  });
+
+  it('a design of the active own look whose rule row is gone: refused, and logged as a server error', async () => {
+    const { admin, editor } = await people();
+    const comps = await activeOwnLook(admin.api);
+    const stack = comps.find((c) => c.kind === 'statement' && c.name === 'Stack')!;
+    await t.db.usageRule.delete({ where: { compositionId: stack.id } });
+    const errors = vi.spyOn(logger, 'error');
+    const { posts } = await seed(editor.user, [{ key: 'a', design: STATEMENT, images: [] }]);
+    expect(await blockersOf(editor.api, posts[0]!.id)).toContain(MISSING_RULE);
+    expect(errors).toHaveBeenCalledWith('rules.missing', expect.objectContaining({ companyId: t.company.id, postId: posts[0]!.id, target: 'composition', targetId: stack.id }));
+  });
+
+  it('a page drawn by a design the active own look\'s rules do not have (pageTemplates): refused, and named for the log', () => {
+    const page = { page: 1, composition: { kind: 'statement', variant: 0, name: 'Stack' }, pictures: [] };
+    const none = pageTemplates({ own: true, templates: new Map() }, [page]);
+    expect(none.refs).toEqual([]);
+    expect(none.problems).toEqual(['Page 2 of this post is drawn by the design "Stack", which has no usage rule, so it cannot be checked. This is a fault in the app: tell an admin']);
+    expect(none.missing).toEqual([{ page: 1, kind: 'statement', variant: 0, name: 'Stack' }]);
+    const rule = { when: 'always', calendarEntryIds: [], windowFrom: null, windowUntil: null, networks: [], maxUses: null, minGapDays: 0, maxPerBatch: null } as never;
+    const found = pageTemplates({ own: true, templates: new Map([['c1', { ref: 'c1', kind: 'statement', variant: 0, name: 'Stack', rule }]]) }, [page]);
+    expect(found).toEqual({ refs: ['c1'], problems: [], missing: [] });
+    // a shipped look has no templates; a page nothing draws is refused whatever the look
+    expect(pageTemplates({ own: false, templates: new Map() }, [page])).toEqual({ refs: [], problems: [], missing: [] });
+    expect(pageTemplates({ own: false, templates: new Map() }, [{ page: null, composition: null, pictures: [] }]).problems).toEqual(['This post cannot be drawn by any design of the look, so its usage rules cannot be checked. Change its words, its picture or its design']);
+  });
+
+  it('a vault picture the design does not draw anywhere (no placement)', async () => {
+    const { admin, editor } = await people();
+    const p = await photo(admin.api, 'Shop front', { placements: ['main', 'background', 'element'] });
+    // a statement design draws no picture: the post's picture has no placement the rules can judge
+    const { posts } = await seed(editor.user, [{ key: 'a', design: { ...STATEMENT, image: 'design/assets/photos/cocoa-pods.jpg', vaultItemId: p.id } }]);
+    expect((await blockersOf(editor.api, posts[0]!.id)).join('\n')).toContain('"Shop front" is drawn where the design cannot say (main picture, background or element), so it cannot be checked');
+  });
+
+  it('a picture its own design draws as the background and its fallback as the main picture needs both allowed', async () => {
+    const { admin, editor } = await people();
+    const comps = await activeOwnLook(admin.api) as Array<{ id: string; kind: string; name: string; definition: unknown }>;
+    const seam = comps.find((c) => c.kind === 'photo' && c.name === 'Seam')!;
+    const p = await photo(admin.api, 'Shop front', { placements: ['main'] });
+    const design = { template: 'post', kind: 'photo', variant: 0, headline: 'Fresh bread, *every morning*', image: 'design/assets/photos/cocoa-pods.jpg', vaultItemId: p.id, composition: seam.definition };
+    const { posts } = await seed(editor.user, [{ key: 'a', design }]);
+    const blockers = (await blockersOf(editor.api, posts[0]!.id)).join('\n');
+    expect(blockers).toContain('Usage rule: picture "Shop front" may only be used as the post\'s main picture, not as a background');
+    // either one alone is not enough
+    expect((await admin.api.patch(`/api/vault/${p.id}`, { placements: ['background'] })).status).toBe(200);
+    expect((await blockersOf(editor.api, posts[0]!.id)).join('\n')).toContain('Usage rule: picture "Shop front" may only be used as a background, not as the post\'s main picture');
+    const r = await admin.api.patch(`/api/vault/${p.id}`, { placements: ['main', 'background'] });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    const again = await editor.api.post(`/api/posts/${posts[0]!.id}/approve`);
+    expect(JSON.stringify(again.body)).not.toContain('Usage rule: picture');
+  });
+});
+
+describe('the check after the lock reads only through the approval\'s transaction', () => {
+  it('a company-scoped transaction keeps the company scope: it neither sees nor changes another company\'s rows', async () => {
+    const { admin } = await people();
+    await fact(admin.api, 'Ours');
+    const other = await t.makeCompany();
+    const theirs = await forCompany(t.prisma, other.id).vaultItem.create({ data: { companyId: other.id, kind: 'fact', title: 'Theirs', body: 'b', status: 'confirmed' } });
+    const seen = await dbFor(t.deps, t.scope).$transaction(async (tx) => tx.vaultItem.findMany({ select: { companyId: true, title: true } }));
+    expect(seen.map((r) => r.title)).toEqual(['Ours']);
+    expect(await dbFor(t.deps, t.scope).$transaction(async (tx) => tx.vaultItem.findUnique({ where: { id: theirs.id } }))).toBeNull();
+    await expect(dbFor(t.deps, t.scope).$transaction(async (tx) => tx.vaultItem.update({ where: { id: theirs.id }, data: { title: 'Taken' } }))).rejects.toThrow();
+    expect((await t.prisma.vaultItem.findUniqueOrThrow({ where: { id: theirs.id } })).title).toBe('Theirs');
+  });
+
+  it('rules, calendar entries, the own look and the counted uses are all read through the transaction it is given', async () => {
+    const { admin, editor } = await people();
+    await activeOwnLook(admin.api);
+    const entry = await ownEntry();
+    const f = await fact(admin.api, 'Open day offer', { when: 'occasions', calendarEntryIds: [entry.id], maxUses: 1, minGapDays: 0 });
+    const { posts } = await seed(editor.user, [
+      { key: 'a', sources: [f.id], design: STATEMENT, images: [], date: '2027-06-01' },
+      { key: 'b', sources: [f.id], design: STATEMENT, images: [], date: '2027-06-01' },
+    ]);
+    for (const p of posts) await t.db.post.update({ where: { id: p.id }, data: { calendarEntryId: entry.id } });
+    await approve(editor.api, posts[0]!.id);
+    const post = await t.db.post.findUniqueOrThrow({ where: { id: posts[1]!.id }, include: { batch: true } });
+    // the check is prepared with the app's client; from then on, any read through it (not the transaction) throws
+    const deps = { ...t.deps };
+    const check = await prepareRuleCheck(t.scope, deps, post);
+    deps.prisma = new Proxy({}, { get: (_o, k) => { throw new Error(`read outside the transaction: prisma.${String(k)}`); } }) as never;
+    const result = await dbFor(t.deps, t.scope).$transaction(async (tx) => check(tx));
+    expect(result.problems).toEqual(['Usage rule: fact "Open day offer" may be used at most 1 time and is already used 1 time (posts on 2027-06-01)']);
+    // and without the transaction it would have used the client
+    await expect(check()).rejects.toThrow(/read outside the transaction/);
+  });
+});
+
+describe('counting uses over many posts', () => {
+  it('counts exactly the posts that count, with the facts, pictures and templates each uses, however they name them', async () => {
+    const { admin, editor } = await people();
+    const comps = await activeOwnLook(admin.api);
+    const facts = [await fact(admin.api, 'One'), await fact(admin.api, 'Two'), await fact(admin.api, 'Not asked')];
+    const byId = await photo(admin.api, 'By id');
+    const byName = await photo(admin.api, 'By name');
+    const twinA = await photo(admin.api, 'Twin A');
+    const twinB = await photo(admin.api, 'Twin B');
+    await t.db.vaultItem.update({ where: { id: byName.id }, data: { fileName: 'by-name.jpg' } });
+    await t.db.vaultItem.updateMany({ where: { id: { in: [twinA.id, twinB.id] } }, data: { fileName: 'twin.jpg' } });
+    const statuses = ['approved', 'draft', 'removed', 'removed', 'draft'];
+    const deliveries = [null, 'created', 'unknown', 'failed', 'deleted'];
+    const designs = [
+      null,
+      STATEMENT,
+      { ...STATEMENT, variant: 1, headline: 'Warm rolls' },
+      { template: 'post', kind: 'photo', headline: 'Fresh bread', image: 'design/assets/photos/x.jpg', vaultItemId: byId.id },
+      { template: 'post', kind: 'photo', headline: 'Fresh bread', image: 'design/assets/photos/by-name.jpg' },
+      { template: 'post', kind: 'photo', variant: 1, headline: 'Fresh bread', image: 'design/assets/photos/twin.jpg' },
+      { template: 'carousel', pages: [STATEMENT, { template: 'post', kind: 'photo', headline: 'Page two', image: 'design/assets/photos/y.jpg', vaultItemId: byName.id }] },
+    ];
+    const seeded = [];
+    for (let i = 0; i < 42; i++) {
+      seeded.push({ key: `p${i}`, status: statuses[i % statuses.length], date: `2027-${String(1 + (i % 12)).padStart(2, '0')}-0${1 + (i % 9)}`, sources: facts.filter((_, k) => (i >> k) & 1).map((x) => x.id), ...(designs[i % designs.length] ? { design: designs[i % designs.length] } : {}), images: [] });
+    }
+    const { posts } = await seed(editor.user, seeded as never);
+    for (const [i, p] of posts.entries()) {
+      const d = deliveries[(i * 3) % deliveries.length];
+      if (d) await t.db.delivery.create({ data: { companyId: t.company.id, postId: p.id, network: 'linkedin', account: 'A', channelId: 'ch', mode: 'draft', status: d, hash: `h${i}`, dueAt: new Date('2027-06-01T09:00:00Z') } });
+    }
+    const asked = { factIds: [facts[0]!.id, facts[1]!.id], pictureIds: [byId.id, byName.id, twinA.id, twinB.id], templateRefs: comps.filter((c) => c.kind === 'statement' || c.kind === 'photo').map((c) => c.id) };
+
+    // what each post uses, worked out one post at a time with the plain functions
+    const engine = await pipelineEngine();
+    const brandDir = (await brandDirFor(t.deps, t.scope)).dir;
+    const look = await lookInForce(t.scope, t.deps);
+    const rows = await t.db.post.findMany({ include: { deliveries: true }, orderBy: [{ date: 'asc' }, { id: 'asc' }] });
+    const expected = [];
+    for (const r of rows) {
+      const counts = r.status === 'approved' || r.deliveries.some((d) => d.status === 'created' || d.status === 'unknown');
+      if (!counts) continue;
+      const pictureIds = [...new Set((await photosOfDesign(t.scope, t.deps, r.design)).map((ph) => ph.item?.id ?? ph.vaultItemId).filter((x): x is string => !!x && asked.pictureIds.includes(x)))];
+      const templateRefs = r.design ? [...new Set(engine.designRuleUses(withoutVaultIds(r.design), { root: engine.root, brandDir }).pages.map((p) => (p.composition ? templateOf(look.templates, p.composition)?.ref : undefined)).filter((x): x is string => !!x && asked.templateRefs.includes(x)))] : [];
+      const factIds = [...new Set(r.sources)].filter((x) => asked.factIds.includes(x));
+      if (factIds.length || pictureIds.length || templateRefs.length) expected.push({ postId: r.id, batchId: r.batchId, date: r.date, factIds, pictureIds, templateRefs });
+    }
+    expect(expected.length).toBeGreaterThan(15);
+    expect(expected.some((u) => u.pictureIds.includes(byName.id))).toBe(true);
+    expect(expected.some((u) => u.templateRefs.length > 1)).toBe(true);
+    const sorted = (u: Array<{ pictureIds: string[]; templateRefs: string[] }>) => u.map((x) => ({ ...x, pictureIds: [...x.pictureIds].sort(), templateRefs: [...x.templateRefs].sort() }));
+    expect(sorted(await usesFor(t.scope, t.deps, asked))).toEqual(sorted(expected));
+    // facts alone: the same posts' facts
+    expect((await usesFor(t.scope, t.deps, { factIds: asked.factIds, pictureIds: [], templateRefs: [] })).map((u) => u.postId))
+      .toEqual(expected.filter((u) => u.factIds.length).map((u) => u.postId));
   });
 });

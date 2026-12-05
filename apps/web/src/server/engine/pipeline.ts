@@ -135,6 +135,8 @@ export interface PipelineEngine {
   // look's composition that draws it (for a post's own design, the look's variant it falls back to; null when none can) and each picture
   // with its placement (null where nothing draws it); and every text the image shows.
   designRuleUses(design: unknown, options: { root: string; brandDir: string }): DesignRuleUses;
+  // designRuleUses for many designs, brand.json read once for the list; in the order given.
+  designRuleUsesMany(designs: unknown[], options: { root: string; brandDir: string }): DesignRuleUses[];
   findChrome(): string | null;
   // The thumbnail and edge colour of one picture (a path relative to the root), in one Chrome behind the lock.
   probePicture(options: { root: string; file: string; size?: number }): Promise<PictureProbe>;
@@ -208,6 +210,7 @@ export function pipelineEngine(): Promise<PipelineEngine> {
       designGraphicNeeds: (design, options) => render.designGraphicNeeds(design, needBrand(options)),
       designScreenNeeds: (design, options) => render.designScreenNeeds(design, needBrand(options)),
       designRuleUses: (design, options) => render.designRuleUses(design, needBrand(options)),
+      designRuleUsesMany: (designs, options) => render.designRuleUsesMany(designs, needBrand(options)),
       findChrome: chrome.findChrome,
       probePicture: probe.probePicture,
       deletePost: del.deletePost,

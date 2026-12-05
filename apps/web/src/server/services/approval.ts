@@ -13,7 +13,7 @@ import { brandInfoFor } from '../brand.js';
 import { currencyWarnings } from './currency-check.js';
 import { designProblems, photosOfDesign } from './design-images.js';
 import { POST_KEY_RE, rawBatchForEngine } from './post-model.js';
-import { ruleCheck } from './post-rules.js';
+import { ruleCheck, type PreparedRuleCheck } from './post-rules.js';
 import { rightsProblems, sourceProblems } from './vault-rules.js';
 import { dbFor, type CompanyScope } from '../scope.js';
 import { getSetting } from './ai-config.js';
@@ -58,7 +58,8 @@ export async function itemsForPosts(scope: CompanyScope, deps: Pick<Deps, 'prism
   return { errors: [], items };
 }
 
-export async function approvalReport(scope: CompanyScope, deps: Deps, post: PostWithBatch): Promise<ApprovalReport> {
+// `rulesCheck`: the post's rule check already worked out (posts.ts approveChecked, which runs it again under the lock), so it is prepared once.
+export async function approvalReport(scope: CompanyScope, deps: Deps, post: PostWithBatch, rulesCheck?: PreparedRuleCheck): Promise<ApprovalReport> {
   const engine = await pipelineEngine();
   const blockers: string[] = [];
   const warnings: string[] = [...post.warnings];
@@ -89,7 +90,7 @@ export async function approvalReport(scope: CompanyScope, deps: Deps, post: Post
   warnings.push(...(await currencyWarnings(post, brandInfoFor(brand).money)));
 
   // The usage rules (post-rules.ts): every rule the post breaks, on its planned day, networks and occasion, with the uses that count.
-  const rules = await ruleCheck(scope, deps, post);
+  const rules = rulesCheck ? await rulesCheck() : await ruleCheck(scope, deps, post);
   // A fact the rules refuse for its window is not also called stale ("only valid until ..."): the rule's reason names the window.
   const windowRefused = new Set(rules.refusals.filter((r) => r.target === 'fact' && r.rule === 'when').map((r) => r.id));
   const staleDays = await staleFigureDays(scope, deps);
