@@ -1,9 +1,9 @@
 // Step 3, Templates: the designs posts are drawn with. With an AI key, a set is drafted from the website (POST /api/templates/draft, then
 // GET /api/templates/draft/:activityId until it is done); its samples and the report per kind are shown, and the person can "Use it"
 // (the look's publish, which runs the checks, then PUT /api/settings/looks/active), "Tweak" it (SimpleTweaks: colours by role, typeface,
-// which designs are on) or "Pick another look". Without a key, a look is picked by hand: one Qerr ships (used as it is, and the step
-// marked done) or one of a listed pack (imported as a draft of the company's own, then used like a drafted set). The starter pack is a
-// copy of the shipped looks and is not offered here.
+// which designs are on) or "Pick another look". Without a key, a look is picked by hand: one Qerr ships or one of a listed pack. Either
+// is copied into a draft look of the company's own (flow.ts takeLook: a shipped look through duplicate, a pack look through import) and
+// then shown and used like a drafted set (OwnLook). The starter pack is a copy of the shipped looks and is not offered here.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Loader2, RotateCcw, Sparkles, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
