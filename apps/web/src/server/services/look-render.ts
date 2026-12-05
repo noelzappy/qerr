@@ -33,6 +33,10 @@ import { submit } from './render-queue.js';
 import { BUSY_MESSAGE } from './render-limit.js';
 import { dbFor, type CompanyScope } from '../scope.js';
 
+// A failure that says nothing about the look (Chrome, an unexpected error, storage or its settings not answering) is never kept in the
+// preview cache: the next preview tries again.
+const PASSING = /unexpected error|could not be started|not installed|cannot be read from storage|Storage is not set up/;
+
 type Json = Record<string, unknown>;
 const isObj = (v: unknown): v is Json => !!v && typeof v === 'object' && !Array.isArray(v);
 
@@ -321,7 +325,7 @@ export function createLookRenderer(deps: Deps): LookRenderer {
         } else {
           todo.forEach((k, n) => {
             const d = run.value[n] ?? { ok: false, warnings: [], rects: [], error: 'Not drawn' };
-            if (!d.busy && !/unexpected error|could not be started|not installed/.test(d.error ?? '')) cachePut(keyOf(k), d);
+            if (!d.busy && !PASSING.test(d.error ?? '')) cachePut(keyOf(k), d);
             samples.set(k, { kind: k, ok: d.ok, ...(d.image ? { image: d.image } : {}), ...(d.error ? { error: d.error } : {}), warnings: d.warnings });
           });
         }
@@ -351,7 +355,7 @@ export function createLookRenderer(deps: Deps): LookRenderer {
         todo.forEach((i, n) => {
           if (run.status !== 'done') { got.set(i, { index: i, ok: false, error: waitError(run.status) }); return; }
           const d = run.value[n] ?? { ok: false, warnings: [], rects: [], error: 'Not drawn' };
-          if (!d.busy && !/unexpected error|could not be started|not installed/.test(d.error ?? '')) cachePut(keyOf(i), d);
+          if (!d.busy && !PASSING.test(d.error ?? '')) cachePut(keyOf(i), d);
           got.set(i, { index: i, ok: d.ok, ...(d.image ? { image: d.image } : {}), ...(d.error ? { error: d.error } : {}) });
         });
       }

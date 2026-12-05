@@ -6,7 +6,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { engineImport } from './engine/root.js';
 import { pipelineEngine } from './engine/pipeline.js';
 import type { CompanyScope } from './scope.js';
@@ -210,6 +210,34 @@ describe('a look drawn outside the company folder (preview, try)', () => {
     const tried = await a.api.post('/api/packs/dots-pack/versions/1/try', { lookId: 'clean', kinds: ['statement'] });
     expect(tried.body.samples[0].ok).toBe(false);
     expect(tried.body.samples[0].error).toContain(PACK_NAME);
+  });
+
+  it('does not keep a preview that failed because storage did not answer: the next preview reads the file again', async () => {
+    const { key } = await publishPack();
+    const a = await company('Globex Garden');
+    const slug = await importLook(a.api, { activate: false });
+    connectLookRenderer(t.deps);
+    const get = t.storage.getObject.bind(t.storage);
+    let failed = 0;
+    const spy = vi.spyOn(t.storage, 'getObject').mockImplementation(async (k: string) => {
+      if (k === key && !failed++) throw new Error('storage is down');
+      return get(k);
+    });
+    let first;
+    try {
+      first = await a.api.post('/api/settings/looks/preview', { ref: `own:${slug}`, kinds: ['statement'] });
+    } finally {
+      spy.mockRestore();
+    }
+    expect(failed).toBe(1);
+    expect(first!.body.samples[0]).toMatchObject({ kind: 'statement', ok: false });
+    expect(first!.body.samples[0].error).toContain('cannot be read from storage');
+    // The file changes in storage: a second preview reads it again (it is refused for its bytes now, not served from the cache).
+    await t.storage.putObject(key, Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>'), 'image/png');
+    const second = await a.api.post('/api/settings/looks/preview', { ref: `own:${slug}`, kinds: ['statement'] });
+    expect(second.body.samples[0].ok).toBe(false);
+    expect(second.body.samples[0].error).not.toContain('cannot be read from storage');
+    expect(second.body.samples[0].error).toContain(PACK_NAME);
   });
 });
 
