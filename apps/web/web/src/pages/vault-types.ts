@@ -1,5 +1,6 @@
 // The shape of a vault item as the server returns it, shared by the list and the item page.
 import type { VaultKind } from '../lib/labels';
+import type { UsageRuleBody } from './library/rule-form';
 
 export interface VaultItem {
   id: string;
@@ -33,6 +34,16 @@ export interface VaultItem {
   framing?: 'phone' | 'phone-bare' | 'desktop' | null;
   // Only on list answers asked for with withFileUrls: a signed address, null when signing failed.
   fileUrl?: string | null;
+  // How the item may be used (its usage rule; null: it has none, and posts cannot use it), a fact's wording fields and a picture's
+  // placements and topics. Older answers may leave them out.
+  rule?: (UsageRuleBody & { updatedAt: string }) | null;
+  presentation?: string;
+  preferredKinds?: string[];
+  mustInclude?: string[];
+  mustAvoid?: string[];
+  priority?: 'normal' | 'high';
+  placements?: string[];
+  topics?: string[];
   stale: boolean;
   staleReason: string | null;
   problems: { rights: string[]; source: string[] };

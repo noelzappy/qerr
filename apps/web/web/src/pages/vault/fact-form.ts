@@ -9,6 +9,9 @@ export interface FactForm {
   kind: VaultKind; title: string; body: string; sourceUrl: string; sourceNotes: string;
   recordedAt: string; tags: string[];
   licence: '' | 'own' | 'licensed' | 'rights_to_confirm'; licenceNotes: string; peoplePresent: boolean; consentRecorded: boolean;
+  // A fact's wording fields (not a photo's or a screen's): how to present it, the posts it suits best, how much it matters, and
+  // phrases a post must include or avoid. The last two are rules: only an owner or admin changes them.
+  presentation: string; preferredKinds: string[]; priority: 'normal' | 'high'; mustInclude: string[]; mustAvoid: string[];
 }
 
 // The form and whether its title is still the one suggested from the text.
@@ -26,6 +29,8 @@ export function toFactForm(i: VaultItem | null, today: string = todayInput()): F
     kind: i?.kind ?? 'fact', title: i?.title ?? '', body: i?.body ?? '', sourceUrl: i?.sourceUrl ?? '', sourceNotes: i?.sourceNotes ?? '',
     recordedAt: i ? dateInputValue(i.recordedAt) : today, tags: i?.tags ?? [],
     licence: i?.licence ?? '', licenceNotes: i?.licenceNotes ?? '', peoplePresent: i?.peoplePresent ?? false, consentRecorded: i?.consentRecorded ?? false,
+    presentation: i?.presentation ?? '', preferredKinds: i?.preferredKinds ?? [], priority: i?.priority ?? 'normal',
+    mustInclude: i?.mustInclude ?? [], mustAvoid: i?.mustAvoid ?? [],
   };
 }
 
@@ -69,4 +74,15 @@ export function dayLabel(v: string): string {
 // The date in one line, for the closed "Dates" disclosure. (The days an item may be used are its usage rule's window.)
 export function datesSummary(f: Pick<FactForm, 'recordedAt'>, today: string = todayInput()): string {
   return f.recordedAt ? `Recorded ${f.recordedAt === today ? 'today' : dayLabel(f.recordedAt)}` : 'No date recorded';
+}
+
+// The wording fields a fact sends with a save: never on a photo or a screen. `mustInclude` and `mustAvoid` are rules and go only
+// when the person may change them (an owner or admin) and have changed them; the server refuses them from anyone else.
+export function wordingPayload(f: FactForm, stored: FactForm | null, canEditRules: boolean): Record<string, unknown> {
+  if (f.kind === 'photo' || f.kind === 'screen') return {};
+  const out: Record<string, unknown> = { presentation: f.presentation.trim(), preferredKinds: f.preferredKinds, priority: f.priority };
+  const same = (a: string[], b: string[] | undefined) => JSON.stringify(a) === JSON.stringify(b ?? []);
+  if (canEditRules && (!stored || !same(f.mustInclude, stored.mustInclude))) out.mustInclude = f.mustInclude;
+  if (canEditRules && (!stored || !same(f.mustAvoid, stored.mustAvoid))) out.mustAvoid = f.mustAvoid;
+  return out;
 }

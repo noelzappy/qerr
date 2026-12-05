@@ -67,10 +67,25 @@ export function RuleEditor({ target, rule, canEdit, onSave, entries: given, titl
     );
   }
 
-  const err = (k: string): ReactNode => (fields[k] ? <p className="text-[12.5px] font-medium text-destructive" role="alert">{fields[k]}</p> : null);
   return (
     <section className="flex flex-col gap-3" aria-label={title}>
       <h2 className="text-[13.5px] font-semibold">{title}</h2>
+      <RuleFields target={target} form={form} set={set} fields={fields} busy={busy} entries={entries} calendarNote={loaded.loading ? 'Loading your calendar' : loaded.error} />
+      {error && <Notice tone="bad">{error}</Notice>}
+      <div>
+        <BusyButton type="button" variant="outline" loading={busy} disabled={!dirty} onClick={() => void save()}>Save how it may be used</BusyButton>
+      </div>
+    </section>
+  );
+}
+
+/** The fields of a rule, each server problem under its field (`fields` maps a rule key to its message; '' is the whole rule). */
+export function RuleFields({ target, form, set, fields, busy = false, entries, calendarNote = '' }: {
+  target: RuleTarget; form: RuleForm; set: <K extends keyof RuleForm>(k: K, v: RuleForm[K]) => void; fields: Record<string, string>; busy?: boolean; entries: CalendarChoice[]; calendarNote?: string;
+}) {
+  const err = (k: string): ReactNode => (fields[k] ? <p className="text-[12.5px] font-medium text-destructive" role="alert">{fields[k]}</p> : null);
+  return (
+    <>
       <ChoiceRow<RuleWhen> legend="When" choices={WHEN_CHOICES} value={form.when} onChange={(v) => set('when', v as RuleWhen)} disabled={busy} />
       {err('when')}
       {form.when === 'window' && (
@@ -83,7 +98,7 @@ export function RuleEditor({ target, rule, canEdit, onSave, entries: given, titl
         <div className="flex flex-col gap-3">
           {entries.length > 0
             ? <ChoiceRow<string> multiple legend="These occasions" choices={entries.map((e) => ({ value: e.id, label: e.name }))} value={form.calendarEntryIds} onChange={(v) => set('calendarEntryIds', v as string[])} disabled={busy} />
-            : <p className="text-[12.5px] text-muted-foreground">{loaded.loading ? 'Loading your calendar' : loaded.error || 'Your calendar has no entries yet. You can still choose a kind of occasion.'}</p>}
+            : <p className="text-[12.5px] text-muted-foreground">{calendarNote || 'Your calendar has no entries yet. You can still choose a kind of occasion.'}</p>}
           {err('calendarEntryIds')}
           <ChoiceRow<string> multiple legend="Or any occasion of a kind" choices={OCCASION_KIND_CHOICES} value={form.occasionKinds} onChange={(v) => set('occasionKinds', v as string[])} disabled={busy} />
           {err('occasionKinds')}
@@ -97,10 +112,6 @@ export function RuleEditor({ target, rule, canEdit, onSave, entries: given, titl
       <ChoiceRow<string> multiple legend="Networks" hint="None chosen means any network." choices={NETWORKS.map((n) => ({ value: n, label: networkLabel(n) }))} value={form.networks} onChange={(v) => set('networks', v as string[])} disabled={busy} />
       {err('networks')}
       {err('')}
-      {error && <Notice tone="bad">{error}</Notice>}
-      <div>
-        <BusyButton type="button" variant="outline" loading={busy} disabled={!dirty} onClick={() => void save()}>Save how it may be used</BusyButton>
-      </div>
-    </section>
+    </>
   );
 }

@@ -16,6 +16,12 @@ import { formatDate, formatDateTime } from '@/lib/format';
 import type { VaultItem } from '../vault-types';
 import { cn } from '@/lib/utils';
 import { CHECKER } from './RoleSwitch';
+import { useSession } from '../../session';
+import { isCompanyAdmin } from '../../lib/company';
+import { ChoiceRow } from '../batches/editor/ChoiceRow';
+import { payloadFor, toForm, type Form } from './picture-form';
+import { PLACEMENT_CHOICES } from './rule-form';
+import { RuleEditor } from './RuleEditor';
 import { ACCEPT_BY_ROLE, fileProblem, isHttpUrl, KIND_OPTIONS, LICENCE_CHOICES, needsRights, ROLE_ACCEPT_HINT, ROLE_NOUN, type Licence, type PictureKind, type PictureRole } from './util';
 
 // What a screen is, in the words of the item page (the server's framing, read from the file at upload).
@@ -25,27 +31,6 @@ const SCREEN_KIND = {
   desktop: 'Desktop screenshot: for designs that show a desktop screen, not a phone.',
 } as const;
 
-interface Form { kind: PictureKind; role: PictureRole; title: string; body: string; sourceUrl: string; licence: Licence; licenceNotes: string; peoplePresent: boolean; consentRecorded: boolean; tintable: boolean; tags: string[] }
-
-const toForm = (i: VaultItem): Form => ({
-  kind: i.kind === 'screen' ? 'screen' : 'photo', role: i.role, title: i.title, body: i.body, sourceUrl: i.sourceUrl ?? '', licence: i.licence ?? '',
-  licenceNotes: i.licenceNotes ?? '', peoplePresent: i.peoplePresent, consentRecorded: i.consentRecorded, tintable: i.tintable, tags: i.tags,
-});
-
-const payload = (f: Form) => ({
-  kind: f.kind, title: f.title.trim(), body: f.body.trim(), sourceUrl: f.sourceUrl.trim() || null, licence: f.licence || null,
-  licenceNotes: f.licenceNotes.trim() || null, peoplePresent: f.peoplePresent, consentRecorded: f.peoplePresent && f.consentRecorded, tintable: f.tintable, tags: f.tags,
-});
-
-// A graphic or cut-out has no kind to choose, and only a graphic is ever recoloured. The role is sent only when it changes (the
-// server then checks the file suits it).
-const payloadFor = (f: Form, was: PictureRole) => {
-  const p: Record<string, unknown> = payload(f);
-  if (f.role !== was) p.role = f.role;
-  if (f.role !== 'photo') delete p.kind;
-  if (f.role !== 'graphic') delete p.tintable;
-  return p;
-};
 const USE_OPTIONS: Array<{ value: PictureRole; label: string; title: string }> = [
   { value: 'photo', label: 'Photo for posts', title: 'A photo for posts' }, { value: 'cutout', label: 'Cut-out', title: 'A cut-out for designs' }, { value: 'graphic', label: 'Brand graphic', title: 'A brand graphic for designs' },
 ];
@@ -90,6 +75,8 @@ export function LibraryItemPage() {
 
 function PictureEditor({ item, backTo, onItem }: { item: VaultItem; backTo: string; onItem: (item: VaultItem) => void }) {
   const navigate = useNavigate();
+  const { me } = useSession();
+  const canEditRules = isCompanyAdmin(me?.role);
   const initial = useMemo(() => toForm(item), [item]);
   const [form, setForm] = useState<Form>(initial);
   const [fields, setFields] = useState<Record<string, string>>({});
@@ -104,8 +91,10 @@ function PictureEditor({ item, backTo, onItem }: { item: VaultItem; backTo: stri
   const picker = useRef<HTMLInputElement>(null);
 
   // Start the form again from the stored item whenever a fresh copy arrives (saved, confirmed, picture replaced).
-  const [seen, setSeen] = useState(item);
-  if (seen !== item) { setSeen(item); setForm(toForm(item)); setFields({}); setError(''); setActionError(''); }
+  // (A saved rule changes the item's rule only, not its updatedAt, so what is half typed in the form stays.)
+  const itemKey = `${item.id}|${item.updatedAt}|${item.status}|${item.confirmedAt}|${item.hasFile}`;
+  const [seen, setSeen] = useState(itemKey);
+  if (seen !== itemKey) { setSeen(itemKey); setForm(toForm(item)); setFields({}); setError(''); setActionError(''); }
 
   const [version, setVersion] = useState(0);
   const image = useLoad(() => (item.hasFile ? api.get<{ url: string }>(`/api/vault/${item.id}/file-url`).then((r) => r.url) : Promise.resolve(null)), [item.id, item.hasFile, version]);
@@ -125,7 +114,7 @@ function PictureEditor({ item, backTo, onItem }: { item: VaultItem; backTo: stri
     if (Object.keys(problems).length) { setError('Check the highlighted fields and try again.'); return; }
     setBusy(true);
     try {
-      const saved = (await api.patch<{ item: VaultItem }>(`/api/vault/${item.id}`, payloadFor(form, item.role))).item;
+      const saved = (await api.patch<{ item: VaultItem }>(`/api/vault/${item.id}`, payloadFor(form, item, canEditRules))).item;
       toast.success(item.status === 'confirmed' && saved.status === 'unconfirmed' ? 'Saved. The picture is unconfirmed again: a person needs to check it and confirm it' : 'Picture saved');
       onItem(saved);
     } catch (err) {
@@ -245,10 +234,18 @@ function PictureEditor({ item, backTo, onItem }: { item: VaultItem; backTo: stri
             {form.role === 'graphic' && <SwitchField label="Can be recoloured" hint="For single-colour artwork. A design may then paint it in one of your brand colours." checked={form.tintable} disabled={anyBusy} onCheckedChange={(v) => set('tintable', v)} />}
             {form.role !== 'graphic' && <SwitchField label="People can be recognised" checked={form.peoplePresent} disabled={anyBusy} onCheckedChange={(v) => set('peoplePresent', v)} />}
             {form.role !== 'graphic' && form.peoplePresent && <SwitchField label="Their consent is recorded" hintMode="inline" hint="Only when you hold written or recorded permission to use their image." checked={form.consentRecorded} disabled={anyBusy} onCheckedChange={(v) => set('consentRecorded', v)} />}
+            <PlacementFields form={form} fields={fields} canEdit={canEditRules} disabled={anyBusy} set={set} />
             <TextField label="Licence notes" optional value={form.licenceNotes} maxLength={2000} error={fields.licenceNotes} disabled={anyBusy} onChange={(e) => set('licenceNotes', e.target.value)} hint="The photographer or stock site to credit." />
             <TextField label="Source link" optional type="url" inputMode="url" placeholder="https://example.com/photo" value={form.sourceUrl} error={fields.sourceUrl} disabled={anyBusy} onChange={(e) => set('sourceUrl', e.target.value)} />
             {error && <Notice tone="bad">{error}</Notice>}
           </form>
+
+          <RuleEditor target="picture" rule={item.rule ?? null} canEdit={canEditRules}
+            onSave={async (body) => {
+              const next = (await api.patch<{ item: VaultItem }>(`/api/vault/${item.id}/rule`, body)).item;
+              toast.success('Saved how it may be used');
+              onItem(next);
+            }} />
         </div>
       </div>
 
@@ -273,5 +270,29 @@ function PictureEditor({ item, backTo, onItem }: { item: VaultItem; backTo: stri
         }}
       />
     </div>
+  );
+}
+
+// Where a design may draw the picture, and the topics a post's facts must carry for it. Owners and admins change them; everyone else reads them.
+function PlacementFields({ form, fields, canEdit, disabled, set }: { form: Form; fields: Record<string, string>; canEdit: boolean; disabled: boolean; set: <K extends keyof Form>(k: K, v: Form[K]) => void }) {
+  if (!canEdit) {
+    const where = PLACEMENT_CHOICES.filter((c) => form.placements.includes(c.value)).map((c) => c.label);
+    return (
+      <div className="flex flex-col gap-1 text-[13px]">
+        <p>Where it may be used: {where.length ? where.join(', ') : 'nowhere yet'}</p>
+        {form.topics.length > 0 && <p>Only for posts about: {form.topics.join(', ')}</p>}
+        <p className="text-[12.5px] text-muted-foreground">Only an owner or admin changes these.</p>
+      </div>
+    );
+  }
+  return (
+    <>
+      <ChoiceRow<string> multiple legend="Where it may be used" choices={PLACEMENT_CHOICES} value={form.placements} disabled={disabled}
+        hint="Main picture: the picture a post is about. Behind text: under the words. Placed in a design: a smaller piece a design puts in its own place."
+        onChange={(v) => set('placements', PLACEMENT_CHOICES.map((c) => c.value).filter((p) => (v as string[]).includes(p)))} />
+      {fields.placements && <p className="-mt-2 text-[12.5px] font-medium text-destructive" role="alert">{fields.placements}</p>}
+      <TagInput label="Only for posts about" optional values={form.topics} onChange={(t) => set('topics', t)} error={fields.topics} disabled={disabled} chipsLabel="Topics" placeholder="savings" maxItems={10} maxLength={40} stripHash={false} noun="topic"
+        hint="The tags a post's facts must carry for this picture to be used. Leave empty for any post." />
+    </>
   );
 }

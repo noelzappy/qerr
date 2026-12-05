@@ -108,6 +108,8 @@ export interface PostView {
   warnings: string[];
   // the brand's named series the post belongs to, and its number in it
   series?: { id: string; number: number } | null;
+  // The calendar entry (an occasion) the post is for; the usage rules of its facts, pictures and template are checked against it.
+  calendarEntryId?: string | null;
   status: PostStatus;
   updatedAt: string;
 }
