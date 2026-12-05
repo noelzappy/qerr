@@ -429,6 +429,23 @@ describe('password reset links for members', () => {
     await expectLinkDead(token, editor);
   });
 
+  it('is checked again when used: refused once staff disable or decline the company, and the link is deleted', async () => {
+    for (const status of ['disabled', 'declined'] as const) {
+      const { editor, token } = await keptLink();
+      await t.prisma.company.update({ where: { id: t.company.id }, data: { status } });
+      try {
+        const res = await resetThrough(token, 'taken over password');
+        expect(res.status, status).toBe(400);
+        expect(res.body.error).toMatch(/no longer valid/);
+        expect(await t.prisma.verification.count({ where: { value: { startsWith: `${editor.id}|` } } })).toBe(0);
+        expect(await signInStatus(editor.email, 'taken over password')).toBe(401);
+        expect(await signInStatus(editor.email, editor.password)).toBe(200);
+      } finally {
+        await t.prisma.company.update({ where: { id: t.company.id }, data: { status: 'active' } });
+      }
+    }
+  });
+
   it('is checked when the token comes in the query string too', async () => {
     const { editor, token } = await keptLink();
     await t.addMember(await t.makeCompany(), editor, 'editor');

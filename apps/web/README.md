@@ -642,7 +642,7 @@ Settings, Team (`/settings/team`, owners and admins) lists the members and the o
 | `DELETE /api/team/invites/:id` | owner, admin | withdraws an invite |
 | `PATCH /api/team/members/:userId { role }` | owner; admin only editor to editor | changes a role |
 | `DELETE /api/team/members/:userId` | owner; admin for editors; anyone for themself (leaving) | removes the membership and takes the company off every session of theirs that works in it |
-| `POST /api/team/members/:userId/reset-link { send? }` | owner for admins and editors; admin for editors | a 24-hour, one-use password reset link (emailed with `send: true`), only for someone who belongs to no other company, never for oneself or an owner. Every reset link of an account is deleted when it joins or leaves a company (an invite accepted, a removal, leaving, a company created), and a company-made link is checked again when used (`src/server/member-reset.ts`) |
+| `POST /api/team/members/:userId/reset-link { send? }` | owner for admins and editors; admin for editors | a 24-hour, one-use password reset link (emailed with `send: true`), only for someone who belongs to no other company, never for oneself or an owner. Every reset link of an account is deleted when it joins or leaves a company (an invite accepted, a removal, leaving, a company created), and a company-made link is checked again when used: the person must still be in that company alone, and the company still active (`src/server/member-reset.ts`) |
 
 The rules: nobody changes their own role; only an owner grants or removes `admin` or `owner`; a company always keeps at least
 one owner (demoting or removing the last owner, or the last owner leaving, is refused with 409). Every change to the members

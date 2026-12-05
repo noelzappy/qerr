@@ -4,7 +4,8 @@
 //    the value `<userId>|<companyId>` (the token itself is never stored by us);
 //  - when an account gains or loses a membership (an invite accepted, a removal, leaving, a company created), every outstanding
 //    reset link of that account is deleted (dropResetLinks);
-//  - when a link is used, companyResetGuard checks again that the account is in that company and no other, and refuses otherwise.
+//  - when a link is used, companyResetGuard checks again that the account is in that company and no other, and that the company is
+//    still active (not disabled or declined by staff since), and refuses otherwise.
 import { createHash, randomUUID } from 'node:crypto';
 import type { Prisma, PrismaClient } from '@prisma/client';
 import type { MiddlewareHandler } from 'hono';
@@ -36,7 +37,7 @@ export async function dropResetLinks(db: VerificationDeleter, userId: string): P
 
 const NO_LONGER_VALID = 'This reset link is no longer valid. Ask for a new one, or use "Forgot your password?" on the sign-in page.';
 
-/** In front of POST /api/auth/reset-password: a company-made link works only while its person is in that company alone. */
+/** In front of POST /api/auth/reset-password: a company-made link works only while its person is in that company alone and the company is active. */
 export const companyResetGuard = (deps: Pick<Deps, 'prisma'>): MiddlewareHandler<AppEnv> => async (c, next) => {
   if (c.req.method !== 'POST') return next();
   // The token exactly as Better Auth takes it: `ctx.body.token || ctx.query?.token` (better-auth/dist/api/routes/password.mjs).
@@ -56,7 +57,7 @@ export const companyResetGuard = (deps: Pick<Deps, 'prisma'>): MiddlewareHandler
   if (!marker) return next();
   const [userId, companyId] = marker.value.split('|');
   const companies = userId ? await membershipsOf(deps.prisma, userId) : [];
-  if (companies.length !== 1 || companies[0]!.id !== companyId) {
+  if (companies.length !== 1 || companies[0]!.id !== companyId || companies[0]!.status !== 'active') {
     await deps.prisma.verification.deleteMany({ where: { OR: [{ identifier }, { identifier: `${RESET}${token}` }] } });
     return c.json({ error: NO_LONGER_VALID }, 400);
   }
