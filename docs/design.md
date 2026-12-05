@@ -1244,7 +1244,7 @@ it is never written into a page). A pack file is named by the sha256 of its byte
   and `resolveLook` take `{ packFiles }` too; `lib/design-render.ts`, the batch validator and the AI library pass the brand file's.
 - **Drawing.** The renderer finds a pack file only through the brand's `packFiles` (`brand.packFiles` of the loaded brand), by its sha
   (`readPackFile` in `lib/design/pack-files.ts`): the listed path is checked again (relative, in a `pack-files` folder, named by the sha,
-  inside the repository after links are followed), the bytes must hash to the sha and sniff as the kind (a PNG or WebP picture; a woff2 of at most 4 MB
+  inside the repository after links are followed), the bytes must hash to the sha and sniff as the kind (a PNG or WebP picture; a woff2 of at most 2 MB, the pack's own limit, for a
   font). A pack picture placed as a graphic must be a PNG or WebP with transparency; it reaches the page through `ctx.image()` as a checked
   `data:` URI like any graphic, and the enlargement, emptiness and contrast checks read it. A pack font is embedded as one `@font-face` under a
   fixed alias, `VF Pack <n>` (n counting the look's pack font files in role order from 1), declared for the weights the file covers, and the

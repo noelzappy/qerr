@@ -48,8 +48,9 @@ export function packFilesProblems(list) {
   return e;
 }
 export const PACK_TYPES = Object.freeze({ picture: ['image/png', 'image/webp'], font: ['font/woff2'] });
-// A pack font is embedded in the page as base64: far smaller than a picture may be.
-export const MAX_PACK_FONT_BYTES = 4 * 1024 * 1024;
+// A pack font is embedded in the page as base64: far smaller than a picture may be. The one limit for a pack font: the pack's own
+// validator (PACK_LIMITS.fontBytes in pack.ts) reads it from here.
+export const MAX_PACK_FONT_BYTES = 2 * 1024 * 1024;
 const EXT_OF = { 'image/png': 'png', 'image/webp': 'webp', 'font/woff2': 'woff2' };
 
 export type BrandPackFile = LookPackFile & { file: string };

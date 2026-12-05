@@ -19,12 +19,13 @@ import { VAULT_REF } from './look-desc.ts';
 import { hasAlpha, sniff } from './assets.ts';
 import { pngSize, webpSize } from './checks.ts';
 import { fontCodepoints } from './font-cmap.ts';
+import { MAX_PACK_FONT_BYTES } from './pack-files.ts';
 import { shippedLooks } from './directions/index.ts';
 
 export const PACK_FORMAT = 'qerr-pack/1';
 const MiB = 1024 * 1024;
 export const PACK_LIMITS = Object.freeze({
-  bytes: 24 * MiB, files: 64, pictureBytes: 4 * MiB, fontBytes: 2 * MiB, looks: 12, name: 60, description: 400,
+  bytes: 24 * MiB, files: 64, pictureBytes: 4 * MiB, fontBytes: MAX_PACK_FONT_BYTES, looks: 12, name: 60, description: 400,
   slug: /^[a-z0-9][a-z0-9-]{0,39}$/,
 });
 // The longest `source` and `credit` of a file, and the largest side of a pack picture, in pixels.

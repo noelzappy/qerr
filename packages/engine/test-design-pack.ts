@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import { PACK_FORMAT, PACK_LIMITS, packHash, shippedPack, validatePack } from './lib/design/pack.ts';
 import type { PackDocument, PackFileEntry } from './lib/design/pack.ts';
 import { pngBytes } from './testlib/png.ts';
+import { MAX_PACK_FONT_BYTES } from './lib/design/pack-files.ts';
 
 const sha = (b: Buffer) => crypto.createHash('sha256').update(b).digest('hex');
 // A 2x2 RGBA PNG drawn in code (a transparent graphic), and one of the engine's own OFL woff2 fonts.
@@ -73,6 +74,10 @@ test('the limits: size, files, picture and font bytes, looks, name and descripti
   const huge = pack({ files: [{ ...picture(), data: 'A'.repeat(PACK_LIMITS.bytes) }] });
   assert.deepEqual(validatePack(huge).length, 1);
   refused(validatePack(huge), 'pack:', /at most 24 MB/);
+});
+
+test('the renderer holds a pack font to the same size limit as the pack', () => {
+  assert.equal(MAX_PACK_FONT_BYTES, PACK_LIMITS.fontBytes);
 });
 
 test('files: a transparent PNG picture and an OFL woff2 font pass, with or without their bytes', () => {
