@@ -148,7 +148,7 @@ const postsQuery = (orgId, status) => `query { posts(input: { organizationId: ${
 const norm = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
 
 // Lists what Buffer holds, per account, and reconciles it with the state. Unknown records are resolved only on an
-// unambiguous match inside the account they belong to. accounts: [{ name, client, orgId }]; accountOf(network) names the
+// unambiguous match inside the account they belong to, of the kind they were sent as, and never to a post the record already names. accounts: [{ name, client, orgId }]; accountOf(network) names the
 // account for a record that carries no `account`.
 export async function runStatus({ accounts, accountOf = (_network?: string) => null, state, saveState, log }) {
   const list = accounts;
@@ -178,7 +178,11 @@ export async function runStatus({ accounts, accountOf = (_network?: string) => n
       const mine = remote.get(name);
       let hit = mine?.find((p) => p.id === rec.bufferId);
       if (!hit && rec.status === 'unknown' && mine) {
-        const guesses = mine.filter((p) => p.dueAt === rec.dueAt && rec.text && norm(p.text) === norm(rec.text));
+        // A guess must be listed as the kind the record was sent as (live: scheduled, draft: draft), and is never a post the record
+        // already knew: the draft an interrupted promote was made from has the same text and time, and must not stand for the live post.
+        const known = new Set([rec.bufferId, ...(rec.previous ?? []).map((p) => p.bufferId)].filter(Boolean));
+        const kind = rec.mode === 'live' ? 'scheduled' : 'draft';
+        const guesses = mine.filter((p) => p.listedAs === kind && !known.has(p.id) && p.dueAt === rec.dueAt && rec.text && norm(p.text) === norm(rec.text));
         if (guesses.length === 1) {
           hit = guesses[0];
           Object.assign(rec, { status: 'created', bufferId: hit.id, resolvedBy: 'status', account: name });

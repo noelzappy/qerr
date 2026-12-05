@@ -373,6 +373,40 @@ test('status resolves an unknown record only on an exact text and dueAt match', 
   assert.equal(state.posts.p2.instagram.status, 'unknown');
 });
 
+test('an interrupted promote is never resolved to its own draft, nor an unknown to a post of the other kind', async () => {
+  const dueAt = '2026-12-01T09:00:00.000Z';
+  const text = 'Hello world';
+  const draft = { account: 'main', status: 'created', mode: 'draft', bufferId: 'draft1', hash: 'h', dueAt, at: '2026-11-19T00:00:00.000Z' };
+  // What runPush leaves when a promote is cut off before Buffer answers: in flight, live, the draft in its history.
+  const inflight = { account: 'main', mode: 'live', dueAt, hash: 'h', at: '2026-11-20T00:00:00.000Z', status: 'unknown', text, error: 'the send stopped before Buffer answered', previous: [{ bufferId: 'draft1', mode: 'draft', hash: 'h', account: 'main' }] };
+  const list = (drafts, scheduled) => fakeServer({
+    api: (_n, call) => new Response(JSON.stringify({ data: { posts: { edges: (call.body.query.includes('[scheduled]') ? scheduled : drafts).map((node) => ({ node })) } } })),
+  });
+  const run = async (server, state) => runStatus({ accounts: [{ name: 'main', client: createClient({ apiKey: KEY, fetchImpl: server.fetchImpl, sleep: async () => {} }), orgId: 'o1' }], accountOf: () => 'main', state, saveState() {}, log() {} });
+
+  // Buffer holds only the draft (the live create never reached it): the row stays unknown, and every plan still refuses it.
+  const state = { batch: 't', posts: { p1: { instagram: structuredClone(inflight) } } };
+  await run(list([{ id: 'draft1', text, dueAt }], []), state);
+  assert.equal(state.posts.p1.instagram.status, 'unknown');
+  assert.equal(state.posts.p1.instagram.bufferId, undefined);
+  assert.equal(decide(state.posts.p1.instagram, { account: 'main', hash: 'h', network: 'instagram' }, { live: true }).action, 'refuse');
+
+  // A draft-mode unknown is not resolved to a scheduled post with its text, nor the live one to a draft.
+  const other = { batch: 't', posts: { p1: { instagram: { ...structuredClone(inflight), previous: undefined } }, p2: { instagram: { ...structuredClone(draft), status: 'unknown', bufferId: undefined, text } } } };
+  await run(list([{ id: 'd9', text, dueAt }], [{ id: 's9', text, dueAt }]), other);
+  assert.equal(other.posts.p1.instagram.bufferId, 's9');
+  assert.equal(other.posts.p2.instagram.bufferId, 'd9');
+  const crossed = { batch: 't', posts: { p1: { instagram: { ...structuredClone(inflight), previous: undefined } } } };
+  await run(list([{ id: 'd9', text, dueAt }], []), crossed);
+  assert.equal(crossed.posts.p1.instagram.status, 'unknown');
+
+  // Once the live post is in Buffer, it is the one found.
+  const later = { batch: 't', posts: { p1: { instagram: structuredClone(inflight) } } };
+  await run(list([{ id: 'draft1', text, dueAt }], [{ id: 'live1', text, dueAt }]), later);
+  assert.equal(later.posts.p1.instagram.status, 'created');
+  assert.equal(later.posts.p1.instagram.bufferId, 'live1');
+});
+
 test('the example launch batch validates and resolves to 28 channel posts (seven posts on four channels, X included) without warnings', () => {
   const { errors, batch } = validateBatch(JSON.parse(fs.readFileSync(path.join(ROOT, 'batches', 'example-launch.json'), 'utf8')), { fallbackName: 'example-launch' });
   assert.deepEqual(errors, []);
