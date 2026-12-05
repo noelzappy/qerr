@@ -293,3 +293,28 @@ test('the budget after the pick keeps the look\'s own settings and compositions;
   assert.match(out.kinds[0].reasons.join(' '), /budget/);
   assert.deepEqual(validateLook(out.look), []);
 });
+
+test('given `website`, the drafter reads the page itself (the safe page reader, logged as a fetch) and sends it only under page', async () => {
+  const HOME = `<html><head><title>Kettle &amp; Co</title><meta name="description" content="Tea for slow mornings."><meta name="theme-color" content="#2E5E4E"></head><body><p>We blend tea by hand. ${MARKER}</p></body></html>`;
+  const read = [];
+  const pageTransport = async (u: URL) => { read.push(u.href); return { status: 200, headers: new Headers({ 'content-type': 'text/html' }), body: new Response(HOME).body }; };
+  const lookup = async () => [{ address: '93.184.216.34', family: 4 }];
+  const logs = [];
+  const ai = fake({ pick: [PICK], adapt: [KEEP], compose: COMPOSE });
+  const lib = createAI({ providers: [provider], fetch: ai, pageTransport, lookup, prices: PRICES, log: (r) => logs.push(r), sleep: async () => {}, root: ROOT });
+  const { site: _site, ...rest } = input();
+  const out = await lib.draftTemplateSet({ ...rest, website: 'kettle.example' });
+  assert.equal(out.ref, 'shipped:clean');
+  assert.deepEqual(read, ['https://kettle.example/']);
+  assert.ok(logs.some((r) => r.kind === 'fetch' && r.task === 'template-site' && r.ok));
+  const pick = JSON.parse(ai.calls.find((c) => c.step === 'pick').text.split('\nREQUEST\n')[1]);
+  assert.equal(pick.page.url, 'https://kettle.example/');
+  assert.equal(pick.page.description, 'Tea for slow mornings.');
+  assert.deepEqual(pick.page.colours, ['#2E5E4E']);
+  assert.match(pick.page.text, new RegExp(MARKER));
+  // a private address is refused before any call to the model
+  const none = fake({ pick: [PICK], adapt: [KEEP], compose: COMPOSE });
+  const refused = createAI({ providers: [provider], fetch: none, pageTransport, lookup: async () => [{ address: '10.0.0.5', family: 4 }], prices: PRICES, sleep: async () => {}, root: ROOT });
+  await assert.rejects(refused.draftTemplateSet({ ...rest, website: 'intranet.example' }), (e: any) => e.code === 'unsafe_url');
+  assert.equal(none.calls.length, 0);
+});

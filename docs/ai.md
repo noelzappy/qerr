@@ -12,7 +12,7 @@ await ai.rewrite({ brandDir, post, instruction, vault, rules, channels });      
 await ai.analyseReference({ brandDir, image, note });                                        // -> { analysis, brief, notes }
 await ai.suggestBrandFromSite({ brandDir, website });                                        // -> { suggestion, source, notes }
 await ai.describePicture({ brandDir, image, hints });                                        // -> { suggestion, notes }
-await ai.draftTemplateSet({ brandDir, site, brand, candidates, fonts, check });              // -> { ref, why, look, kinds, notes }
+await ai.draftTemplateSet({ brandDir, website, brand, candidates, fonts, check });           // -> { ref, why, look, kinds, notes }
 ```
 
 - `brandDir` (every task, required): the brand folder the task works for, relative to the repository root (for example
@@ -456,10 +456,14 @@ editable designs, and the same security model (AGENTS.md rule 11).
 
 ## Drafting a template set from the website (`src/template-set.ts`)
 
-`draftTemplateSet(rt, { brandDir, site, brand, candidates, fonts, check, onProgress? })` drafts a template set (a look) for a company from its
+`draftTemplateSet(rt, { brandDir, site | website, brand, candidates, fonts, check, onProgress? })` drafts a template set (a look) for a company from its
 website, for a person to review; nothing is stored here (the app saves the result as the company's own look).
 
-- **Input.** `site: { url, title, signals }` (`suggestBrandFromSite`'s `source` and the page's `siteSignals`); `brand: { name, descriptor?, voice?,
+- **Input.** `website`, the address a person typed (`example.com`): the drafter reads it itself, as `suggestBrandFromSite` does, with the
+  runtime's safe page reader (`siteAddress`, then `readSite('template-site', ...)`: public http(s) only, every redirect checked, size and time
+  capped, the budget checked first, logged as a `fetch`), before any model call; an address that is not public is refused (`unsafe_url`), a
+  page that cannot be read or has no text stops the draft (`site`). Or `site: { url, title, signals }` (the page's `siteSignals`), already
+  read; the web app passes `website`. `brand: { name, descriptor?, voice?,
   visualDirection?, colours?: { primary?, accent? } }`; `candidates: [{ ref, look, packFiles? }]`, the looks to choose from as data (`ref` is
   `shipped:<id>` or `pack:<versionId>:<lookId>`; each look must pass `validateLook` as the company's own copy, a shipped look as
   `copy:shipped:<id>`); `fonts: [{ family, weights? | minWeight?/maxWeight?, italic }]`, the font library (a family given by its range offers
