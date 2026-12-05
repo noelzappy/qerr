@@ -70,11 +70,13 @@ function inYear(day: string, year: number): string {
 // ---- input (the limits are the AI library's own: OCCASION_LIMITS for names and notes, RULE_LIMITS for the lead days) ----
 // Control characters (a line break, a tab, NUL: Postgres refuses NUL in text) have no place in a name, a note or an address.
 const noControl = (s: string): boolean => !/[\u0000-\u001f\u007f]/.test(s);
+// A note is free text: line breaks and tabs (\n, \r, \t) are allowed, every other control character is not.
+const noControlInText = (s: string): boolean => !/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(s);
 const day = z.string().refine(isRealDay, 'Write the day as YYYY-MM-DD, a real date');
 async function schemas() {
   const [{ OCCASION_LIMITS, OCCASION_KINDS, MAX_OCCASION_DAYS }, { RULE_LIMITS }] = await Promise.all([loadOccasions(), loadRules()]);
   const name = z.string().trim().min(1).max(OCCASION_LIMITS.name).refine(noControl, 'A name is one line of text, without control characters');
-  const note = z.string().trim().max(OCCASION_LIMITS.note).refine(noControl, 'A note is one line of text, without control characters');
+  const note = z.string().trim().max(OCCASION_LIMITS.note).refine(noControlInText, 'A note may hold line breaks and tabs, but no other control characters');
   const leadDays = z.number().int().min(0).max(RULE_LIMITS.leadDays);
   const sourceUrl = z.string().trim().max(OCCASION_LIMITS.source).refine(noControl, 'A web address has no control characters').regex(/^https?:\/\/\S+$/i, 'The source must be a web address (http or https)');
   // the catalogue's kinds of occasion (a found occasion is never 'own')

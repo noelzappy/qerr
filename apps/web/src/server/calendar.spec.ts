@@ -301,6 +301,11 @@ describe('the company calendar', () => {
       { ...own, note: 'Bell\u0007' },
       { origin: 'found', name: 'Fair', kind: 'observance', startDate: '2026-12-04', sourceUrl: 'https://example.org/a\u0000b' },
     ]) expect((await api.post(C, body)).status, JSON.stringify(body)).toBe(400);
+    // a note is free text: two lines and a tab are kept, a NUL is refused
+    const twoLines = await api.post(C, { ...own, name: 'Notes', note: 'Doors open at ten.\r\nBring\ta friend.' });
+    expect(twoLines.status).toBe(201);
+    expect(twoLines.body.entry.note).toBe('Doors open at ten.\r\nBring\ta friend.');
+    expect((await api.post(C, { ...own, note: 'Doors\u0000open' })).status).toBe(400);
     const entry = (await api.post(C, own)).body.entry;
     const same = await api.patch(`${C}/${entry.id}`, {});
     expect(same.status).toBe(200);

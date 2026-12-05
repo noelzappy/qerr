@@ -386,7 +386,7 @@ country, stored by its `catalogueId`, such as `christmas`, and the `country` it 
 it then recurs every year from its first, the same length, 29 February on 28 February in other years) or `found` (an occasion found on the
 web, with its `sourceUrl`, its kind one of the catalogue's `OCCASION_KINDS`). The catalogue is suggested, never marked by default; an
 occasion counts as marked only for the country it was marked for, and marking it again after the brand's country changed is refused (409)
-until the old entry is removed. Names, notes and source addresses refuse control characters. Every member reads the calendar; owners and admins change
+until the old entry is removed. Names and source addresses refuse control characters; a note keeps line breaks and tabs and refuses the rest. Every member reads the calendar; owners and admins change
 it, each change audited (`calendar.mark`, `calendar.create`, `calendar.update`, `calendar.delete`). Names are at most 80 characters, notes
 300 (`OCCASION_LIMITS`), `leadDays` 0 to 60 (`RULE_LIMITS`), an entry at most 366 days long, a calendar at most 500 entries, a range asked
 for at most 400 days. Another company's entry id answers 404. Removing an entry takes it out of every usage rule that names it in the
