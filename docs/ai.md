@@ -502,8 +502,8 @@ website, for a person to review; nothing is stored here (the app saves the resul
   company's saved brand (its palette from the brand folder; suggested colours are not saved first). The app then gates every composition of
   the look it stores, puts an AI composition that fails back to the look's own, refuses a draft with no AI composition left (with the
   reasons from `notes.settings.reasons` and `kinds[].reasons`), and saves the look as a draft own look named "<Company> draft". A company
-  drafts one set at a time: a request while a draft waits or runs is pointed at that run, and a job that starts while another runs stops
-  before any AI call. The draft is not used until a person publishes it (the gate again; a design whose stored check record still matches its definition is not drawn again) and puts it in
+  drafts one set at a time: a request while a draft waits or runs is pointed at that run, and a job that starts while an earlier one runs (or
+  was queued within the last hour) stops before any AI call. The draft is not used until a person publishes it (the gate again; a design whose stored check record still matches its definition is not drawn again) and puts it in
   use.
 
 ## Prompts

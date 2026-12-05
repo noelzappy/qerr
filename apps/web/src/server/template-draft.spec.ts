@@ -327,6 +327,23 @@ describe('one draft at a time', () => {
   });
 });
 
+describe('one draft at a time, before the earlier run says running', () => {
+  it('a later job stops while an earlier one was handed out but its run is still queued; one queued over an hour ago blocks nothing', async () => {
+    const admin = await setup();
+    const first = await admin.post('/api/templates/draft', { website: 'kettle.example' });
+    const job = t.jobs.enqueued.find((j) => j.name === 'draft-template-set')!;
+    expect((await dbFor(t.deps, t.scope).activityRun.findUniqueOrThrow({ where: { id: first.body.activityId } })).status).toBe('queued');
+    // a second job, asked for later, reaches a worker first
+    await expect(handlerFor('draft-template-set')(t.deps, { ...(job.payload as Json), activityId: undefined } as never)).rejects.toThrow(/Another template draft/);
+    expect(fake.aiCalls).toEqual([]);
+    expect(await dbFor(t.deps, t.scope).brandLook.count()).toBe(0);
+    // a run left queued for over an hour is a lost job: it does not stop a later one
+    await dbFor(t.deps, t.scope).activityRun.update({ where: { id: first.body.activityId }, data: { createdAt: new Date(Date.now() - 2 * 3600_000) } });
+    await handlerFor('draft-template-set')(t.deps, { ...(job.payload as Json), activityId: undefined } as never);
+    expect(await dbFor(t.deps, t.scope).brandLook.count()).toBe(1);
+  });
+});
+
 describe('the company boundary', () => {
   it('B cannot read A\'s draft run: 404, the same as a missing one; B reads its own', async () => {
     const admin = await setup();

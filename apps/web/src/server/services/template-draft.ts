@@ -79,13 +79,19 @@ export async function requestTemplateDraft(scope: CompanyScope, deps: Deps, acto
   return { queued: jobId !== null, alreadyQueued: jobId === null, activityId };
 }
 
-// The company's draft that is being worked on now. Asked by a run (`self`): only one asked for before it, so of two that start at once the
-// earlier goes on.
-async function runningDraft(scope: CompanyScope, deps: Pick<Deps, 'prisma'>, self?: string | null) {
+// A queued run younger than this may be a job already handed to a worker whose run row has not yet turned `running` (an older one is
+// a job that was lost; reconcileActivity fails those).
+const QUEUED_MAY_RUN_MS = 60 * 60_000;
+// The company's draft that is being worked on now. Asked by a run (`self`): only one asked for before it, running or queued within the
+// last hour, so of two jobs that start at once the earlier goes on and the later stops, even before the earlier's row says `running`.
+async function runningDraft(scope: CompanyScope, deps: Pick<Deps, 'prisma' | 'now'>, self?: string | null) {
   const db = dbFor(deps, scope).activityRun;
   const own = self ? await db.findUnique({ where: { id: self }, select: { createdAt: true } }) : null;
+  const status = own
+    ? { OR: [{ status: 'running' }, { status: 'queued', createdAt: { gt: new Date(deps.now().getTime() - QUEUED_MAY_RUN_MS) } }] }
+    : { status: 'running' };
   return db.findFirst({
-    where: { kind: 'draft-template-set', status: 'running', ...(self ? { id: { not: self } } : {}), ...(own ? { createdAt: { lt: own.createdAt } } : {}) },
+    where: { kind: 'draft-template-set', ...status, ...(self ? { id: { not: self } } : {}), ...(own ? { createdAt: { lt: own.createdAt } } : {}) },
     orderBy: { createdAt: 'asc' }, select: { id: true },
   });
 }
