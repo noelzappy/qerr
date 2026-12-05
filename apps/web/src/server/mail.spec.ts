@@ -1,6 +1,6 @@
 import net from 'node:net';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { accountExistsEmail, escapeHtml, createMailer, SMTP_LIMITS, linkEmail, verificationEmail, waitlistApprovedEmail, waitlistDeclinedEmail, waitlistReceivedEmail } from './mail.js';
+import { accountExistsEmail, devOutboxAllowed, escapeHtml, createMailer, SMTP_LIMITS, linkEmail, verificationEmail, waitlistApprovedEmail, waitlistDeclinedEmail, waitlistReceivedEmail } from './mail.js';
 import { createTestApp, testConfig, type TestApp } from './testing.js';
 
 const KEY = 'zepto-key-ABCDEF123456';
@@ -25,6 +25,32 @@ describe('transport selection', () => {
   it('is off when nothing is set', () => {
     const m = createMailer(testConfig());
     expect(m).toMatchObject({ kind: 'none', enabled: false });
+  });
+  it('prints each message on the console instead on a developer\'s machine with no mail set up, so sign-up works there', async () => {
+    const printed: string[] = [];
+    const m = createMailer(testConfig({ NODE_ENV: 'development' }), undefined, undefined, (t) => { printed.push(t); });
+    expect(m).toMatchObject({ kind: 'dev-outbox', enabled: true });
+    await m.send({ to: 'ama@example.test', subject: 'Confirm your email', ...linkEmail({ intro: 'Choose a password.', link: 'http://localhost:3000/reset-password?token=abc', linkLabel: 'Choose' }) });
+    expect(printed.join('')).toContain('http://localhost:3000/reset-password?token=abc');
+    expect(printed.join('')).toContain('Confirm your email');
+    // a real transport still wins
+    expect(createMailer(testConfig({ NODE_ENV: 'development', SMTP_HOST: '127.0.0.1' })).kind).toBe('smtp');
+  });
+  it('never prints messages in production, in the tests, or on an address others can reach', () => {
+    const printed: string[] = [];
+    const print = (t: string) => { printed.push(t); };
+    for (const env of [
+      { NODE_ENV: 'production' },
+      { NODE_ENV: 'test' },
+      { NODE_ENV: 'development', APP_URL: 'https://qerr.example.com' },
+      { NODE_ENV: 'development', APP_URL: 'http://192.168.1.20:3000' },
+      { NODE_ENV: 'development', APP_URL: 'http://localhost.example.com' },
+    ]) {
+      expect(createMailer(testConfig(env), undefined, undefined, print)).toMatchObject({ kind: 'none', enabled: false });
+    }
+    expect(devOutboxAllowed({ nodeEnv: 'development', appUrl: 'http://127.0.0.1:3000' })).toBe(true);
+    expect(devOutboxAllowed({ nodeEnv: 'development', appUrl: 'http://qerr.localhost:3000' })).toBe(true);
+    expect(printed).toEqual([]);
   });
   it('needs MAIL_FROM with a ZeptoMail key', () => {
     expect(() => testConfig({ ZEPTOMAIL_API_KEY: KEY })).toThrow(/MAIL_FROM/);

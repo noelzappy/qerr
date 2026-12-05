@@ -48,6 +48,18 @@ There is no `.env` loader: the variables must be in the process environment. Do 
 repository. The server listens on `PORT` (default 3000) and answers `GET /healthz` with 200 and `{"ok":true}` once the
 database is reachable. Accounts belong to companies: a person is an owner, admin or editor of each company they are in, and works in one company at a time. People join by signing up (`/signup`: name and email), confirming their email by choosing a password from the link sent to them, signing in, and creating a company (`/companies/new`), which they own. A new company waits on the waitlist (`/waiting`) until Qerr staff approve it, unless the platform's `waitlist` setting is off; teammates join by invitation. Sign-up needs email (ZeptoMail or SMTP) to be set up.
 
+**The first account on your machine.** With `NODE_ENV` unset (it defaults to `development`), `APP_URL` on `localhost` and no mail
+set up, the app prints every email it would send (sign-up, invites, password resets) on its console, with the link, instead of
+sending it (the dev outbox; never in production or on any other address). To see real emails instead, run a local mail catcher such as
+Mailpit (`docker run -d -p 127.0.0.1:1025:1025 -p 127.0.0.1:8025:8025 axllent/mailpit`) and start the app with
+`SMTP_HOST=127.0.0.1 SMTP_PORT=1025 MAIL_FROM=noreply@example.com`; its inbox is at `http://localhost:8025`. Then:
+
+1. Open `http://localhost:3000/signup`, enter a name and an email, and open the link from the console (or the catcher) to choose a
+   password. Sign in and create a company (`/companies/new`).
+2. The company waits for approval. Start the staff app (see "The staff app" in the [root README](../../README.md)), make a staff account with `create-staff`, sign in at
+   `http://localhost:3001` and approve the company, or turn the platform's waitlist off on the same page before you create it.
+3. Back in the company app, the company opens and the guided setup starts.
+
 Then, as an admin, go through the guided setup. After the first sign-in an admin whose brand was never saved lands on it
 (`/setup/<step>`); Home's setup steps open the matching step, and Settings stays the place to change things later:
 
@@ -453,7 +465,7 @@ that names the variable, never its value.
 
 | Variable | Meaning |
 |---|---|
-| `NODE_ENV` | `development` (default), `test` or `production`. Production turns the rate limits on unless `RATE_LIMIT` says otherwise. |
+| `NODE_ENV` | `development` (default), `test` or `production`. Production turns the rate limits on unless `RATE_LIMIT` says otherwise. In `development`, with `APP_URL` on `localhost` (or `127.0.0.1`) and no mail set up, the dev outbox prints each email on the console instead of sending it (`src/server/mail.ts`); never in production. |
 | `PORT` | HTTP port, default 3000 |
 | `DATABASE_URL` | Postgres connection string |
 | `APP_URL` | Public address, used for invite and reset links and the origin check |

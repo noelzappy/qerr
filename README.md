@@ -132,8 +132,13 @@ The short version, on a host with Docker and a proxy:
 
 1. Generate `POSTGRES_PASSWORD`, `BETTER_AUTH_SECRET`, `STAFF_AUTH_SECRET` and `APP_ENCRYPTION_KEY` (`openssl rand -base64 32`
    each) and keep a copy of `APP_ENCRYPTION_KEY` outside the server: without it the stored keys cannot be read.
-2. Set them with `APP_URL`, `STAFF_URL`, `STORAGE_DRIVER=s3` and the `S3_*` values in the platform's environment, then deploy.
-3. Sign in as an owner or admin of a company and follow the guided setup. Accounts belong to companies: a person is an owner, admin or editor of each company they are in, and works in one company at a time. People join by signing up (`/signup`: name and email), confirming their email by choosing a password from the link sent to them, signing in, and creating a company (`/companies/new`), which they own. A new company waits on the waitlist (`/waiting`) until Qerr staff approve it, unless the platform's `waitlist` setting is off; teammates join by invitation. Sign-up needs email (ZeptoMail or SMTP) to be set up.
+2. Set them with `APP_URL`, `STAFF_URL`, `STORAGE_DRIVER=s3`, the `S3_*` values and mail (`ZEPTOMAIL_API_KEY` and `MAIL_FROM`,
+   or `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` and `MAIL_FROM`) in the platform's environment, then deploy. Without
+   mail, sign-up answers 503 and no first account can be made.
+3. Make a staff account in the `staff` container, from `/srv/qerr` (`npm run create-staff --workspace @qerr/staff -- --email <you> --name "<name>"`,
+   see "The staff app" below) and sign in to the staff app at `STAFF_URL`.
+4. Sign up on the company app, create your company, approve it in the staff app (or turn the waitlist off there first), then
+   sign in as an owner or admin of a company and follow the guided setup. Accounts belong to companies: a person is an owner, admin or editor of each company they are in, and works in one company at a time. People join by signing up (`/signup`: name and email), confirming their email by choosing a password from the link sent to them, signing in, and creating a company (`/companies/new`), which they own. A new company waits on the waitlist (`/waiting`) until Qerr staff approve it, unless the platform's `waitlist` setting is off; teammates join by invitation. Sign-up needs email (ZeptoMail or SMTP) to be set up.
 
 ### On your machine: local development
 
@@ -155,6 +160,19 @@ npm run build && npm run migrate && npm start      # or `npm run dev` with `npm 
 ```
 
 Accounts belong to companies: a person is an owner, admin or editor of each company they are in, and works in one company at a time. People join by signing up (`/signup`: name and email), confirming their email by choosing a password from the link sent to them, signing in, and creating a company (`/companies/new`), which they own. A new company waits on the waitlist (`/waiting`) until Qerr staff approve it, unless the platform's `waitlist` setting is off; teammates join by invitation. Sign-up needs email (ZeptoMail or SMTP) to be set up.
+
+**The first account on your machine.** With `NODE_ENV` unset (it defaults to `development`), `APP_URL` on `localhost` and no mail
+set up, the app prints every email it would send (sign-up, invites, password resets) on its console, with the link, instead of
+sending it (the dev outbox; never in production or on any other address). To see real emails instead, run a local mail catcher such as
+Mailpit (`docker run -d -p 127.0.0.1:1025:1025 -p 127.0.0.1:8025:8025 axllent/mailpit`) and start the app with
+`SMTP_HOST=127.0.0.1 SMTP_PORT=1025 MAIL_FROM=noreply@example.com`; its inbox is at `http://localhost:8025`. Then:
+
+1. Open `http://localhost:3000/signup`, enter a name and an email, and open the link from the console (or the catcher) to choose a
+   password. Sign in and create a company (`/companies/new`).
+2. The company waits for approval. Start the staff app (below), make a staff account with `create-staff`, sign in at
+   `http://localhost:3001` and approve the company, or turn the platform's waitlist off on the same page before you create it.
+3. Back in the company app, the company opens and the guided setup starts.
+
 Signed in as an owner or admin of a company whose brand was never saved, you land on the guided setup (`/setup`), one screen per step; the logo, channels and AI steps can be left for later:
 
 1. Your brand: the name and the website (the AI offers the rest from the website once it is set up). Saving it starts the

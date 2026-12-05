@@ -1,5 +1,7 @@
 // Email. ZeptoMail (HTTP API) is the primary transport; SMTP through nodemailer is an optional alternative and loses
-// if both are set. With neither, `enabled` is false and the admin page shows invite and reset links to copy.
+// if both are set. With neither, `enabled` is false and the team page shows invite and reset links to copy, except on a
+// developer's machine (NODE_ENV=development and an APP_URL on localhost), where the dev outbox prints each message on the console
+// instead, so sign-up works there without a mail server. Never in production or on any other address.
 import nodemailer from 'nodemailer';
 import type { AppConfig } from './config.js';
 
@@ -14,7 +16,7 @@ export interface MailMessage {
 
 export interface Mailer {
   enabled: boolean;
-  kind: 'zeptomail' | 'smtp' | 'none';
+  kind: 'zeptomail' | 'smtp' | 'dev-outbox' | 'none';
   send(message: MailMessage): Promise<void>;
 }
 
@@ -166,7 +168,32 @@ function createZeptoMailer(zepto: NonNullable<AppConfig['zepto']>, fetchImpl: ty
 // connecting, the server's greeting, any silence on the socket, and the whole send end with an error after these.
 export const SMTP_LIMITS = { connectionMs: 10_000, greetingMs: 10_000, socketMs: 15_000, sendMs: 30_000 };
 
-export function createMailer(config: AppConfig, fetchImpl: typeof fetch = fetch, limits: typeof SMTP_LIMITS = SMTP_LIMITS): Mailer {
+// A development server on this machine only: NODE_ENV=development (never production, never the tests) and an APP_URL on a loopback
+// host, so a server that others can reach never prints sign-in links.
+export function devOutboxAllowed(config: Pick<AppConfig, 'nodeEnv' | 'appUrl'>): boolean {
+  if (config.nodeEnv !== 'development') return false;
+  let host: string;
+  try { host = new URL(config.appUrl).hostname; } catch { return false; }
+  return host === 'localhost' || host.endsWith('.localhost') || host === '127.0.0.1' || host === '[::1]';
+}
+
+// Prints each message, with its link, on the console. For local development without a mail server; see devOutboxAllowed.
+function createDevOutbox(print: (text: string) => void): Mailer {
+  return {
+    enabled: true,
+    kind: 'dev-outbox',
+    async send(message) {
+      print(['', '---- dev outbox: not sent, no mail server is set up (development only) ----', `To: ${message.to}`, `Subject: ${message.subject}`, '', message.text, '---- end ----', ''].join('\n'));
+    },
+  };
+}
+
+export function createMailer(
+  config: AppConfig,
+  fetchImpl: typeof fetch = fetch,
+  limits: typeof SMTP_LIMITS = SMTP_LIMITS,
+  print: (text: string) => void = (text) => { process.stdout.write(text); },
+): Mailer {
   if (config.zepto) return createZeptoMailer(config.zepto, fetchImpl);
   if (config.smtp) {
     const { host, port, user, pass, from } = config.smtp;
@@ -190,6 +217,7 @@ export function createMailer(config: AppConfig, fetchImpl: typeof fetch = fetch,
       },
     };
   }
+  if (devOutboxAllowed(config)) return createDevOutbox(print);
   return { enabled: false, kind: 'none', async send() {} };
 }
 
