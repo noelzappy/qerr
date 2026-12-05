@@ -257,14 +257,14 @@ export async function ownDesignProblems(scope: CompanyScope, deps: Deps, postId:
 // same person for the same post took its place while it waited). The drawing waits for its turn in the render queue (class `preview`);
 // 503 when the queue is full.
 type OwnPreview = { image?: string; rects: Array<{ el: string; x: number; y: number; w: number; h: number; rot: number }>; warnings: string[]; problems: OwnDesignProblem[]; superseded?: true };
-export async function previewOwnDesign(scope: CompanyScope, deps: Deps, postId: string, composition: unknown, userId?: string): Promise<OwnPreview> {
+export async function previewOwnDesign(scope: CompanyScope, deps: Deps, postId: string, composition: unknown, userId: string): Promise<OwnPreview> {
   const problems = await ownDesignProblems(scope, deps, postId, composition);
   if (problems.length) return { rects: [], warnings: [], problems };
   const post = await loadPost(scope, deps, postId);
   const { dir } = await brandDirFor(deps, scope);
   const engine = await pipelineEngine();
   const mods = await engineMods();
-  const turn = await submit({ companyId: scope.companyId, class: 'preview', supersedeKey: `own-design:${userId ?? 'anyone'}:${postId}`, deadline: Date.now() + PREVIEW_WAIT_MS }, () => draw());
+  const turn = await submit({ companyId: scope.companyId, class: 'preview', supersedeKey: `own-design:${userId}:${postId}`, deadline: Date.now() + PREVIEW_WAIT_MS }, () => draw());
   if (turn.status === 'busy') throw new RenderBusyError();
   if (turn.status === 'superseded') return { rects: [], warnings: [], problems: [], superseded: true };
   if (turn.status === 'expired') return { rects: [], warnings: [], problems: [{ path: 'definition', message: 'The picture waited too long for its turn. Try again' }] };

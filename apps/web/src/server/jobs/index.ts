@@ -33,6 +33,8 @@ const SETTINGS: Record<JobName, QueueSetting> = {
 // time (a pg-boss group per company, localGroupConcurrency), so the others wait in the database and the job runner takes another
 // company's job meanwhile; the render queue then hands the held jobs out company by company (render-queue.ts). A held job waits at most
 // POST_WAIT_MS (services/render.ts) for its turn, well inside the job's expiry.
+// The limit: past 8 companies per slot with a backlog at once, a ninth company's job waits in the database until one of them drains
+// (pg-boss fetches the oldest job of a company with room, which is usually that company's own next one). Fairness is per process.
 export const RENDER_POST_COMPANIES_PER_SLOT = 8;
 
 // The pg-boss options of a queue's worker. render-post: RENDER_POST_COMPANIES_PER_SLOT times RENDER_CONCURRENCY jobs at once in this

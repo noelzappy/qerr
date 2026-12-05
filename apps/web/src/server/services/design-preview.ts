@@ -66,9 +66,10 @@ export async function previewDesign(
   deps: Deps,
   design: Json,
   // `brandDir`: the company's brand folder (what brandDirFor gave the route), so the picture is drawn with this company's brand and look;
-  // without it the company's folder is asked for here. `userId`: who asked (a newer preview of theirs replaces this one while it waits).
+  // without it the company's folder is asked for here. `userId`: who asked (a newer preview of theirs replaces this one while it waits;
+  // required, so no two people ever share a key).
   // `render` replaces the engine's renderer (tests only; the route never passes it).
-  opts: { size?: string; brandDir?: string; userId?: string; render?: (options: Record<string, unknown> & { brandDir: string }) => Promise<RenderResult> } = {},
+  opts: { size?: string; brandDir?: string; userId: string; render?: (options: Record<string, unknown> & { brandDir: string }) => Promise<RenderResult> },
 ): Promise<DesignPreviewResult> {
   const size = sizeFor(design, opts.size ?? 'feed');
   const problems = await designPreviewProblems(design, deps, scope);
@@ -83,7 +84,7 @@ export async function previewDesign(
   // The company's own brand folder: the preview is drawn with it, never with another's.
   const brandDir = opts.brandDir ?? (await brandDirFor(deps, scope)).dir;
   const runDir = path.join(engine.root, 'out', 'design-preview', randomUUID());
-  const turn = await submit({ companyId: scope.companyId, class: 'preview', supersedeKey: `post-design:${opts.userId ?? 'anyone'}`, deadline: Date.now() + PREVIEW_WAIT_MS }, () => draw());
+  const turn = await submit({ companyId: scope.companyId, class: 'preview', supersedeKey: `post-design:${opts.userId}`, deadline: Date.now() + PREVIEW_WAIT_MS }, () => draw());
   if (turn.status === 'busy') throw new RenderBusyError();
   if (turn.status === 'superseded') return { ok: false, superseded: true, size, error: PREVIEW_REPLACED, warnings: [], notes: [] };
   if (turn.status === 'expired') return { ok: false, size, error: PREVIEW_WAITED, warnings: [], notes: [] };

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { loadConfig } from './config.js';
-import { BUSY_MESSAGE, createRenderLimiter, RenderBusyError, renderQueueMaxPerCompany, setRenderLimits } from './services/render-limit.js';
+import { createRenderLimiter, renderQueueMaxPerCompany, setRenderLimits } from './services/render-limit.js';
 
 const tick = () => new Promise<void>((r) => setTimeout(r, 5));
 // A job that runs until the test lets it finish, and notes when it started.
@@ -12,7 +12,7 @@ function job(log: string[], name: string) {
 
 describe('the render limit (RENDER_CONCURRENCY, RENDER_QUEUE_MAX)', () => {
   it('runs at most `concurrency` renders at once, first come first served, and starts the next when one ends or fails', async () => {
-    const l = createRenderLimiter({ concurrency: () => 2, queueMax: () => 50 }), log: string[] = [];
+    const l = createRenderLimiter({ concurrency: () => 2 }), log: string[] = [];
     const a = job(log, 'a'), b = job(log, 'b'), c = job(log, 'c');
     const bad = l.run(async () => { log.push('bad'); throw new Error('boom'); });
     const ra = l.run(a.run), rb = l.run(b.run), rc = l.run(c.run);
@@ -27,30 +27,6 @@ describe('the render limit (RENDER_CONCURRENCY, RENDER_QUEUE_MAX)', () => {
     b.release(); c.release();
     expect(await Promise.all([ra, rb, rc])).toEqual(['a', 'b', 'c']);
     expect([l.running(), l.waiting()]).toEqual([0, 0]);
-  });
-
-  it('refuses a preview with 503 at once when RENDER_QUEUE_MAX already wait, and never refuses a render that waits its turn', async () => {
-    const l = createRenderLimiter({ concurrency: () => 1, queueMax: () => 1 }), log: string[] = [];
-    const a = job(log, 'a'), b = job(log, 'b'), c = job(log, 'c');
-    const ra = l.run(a.run, { refuseWhenBusy: true });
-    const rb = l.run(b.run, { refuseWhenBusy: true });
-    const refused = l.run(async () => { log.push('never'); }, { refuseWhenBusy: true });
-    await expect(refused).rejects.toBeInstanceOf(RenderBusyError);
-    await expect(refused).rejects.toMatchObject({ status: 503, message: BUSY_MESSAGE });
-    const rc = l.run(c.run);
-    a.release(); await tick(); b.release(); await tick(); c.release();
-    expect(await Promise.all([ra, rb, rc])).toEqual(['a', 'b', 'c']);
-    expect(log).not.toContain('never');
-  });
-
-  it('with RENDER_QUEUE_MAX at 0, a preview is drawn only when a slot is free', async () => {
-    const l = createRenderLimiter({ concurrency: () => 1, queueMax: () => 0 }), log: string[] = [];
-    const a = job(log, 'a');
-    const ra = l.run(a.run, { refuseWhenBusy: true });
-    await expect(l.run(async () => 'x', { refuseWhenBusy: true })).rejects.toBeInstanceOf(RenderBusyError);
-    a.release();
-    await ra;
-    expect(await l.run(async () => 'free', { refuseWhenBusy: true })).toBe('free');
   });
 });
 

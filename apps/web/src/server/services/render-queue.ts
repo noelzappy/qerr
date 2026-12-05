@@ -1,8 +1,9 @@
-// The render queue (LOOKS.md, section 4): who gets the one Chrome next. Three classes, in this order of importance: `post` (a
-// post's finished image, someone is waiting on a batch), `preview` (the editor's picture, someone is watching), `gate` (the
-// checks before a look or composition is published, slow and can wait). Within a class, companies take turns:
-// the company whose last job was handed out longest ago goes first (one never served counts as oldest); within a company, first come
-// first served. So one company's 200-post batch cannot starve another company's single preview.
+// The render queue (LOOKS.md, section 4): who gets the one Chrome next. Companies take turns first: the company whose last job was
+// handed out longest ago goes next (one never served counts as oldest; between those, the one whose first waiting job arrived first).
+// Within that company, the class decides, someone waiting at a screen first: `preview` (the editor's picture, someone is watching),
+// then `gate` (the checks before a look or composition is published), then `post` (a post's finished image for a batch); within a
+// class, first come first served. So one company's batch, or several companies' batches together, cannot starve another company's
+// preview: it is drawn within one round of turns, and a company's own preview goes ahead of its own waiting posts.
 //
 //   const r = await submit({ companyId, class: 'preview', supersedeKey: `composition:${id}`, deadline: Date.now() + 30_000 }, () => draw());
 //   r.status === 'done' ? r.value : r.status   // 'superseded' | 'expired'
@@ -14,8 +15,8 @@
 // - Every Chrome run of the app comes through here: the render-post job (class `post`, services/render.ts), the AI designer's trial
 //   drawings (`post`, ai-design.ts), the post editor's and the design editor's previews and the Looks pages' pictures (`preview`), and
 //   the look checks (`gate`, look-render.ts). This file is the only caller of the render limit (withRenderSlot in render-limit.ts), and
-//   only as many queued jobs as RENDER_CONCURRENCY are handed to it at a time, so a post that arrives while a gate job waits goes first.
-// - A preview or gate job submitted while RENDER_QUEUE_MAX of them already wait, or while RENDER_QUEUE_MAX_PER_COMPANY (default
+//   only as many queued jobs as RENDER_CONCURRENCY are handed to it at a time, so a job that arrives while others wait still takes its turn.
+// - A preview or gate job that would have to wait, submitted while RENDER_QUEUE_MAX of them already wait, or while RENDER_QUEUE_MAX_PER_COMPANY (default
 //   ceil(max / 2)) of its own company's already wait, is not queued: { status: 'busy' } at once, never run. A post is never refused and
 //   does not count against those limits: the job runner holds how many reach the queue (jobs/index.ts: each company's render-post jobs
 //   are taken RENDER_CONCURRENCY at a time, so the others wait in the database and another company's job is taken meanwhile).
@@ -25,7 +26,8 @@ export type RenderClass = 'post' | 'preview' | 'gate';
 export interface RenderTicket { companyId: string; class: RenderClass; supersedeKey?: string; deadline?: number }
 export type RenderResult<T> = { status: 'done'; value: T } | { status: 'superseded' } | { status: 'expired' } | { status: 'busy' };
 
-const RANK: Record<RenderClass, number> = { post: 0, preview: 1, gate: 2 };
+// The order of the classes within one company's turn: the interactive ones first.
+const RANK: Record<RenderClass, number> = { preview: 0, gate: 1, post: 2 };
 
 interface Entry {
   ticket: RenderTicket;
@@ -50,17 +52,19 @@ export function createRenderQueue(opts: { run?: <T>(fn: () => Promise<T>) => Pro
   let active = 0;
   let seq = 0;
 
-  // The best class first; then the company served longest ago (never served is oldest); then first come first served. One pass.
+  // The company served longest ago (never served is oldest; then the one whose first waiting job arrived first); within it the best
+  // class, then first come first served. `waiting` is in arrival order, so the first entry met for a company is its oldest.
   const next = (): Entry | undefined => {
-    let best = -1, bestServed = 0;
+    let company: string | null = null, companyServed = 0;
+    for (const e of waiting) {
+      const s_ = lastServed.get(e.ticket.companyId) ?? -1;
+      if (company === null || s_ < companyServed) { company = e.ticket.companyId; companyServed = s_; }
+    }
+    let best = -1;
     for (let i = 0; i < waiting.length; i++) {
-      const e = waiting[i]!, rank = RANK[e.ticket.class], served_ = lastServed.get(e.ticket.companyId) ?? -1;
-      if (best >= 0) {
-        const b = waiting[best]!, bRank = RANK[b.ticket.class];
-        if (rank > bRank) continue;
-        if (rank === bRank && (served_ > bestServed || (served_ === bestServed && e.seq > b.seq))) continue;
-      }
-      best = i; bestServed = served_;
+      const e = waiting[i]!;
+      if (e.ticket.companyId !== company) continue;
+      if (best < 0 || RANK[e.ticket.class] < RANK[waiting[best]!.ticket.class]) best = i;
     }
     if (best < 0) return undefined;
     const e = waiting.splice(best, 1)[0]!;
@@ -85,7 +89,8 @@ export function createRenderQueue(opts: { run?: <T>(fn: () => Promise<T>) => Pro
         const i = waiting.findIndex((w) => w.ticket.companyId === ticket.companyId && w.ticket.supersedeKey === ticket.supersedeKey);
         if (i >= 0) waiting.splice(i, 1)[0]!.settle({ status: 'superseded' });
       }
-      if (ticket.class !== 'post') {
+      // Only a job that would have to wait can be refused: with a slot free and nothing ahead of it, it runs at once (RENDER_QUEUE_MAX 0).
+      if (ticket.class !== 'post' && active + waiting.length >= Math.max(1, concurrency())) {
         const capped = waiting.filter((w) => w.ticket.class !== 'post');
         if (capped.length >= queueMax() || capped.filter((w) => w.ticket.companyId === ticket.companyId).length >= queueMaxPerCompany()) { resolve({ status: 'busy' }); return; }
       }

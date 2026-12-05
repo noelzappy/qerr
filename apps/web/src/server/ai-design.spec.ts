@@ -3,14 +3,17 @@
 // that draw (the trial render, a post whose own design a check refuses) need Chrome and are skipped without it.
 import fs from 'node:fs';
 import path from 'node:path';
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CreateAiOptions } from './ai.js';
 import { engineImport } from './engine/root.js';
 import { pipelineEngine } from './engine/pipeline.js';
 import { currentSettings, resetBrandState } from './services/brand-settings.js';
 import { OWN_DESIGN_NOT_USED, renderPost } from './services/render.js';
 import { runDraftBatch } from './services/ai-jobs.js';
-import { runRedesign, switchDesign } from './services/ai-design.js';
+import { previewOwnDesign, runRedesign, switchDesign } from './services/ai-design.js';
+import { BUSY_MESSAGE, RenderBusyError, setRenderLimits } from './services/render-limit.js';
+import { pendingRenders, submit } from './services/render-queue.js';
+import type { RenderResult } from './engine/pipeline.js';
 import { addImage, seedBatch } from './testing-batches.js';
 import { createTestApp, type TestApp } from './testing.js';
 
@@ -189,6 +192,86 @@ describe('a post\'s own design in the design editor', () => {
     expect(imported.status).toBe(201);
     const refused = await editorApi.post('/api/batches/import', { json: { name: 'own-bad', timezone: 'UTC', defaultTime: '09:00', posts: [{ id: 'own-2', date: '2027-06-02', title: 'Own', caption: 'Words #AcmeSavings', design: { ...STATEMENT('Imported *design*'), composition: bad } }] } });
     expect(refused.status).toBe(422);
+  });
+});
+
+// Both drawings of this file take their turn in the render queue (render-queue.ts); no Chrome is started in these tests.
+describe('the render queue', () => {
+  const waitFor = async (cond: () => boolean) => { const until = Date.now() + 20_000; while (Date.now() < until && !cond()) await new Promise((r) => setTimeout(r, 10)); };
+  // A job of another company that holds the one render slot until released.
+  function blocker() {
+    let release!: () => void;
+    const held = new Promise<void>((r) => { release = r; });
+    return { release, done: submit({ companyId: 'someone-else', class: 'post' }, () => held) };
+  }
+  afterEach(() => { vi.restoreAllMocks(); setRenderLimits({ concurrency: 1, queueMax: 50 }); });
+
+  it("draws the design editor's preview in its turn: 503 when the queue is full, replaced by the same person's newer one, dropped when it waited too long", async () => {
+    const { editor, editorApi } = await setup();
+    const { posts } = await batchOfTwo(editor, 'draft');
+    const id = posts[1]!.id;
+    const slot = blocker();
+    try {
+      // full: refused at once, through the route too
+      setRenderLimits({ concurrency: 1, queueMax: 0 });
+      await expect(previewOwnDesign(t.scope, t.deps, id, aiStatement(), editor.id)).rejects.toBeInstanceOf(RenderBusyError);
+      const busy = await editorApi.post(`/api/posts/${id}/own-design/preview`, { definition: aiStatement() });
+      expect([busy.status, busy.body.error]).toEqual([503, BUSY_MESSAGE]);
+      setRenderLimits({ concurrency: 1, queueMax: 50 });
+
+      // waiting: a newer preview of the same person for the same post takes its place
+      const older = previewOwnDesign(t.scope, t.deps, id, aiStatement('Older'), editor.id);
+      await waitFor(() => pendingRenders() === 1);
+      expect(pendingRenders()).toBe(1);
+      // the newer one reads the clock an hour ago, so its deadline has passed when its turn comes
+      const realNow = Date.now.bind(Date);
+      vi.spyOn(Date, 'now').mockImplementation(() => realNow() - 3_600_000);
+      const newer = previewOwnDesign(t.scope, t.deps, id, aiStatement('Newer'), editor.id);
+      expect(await older).toEqual({ rects: [], warnings: [], problems: [], superseded: true });
+      vi.restoreAllMocks();
+      slot.release();
+      expect(await newer).toEqual({ rects: [], warnings: [], problems: [{ path: 'definition', message: 'The picture waited too long for its turn. Try again' }] });
+    } finally {
+      slot.release();
+      await slot.done;
+    }
+  });
+
+  it("draws the AI designer's trial in its company's turn, as a post (never refused), not before", async () => {
+    const { editor } = await setup();
+    const { batch, posts } = await batchOfTwo(editor, 'draft');
+    const engine = await pipelineEngine();
+    const real = engine.renderDesignBlock;
+    const drawn: Array<Record<string, unknown>> = [];
+    engine.renderDesignBlock = async (o: Record<string, unknown>): Promise<RenderResult> => { drawn.push(o); return { ok: true, files: [], warnings: [], notes: [] }; };
+    let verdict: string[] | null = null;
+    fake.design = async (input) => {
+      verdict = await input.check(input.posts[0].id, aiStatement());
+      return { results: [{ id: input.posts[0].id, composition: null, reasons: ['kept'], tries: 1 }] };
+    };
+    const slot = blocker();
+    // the blocker starts on the next tick; only then is the queue empty but for what comes next
+    await waitFor(() => pendingRenders() === 0);
+    try {
+      // a full queue refuses previews, never a post's drawing
+      setRenderLimits({ concurrency: 1, queueMax: 0 });
+      const run = runRedesign(t.deps, { companyId: t.company.id, batchId: batch.id, actorId: editor.id, postIds: [posts[0]!.id] });
+      let ended: unknown = null;
+      run.then(() => { ended = 'ended'; }, (e: unknown) => { ended = e; });
+      await waitFor(() => pendingRenders() === 1 || ended !== null);
+      // the trial waits for its turn while another company's render holds the slot (the run has not ended)
+      expect([ended, pendingRenders()]).toEqual([null, 1]);
+      expect(drawn).toEqual([]);
+      slot.release();
+      await run;
+      expect(drawn).toHaveLength(1);
+      expect(drawn[0]).toMatchObject({ strictOwn: true });
+      expect(verdict).toEqual([]);
+    } finally {
+      engine.renderDesignBlock = real;
+      slot.release();
+      await slot.done;
+    }
   });
 });
 

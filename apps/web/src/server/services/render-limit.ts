@@ -20,13 +20,13 @@ export class RenderBusyError extends HttpError {
 
 export interface RenderLimiter {
   // Runs fn when a slot is free (at most `concurrency` at once, first come first served), whether or not the one before failed.
-  // refuseWhenBusy: throw RenderBusyError instead of waiting when `queueMax` callers already wait.
-  run<T>(fn: () => Promise<T>, opts?: { refuseWhenBusy?: boolean }): Promise<T>;
+  // Refusing a preview when too many wait is the render queue's job (render-queue.ts), not this one's.
+  run<T>(fn: () => Promise<T>): Promise<T>;
   running(): number;
   waiting(): number;
 }
 
-export function createRenderLimiter(limits: { concurrency: () => number; queueMax: () => number }): RenderLimiter {
+export function createRenderLimiter(limits: { concurrency: () => number }): RenderLimiter {
   let active = 0;
   const queue: Array<() => void> = [];
   const pump = () => {
@@ -36,10 +36,7 @@ export function createRenderLimiter(limits: { concurrency: () => number; queueMa
     }
   };
   return {
-    run<T>(fn: () => Promise<T>, opts: { refuseWhenBusy?: boolean } = {}): Promise<T> {
-      if (opts.refuseWhenBusy && active >= Math.max(1, limits.concurrency()) && queue.length >= limits.queueMax()) {
-        return Promise.reject(new RenderBusyError());
-      }
+    run<T>(fn: () => Promise<T>): Promise<T> {
       return new Promise<T>((resolve, reject) => {
         queue.push(() => {
           let p: Promise<T>;
@@ -72,7 +69,7 @@ export const renderQueueMax = (): number => queueMax;
 export const defaultQueueMaxPerCompany = (max: number): number => Math.ceil(max / 2);
 export const renderQueueMaxPerCompany = (): number => queueMaxPerCompany ?? defaultQueueMaxPerCompany(queueMax);
 
-const limiter = createRenderLimiter({ concurrency: renderConcurrency, queueMax: renderQueueMax });
+const limiter = createRenderLimiter({ concurrency: renderConcurrency });
 
 // Every render in this process takes a slot here. Only the render queue (render-queue.ts) calls it: anything else would jump the
 // companies' turns (render-fair.spec.ts checks that no other code does).
