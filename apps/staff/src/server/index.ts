@@ -6,12 +6,13 @@ import { loadConfig } from './config.js';
 import { assertMigrated, createPrisma } from './db.js';
 import { describeError, logger } from './log.js';
 import { createMailer } from './mail.js';
+import { createStorage } from './storage/index.js';
 
 async function main() {
   const config = loadConfig();
   const prisma = createPrisma(config.databaseUrl);
   await assertMigrated(prisma);
-  const { app } = createStaffApp({ prisma, config, mailer: createMailer(config), now: () => new Date() });
+  const { app } = createStaffApp({ prisma, config, mailer: createMailer(config), storage: await createStorage(config), now: () => new Date() });
   const server = serve({ fetch: app.fetch, port: config.port }, (info) => logger.info('server.listening', { port: info.port }));
   const stop = async () => {
     logger.info('server.stopping');
