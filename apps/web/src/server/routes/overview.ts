@@ -119,7 +119,10 @@ export function overviewRoutes(deps: Deps): Hono<AppEnv> {
       const channelsMissing = s.channels.accounts === 0 ? 'account' : s.channels.routes === 0 ? 'routes' : null;
       spend = { spentUsd: spent, monthlyBudgetUsd: typeof budget === 'number' ? budget : null };
       setup = [
-        { key: 'ai', title: 'Add an AI provider and a monthly budget', detail: 'A model drafts your templates and posts from your website and facts. It does not run until a monthly budget is set.', to: '/settings/ai', done: s.ai.done, missing: aiMissing },
+        // A provider that is there but not ticked for drafting is named as such: "add a provider" would mislead.
+        s.ai.missing === 'provider' && s.ai.providers > 0
+          ? { key: 'ai', title: 'Tick a provider for drafting', detail: 'Your AI provider is not used for drafting yet. In Settings, AI, tick "Drafting batches" on it, and set a monthly budget if there is none.', to: '/settings/ai', done: false, missing: aiMissing }
+          : { key: 'ai', title: 'Add an AI provider and a monthly budget', detail: 'A model drafts your templates and posts from your website and facts. It does not run until a monthly budget is set.', to: '/settings/ai', done: s.ai.done, missing: aiMissing },
         { key: 'brand', title: 'Set up your brand', detail: 'Name, website, colours and voice.', to: '/settings/brand', done: s.brand.done },
         { key: 'logo', title: 'Upload your logo', detail: 'Posts carry your logo; images are made once it is here.', to: '/settings/brand#logos', done: s.brand.logo },
         { key: 'templates', title: 'Choose your templates', detail: 'The designs your posts are drawn with: drafted from your website, or picked by hand.', to: '/templates', done: s.templates.done },

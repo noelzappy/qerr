@@ -149,7 +149,7 @@ export function StepLibrary({ status, reload, mark, next }: StepProps) {
       <p className="text-[12.5px] text-muted-foreground">Each one is used under its default rule: when, how often and where. Change the rules in the Library.</p>
       <FormProblem error={error} />
       <StepActions step="library" busy={busy} onSkip={lib.done ? undefined : () => void skip()}
-        primary={lib.done || lib.facts > 0 || lib.pictures > 0 ? undefined : <></>} onPrimary={() => void proceed()} />
+        hidePrimary={!(lib.done || lib.facts > 0 || lib.pictures > 0)} onPrimary={() => void proceed()} />
     </div>
   );
 }
