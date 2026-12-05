@@ -99,16 +99,31 @@ function createZeptoMailer(zepto: NonNullable<StaffConfig['zepto']>, fetchImpl: 
   };
 }
 
-export function createMailer(config: Pick<StaffConfig, 'zepto' | 'smtp'>, fetchImpl: typeof fetch = fetch): Mailer {
+// How long an SMTP send may take, so a stalled mail server never holds a request (a staff approval, a sign-up) for minutes:
+// connecting, the server's greeting, any silence on the socket, and the whole send end with an error after these.
+export const SMTP_LIMITS = { connectionMs: 10_000, greetingMs: 10_000, socketMs: 15_000, sendMs: 30_000 };
+
+export function createMailer(config: Pick<StaffConfig, 'zepto' | 'smtp'>, fetchImpl: typeof fetch = fetch, limits: typeof SMTP_LIMITS = SMTP_LIMITS): Mailer {
   if (config.zepto) return createZeptoMailer(config.zepto, fetchImpl);
   if (config.smtp) {
     const { host, port, user, pass, from } = config.smtp;
-    const transport = nodemailer.createTransport({ host, port, secure: port === 465, auth: user ? { user, pass } : undefined });
+    const transport = nodemailer.createTransport({
+      host, port, secure: port === 465, auth: user ? { user, pass } : undefined,
+      connectionTimeout: limits.connectionMs, greetingTimeout: limits.greetingMs, socketTimeout: limits.socketMs,
+    });
     return {
       enabled: true,
       kind: 'smtp',
       async send(message) {
-        await transport.sendMail({ from, to: message.to, subject: message.subject, text: message.text, html: message.html });
+        let timer: NodeJS.Timeout | undefined;
+        const overdue = new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error(`The mail server did not finish the send within ${Math.round(limits.sendMs / 1000)} seconds`)), limits.sendMs);
+        });
+        try {
+          await Promise.race([transport.sendMail({ from, to: message.to, subject: message.subject, text: message.text, html: message.html }), overdue]);
+        } finally {
+          clearTimeout(timer);
+        }
       },
     };
   }

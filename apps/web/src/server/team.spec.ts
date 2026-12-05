@@ -385,6 +385,37 @@ describe('password reset links for members', () => {
     await expectLinkDead(token, editor);
   });
 
+  // A reset link made while the membership is being written (after the first drop, before the row lands) is dropped too.
+  const linkMadeMeanwhile = (userId: string) =>
+    t.prisma.verification.create({ data: { id: crypto.randomUUID(), identifier: `reset-password:meanwhile-${userId}`, value: userId, expiresAt: new Date(Date.now() + 3600_000) } });
+
+  it('drops a reset link made while an accepted invitation\'s membership was being written', async () => {
+    const editor = await t.createUser('editor');
+    const b = await t.makeCompany({ ownerEmail: 'owner-b@example.test' });
+    const inv = await t.api(await t.asMember(b.owner!, b)).post('/api/team/invites', { email: editor.email, role: 'editor' });
+    const memberships = dbFor(t.deps, { companyId: b.id }).membership;
+    const real = memberships.create.bind(memberships);
+    const spy = vi.spyOn(memberships, 'create').mockImplementation((async (args: Parameters<typeof real>[0]) => { await linkMadeMeanwhile(editor.id); return real(args); }) as never);
+    try {
+      expect((await t.api(await t.signIn(editor)).post('/api/invites/accept', { token: tokenOf(inv.body.link) })).status).toBe(200);
+    } finally {
+      spy.mockRestore();
+    }
+    await expectDropped(editor.id);
+  });
+
+  it('drops a reset link made while a new company\'s owner membership was being written', async () => {
+    const editor = await t.createUser('editor');
+    const real = t.prisma.company.create.bind(t.prisma.company);
+    const spy = vi.spyOn(t.prisma.company, 'create').mockImplementation((async (args: Parameters<typeof real>[0]) => { await linkMadeMeanwhile(editor.id); return real(args); }) as never);
+    try {
+      expect((await t.api(await t.signIn(editor)).post('/api/companies', { name: 'Side project' })).status).toBe(201);
+    } finally {
+      spy.mockRestore();
+    }
+    await expectDropped(editor.id);
+  });
+
   it('is checked again when used: refused if the person has joined another company by any route', async () => {
     const { editor, token } = await keptLink();
     await t.addMember(await t.makeCompany(), editor, 'editor'); // straight into the database, past every route

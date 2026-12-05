@@ -10,7 +10,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import type { Batch, Delivery, Post } from '@prisma/client';
+import type { Batch, Delivery, Post, Prisma } from '@prisma/client';
 import { audit, type AuditActor } from '../audit.js';
 import type { Deps, Role } from '../deps.js';
 import { assertCompanyKey, publicPrefixFor } from '../storage/types.js';
@@ -23,7 +23,7 @@ import { clientsFor, loadAccountsConfig, type AccountsConfig } from './buffer-ac
 import { brandDirFor } from './brand-settings.js';
 import { createPersister, stateFromDeliveries, type DeliveryWithPostKey } from './delivery-state.js';
 import { assertInside, engineRel, mediaFor, rawBatchForEngine, targetNetworks } from './post-model.js';
-import { dbFor, isCompanyAdmin, type CompanyScope, scopeOf } from '../scope.js';
+import { dbFor, isCompanyAdmin, type CompanyScope, scopeOf, storageOf } from '../scope.js';
 import { getSetting, setSetting } from './ai-config.js';
 
 // Network names as people read them, for the plan's notes.
@@ -106,7 +106,7 @@ export async function buildPlan(scope: CompanyScope, deps: Deps, batchId: string
   const emptyPlan: Plan = { batchId, mode, rows: [], count: 0, willSend: 0, approvedPosts: approved.length, notApproved: batch.posts.filter((p) => p.status === 'draft').length, token: '', allowDirectLive };
   if (!approved.length) return { batch, approved, cfg, engine, state: { batch: batch.name, posts: {} }, engineRows: [], items: [], plan: emptyPlan };
 
-  const { errors, items } = await itemsForPosts(scope, { prisma: deps.prisma, storage: deps.storage }, batch, approved);
+  const { errors, items } = await itemsForPosts(scope, { prisma: deps.prisma, storage: storageOf(deps, scope) }, batch, approved);
   if (errors.length) throw new HttpError(409, 'An approved post is no longer valid. Open it in review to fix it', errors);
   const flat: DeliveryWithPostKey[] = batch.posts.flatMap((p) => p.deliveries.map((d) => ({ ...d, post: { postKey: p.postKey } })));
   const state = stateFromDeliveries(batch.name, flat);
@@ -174,8 +174,8 @@ export async function requestSend(scope: CompanyScope, deps: Deps, actor: Actor,
   }
   if (!ctx.plan.willSend) throw new HttpError(409, 'Nothing in this plan can be sent. The plan lists why for each post and channel', ctx.plan.rows.filter((r) => !r.willSend).map((r) => `${r.postKey} / ${r.network}: ${[...r.problems, r.explanation].filter(Boolean).join('; ')}`));
 
-  const { jobId } = await enqueueTracked(scope, deps, 'send-batch', { batchId, mode: req.mode, actorId: actor.id, planToken: ctx.plan.token }, { singletonKey: batchId }, { title: sendTitle(ctx.batch.title, req.mode), actorId: actor.id, batchId });
-  await writeRun(scope, deps, batchId, { state: 'queued', mode: req.mode, at: deps.now().toISOString(), actorId: actor.id, count: ctx.plan.count, willSend: ctx.plan.willSend });
+  const { jobId, activityId } = await enqueueTracked(scope, deps, 'send-batch', { batchId, mode: req.mode, actorId: actor.id, planToken: ctx.plan.token }, { singletonKey: batchId }, { title: sendTitle(ctx.batch.title, req.mode), actorId: actor.id, batchId });
+  await writeRun(scope, deps, batchId, { state: 'queued', mode: req.mode, at: deps.now().toISOString(), actorId: actor.id, count: ctx.plan.count, willSend: ctx.plan.willSend, ...(activityId ? { activityId } : {}) });
   await audit(scope, deps, actor, req.mode === 'live' ? 'schedule.send_live' : 'schedule.send_draft', 'batch', batchId, { count: ctx.plan.count, willSend: ctx.plan.willSend, token: ctx.plan.token, queued: !!jobId });
   return { jobId, plan: ctx.plan };
 }
@@ -190,6 +190,8 @@ export interface RunRecord {
   count?: number;
   willSend?: number;
   message?: string;
+  // The activity run of the queued job this record waits for, so a refusal of an older job never ends a newer send's record.
+  activityId?: string;
   summary?: Pick<PushSummary, 'created' | 'skipped' | 'refused' | 'failed' | 'unknown' | 'stopped' | 'notAttempted' | 'byAccount'>;
   // What the engine reported, row by row (no keys).
   log?: string[];
@@ -203,10 +205,17 @@ async function writeRun(scope: CompanyScope, deps: Pick<Deps, 'prisma'>, batchId
 // the batch's send record, left `queued` by requestSend, ends as refused with the reason, so the pages stop showing a send as
 // running. Only a record this company holds for this batch and that is still waiting or running is changed; nothing is written
 // for a batch the company has no record of (it may be another company's), and nothing reaches Buffer.
-export async function endRefusedSend(scope: CompanyScope, deps: Pick<Deps, 'prisma' | 'now'>, batchId: string, reason: string): Promise<void> {
+// Only the record of that job is ended: a record that waits for another job (a newer send) is left alone, and the write is
+// conditional on the record still being the one read, so a send queued in between is never marked refused.
+export async function endRefusedSend(scope: CompanyScope, deps: Pick<Deps, 'prisma' | 'now'>, batchId: string, reason: string, activityId?: string | null): Promise<void> {
   const run = await lastRun(scope, deps, batchId);
   if (!run || (run.state !== 'queued' && run.state !== 'running')) return;
-  await writeRun(scope, deps, batchId, { state: 'refused', mode: run.mode, at: deps.now().toISOString(), ...(run.actorId ? { actorId: run.actorId } : {}), message: `${reason}. Nothing was sent` });
+  if (run.activityId && activityId && run.activityId !== activityId) return;
+  const ended: RunRecord = { state: 'refused', mode: run.mode, at: deps.now().toISOString(), ...(run.actorId ? { actorId: run.actorId } : {}), message: `${reason}. Nothing was sent` };
+  await dbFor(deps, scope).companySetting.updateMany({
+    where: { key: settingKey(batchId), value: { equals: run as unknown as Prisma.InputJsonValue } },
+    data: { value: JSON.parse(JSON.stringify(ended)) },
+  });
 }
 
 async function lastRun(scope: CompanyScope, deps: Pick<Deps, 'prisma'>, batchId: string): Promise<RunRecord | null> {
@@ -273,7 +282,7 @@ async function sendNow(scope: CompanyScope, deps: Deps, payload: { batchId: stri
     }
     for (const [rel, f] of files) {
       assertCompanyKey(scope, f.key); // the plan already refuses a foreign key; this stops a copy even if it did not
-      const body = await deps.storage.getObject(f.key);
+      const body = await storageOf(deps, scope).getObject(f.key);
       if (createHash('sha256').update(body).digest('hex') !== f.sha256) throw new Error(`A stored file changed since it was approved (${rel}). Nothing was sent`);
       const dest = assertInside(tmp, path.join(tmp, rel));
       await fs.mkdir(path.dirname(dest), { recursive: true });
@@ -284,7 +293,9 @@ async function sendNow(scope: CompanyScope, deps: Deps, payload: { batchId: stri
     const { errors, batch: valid } = engine.validateBatch(raw, { fallbackName: ctx.batch.name, root: engine.root, brandDir: (await brandDirFor(deps, scope)).dir });
     if (errors.length || !valid) throw new Error(`The approved posts are not valid: ${errors.join('; ')}`);
     const { routing } = ctx.cfg;
-    const publicConfig = deps.storage.publicConfig;
+    // The company's storage: its own private keys, and only its own public prefix for the copies Buffer fetches.
+    const storage = storageOf(deps, scope);
+    const publicConfig = storage.publicConfig;
 
     const first = engine.resolveItems(valid, { routing, accounts: ctx.cfg.accounts });
     const wanted = first.filter((i) => sendable.has(`${i.postId}|${i.network}`));
@@ -293,7 +304,7 @@ async function sendNow(scope: CompanyScope, deps: Deps, payload: { batchId: stri
     if (wanted.length) {
       handle.progress({ step: 'Uploading the images', done: 0, total: sendable.size });
       const plan = engine.planUploads({ batch: valid, items: wanted, prefix: publicPrefixFor(scope, publicConfig), publicBaseUrl: publicConfig.publicBaseUrl });
-      const uploaded = await engine.runUpload({ plan, s3: deps.storage, config: publicConfig, state: uploadState, saveState: () => {}, fetchImpl: deps.fetchImpl, log, now: () => deps.now().getTime() });
+      const uploaded = await engine.runUpload({ plan, s3: storage, config: publicConfig, state: uploadState, saveState: () => {}, fetchImpl: deps.fetchImpl, log, now: () => deps.now().getTime() });
       uploadStopped = uploaded.stopped;
     }
     if (uploadStopped) {

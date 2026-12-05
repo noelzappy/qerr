@@ -26,7 +26,7 @@ const PAGE_SIZE = 25;
 
 // The kinds of change as chips under five headings; every kind of AUDIT_GROUPS is in exactly one (web-audit-filter.spec.ts).
 export const AUDIT_FILTER_GROUPS: Array<{ title: string; values: string[] }> = [
-  { title: 'Team', values: ['invite', 'user'] },
+  { title: 'Team', values: ['company', 'member', 'invite', 'user'] },
   { title: 'Channels', values: ['buffer_account', 'routing'] },
   { title: 'AI', values: ['ai.', 'ai_provider', 'search_setting', 'research'] },
   { title: 'Content', values: ['vault', 'batch', 'post'] },

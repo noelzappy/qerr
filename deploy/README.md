@@ -80,7 +80,7 @@ Then **Deploy**.
 
 ## 4. First login
 
-Accounts belong to companies: a person is an owner, admin or editor of each company they are in, and works in one company at a time. Sign-up, which makes the first account and its company, and the staff app that approves companies are being built in this stage; until they land, a new deployment has no way to make its first account. Once a company has an owner, its owners and admins invite the others from the team page.
+Accounts belong to companies: a person is an owner, admin or editor of each company they are in, and works in one company at a time. The first account is made by signing up on the company app (`/signup`: a name and an email; the email holds a link to choose a password, so mail must be set up first), then creating a company (`/companies/new`), which the person owns. While the platform's waitlist is on (the default) the company waits until Qerr staff approve it in the staff app, so make a staff account first (below). Once a company has an owner, its owners and admins invite the others from the team page.
 
 ### Staff accounts
 

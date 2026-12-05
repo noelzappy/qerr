@@ -103,7 +103,7 @@ it. Every value is a `#rrggbb` colour, a number in range or a name from the engi
 An answer whose proposal falls outside these is refused like any invalid output; an answer without one keeps its brief. The
 web app checks the proposal again with the settings' own schema before it stores it, shows it in Settings, Design
 references ("Apply this look": the brand as it is and with the proposal, sketched side by side with what changes and the
-colour checks) or applies it (`POST /api/settings/brand/references/:id/apply`, admins only, the engine's `validateBrand`
+colour checks) or applies it (`POST /api/settings/brand/references/:id/apply`, owners and admins of the company only, the engine's `validateBrand`
 like any save). Applying sets the proposed colours as roles and replaces the headline weight, the label font and the photo treatment it
 proposes; nothing else changes.
 

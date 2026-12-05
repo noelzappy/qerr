@@ -88,6 +88,8 @@ export function inviteRoutes(deps: Deps): Hono<AppEnv> {
         // so a failure here leaves no membership behind (and the catch below hands the invite back).
         await dropResetLinks(deps.prisma, existing.id);
         await db.membership.create({ data: { companyId: scope.companyId, userId: existing.id, role: invite.role } });
+        // And again now that the membership is there: a link made in between (by the company the person was in alone) goes too.
+        await dropResetLinks(deps.prisma, existing.id);
         // This session now works in the company just joined.
         await deps.prisma.session.update({ where: { id: c.get('session').id }, data: { activeCompanyId: scope.companyId } });
         await audit(scope, deps, existing, 'invite.accept', 'invite', invite.id, { role: invite.role, account: 'existing' });

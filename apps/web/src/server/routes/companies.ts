@@ -107,6 +107,8 @@ export function companyRoutes(deps: Deps): Hono<AppEnv> {
           if (!(err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') || attempt >= 5) throw err;
         }
       }
+      // And again now that the owner's membership is there: a link made in between goes too.
+      await dropResetLinks(deps.prisma, user.id);
       const scope = scopeOf(company.id);
       await audit(scope, deps, user, 'company.create', 'company', company.id, { status });
       await deps.prisma.session.update({ where: { id: c.get('session').id }, data: { activeCompanyId: company.id } });

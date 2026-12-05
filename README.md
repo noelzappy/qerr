@@ -184,10 +184,10 @@ npm run create-staff --workspace @qerr/staff -- --email ops@example.com --name "
 npm run disable-staff --workspace @qerr/staff -- --email ops@example.com                      # ends its sessions; --enable undoes it
 ```
 
-Its Companies page lists the companies waiting for approval first, then every company, showing only what the owner
+Its Companies page lists the companies waiting for approval first, then every other company (a waiting one is listed once), showing only what the owner
 entered at sign-up (company name, website, owner name and email). Staff approve (waiting to active) or decline (waiting to
 declined) a waiting company, which emails every owner, and disable (active to disabled) or re-enable (disabled to active)
-one; any other change answers 409. Disabling ends nothing in Buffer (posts already there stay), and the company's requests
+one, each after a confirmation in the page; any other change answers 409. Disabling ends nothing in Buffer (posts already there stay), and the company's requests
 and jobs are refused from then on. Every action is written to the staff audit log and to the company's own audit log
 (as "Qerr staff"). The page also turns the platform's `waitlist` setting on or off. The routes are `GET /api/companies`
 (`?status=waiting` for the queue), `POST /api/companies/:id/approve|decline|disable|enable` and
@@ -225,7 +225,7 @@ with a message that names the variable, never its value. The main ones:
 | `RENDER_QUEUE_MAX_PER_COMPANY` | How many of one company's previews may wait at once, 1 to 10000, default half of `RENDER_QUEUE_MAX` rounded up. A company past it is answered "busy" at once, so one company cannot fill the queue. Waiting renders are handed out company by company in turn. |
 | `BRAND_DIR` | The engine's command-line tools and tests only: the pack they draw with. Default `brands/demo`. The web app never reads it: a company that has never saved a brand draws with `brands/demo`, and a company's own brand comes from Settings, Brand or the seed command. |
 | `APP_NAME` | The app's name in titles, emails and the sign-in page. Default `Qerr`. |
-| `ZEPTOMAIL_API_KEY`, `MAIL_FROM` or `SMTP_*` | Sign-up confirmation, waitlist (including the staff app's approve and decline emails), invite and reset emails. Without them nobody can sign up, and the admin page shows invite links to copy. |
+| `ZEPTOMAIL_API_KEY`, `MAIL_FROM` or `SMTP_*` | Sign-up confirmation, waitlist (including the staff app's approve and decline emails), invite and reset emails. Without them nobody can sign up, and the admin page shows invite links to copy. An SMTP send gives up after 30 seconds (10 to connect or to be greeted, 15 of silence), so a stalled mail server never holds a request. |
 | `STAFF_URL`, `STAFF_AUTH_SECRET` | The staff app only: its public address (another origin than `APP_URL`) and its own session secret, 32+ characters, never the same as `BETTER_AUTH_SECRET`. The staff app also reads `DATABASE_URL`, `BETTER_AUTH_SECRET` (to compare), `APP_URL` (to compare origins, and for the link in the approval email; required when mail is set up), `PORT` (default 3001), `TRUSTED_PROXY_HOPS`, `RATE_LIMIT`, and the mail settings (`ZEPTOMAIL_API_KEY`, `MAIL_FROM`, `MAIL_FROM_NAME`, `SMTP_*`, `APP_NAME`) for the approve and decline emails. |
 
 The full list (rate limits, proxies, seeding, mail) is in [apps/web/README.md](apps/web/README.md).
@@ -409,7 +409,7 @@ thing that stops a second send from creating a duplicate.
 ## Safety model
 
 - **Approved posts only, drafts first.** Only approved posts go out. A send is drafts unless a person chooses live, and a
-  post goes live only from its draft in Buffer, unless an admin has turned on direct live sends (`allowDirectLive`).
+  post goes live only from its draft in Buffer, unless the company's own `allowDirectLive` setting is on (per company, off by default; no page turns it on).
   Changing an approved post (its text, its date, a file) takes its approval away.
 - **The plan is confirmed.** A send names the plan it was confirmed against (the number of posts times channels and a
   token over every row). If anything changed since the plan was shown, nothing is sent.
