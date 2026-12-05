@@ -54,6 +54,25 @@ describe('the company a page was loaded for', () => {
     expect((await tab(other.id).post('/api/session/company', { companyId: t.company.id })).status).toBe(200);
   });
 
+  it('lets sign-in, sign-out and invitations through from a tab that still names the company it left', async () => {
+    const { user, other, tab } = await twoTabs();
+    await tab(t.company.id).post('/api/session/company', { companyId: other.id });
+    const stale = tab(t.company.id);
+    // Invitations: an unknown token is answered by the route (404), never refused as a company change.
+    const look = await stale.get('/api/invites/not-a-real-token');
+    expect(look.status).not.toBe(409);
+    expect(look.body?.companyChanged).toBeUndefined();
+    const accept = await stale.post('/api/invites/accept', { token: 'not-a-real-token' });
+    expect(accept.status).not.toBe(409);
+    expect(accept.body?.companyChanged).toBeUndefined();
+    // Signing in again and signing out.
+    const signIn = await t.api(undefined, { [COMPANY_HEADER]: t.company.id }).post('/api/auth/sign-in/email', { email: user.email, password: user.password });
+    expect(signIn.status).toBe(200);
+    const out = await stale.post('/api/auth/sign-out');
+    expect(out.status).toBe(200);
+    expect(out.body?.companyChanged).toBeUndefined();
+  });
+
   it('refuses a company request when the session now works in no company', async () => {
     const user = await t.createUser('editor');
     const cookies = await t.signIn(user);

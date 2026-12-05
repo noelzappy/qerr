@@ -1,8 +1,9 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { landingFor } from './lib/company';
 import { forgetOnSessionChange } from './lib/company-caches';
-import { onOtherTab, readTabState, sessionDiffers, SESSION_CHANNEL, tabStateOf, type OtherTabAction, type TabState } from './lib/tab-session';
-import { api, ApiError, COMPANY_MOVED_EVENT, meFrom, pageCompanyId, SESSION_CHECK_EVENT, setPageCompany, UNAUTHORISED_EVENT, type Me, type MeResponse } from './api';
+import { listenForSessionChecks } from './lib/session-check';
+import { onOtherTab, readTabState, SESSION_CHANNEL, type OtherTabAction, type TabState } from './lib/tab-session';
+import { api, ApiError, meFrom, pageCompanyId, setPageCompany, UNAUTHORISED_EVENT, type Me, type MeResponse } from './api';
 import { BRAND_CHANGED_EVENT } from './app-info';
 
 interface SessionValue {
@@ -17,9 +18,6 @@ interface SessionValue {
   refresh: () => Promise<void>;
   signOut: () => Promise<void>;
 }
-
-// How often a refused request may make the tab ask the server who the session is (SESSION_CHECK_EVENT).
-const CHECK_INTERVAL_MS = 5_000;
 
 const Ctx = createContext<SessionValue>({ me: null, loading: true, notice: '', clearNotice: () => {}, companyMoved: false, refresh: async () => {}, signOut: async () => {} });
 export const useSession = () => useContext(Ctx);
@@ -97,43 +95,18 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     return () => window.removeEventListener(UNAUTHORISED_EVENT, onLost);
   }, [apply]);
 
-  // Ask the server who the session is now, and follow it. Two reasons:
-  // - COMPANY_MOVED_EVENT: a request was refused because the session works in another company (another tab switched). A request
-  //   sent just before this tab's own switch finished is no reason to stop the page, hence the question first.
-  // - SESSION_CHECK_EVENT: a request was refused with 403 or a bare 404. The company may have been disabled or declined, the person
-  //   removed from it, or their role changed since the page loaded: the shell then sends them to the waiting page or the picker, or
-  //   hides what their role no longer allows, instead of leaving every action failing. At most one question every few seconds.
-  useEffect(() => {
-    let asking = false;
-    let lastCheck = 0;
-    const ask = async (throttled: boolean) => {
-      if (asking || (throttled && Date.now() - lastCheck < CHECK_INTERVAL_MS)) return;
-      asking = true;
-      lastCheck = Date.now();
-      try {
-        const server = meFrom(await api.get<MeResponse>('/api/me'));
-        const action = onOtherTab(mine(), tabStateOf(server));
-        act(action);
-        const now = current.current;
-        if (action === 'same' && now && sessionDiffers(now, server)) apply(server);
-      } catch (e) {
-        if (e instanceof ApiError && e.status === 401 && current.current) {
-          setNotice('Your session ended. Sign in again to carry on.');
-          apply(null);
-        }
-      } finally {
-        asking = false;
-      }
-    };
-    const onMoved = () => { void ask(false); };
-    const onCheck = () => { void ask(true); };
-    window.addEventListener(COMPANY_MOVED_EVENT, onMoved);
-    window.addEventListener(SESSION_CHECK_EVENT, onCheck);
-    return () => {
-      window.removeEventListener(COMPANY_MOVED_EVENT, onMoved);
-      window.removeEventListener(SESSION_CHECK_EVENT, onCheck);
-    };
-  }, [act, mine, apply]);
+  // A refused request: ask the server who the session is now, and follow it (lib/session-check.ts).
+  useEffect(() => listenForSessionChecks(window, {
+    getMe: () => api.get<MeResponse>('/api/me'),
+    mine,
+    current: () => current.current,
+    act,
+    apply,
+    sessionEnded: () => {
+      setNotice('Your session ended. Sign in again to carry on.');
+      apply(null);
+    },
+  }), [act, mine, apply]);
 
   // Tell the other tabs whenever this one changes person or company, and follow theirs.
   const channel = useRef<BroadcastChannel | null>(null);
