@@ -141,3 +141,53 @@ export async function saveStorage(input: StorageSave): Promise<StorageSettings> 
 export async function testStorage(): Promise<{ ok: boolean; error?: string }> {
   return json<{ ok: boolean; error?: string }>(await call('POST', '/api/storage/test', {}), 'The connection test did not run');
 }
+
+// ---- template packs ----
+
+export type PackStatus = 'listed' | 'hidden';
+export interface PackCheck { name: string; passed: boolean; message?: string }
+// One composition of an uploaded pack after the gate: its sample picture (a data: URI) and each check.
+export interface PackPreview { lookId: string; kind: string; index: number; name: string; passed: boolean; checks: PackCheck[]; image?: string }
+export interface PackCheckResult { problems: string[]; previews: PackPreview[] }
+export interface PackVersionItem {
+  version: number;
+  hash: string;
+  publishedAt: string;
+  publishedByStaffId: string | null;
+  files: number;
+  previews: Array<{ lookId: string; kind: string; index: number; url: string }>;
+}
+export interface PackItem { slug: string; name: string; description: string; status: PackStatus; createdAt: string; versions: PackVersionItem[] }
+
+export async function listPacks(): Promise<PackItem[]> {
+  return json<PackItem[]>(await call('GET', '/api/packs'), 'The packs could not be loaded');
+}
+
+async function sendPack(path: string, file: File, fields: Record<string, string> = {}): Promise<Response> {
+  const form = new FormData();
+  form.set('file', file);
+  for (const [k, v] of Object.entries(fields)) form.set(k, v);
+  return fetch(path, { method: 'POST', credentials: 'same-origin', body: form });
+}
+
+// Checks a pack and draws every composition; the server stores nothing.
+export async function checkPack(file: File): Promise<PackCheckResult> {
+  return json<PackCheckResult>(await sendPack('/api/packs/upload', file), 'The pack could not be checked');
+}
+
+// Publishes the same file as the pack's next version. A refusal carries the problems.
+export async function publishPack(file: File): Promise<{ ok: true; version: number; pack: { slug: string; status: PackStatus } } | { ok: false; error: string; problems: string[] }> {
+  const res = await sendPack('/api/packs/publish', file, { confirm: 'true' });
+  if (res.ok) return (await res.json()) as { ok: true; version: number; pack: { slug: string; status: PackStatus } };
+  try {
+    const data = (await res.json()) as { error?: unknown; problems?: unknown };
+    return { ok: false, error: typeof data.error === 'string' ? data.error : 'The pack was not published', problems: Array.isArray(data.problems) ? data.problems.map(String) : [] };
+  } catch {
+    return { ok: false, error: 'The pack was not published', problems: [] };
+  }
+}
+
+export async function setPackStatus(slug: string, status: PackStatus): Promise<PackStatus> {
+  const res = await call('POST', `/api/packs/${encodeURIComponent(slug)}/status`, { status });
+  return (await json<{ status: PackStatus }>(res, 'The pack was not changed')).status;
+}

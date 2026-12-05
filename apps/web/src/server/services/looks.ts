@@ -30,7 +30,8 @@ import { engineImport } from '../engine/root.js';
 import { badRequest, conflict, notFound } from '../http.js';
 import { logger } from '../log.js';
 import { dbFor, type CompanyScope } from '../scope.js';
-import { newCompositionRule, publicRule } from './rules.js';
+import { loadRules, type UsageRuleInput } from '../ai.js';
+import { newCompositionRule, publicRule, ruleOf } from './rules.js';
 
 export type Json = Record<string, unknown>;
 const isObj = (v: unknown): v is Json => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -43,8 +44,20 @@ export interface LookBrief {
   id?: string; name?: string;
   kinds: Record<string, { variants: Array<{ index: number; name: string; describe: string; fields: Record<string, unknown>; accepts: unknown[] }> }>;
 }
+// A file of a template pack a look may draw (`pack:<sha256>`), as the engine's validateLook takes it (`packFiles`, look-validate.ts
+// LookPackFile): the app builds the list from a pack version's manifest, never from a request.
+export interface LookPackFile { sha256: string; kind: 'picture' | 'font'; weights?: readonly [number, number]; style?: 'normal' | 'italic' }
+// THE mapping from a pack version's manifest (its `files`) to the files its looks may draw: import, update and try all validate with it.
+export function packFilesOf(manifest: unknown): LookPackFile[] {
+  const files = isObj(manifest) && Array.isArray(manifest.files) ? (manifest.files as unknown[]) : [];
+  return files.filter(isObj).filter((f) => typeof f.sha256 === 'string' && (f.kind === 'picture' || f.kind === 'font')).map((f) => ({
+    sha256: String(f.sha256), kind: f.kind as LookPackFile['kind'],
+    ...(Array.isArray(f.weights) ? { weights: [Number(f.weights[0]), Number(f.weights[1])] as const } : {}),
+    ...(f.style === 'normal' || f.style === 'italic' ? { style: f.style } : {}),
+  }));
+}
 interface EngineLook {
-  validateLook(look: unknown, where?: string, opts?: { shipped?: boolean }): string[];
+  validateLook(look: unknown, where?: string, opts?: { shipped?: boolean; packFiles?: readonly LookPackFile[] }): string[];
   lookCatalogue(): Json;
   lookBrief(look: unknown): LookBrief;
   lookHash(look: unknown): string;
@@ -193,6 +206,21 @@ export const validationGate = (engine: Pick<EngineLook, 'validateLook'>): RunGat
   return { engineVersion: engineVersion(), definitionHash, at: new Date().toISOString(), passed: problems.length === 0, checks: [{ name: 'validate', passed: problems.length === 0, ...(problems.length ? { message: problems[0] } : {}) }] };
 };
 
+// Every gate record the gate produced in this process (gateMany, whose checks are the validation, the render checks or an injected runGate).
+// Only these objects become a stored gate when a look is made whole (createOwnLook): a record that went through JSON (an AI answer, a request
+// body, a job payload) or was built by hand is never one, so publish runs the gate again for it.
+const gateMade = new WeakSet<object>();
+const madeByGate = (records: GateRecord[]): GateRecord[] => { for (const r of records) gateMade.add(r); return records; };
+// The gate record a new composition may be stored with: the very object the gate produced in this process, for exactly this definition
+// (its hash), under this engine, of the shape the gate writes; anything else is dropped (null), so the look's publish runs the gate.
+async function trustedGate(gate: unknown, definition: unknown): Promise<GateRecord | null> {
+  if (!isObj(gate) || !gateMade.has(gate)) return null;
+  const g = gate as unknown as GateRecord;
+  if (typeof g.passed !== 'boolean' || !Array.isArray(g.checks) || typeof g.at !== 'string' || typeof g.definitionHash !== 'string') return null;
+  if (g.engineVersion !== engineVersion() || g.definitionHash !== await compositionHash(definition)) return null;
+  return clone(g);
+}
+
 // ---- the renderer --------------------------------------------------------------------------------
 
 export interface PreviewSample { kind: string; ok: boolean; image?: string; error?: string; warnings: string[] }
@@ -261,6 +289,12 @@ export interface OwnSummary {
   gate: { passed: boolean; at: unknown; stale: boolean } | null; position: number; kinds: Record<string, number>; compositionCount: number;
   needsAttention: boolean; problems?: string[]; createdAt: Date; updatedAt: Date;
 }
+// An own look made whole (createOwnLook): see writeOwnLook in createLooks.
+export interface NewComposition { kind: string; definition: Json; enabled: boolean; rule?: unknown; gate?: GateRecord | null }
+export interface PackProvenance { packVersionId: string; packLookId: string }
+export interface NewOwnLook { settings: Json; compositions: NewComposition[]; rowOrigin: string; provenance?: PackProvenance }
+// A row's origin column (display data): `pack:<slug>@<version>`, `shipped:<id>`, `own:<slug>`, `starter`, or a caller's short label.
+const ROW_ORIGIN = /^[a-z][a-z0-9-]{0,30}(:[a-z0-9][a-z0-9._@:-]{0,80})?$/;
 export interface OwnComposition { id: string; kind: string; position: number; name: string; definition: unknown; draft: unknown; hasDraft: boolean; enabled: boolean; gate: unknown; rule: ReturnType<typeof publicRule>; updatedAt: Date }
 export interface OwnDetail { definition: unknown; gateRecord: unknown; compositions: OwnComposition[] }
 
@@ -320,9 +354,9 @@ export function createLooks(deps: Pick<Deps, 'prisma'>, options: LookOptions = {
     const comps = (await sorted(row.compositions)).filter((c) => opts.all || c.enabled);
     return { ...base, compositions: comps.map((c) => (opts.swap && opts.swap.id === c.id ? opts.swap.definition : c.definition)) } as Json;
   };
-  const problemsOf = async (look: Json) => (await lookEngine()).validateLook(look, 'look');
-  const checked = async (look: Json, what = 'The look is not valid') => {
-    const problems = await problemsOf(look);
+  const problemsOf = async (look: Json, packFiles?: readonly LookPackFile[]) => (await lookEngine()).validateLook(look, 'look', packFiles ? { packFiles } : {});
+  const checked = async (look: Json, what = 'The look is not valid', packFiles?: readonly LookPackFile[]) => {
+    const problems = await problemsOf(look, packFiles);
     if (problems.length) throw refuse(what, problems);
   };
   // Changes that touch what is drawn make a look a draft again and its gate stale.
@@ -604,7 +638,9 @@ export function createLooks(deps: Pick<Deps, 'prisma'>, options: LookOptions = {
   // The checks of `comps` (compositions of `look`, found by identity: the very objects the look holds) as gate records: the look validates,
   // then, when a renderer is connected, each composition is drawn with sample, stress and minimal copy (one Chrome run for all of them).
   // An injected `runGate` (tests) replaces all of it, one call per composition.
-  const gateMany = async (scope: CompanyScope, look: Json, comps: Array<{ kind: string; definition: unknown }>, userId?: string): Promise<GateRecord[]> => {
+  const gateMany = async (scope: CompanyScope, look: Json, comps: Array<{ kind: string; definition: unknown }>, userId?: string): Promise<GateRecord[]> =>
+    madeByGate(await runChecks(scope, look, comps, userId));
+  const runChecks = async (scope: CompanyScope, look: Json, comps: Array<{ kind: string; definition: unknown }>, userId?: string): Promise<GateRecord[]> => {
     const eng = await lookEngine();
     if (options.runGate) {
       return Promise.all(comps.map(async (c) => options.runGate!({ scope, look, kind: c.kind, composition: c.definition as Json, definitionHash: await compHash(c.definition) })));
@@ -734,6 +770,226 @@ export function createLooks(deps: Pick<Deps, 'prisma'>, options: LookOptions = {
       if ((e as { code?: string }).code === 'P2002') throw conflict(`A look with the id "${slug}" exists already; choose another id`);
       throw e;
     }
+  }
+
+  // ---- own looks made whole: from a template pack (import, update) or drafted (Task 8's template drafter) ----
+
+  // The files of a pack version a look may draw, from the version's stored manifest (validated when it was published and again at import).
+  async function packFilesOfVersion(packVersionId: string): Promise<LookPackFile[]> {
+    const v = await deps.prisma.packVersion.findUnique({ where: { id: packVersionId }, select: { manifest: true } });
+    if (!v) throw notFound('Pack version not found');
+    return packFilesOf(v.manifest);
+  }
+
+  // A template usage rule as it is stored: the rule given (a pack's rule for the design's slot, or the drafter's), checked by the AI
+  // library's validateUsageRule, or the template default when none is given. Calendar entries are one company's data: a new look's rules
+  // name kinds of occasion only (entries are set on the look's page, where they are checked against the company's calendar).
+  async function templateRule(rule: unknown, path: string): Promise<UsageRuleInput> {
+    const rules = await loadRules();
+    if (rule === undefined || rule === null) return rules.defaultRule('template');
+    const v = rules.validateUsageRule(rule, 'template');
+    if (!v.rule) throw badRequest('A usage rule is not valid', v.problems.map((p) => ({ path: p.path ? `${path}.${p.path}` : path, message: p.message })));
+    if (v.rule.calendarEntryIds.length) throw badRequest('A usage rule is not valid', [{ path: `${path}.calendarEntryIds`, message: 'A new look\'s rules name kinds of occasion, not calendar entries; set those on the look\'s page' }]);
+    return v.rule;
+  }
+
+  // What tells whether an imported look was edited since (BrandLook.importedHash): the sha256 of the canonical JSON of the look's settings
+  // and every composition in order with its enabled flag and its rule's columns. A composition counts with its draft when it has one (an
+  // update puts the pack's new design there, and publishing it unchanged keeps the look unedited); a person's own edit, a switched design or
+  // a changed rule makes it differ. Worked out from the rows as written, so what is stored is what is compared.
+  async function importedHashOf(row: Pick<BrandLook, 'definition'> & { compositions: Comp[] }): Promise<string> {
+    const eng = await lookEngine();
+    const comps = (await sorted(row.compositions)).map((c) => ({ kind: c.kind, definition: c.draft ?? c.definition, enabled: c.enabled, rule: c.rule ? ruleOf(c.rule) : null }));
+    return sha(eng.canonicalJson({ settings: row.definition, compositions: comps }));
+  }
+
+  // THE creator of an own look made whole (shared by the pack import here and Task 8's template drafter): the settings (the look without
+  // its compositions; id and schema become this company's), each composition with whether it is on, its usage rule (default: the template
+  // default) and its gate record when the caller ran the gate (none: the look's publish runs it), `rowOrigin` (the row's origin column:
+  // display data, never parsed as a look reference) and, for a look from a pack, its provenance. The whole look is validated first (with
+  // the pack version's files); the look, its compositions and one rule per composition are written in one transaction, as a draft, under a
+  // free slug made from the name (`opts.slugBase` instead: the update's `<slug>-2`). Audited.
+  // GATE RECORDS: a caller passes only the gate's own objects, as `gateCompositions` (gateMany) returned them in this process, for exactly
+  // the definition it passes with them; Task 8's drafter passes them straight through. Every other record (one that went through JSON, was
+  // copied or built by hand, names another definition or another engine) is dropped, never stored, so the look's publish runs the gate.
+  async function writeOwnLook(scope: CompanyScope, actor: Actor, input: NewOwnLook, opts: { slugBase?: string; action?: string; detail?: Json } = {}) {
+    const eng = await lookEngine();
+    if (!isObj(input) || !isObj(input.settings)) throw badRequest('The look\'s settings must be an object');
+    if ('compositions' in input.settings) throw badRequest('Send the compositions apart from the settings');
+    if (typeof input.rowOrigin !== 'string' || !ROW_ORIGIN.test(input.rowOrigin)) throw badRequest('A look\'s origin is a short label (letters, digits, : @ . _ and -)');
+    const list = Array.isArray(input.compositions) ? input.compositions : [];
+    if (!list.length) throw badRequest('A look has at least one composition');
+    if (list.length > eng.LIMITS.compositions) throw conflict(`A look has at most ${eng.LIMITS.compositions} compositions`);
+    list.forEach((c, i) => {
+      if (!isObj(c) || !eng.KINDS.includes(String(c.kind)) || !isObj(c.definition) || c.definition.kind !== c.kind || typeof c.enabled !== 'boolean') {
+        throw badRequest('A composition is not valid', [{ path: `compositions[${i}]`, message: 'Each composition is { kind, definition (of that kind), enabled }' }]);
+      }
+      if (c.gate !== undefined && c.gate !== null && !isObj(c.gate)) throw badRequest('A composition is not valid', [{ path: `compositions[${i}].gate`, message: 'A gate record is an object' }]);
+    });
+    if (!list.some((c) => c.enabled)) throw badRequest('A look keeps at least one composition switched on');
+    const name = String(input.settings.name ?? '').trim();
+    if (!name || name.length > eng.LIMITS.name) throw badRequest(`A look's name is 1 to ${eng.LIMITS.name} characters`);
+    if (await dbFor(deps, scope).brandLook.count({ where: { companyId: scope.companyId } }) >= eng.MAX_LOOKS) throw conflict(`Keep at most ${eng.MAX_LOOKS} looks; remove one first`);
+    const rules = await Promise.all(list.map((c, i) => templateRule(c.rule, `compositions[${i}].rule`)));
+    const gates = await Promise.all(list.map((c) => trustedGate(c.gate, c.definition)));
+    const packFiles = input.provenance ? await packFilesOfVersion(input.provenance.packVersionId) : undefined;
+    const slug = await freeSlug(scope, opts.slugBase ?? name);
+    const definition: Json = { ...clone(input.settings), id: slug, name, origin: input.settings.origin ?? 'starter', schema: eng.LOOK_SCHEMA };
+    const full = { ...definition, compositions: list.map((c) => c.definition) };
+    if (JSON.stringify(full).length > eng.LIMITS.definitionBytes) throw badRequest(`The look is larger than ${eng.LIMITS.definitionBytes / 1024} KB`);
+    await checked(full, 'The look is not valid', packFiles);
+    const position = (await dbFor(deps, scope).brandLook.aggregate({ where: { companyId: scope.companyId }, _max: { position: true } }))._max.position ?? -1;
+    const next: Record<string, number> = {};
+    let id: string;
+    try {
+      id = await dbFor(deps, scope).$transaction(async (tx) => {
+        // the limit again, in the write (two imports at once; the early check above spares the work)
+        if (await tx.brandLook.count({ where: { companyId: scope.companyId } }) >= eng.MAX_LOOKS) throw conflict(`Keep at most ${eng.MAX_LOOKS} looks; remove one first`);
+        const row = await tx.brandLook.create({
+          data: {
+            companyId: scope.companyId, slug, name, definition: definition as Prisma.InputJsonValue, origin: input.rowOrigin, engineSchema: eng.LOOK_SCHEMA, status: 'draft',
+            position: position + 1, createdById: actor.id, updatedById: actor.id,
+            ...(input.provenance ? { packVersionId: input.provenance.packVersionId, packLookId: input.provenance.packLookId } : {}),
+            compositions: {
+              create: list.map((c, i) => ({
+                kind: c.kind, position: (next[c.kind] = (next[c.kind] ?? -1) + 1), name: String(c.definition.name ?? c.kind).slice(0, eng.LIMITS.name), definition: clone(c.definition) as Prisma.InputJsonValue,
+                enabled: c.enabled, ...(gates[i] ? { gate: gates[i] as unknown as Prisma.InputJsonValue } : {}), rule: { create: rules[i]! },
+              })),
+            },
+          },
+          include: WITH_COMPOSITIONS,
+        });
+        if (input.provenance) await tx.brandLook.update({ where: { id: row.id }, data: { importedHash: await importedHashOf(row) } });
+        return row.id;
+      });
+    } catch (e) {
+      if ((e as { code?: string }).code === 'P2002') throw conflict(`A look with the id "${slug}" exists already; try again`);
+      throw e;
+    }
+    await audit(scope, deps, actor, opts.action ?? (input.provenance ? 'look.import' : 'look.create'), 'look', id, {
+      look: slug, origin: input.rowOrigin, ...(input.provenance ? { packLookId: input.provenance.packLookId } : {}), ...(opts.detail ?? {}),
+    });
+    return ownView((await findRow(scope, slug))!, true);
+  }
+  const createOwnLook = (scope: CompanyScope, actor: Actor, input: NewOwnLook) => writeOwnLook(scope, actor, input);
+
+  // A pack look as the creator takes it: its settings, each composition switched on with the pack's rule for its slot (`<kind>/<index>`,
+  // the index among the look's compositions of the kind), or none (the template default).
+  function packLookInput(look: Json, rules: Json | undefined): Pick<NewOwnLook, 'settings' | 'compositions'> {
+    const { compositions, ...settings } = clone(look) as Json & { compositions?: unknown };
+    const n: Record<string, number> = {};
+    const comps = (Array.isArray(compositions) ? compositions : []).filter(isObj).map((c) => {
+      const kind = String(c.kind);
+      const slot = `${kind}/${(n[kind] = (n[kind] ?? -1) + 1)}`;
+      return { kind, definition: c, enabled: true, rule: isObj(rules) && isObj(rules[slot]) ? rules[slot] : undefined };
+    });
+    return { settings, compositions: comps };
+  }
+
+  // Imports one look of a pack version as a draft of this company's own: the look as the pack has it (its definition's origin as the pack
+  // wrote it; nothing added, no allowance), its compositions with the pack's rules, the row's origin `pack:<slug>@<version>` and its
+  // provenance. The caller (services/packs.ts) has checked the whole version first.
+  async function importLook(scope: CompanyScope, actor: Actor, input: { look: Json; rules?: Json; rowOrigin: string; provenance: PackProvenance }) {
+    const made = packLookInput(input.look, input.rules);
+    return writeOwnLook(scope, actor, { ...made, rowOrigin: input.rowOrigin, provenance: input.provenance }, { slugBase: String(made.settings.name ?? '') });
+  }
+
+  // The company's looks imported from a pack, each with its pack version and whether it was edited since (importedHash).
+  async function importedLooks(scope: CompanyScope) {
+    const rows = await dbFor(deps, scope).brandLook.findMany({
+      where: { companyId: scope.companyId, packVersionId: { not: null } },
+      include: { ...WITH_COMPOSITIONS, packVersion: { select: { version: true, packId: true, pack: { select: { slug: true, name: true } } } } },
+      orderBy: [{ position: 'asc' }, { createdAt: 'asc' }], take: 100,
+    });
+    return Promise.all(rows.map(async (r) => ({
+      slug: r.slug, name: r.name, status: r.status, packLookId: r.packLookId ?? '', packId: r.packVersion!.packId, pack: r.packVersion!.pack,
+      version: r.packVersion!.version, edited: r.importedHash === null || (await importedHashOf(r)) !== r.importedHash,
+    })));
+  }
+
+  // The look an update applies to: one of this company's imported looks (404 for none, as for any look; 409 for an own look not from a pack).
+  async function importedRow(scope: CompanyScope, slug: string) {
+    const row = await needRow(scope, slug);
+    if (!row.packVersionId || !row.packLookId || !row.importedHash) throw conflict('This look was not imported from a pack');
+    return { packVersionId: row.packVersionId, packLookId: row.packLookId, origin: row.origin };
+  }
+
+  // A newer version of an imported look (Call 5), only when a person asks. Unedited (its importedHash still holds), the look is updated in
+  // place without changing what is drawn: each of its compositions gets the new version's design for its slot as its draft (nothing when
+  // they are the same), a slot the look lacks is added switched off with the pack's rule for it, the compositions keep their rules, the
+  // look's settings become the version's and the look becomes a draft again with a stale gate; the drafts reach what is drawn only through
+  // the existing publish and gate. Edited, or in use while the version changes its settings (which would change what is drawn at once), the
+  // version is imported as a new look beside it (`<slug>-2`), a draft, and the look stays as it was. Audited `look.pack_update` either way.
+  async function updateImportedLook(scope: CompanyScope, actor: Actor, slug: string, input: { look: Json; rules?: Json; rowOrigin: string; provenance: PackProvenance }) {
+    const eng = await lookEngine();
+    const row = await needRow(scope, slug);
+    if (!row.packVersionId || !row.importedHash) throw conflict('This look was not imported from a pack');
+    const made = packLookInput(input.look, input.rules);
+    const detail = { from: row.origin, to: input.rowOrigin };
+    const asNew = async (reason: string) => ({
+      mode: 'new' as const, reason,
+      look: await writeOwnLook(scope, actor, { ...made, rowOrigin: input.rowOrigin, provenance: input.provenance }, { slugBase: row.slug, action: 'look.pack_update', detail: { ...detail, mode: 'new', beside: row.slug, reason } }),
+    });
+    if ((await importedHashOf(row)) !== row.importedHash) return asNew('The look was changed since it was imported, so the new version is a new look beside it');
+    const settings: Json = { ...made.settings, id: row.slug, origin: made.settings.origin ?? 'starter', schema: eng.LOOK_SCHEMA };
+    const settingsChanged = eng.canonicalJson(settings) !== eng.canonicalJson(row.definition);
+    if (settingsChanged && (await activeRefOf(scope)) === formatRef('own', row.slug)) return asNew('The look is in use and the new version changes its settings, so the new version is a new look beside it');
+    const packFiles = await packFilesOfVersion(input.provenance.packVersionId);
+    const current = await sorted(row.compositions);
+    const ofKind = <T extends { kind: string }>(list: T[], kind: string): T[] => list.filter((c) => c.kind === kind);
+    // each new composition: the existing one of its slot (its draft), or a new row
+    const adds: Array<{ kind: string; definition: Json; rule: UsageRuleInput; position: number }> = [];
+    const drafts = new Map<string, Json | null>(current.map((c) => [c.id, null]));
+    for (const kind of eng.KINDS) {
+      const mine = ofKind(current, kind);
+      const theirs = made.compositions.filter((c) => c.kind === kind);
+      for (const [i, c] of theirs.entries()) {
+        const at = mine[i];
+        if (at) drafts.set(at.id, eng.canonicalJson(at.definition) === eng.canonicalJson(c.definition) ? null : c.definition);
+        else adds.push({ kind, definition: c.definition, rule: await templateRule(c.rule, `rules.${kind}/${i}`), position: Math.max(-1, ...mine.map((m) => m.position)) + 1 + (i - mine.length) });
+      }
+    }
+    // (No separate count limit: a slot is added only where the version has more designs of a kind than the look, so each kind ends with
+    // the larger of the two counts, each at most the engine's per-kind limit; the whole look is validated with its drafts below anyway.)
+    // the look as drawn now under the new settings, and as it will be once every draft is published, must both validate
+    const asDrawn = { ...settings, compositions: current.map((c) => c.definition) };
+    if ((await problemsOf(asDrawn, packFiles)).length) return asNew('The new version\'s settings do not fit the look\'s designs as they are, so it is a new look beside it');
+    const withDrafts: Json[] = [];
+    for (const kind of eng.KINDS) {
+      for (const c of ofKind(current, kind)) withDrafts.push((drafts.get(c.id) ?? c.definition) as Json);
+      for (const a of adds.filter((x) => x.kind === kind)) withDrafts.push(a.definition);
+    }
+    await checked({ ...settings, compositions: withDrafts }, 'The new version does not fit this look', packFiles);
+    // Checked again in the write: a person's edit (a saved draft, a rule) or the look made the one in use since it was read above sends the
+    // version to a new look beside it instead, so neither is overwritten.
+    class Meanwhile extends Error {}
+    try {
+      await dbFor(deps, scope).$transaction(async (tx) => {
+        const now = await tx.brandLook.findFirst({ where: { id: row.id, companyId: scope.companyId }, include: WITH_COMPOSITIONS });
+        if (!now || (await importedHashOf(now)) !== row.importedHash) throw new Meanwhile('The look was changed since it was imported, so the new version is a new look beside it');
+        if (settingsChanged && (await tx.brandProfile.findUnique({ where: { companyId: scope.companyId }, select: { activeLookRef: true } }))?.activeLookRef === formatRef('own', row.slug)) {
+          throw new Meanwhile('The look is in use and the new version changes its settings, so the new version is a new look beside it');
+        }
+        await tx.brandLook.update({
+          where: { id: row.id },
+          data: { name: String(settings.name), definition: settings as Prisma.InputJsonValue, engineSchema: eng.LOOK_SCHEMA, origin: input.rowOrigin, packVersionId: input.provenance.packVersionId, packLookId: input.provenance.packLookId, updatedById: actor.id, ...stale },
+        });
+        for (const c of current) {
+          const d = drafts.get(c.id) ?? null;
+          if (eng.canonicalJson(d) !== eng.canonicalJson(c.draft ?? null)) await tx.brandLookComposition.update({ where: { id: c.id }, data: { draft: d ? (clone(d) as Prisma.InputJsonValue) : Prisma.DbNull } });
+        }
+        for (const a of adds) {
+          await tx.brandLookComposition.create({ data: { lookId: row.id, companyId: scope.companyId, kind: a.kind, position: a.position, name: String(a.definition.name ?? a.kind).slice(0, eng.LIMITS.name), definition: clone(a.definition) as Prisma.InputJsonValue, enabled: false, rule: { create: a.rule } } });
+        }
+        const fresh = await tx.brandLook.findFirstOrThrow({ where: { id: row.id, companyId: scope.companyId }, include: WITH_COMPOSITIONS });
+        await tx.brandLook.update({ where: { id: row.id }, data: { importedHash: await importedHashOf(fresh) } });
+      });
+    } catch (e) {
+      if (e instanceof Meanwhile) return asNew(e.message);
+      throw e;
+    }
+    await audit(scope, deps, actor, 'look.pack_update', 'look', row.id, { look: row.slug, ...detail, mode: 'in-place', drafts: [...drafts.values()].filter(Boolean).length, added: adds.length });
+    return { mode: 'in-place' as const, look: await ownView((await findRow(scope, row.slug))!, true) };
   }
 
   // ---- adding a design to the look in use ----
@@ -984,6 +1240,9 @@ export function createLooks(deps: Pick<Deps, 'prisma'>, options: LookOptions = {
   return {
     resolveLook, activeLook, previewTarget, compositionPreviewTarget, draftProblems, listLooks, getLook, lookBriefs, lookForPack,
     duplicateLook, updateLookSettings, deleteLook,
+    createOwnLook, importLook, importedLooks, importedRow, updateImportedLook,
+    // the gate (validation, then the render checks) of compositions of `look`, as records createOwnLook keeps (see writeOwnLook)
+    gateCompositions: gateMany,
     saveCompositionDraft, discardCompositionDraft, publishComposition, addCompositionFrom, addBlankComposition, createBlankLook, addDesignPlan, addDesignToActive,
     setCompositionEnabled, reorderCompositions, moveComposition, removeComposition,
     publishLook, gateLook, setActiveLook,
@@ -992,6 +1251,9 @@ export function createLooks(deps: Pick<Deps, 'prisma'>, options: LookOptions = {
   };
 }
 export type Looks = ReturnType<typeof createLooks>;
+
+// The hash a composition's gate record names (`definitionHash`): publishLook reuses a passing record only for exactly this definition.
+export const compositionHash = async (definition: unknown): Promise<string> => sha((await lookEngine()).canonicalJson(definition));
 
 // The service as the app uses it (default gate, the engine's shipped looks), one per Deps.
 const services = new WeakMap<object, Looks>();

@@ -48,7 +48,7 @@ export function assertCompanyKey(scope: { companyId: string }, key: string): voi
   if (!key.startsWith(`${scope.companyId}/`)) throw new StorageError('Object not found', 'not_found');
 }
 
-// What a company may put under the public prefix: `<S3_PREFIX><companyId>/`. Only media about to be posted goes there.
+// What a company may put under the public prefix: `<public prefix><companyId>/`. Only media about to be posted goes there.
 export function publicPrefixFor(scope: { companyId: string }, publicConfig: { prefix: string }): string {
   return `${publicConfig.prefix}${scope.companyId}/`;
 }
@@ -60,8 +60,8 @@ export function publicKeyFor(scope: { companyId: string }, publicConfig: { prefi
 }
 
 // The storage one company's code uses: every read, write, presign and delete of a private key goes through assertCompanyKey. Writes,
-// heads and deletes also reach the company's own public prefix (`<S3_PREFIX><companyId>/`, where a send copies the files about to be
-// posted), never another company's public prefix and never the bare S3_PREFIX. Reads and signed links stay private-only, and
+// heads and deletes also reach the company's own public prefix (`<public prefix><companyId>/`, where a send copies the files about to be
+// posted), never another company's public prefix and never the bare public prefix. Reads and signed links stay private-only, and
 // publicUrl only names keys under the company's own public prefix.
 export function storageForCompany(storage: Storage, scope: { companyId: string }): Storage {
   const ownPrefix = publicPrefixFor(scope, storage.publicConfig);
@@ -84,5 +84,32 @@ export function storageForCompany(storage: Storage, scope: { companyId: string }
     deleteObject: async (key) => storage.deleteObject(ownOrPublic(key)),
     presignGet: async (key, ttl) => storage.presignGet(own(key), ttl),
     publicUrl: (key) => storage.publicUrl(ownPublic(key)),
+  };
+}
+
+// Template pack files and previews (the Qerr library, shared by every company): `packs/<packId>/<version>/<sha>.<ext>`, written only by
+// the staff app when it publishes a version. They are not secret (every active company may read them) and never change, so their keys
+// carry no random segment; they never sit under the public prefix (the staff panel and the database refuse a public prefix that
+// starts with `packs/`).
+export const PACK_PREFIX = 'packs/';
+export const isPackKey = (key: string): boolean => key.startsWith(PACK_PREFIX);
+
+// What the company app may do with pack keys: read them, check them and sign a link to them. Never write or delete one, and never reach
+// a key outside `packs/` (a company's own keys go through storageForCompany).
+export interface PackStorage {
+  headObject(key: string): Promise<StoredObjectInfo>;
+  getObject(key: string): Promise<Buffer>;
+  presignGet(key: string, ttlSeconds: number): Promise<string>;
+}
+export function packStorage(storage: Storage): PackStorage {
+  const pack = (key: string) => {
+    assertSafeKey(key);
+    if (!isPackKey(key)) throw new StorageError('Object not found', 'not_found');
+    return key;
+  };
+  return {
+    headObject: async (key) => storage.headObject(pack(key)),
+    getObject: async (key) => storage.getObject(pack(key)),
+    presignGet: async (key, ttl) => storage.presignGet(pack(key), ttl),
   };
 }

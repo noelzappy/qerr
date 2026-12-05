@@ -69,9 +69,11 @@ describe('save validation', () => {
     expect(storageProblems({ ...S3, publicPrefix: '/media/' }, { isProduction: true, hasKeys: false }).fields.publicPrefix).toBe('media/');
   });
   it('refuses a public prefix that is empty, lacks its slash, or starts with packs/, _probe/ or an id', () => {
-    for (const publicPrefix of ['', '/', '  ', 'media', 'packs/', 'packs/public/', '_probe/', '0b4f5f3e-1c2d-4e5f-8a9b-0c1d2e3f4a5b/', 'a/../b/', 'a b/']) {
+    // packs/ is where the template library keeps its shared files (it was a start-up check on S3_PREFIX before storage moved here).
+    for (const publicPrefix of ['', '/', '///', '  ', '/ ', 'media', 'packs', 'packs/', '/packs/media/', 'packs/public/', '_probe/', '0b4f5f3e-1c2d-4e5f-8a9b-0c1d2e3f4a5b/', 'a/../b/', 'a b/']) {
       expect(check({ publicPrefix }), JSON.stringify(publicPrefix)).toEqual(['publicPrefix']);
     }
+    for (const publicPrefix of ['public/', 'media/', 'packshots/', 'xpfh/app/public/']) expect(check({ publicPrefix }), publicPrefix).toEqual([]);
   });
   it('refuses a local directory in production', () => {
     expect(check({ driver: 'local', publicPrefix: 'public/' }, { isProduction: true })).toEqual(['driver']);
