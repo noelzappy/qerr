@@ -1,6 +1,6 @@
 // The Calendar page's pure rules: months, who may write, and the own and found entry forms.
 import { describe, expect, it } from 'vitest';
-import { canEdit, datedOccurrences, emptyForm, entryBody, groupByMonth, monthLabel, validateEntry, type CalendarEntry } from '../web/src/pages/calendar/calendar-model';
+import { canEdit, datedOccurrences, yourMonths, emptyForm, entryBody, groupByMonth, monthLabel, validateEntry, type CalendarEntry } from '../web/src/pages/calendar/calendar-model';
 import { MAIN } from '../web/src/shell/nav';
 
 describe('suggestions by month', () => {
@@ -15,6 +15,14 @@ describe('suggestions by month', () => {
   it('lays an entry out once for each occurrence', () => {
     const e = { id: 'e1', name: 'Anniversary', occurrences: [{ start: '2027-02-01', end: null }, { start: '2028-02-01', end: null }] } as unknown as CalendarEntry;
     expect(datedOccurrences([e]).map((d) => d.start)).toEqual(['2027-02-01', '2028-02-01']);
+  });
+});
+
+describe('your occasions', () => {
+  it('lists a marked entry of another country, so it can be removed', () => {
+    const marked = { id: 'm1', origin: 'catalogue', country: 'GB', name: 'Easter', occurrences: [{ start: '2027-03-28', end: null }] } as unknown as CalendarEntry;
+    const own = { id: 'o1', origin: 'own', country: null, name: 'Open day', occurrences: [{ start: '2027-03-01', end: null }] } as unknown as CalendarEntry;
+    expect(yourMonths([marked, own])[0]!.items.map((d) => d.entry.id)).toEqual(['o1', 'm1']);
   });
 });
 

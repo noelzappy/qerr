@@ -41,6 +41,9 @@ export function groupByMonth<T>(items: readonly T[], dayOf: (t: T) => string, na
 export interface Dated { entry: CalendarEntry; start: string; end: string | null }
 export const datedOccurrences = (entries: readonly CalendarEntry[]): Dated[] => entries.flatMap((entry) => entry.occurrences.map((o) => ({ entry, start: o.start, end: o.end })));
 
+// "Your occasions": every entry of the company by month, marked ones (of any country) included, so each can be removed.
+export const yourMonths = (entries: readonly CalendarEntry[]): MonthGroup<Dated>[] => groupByMonth(datedOccurrences(entries), (d) => d.start, (d) => d.entry.name);
+
 // ---- the own and found entry forms ----
 export interface EntryForm { name: string; startDate: string; endDate: string; yearly: boolean; leadDays: string; note: string; kind: string; sourceUrl: string }
 export const emptyForm = (): EntryForm => ({ name: '', startDate: '', endDate: '', yearly: false, leadDays: '7', note: '', kind: 'observance', sourceUrl: '' });

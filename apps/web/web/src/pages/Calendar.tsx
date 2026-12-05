@@ -13,7 +13,7 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { BusyButton, CheckField, ConfirmAction, EmptyBlock, ErrorBlock, FormProblem, PageHeader, RowsSkeleton, SelectField, TextAreaField, TextField, ToneBadge, Notice } from '@/components/kit';
 import {
-  canEdit, datedOccurrences, emptyForm, entryBody, formOf, groupByMonth, REMARK_NOTE, validateEntry,
+  canEdit, emptyForm, entryBody, formOf, groupByMonth, REMARK_NOTE, validateEntry, yourMonths,
   type CalendarEntry, type EntryForm, type Suggestion,
 } from './calendar/calendar-model';
 
@@ -110,8 +110,7 @@ export function CalendarPage() {
     reload();
   }
 
-  const own = (entries.data ?? []).filter((e) => e.origin !== 'catalogue');
-  const months = groupByMonth(datedOccurrences(own), (d) => d.start, (d) => d.entry.name);
+  const months = yourMonths(entries.data ?? []);
   const sMonths = groupByMonth(suggested.data?.suggestions ?? [], (s) => s.date, (s) => s.name);
   const country = suggested.data?.country ?? null;
 
@@ -129,7 +128,7 @@ export function CalendarPage() {
       />
       {conflict && (
         <Notice tone="warn" title="The rules changed underneath this." actions={<Button type="button" variant="outline" onClick={() => { setConflict(''); reload(); }}>Reload the calendar</Button>}>
-          {conflict}. Reload to see the calendar as it is now.
+          {conflict.replace(/[.\s]+$/, '')}. Reload to see the calendar as it is now.
         </Notice>
       )}
       {problem && <Notice tone="bad">{problem}</Notice>}
