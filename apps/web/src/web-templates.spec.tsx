@@ -93,6 +93,10 @@ describe('what an editor sees', () => {
     expect(html).toContain('src="/api/_local-storage/packs/p/1/a.png?sig=x"');
     expect(html).toContain('Version 2 is available. An owner or admin can update it.');
     expect(html).toContain('2 designs wait to be published');
+    // the import in use is marked (two imports of one pack look share its name)
+    const marked = text(renderToString(<MemoryRouter><LibraryView packs={packs} imports={imports} isAdmin={false} inUseSlug="clean" /></MemoryRouter>));
+    expect(marked.match(/>In use</g)).toHaveLength(1);
+    expect(html).not.toContain('>In use<');
     for (const s of ADMIN_ONLY) expect(html, s).not.toContain(s);
   });
 });

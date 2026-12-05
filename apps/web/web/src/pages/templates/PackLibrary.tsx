@@ -58,7 +58,7 @@ function Previews({ pack, look }: { pack: LibraryPack; look: PackLook }) {
   );
 }
 
-function ImportRow({ imp, isAdmin, onUpdate }: { imp: ImportedLook; isAdmin: boolean; onUpdate?: (imp: ImportedLook) => void }) {
+function ImportRow({ imp, isAdmin, inUse, onUpdate }: { imp: ImportedLook; isAdmin: boolean; inUse: boolean; onUpdate?: (imp: ImportedLook) => void }) {
   const from = originText(`pack:${imp.pack.slug}@${imp.version}`, (r) => (r === `pack:${imp.pack.slug}` ? imp.pack.name : null));
   return (
     <li className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-3 py-2.5">
@@ -66,6 +66,7 @@ function ImportRow({ imp, isAdmin, onUpdate }: { imp: ImportedLook; isAdmin: boo
         <div className="flex flex-wrap items-center gap-2">
           {isAdmin ? <Link to={`/templates/advanced/${imp.slug}`} className="min-w-0 truncate text-[14px] font-semibold underline-offset-2 hover:underline">{imp.name}</Link>
             : <span className="min-w-0 truncate text-[14px] font-semibold">{imp.name}</span>}
+          {inUse && <ToneBadge tone="good" dot>In use</ToneBadge>}
           {imp.edited ? <ToneBadge tone="quiet" dot>Changed since import</ToneBadge> : <ToneBadge tone="quiet" dot>As imported</ToneBadge>}
           {imp.status === 'draft' && <ToneBadge tone="warn" dot>Not checked yet</ToneBadge>}
         </div>
@@ -90,6 +91,8 @@ export interface LibraryViewProps {
   packs: LibraryPack[];
   imports: ImportedLook[];
   isAdmin: boolean;
+  // the slug of the own look in use, if it is one (GET /api/looks/in-use): two imports of one pack look share a name
+  inUseSlug?: string | null;
   trying?: string | null;
   trySamples?: SampleState;
   busy?: string;
@@ -101,14 +104,14 @@ export interface LibraryViewProps {
 export const lookKey = (pack: Pick<LibraryPack, 'slug' | 'version'>, look: Pick<PackLook, 'id'>) => `${pack.slug}@${pack.version}:${look.id}`;
 
 // The tab as drawn from what was loaded (no requests of its own), so it can be tested for each role.
-export function LibraryView({ packs, imports, isAdmin, trying = null, trySamples = IDLE, busy = '', onTry, onImport, onUpdate, notice }: LibraryViewProps) {
+export function LibraryView({ packs, imports, isAdmin, inUseSlug = null, trying = null, trySamples = IDLE, busy = '', onTry, onImport, onUpdate, notice }: LibraryViewProps) {
   return (
     <div className="flex flex-col gap-6">
       {notice}
       {imports.length > 0 && (
         <section aria-labelledby="imports-title" className="flex flex-col gap-2">
           <h2 id="imports-title" className="text-[14px] font-semibold">Your imported looks</h2>
-          <ul className="divide-y rounded-lg border">{imports.map((imp) => <ImportRow key={imp.slug} imp={imp} isAdmin={isAdmin} onUpdate={onUpdate} />)}</ul>
+          <ul className="divide-y rounded-lg border">{imports.map((imp) => <ImportRow key={imp.slug} imp={imp} isAdmin={isAdmin} inUse={imp.slug === inUseSlug} onUpdate={onUpdate} />)}</ul>
         </section>
       )}
 
@@ -182,6 +185,7 @@ function UpdateOutcome({ result, from }: { result: UpdateResult; from: ImportedL
 export function PackLibrary({ isAdmin }: { isAdmin: boolean }) {
   const packs = useLoad(() => templatesApi.packs(), []);
   const imports = useLoad(() => templatesApi.imports(), []);
+  const inUse = useLoad(() => templatesApi.inUse().catch(() => null), []);
   const [trying, setTrying] = useState<{ slug: string; version: number; lookId: string } | null>(null);
   const trySamples = useTry(isAdmin ? trying : null);
   const [busy, setBusy] = useState('');
@@ -205,7 +209,7 @@ export function PackLibrary({ isAdmin }: { isAdmin: boolean }) {
   const tryingKey = trying ? `${trying.slug}@${trying.version}:${trying.lookId}` : null;
   return (
     <>
-      <LibraryView packs={packs.data} imports={imports.data} isAdmin={isAdmin} trying={tryingKey} trySamples={trySamples} busy={busy}
+      <LibraryView packs={packs.data} imports={imports.data} isAdmin={isAdmin} inUseSlug={inUse.data?.slug ?? null} trying={tryingKey} trySamples={trySamples} busy={busy}
         onTry={(p, l) => setTrying(tryingKey === lookKey(p, l) ? null : { slug: p.slug, version: p.version, lookId: l.id })}
         onImport={(p, l) => void importLook(p, l)} onUpdate={(imp) => { setOutcome(null); setUpdating(imp); }}
         notice={<>{outcome && <UpdateOutcome result={outcome.result} from={outcome.from} />}<FormProblem error={error} /></>} />
@@ -219,7 +223,7 @@ export function PackLibrary({ isAdmin }: { isAdmin: boolean }) {
             setOutcome({ result, from: updating });
             setUpdating(null);
             toast.success(result.mode === 'new' ? `${result.look.name} was added beside ${updating.name}.` : `${updating.name} was updated.`);
-            await imports.reload();
+            await Promise.all([imports.reload(), inUse.reload()]);
           }} />
       )}
     </>
