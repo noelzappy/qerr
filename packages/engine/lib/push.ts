@@ -7,6 +7,9 @@ import { buildRequest } from './batch.ts';
 
 export const getRecord = (state, item) => state.posts[item.postId]?.[item.network];
 
+// The error of the record written just before a create is sent. It stays only when no answer was ever stored.
+export const IN_FLIGHT = 'the send stopped before Buffer answered (the process ended or the answer was lost)';
+
 function setRecord(state, item, rec) {
   (state.posts[item.postId] ??= {})[item.network] = rec;
 }
@@ -37,7 +40,8 @@ export function planRows(items, state, opts) {
 }
 
 // One Buffer client per account (`clients`, by account name). Stops at the first unexpected error and says which account
-// and channel it was, and what was left undone.
+// and channel it was, and what was left undone. saveState() may return a promise; it is awaited after every record change,
+// including the in-flight record written before each create.
 export async function runPush({ rows, clients, state, saveState, live, fetchImpl, log, now = Date.now }) {
   const summary = { created: 0, skipped: 0, refused: 0, failed: 0, unknown: 0, stopped: null, byAccount: {} as Record<string, any>, notAttempted: [] };
   const mode = live ? 'live' : 'draft';
@@ -83,15 +87,30 @@ export async function runPush({ rows, clients, state, saveState, live, fetchImpl
     const base = { account: item.account, mode, dueAt: item.dueAt, hash: item.hash, at: new Date(now()).toISOString() };
     const history = previous?.bufferId ? [...(previous.previous ?? []), { bufferId: previous.bufferId, mode: previous.mode, hash: previous.hash, ...(previous.account ? { account: previous.account } : {}) }] : previous?.previous;
     const withHistory = (rec) => (history ? { ...rec, previous: history } : rec);
+    // Before Buffer is asked, the record says "unknown": a run that stops while the create is in flight (the process ends, the
+    // answer is lost) leaves a record every later plan refuses until a person has looked in Buffer. saveState is awaited, so the
+    // create is never sent before that record is stored; if it cannot be stored, nothing is sent.
+    setRecord(state, item, withHistory({ ...base, status: 'unknown', text: item.text, error: IN_FLIGHT }));
+    await saveState();
+    // Buffer clearly created nothing: the record goes back to what it was (no record, or the draft that was being made live).
+    const restore = async () => {
+      if (previous) setRecord(state, item, previous);
+      else {
+        delete state.posts[item.postId][item.network];
+        if (!Object.keys(state.posts[item.postId]).length) delete state.posts[item.postId];
+      }
+      await saveState();
+    };
     try {
       const data = await api.gql(query, variables);
       const res = data?.createPost;
       if (res?.post?.id) {
         setRecord(state, item, withHistory({ ...base, status: 'created', bufferId: res.post.id }));
-        saveState();
+        await saveState();
         count(item, 'created');
         log(`created ${label}: ${mode} ${res.post.id} for ${item.dueAt} (account "${item.account}")`);
       } else if (res && typeof res.message === 'string') {
+        await restore();
         count(item, 'failed');
         stop(`Buffer refused ${label} (${where}): ${res.message}`);
         break;
@@ -99,13 +118,15 @@ export async function runPush({ rows, clients, state, saveState, live, fetchImpl
         throw new BufferError(`createPost returned an unrecognised answer (${res?.__typename ?? 'nothing'})`, { kind: 'parse', ambiguous: true });
       }
     } catch (e) {
+      // Anything else (a bug, a state that could not be saved) leaves the in-flight record as it is: unknown.
       if (!(e instanceof BufferError)) throw e;
       if (e.ambiguous) {
         setRecord(state, item, withHistory({ ...base, status: 'unknown', text: item.text, error: e.message }));
-        saveState();
+        await saveState();
         count(item, 'unknown');
         stop(`No clear answer for ${label} (${where}): ${e.message}. It may or may not exist in Buffer. NOT retried. Refresh the status and look in Buffer before anything else.`);
       } else {
+        await restore();
         count(item, 'failed');
         stop(`Stopped at ${label} (${where}): ${e.message}`);
       }

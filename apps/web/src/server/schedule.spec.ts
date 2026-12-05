@@ -2,6 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { handlers } from './jobs/index.js';
 import { CHANNELS, createFakeBuffer, KEYS, seedBatch, seedBufferAccounts } from './testing-batches.js';
 import { dbFor } from './scope.js';
+import { endInterruptedSends, INTERRUPTED } from './services/schedule.js';
 import { createTestApp, type TestApp } from './testing.js';
 
 let t: TestApp;
@@ -318,6 +319,79 @@ describe('duplicate protection', () => {
     const changed = plan.rows.filter((r: any) => r.postKey === 'p1');
     expect(changed.every((r: any) => r.action === 'refuse' && r.explanation.includes('content changed'))).toBe(true);
     expect(plan.rows.filter((r: any) => r.postKey === 'p2').every((r: any) => r.action === 'skip')).toBe(true);
+  });
+});
+
+describe('a create in flight', () => {
+  const isCreate = (init?: RequestInit) => String(init?.body ?? '').includes('createPost(');
+
+  it('is stored as unknown before Buffer is asked, and replaced by the answer', async () => {
+    const { owner, batch } = await world();
+    const seen: Array<{ unknown: number; created: number }> = [];
+    t.setFetch(async (url, init) => {
+      if (isCreate(init)) {
+        const rows = await t.prisma.delivery.findMany({ select: { status: true } });
+        seen.push({ unknown: rows.filter((r) => r.status === 'unknown').length, created: rows.filter((r) => r.status === 'created').length });
+      }
+      return buffer.get().fetch(url, init);
+    });
+    await sendAndRun(owner.api, batch.id, 'draft');
+    expect(seen).toHaveLength(8);
+    seen.forEach((s, i) => expect(s, `create ${i + 1}`).toEqual({ unknown: 1, created: i }));
+    expect((await t.prisma.delivery.findMany()).every((d) => d.status === 'created')).toBe(true);
+  });
+
+  it('a clear refusal from Buffer leaves a failed row, not an unknown one, and the post can be sent again', async () => {
+    const { owner, batch } = await world({ posts: [{ key: 'p1', status: 'approved', date: '2027-06-01' }] });
+    await t.prisma.channelRoute.update({ where: { companyId_network: { companyId: t.company.id, network: 'instagram' } }, data: { channelId: 'ch_not_in_account' } });
+    await sendAndRun(owner.api, batch.id, 'draft');
+    const rows = await t.prisma.delivery.findMany();
+    expect(rows.some((d) => d.status === 'unknown')).toBe(false);
+    expect(rows.filter((d) => d.status === 'failed')).toHaveLength(1);
+    const plan = await planOf(owner.api, batch.id, 'draft');
+    expect(plan.rows.find((r: any) => r.network === 'instagram')).toMatchObject({ action: 'create' });
+  });
+
+  it('when the server stops during the create, the row stays unknown, every plan refuses it, and start-up ends the send as interrupted', async () => {
+    const { owner, batch } = await world();
+    let creates = 0;
+    let reached!: () => void;
+    const atThird = new Promise<void>((r) => { reached = r; });
+    let answer!: (r: Response) => void;
+    t.setFetch(async (url, init) => {
+      if (isCreate(init) && ++creates === 3) {
+        reached();
+        // The process "stops" here: Buffer may have the post, but no answer is ever stored.
+        return new Promise<Response>((r) => { answer = r; });
+      }
+      return buffer.get().fetch(url, init);
+    });
+    const { res } = await send(owner.api, batch.id, 'draft');
+    expect(res.status).toBe(202);
+    const running = t.jobs.drain(t.deps);
+    await atThird;
+
+    // What a restarted server finds:
+    const rows = await t.prisma.delivery.findMany({ include: { post: true } });
+    expect(rows.map((d) => d.status).sort()).toEqual(['created', 'created', 'unknown']);
+    const inFlight = rows.find((d) => d.status === 'unknown')!;
+    expect(inFlight.error).toMatch(/stopped before Buffer answered/);
+    expect((await owner.api.get(`/api/schedule/batches/${batch.id}/deliveries`)).body.lastRun).toMatchObject({ state: 'running' });
+
+    expect(await endInterruptedSends(t.deps)).toBe(1);
+    const last = (await owner.api.get(`/api/schedule/batches/${batch.id}/deliveries`)).body.lastRun;
+    expect(last).toMatchObject({ state: 'done', mode: 'draft', message: INTERRUPTED, summary: { created: 2, unknown: 1, stopped: INTERRUPTED } });
+    expect(await endInterruptedSends(t.deps)).toBe(0);
+
+    for (const mode of ['draft', 'live'] as const) {
+      const plan = await planOf(owner.api, batch.id, mode);
+      const row = plan.rows.find((r: any) => r.postKey === inFlight.post.postKey && r.network === inFlight.network);
+      expect(row, mode).toMatchObject({ action: 'refuse', willSend: false });
+      expect(row.explanation, mode).toMatch(/unknown, check Buffer/);
+    }
+
+    answer(new Response('', { status: 502 }));
+    await running;
   });
 });
 

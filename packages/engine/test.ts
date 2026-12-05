@@ -207,6 +207,70 @@ test('a MutationError stops the run and records nothing for that post', async ()
   assert.deepEqual(h.state.posts, {});
 });
 
+// Runs a push whose saveState keeps a copy of the state each time (what a database would hold), and whose fake Buffer notes how
+// many saves had happened when each create arrived.
+function savingHarness({ items = itemsOf().slice(0, 1), api, live = false, state = { batch: 't', posts: {} }, save = async () => {} }: { items?: any[]; api: (n: number) => Response | Promise<Response>; live?: boolean; state?: any; save?: (snapshot: any) => Promise<void> }) {
+  const saved = [];
+  const savesAtCreate = [];
+  const server = fakeServer({ api: (n) => { savesAtCreate.push(saved.length); return api(n); } });
+  const client = createClient({ apiKey: KEY, fetchImpl: server.fetchImpl, sleep: async () => {} });
+  const run = () => runPush({
+    rows: planRows(items, state, { live }), clients: { main: client }, state,
+    saveState: async () => { const snapshot = JSON.parse(JSON.stringify(state)); await save(snapshot); saved.push(snapshot); },
+    live, fetchImpl: server.fetchImpl, log() {}, now: () => Date.parse('2026-11-20T00:00:00Z'),
+  });
+  return { server, run, state, saved, savesAtCreate, items };
+}
+
+test('before each create is sent, an "unknown" record for it is saved, and the save is awaited', async () => {
+  const h = savingHarness({ save: () => new Promise((r) => setTimeout(r, 20)), api: () => ok('b1') });
+  const s = await h.run();
+  assert.equal(s.created, 1);
+  // the first save finished before Buffer was asked, and holds the in-flight record
+  assert.deepEqual(h.savesAtCreate, [1]);
+  const [item] = h.items;
+  const inflight = h.saved[0].posts[item.postId][item.network];
+  assert.equal(inflight.status, 'unknown');
+  assert.match(inflight.error, /stopped before Buffer answered/);
+  assert.equal(inflight.hash, item.hash);
+  // the answer replaces it
+  assert.equal(h.saved.at(-1).posts[item.postId][item.network].status, 'created');
+});
+
+test('a run that stops while a create is in flight leaves a record every later plan refuses', async () => {
+  // The process ends while Buffer is being asked: what was saved before the request is all a later run sees.
+  let persisted = null;
+  const h = savingHarness({ api: () => { persisted = JSON.parse(JSON.stringify(h.saved.at(-1))); return ok('b1'); } });
+  await h.run();
+  for (const live of [false, true]) {
+    const [row] = planRows(h.items, persisted, { live });
+    assert.equal(row.action, 'refuse');
+    assert.match(row.reason, /no clear answer/);
+  }
+});
+
+test('when the in-flight record cannot be saved, nothing is sent', async () => {
+  const h = savingHarness({ save: async () => { throw new Error('database is gone'); }, api: () => ok('b1') });
+  await assert.rejects(h.run(), /database is gone/);
+  assert.equal(h.server.posts().length, 0);
+});
+
+test('a clear refusal puts the record back as it was: none for a new post, the draft for one being made live', async () => {
+  const refuse = () => new Response(JSON.stringify({ data: { createPost: { __typename: 'MutationError', message: 'Channel is disconnected' } } }));
+  const fresh = savingHarness({ api: refuse });
+  assert.equal((await fresh.run()).failed, 1);
+  assert.deepEqual(fresh.state.posts, {});
+  assert.deepEqual(fresh.saved.at(-1).posts, {});
+
+  const [item] = itemsOf().slice(0, 1);
+  const draft = { account: 'main', status: 'created', mode: 'draft', bufferId: 'd1', hash: item.hash, dueAt: item.dueAt, at: '2026-11-19T00:00:00.000Z' };
+  const promote = savingHarness({ live: true, state: { batch: 't', posts: { [item.postId]: { [item.network]: { ...draft } } } }, api: refuse });
+  assert.equal((await promote.run()).failed, 1);
+  assert.equal(promote.saved[0].posts[item.postId][item.network].status, 'unknown');
+  assert.deepEqual(promote.state.posts[item.postId][item.network], draft);
+  assert.deepEqual(promote.saved.at(-1).posts[item.postId][item.network], draft);
+});
+
 test('429 honours Retry-After, sleeps, and retries the same request', async () => {
   const h = harness({
     items: itemsOf().slice(0, 1),

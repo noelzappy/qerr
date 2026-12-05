@@ -218,6 +218,42 @@ export async function endRefusedSend(scope: CompanyScope, deps: Pick<Deps, 'pris
   });
 }
 
+export const INTERRUPTED = 'Interrupted: the server stopped while this send was running. Some posts may have reached Buffer: look in Buffer and refresh the status before sending again';
+
+// On server start, before the workers run: a send record still `running` belongs to the process that stopped (this app runs one
+// process). It ends as done, stopped with INTERRUPTED, with what the deliveries show since it started; a delivery left in flight is
+// already `unknown` (the engine writes that before each create), so every plan refuses it until a person has looked in Buffer.
+// The write is conditional on the record still being the one read.
+export async function endInterruptedSends(deps: Pick<Deps, 'prisma' | 'now'>): Promise<number> {
+  let ended = 0;
+  for (const c of await deps.prisma.company.findMany({ select: { id: true } })) {
+    const scope = scopeOf(c.id);
+    const db = dbFor(deps, scope);
+    for (const row of await db.companySetting.findMany({ where: { key: { startsWith: 'send:' } } })) {
+      const run = row.value as unknown as RunRecord | null;
+      if (!run || run.state !== 'running') continue;
+      const batchId = row.key.slice('send:'.length);
+      const since = new Date(run.at);
+      const touched = await db.delivery.findMany({ where: { post: { batchId }, updatedAt: { gte: since } }, select: { status: true } });
+      const created = touched.filter((d) => d.status === 'created').length;
+      const unknown = touched.filter((d) => d.status === 'unknown').length;
+      const failed = touched.filter((d) => d.status === 'failed').length;
+      const done: RunRecord = {
+        state: 'done', mode: run.mode, at: run.at, ...(run.actorId ? { actorId: run.actorId } : {}), ...(run.count !== undefined ? { count: run.count } : {}),
+        ...(run.willSend !== undefined ? { willSend: run.willSend } : {}), ...(run.activityId ? { activityId: run.activityId } : {}),
+        message: INTERRUPTED,
+        summary: { created, skipped: 0, refused: 0, failed, unknown, stopped: INTERRUPTED, notAttempted: [], byAccount: {} },
+      };
+      const r = await db.companySetting.updateMany({
+        where: { key: row.key, value: { equals: row.value as Prisma.InputJsonValue } },
+        data: { value: JSON.parse(JSON.stringify(done)) },
+      });
+      ended += r.count;
+    }
+  }
+  return ended;
+}
+
 async function lastRun(scope: CompanyScope, deps: Pick<Deps, 'prisma'>, batchId: string): Promise<RunRecord | null> {
   return getSetting<RunRecord | null>(scope, deps, settingKey(batchId), null);
 }
@@ -336,7 +372,7 @@ async function sendNow(scope: CompanyScope, deps: Deps, payload: { batchId: stri
       handle.progress({ step: 'Sending to Buffer', done, total: sendable.size });
     };
     handle.progress({ step: 'Sending to Buffer', done: 0, total: sendable.size });
-    const summary = await engine.runPush({ rows, clients, state: ctx.state, saveState: () => { persister.save(); reportProgress(); }, live: mode === 'live', fetchImpl: deps.fetchImpl, log, now: () => deps.now().getTime() });
+    const summary = await engine.runPush({ rows, clients, state: ctx.state, saveState: async () => { await persister.saveNow(); reportProgress(); }, live: mode === 'live', fetchImpl: deps.fetchImpl, log, now: () => deps.now().getTime() });
     await persister.flush();
 
     // A batch is "scheduled" once every post that goes out has a live post in Buffer for each of its channels.

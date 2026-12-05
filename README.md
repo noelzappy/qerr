@@ -430,6 +430,11 @@ thing that stops a second send from creating a duplicate.
   or not a recognised result: the delivery is recorded as `unknown`, the run stops, and nothing is retried. The post may
   or may not exist in Buffer. Refresh the status: an `unknown` delivery is resolved only when exactly one Buffer post in
   that account has the same due time and the same text. Otherwise look in Buffer and resolve it by hand in the app.
+- **A create in flight is already `unknown`.** Before each create is sent, its delivery is stored as `unknown` ("the send
+  stopped before Buffer answered"), and the request waits for that write. If the server stops before Buffer's answer is
+  stored, the row stays `unknown` and every plan refuses it; on start-up a send left running is ended as interrupted
+  ("look in Buffer and refresh the status before sending again"). A clear refusal from Buffer turns the row into `failed`
+  (nothing was created), or back into the draft it was being made live from.
 - **Other errors stop the run.** A `MutationError` from Buffer, an HTTP 4xx or a GraphQL error stops the whole run.
   Posts already created stay recorded, and the run says which account and channel it stopped at and what was not sent.
 - **Rate limits.** Requests go one at a time. Each Buffer account has its own client: its own window (under 140 requests

@@ -6,6 +6,7 @@ import type { EngineItem, EngineRecord, EngineState } from '../engine/pipeline.j
 import { dbFor, type CompanyScope } from '../scope.js';
 
 const UNKNOWN_PREFIX = 'unknown, check Buffer';
+const NOT_CREATED = 'Buffer refused it, so nothing was created';
 
 export type DeliveryWithPostKey = Delivery & { post: { postKey: string } };
 
@@ -39,8 +40,9 @@ export function stateFromDeliveries(batchName: string, deliveries: DeliveryWithP
 
 const bufferStatusOf = (rec: EngineRecord): 'draft' | 'scheduled' | 'unknown' => (rec.status === 'unknown' ? 'unknown' : rec.mode === 'live' ? 'scheduled' : 'draft');
 
-// Writes every record that changed since it was last written. The engine calls saveState() synchronously after each
-// Buffer answer; save() queues the write and flush() waits for all of them, so an answer is never lost in a long run.
+// Writes every record that changed since it was last written. The engine calls saveState() before each create (the in-flight
+// record) and after each Buffer answer, and awaits it: saveNow() writes and waits, and throws if any write failed, so a create is
+// never sent before its in-flight record is stored. save() only queues; flush() waits for everything queued.
 export function createPersister(scope: CompanyScope, deps: Pick<Deps, 'prisma'>, ctx: { state: EngineState; postIds: Map<string, string>; items: Map<string, EngineItem> }) {
   const written = new Map<string, string>();
   for (const [postKey, byNetwork] of Object.entries(ctx.state.posts)) for (const [network, rec] of Object.entries(byNetwork)) written.set(`${postKey}|${network}`, JSON.stringify(rec));
@@ -48,6 +50,20 @@ export function createPersister(scope: CompanyScope, deps: Pick<Deps, 'prisma'>,
   let failure: unknown;
 
   async function writeChanged(): Promise<void> {
+    // A record the engine took back (Buffer clearly created nothing after the in-flight record was written): the row it wrote
+    // ends as failed, which no later plan counts as sent. Only a row still in that in-flight state is changed.
+    for (const key of [...written.keys()]) {
+      const [postKey, network] = key.split('|') as [string, string];
+      if (ctx.state.posts[postKey]?.[network]) continue;
+      const postId = ctx.postIds.get(postKey);
+      if (postId) {
+        await dbFor(deps, scope).delivery.updateMany({
+          where: { postId, network, status: 'unknown' },
+          data: { status: 'failed', bufferStatus: null, bufferId: null, error: NOT_CREATED, statusNote: 'Buffer did not create it. It can be sent again', lastCheckedAt: null },
+        });
+      }
+      written.delete(key);
+    }
     for (const [postKey, byNetwork] of Object.entries(ctx.state.posts)) {
       for (const [network, rec] of Object.entries(byNetwork)) {
         const key = `${postKey}|${network}`;
@@ -77,15 +93,21 @@ export function createPersister(scope: CompanyScope, deps: Pick<Deps, 'prisma'>,
     }
   }
 
+  const save = (): void => {
+    chain = chain.then(writeChanged).catch((e) => {
+      failure ??= e;
+    });
+  };
+  const flush = async (): Promise<void> => {
+    await chain;
+    if (failure) throw failure;
+  };
   return {
-    save(): void {
-      chain = chain.then(writeChanged).catch((e) => {
-        failure ??= e;
-      });
-    },
-    async flush(): Promise<void> {
-      await chain;
-      if (failure) throw failure;
+    save,
+    flush,
+    async saveNow(): Promise<void> {
+      save();
+      await flush();
     },
   };
 }
