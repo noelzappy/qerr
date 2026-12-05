@@ -1207,8 +1207,8 @@ and `routes/packs.ts` (`/api/packs`, see `apps/web/README.md`), and the own-look
 
   Every copy is read from storage through `packStorage` and `readPackFile` (sha256 and sniff), only the files the look names and only from
   its own version; a sha that version does not carry is refused. Nothing is written to storage, the vault or under `brands/`. A refusal
-  names the pack and the file's hash, never its key; the company folder then cannot be written, so nothing is drawn with the look in use
-  (`BrandUnavailable` says why) and no other brand stands in. A copy of an imported look, or a look the template drafter made from a pack
+  names the pack and the file's hash, never its key. The new company folder then cannot be written: the company keeps drawing with its last
+  good folder, and only a company that has none draws nothing (`BrandUnavailable` says why). No other brand ever stands in. A copy of an imported look, or a look the template drafter made from a pack
   look, keeps drawing that version's files: it has `packVersionId` but no `packLookId` or `importedHash`, so it is not an import and is
   offered no update.
 
