@@ -35,7 +35,7 @@ export { complete, estimateCost, IMAGE_MEDIA_TYPES } from './providers.ts';
 export { referenceBrief, MAX_REFERENCE_BYTES } from './reference.ts';
 export { createSearch } from './search.ts';
 export { fetchPage, assertPublicUrl, isPrivateAddress } from './safe-fetch.ts';
-export { BRAND_SITE_SCHEMA, BRAND_SITE_LIMITS, PICTURE_SCHEMA, PICTURE_LIMITS, siteAddress } from './suggest.ts';
+export { BRAND_SITE_SCHEMA, BRAND_SITE_LIMITS, PICTURE_SCHEMA, PICTURE_LIMITS, siteAddress, siteSignals } from './suggest.ts';
 export { VAULT_KINDS, RESEARCH_KINDS } from './vault.ts';
 export { occasionsFor, cleanOccasions, OCCASION_COUNTRIES, OCCASION_KINDS, OCCASION_LIMITS } from './occasions.ts';
 export { DESIGN_SCHEMA, designCatalogue } from './design.ts';

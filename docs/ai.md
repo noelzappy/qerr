@@ -127,6 +127,8 @@ other call.
   `tagline` 120, `voice` and `visualDirection` 900, no other field, no emoji, one line for the first two, and `colours.primary` and
   `colours.accent` only as `#rrggbb` values that were found on the page. An empty answer is valid ("the page says too little"). A page
   that cannot be read is an `AIError` with code `site`; a refused address is `unsafe_url`.
+  `siteAddress` and `siteSignals` are exported too, so an app can read a page's colours with `fetchPage` and no model call (the web
+  app's setup does this for a company with no AI key: `POST /api/suggest/site-colours`).
 - `describePicture({ image: { mediaType, data }, hints })` sends one picture (at most 5 MB, the image types of `analyseReference`) with
   optional hints (`title`, `fileName`, `role`; data, possibly wrong) under the `picture` prompt, and checks the answer against
   `PICTURE_SCHEMA`: `description` (up to 400 characters) and `peopleVisible` (a boolean) required, `title` up to 80, up to six tags in
