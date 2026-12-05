@@ -178,6 +178,22 @@ describe.skipIf(!chromeAvailable)('a new company, from approval to its first app
     expect(published.body.look.status).toBe('ready');
     expect((await api.put('/api/settings/looks/active', { ref: `own:${drafted.slug}` })).status).toBe(200);
     expect((await api.get('/api/setup')).body.steps.templates).toMatchObject({ done: true, ownActive: true });
+    // the Templates page: "In use" names the drafted look and what it was based on, for every role; "Library" lists the starter pack
+    // and the company's one import
+    const editorApi = t.api(await t.asMember(await t.createUser('editor', { company: a }), a));
+    const inUse = await editorApi.get('/api/looks/in-use');
+    expect(inUse.status).toBe(200);
+    expect(inUse.body.look).toMatchObject({ ref: `own:${drafted.slug}`, source: 'own', name: drafted.name, status: 'ready', pack: null, basedOn: { ref: 'shipped:retail' } });
+    expect((inUse.body.look.compositions as Json[]).some((c) => String(c.name).startsWith('AI '))).toBe(true);
+    expect(JSON.stringify(inUse.body)).not.toContain('"definition"');
+    const library = (await editorApi.get('/api/packs')).body.packs as Json[];
+    expect(library.some((p) => p.slug === STARTER_SLUG && p.starter === true)).toBe(true);
+    const imports = (await editorApi.get('/api/packs/imports')).body.imports as Json[];
+    expect(imports).toHaveLength(1);
+    expect(imports[0]).toMatchObject({ pack: { slug: STARTER_SLUG } });
+    // an editor sees the page but cannot import or draft
+    expect((await editorApi.post(`/api/packs/${STARTER_SLUG}/versions/${version.version}/import`, { lookId })).status).toBe(403);
+    expect((await editorApi.post('/api/templates/draft', { website: 'kettle.example' })).status).toBe(403);
 
     // ---- a first batch drafted, drawn with the drafted look, and approved ----
     fake.answerBatch = () => ({
@@ -238,6 +254,9 @@ describe.skipIf(!chromeAvailable)('a new company, from approval to its first app
     const b = await t.makeCompany({ name: 'Globex Garden' });
     companies.push(b.id);
     const bApi = t.api(await t.asMember(await t.createUser('owner', { company: b }), b));
+    const theirInUse = (await bApi.get('/api/looks/in-use')).body;
+    expect(JSON.stringify(theirInUse)).not.toContain(drafted.slug);
+    expect(JSON.stringify(theirInUse)).not.toContain(drafted.name);
     const theirLooks = (await bApi.get('/api/settings/looks')).body;
     expect(JSON.stringify(theirLooks)).not.toContain(drafted.slug);
     expect((await bApi.get(`/api/settings/looks/own:${drafted.slug}`)).status).toBe(404);

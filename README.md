@@ -27,8 +27,9 @@ Licence: MIT, see [LICENSE](LICENSE).
   a device round a screenshot and a quote with a portrait.
 - **Templates.** The set of designs a company draws with (its look): one of eleven shipped looks (below), a set the AI
   drafts from the company's website (each design is kept only when it passes every check), or a look imported from a
-  template pack. Colours, typeface and which designs are on can be tweaked in place; owners and admins can open Advanced for
-  the visual design editor.
+  template pack. Its In use tab shows the look in use with a sample of each design and its usage rule; its Library tab lists
+  the template packs and the company's imports. Owners and admins try, import and update looks, tweak colours, typeface and
+  which designs are on, and can open Advanced for the visual design editor.
 - **Series and Inspiration.** Named recurring formats that AI drafts plan into each batch, and design references the AI
   turns into style briefs (Templates, Advanced).
 - **Calendar.** The company's occasions: holidays of its country, its own days, and occasions found on the web.
