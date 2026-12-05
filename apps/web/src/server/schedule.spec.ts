@@ -35,7 +35,9 @@ async function world(options: { posts?: Parameters<typeof seedBatch>[2] extends 
 // Makes a batch's send claim look as if its send last beat `ms` ago (a send that stopped beating when its process went away).
 async function ageClaim(batchId: string, ms: number) {
   const row = await t.prisma.companySetting.findUniqueOrThrow({ where: { companyId_key: { companyId: t.company.id, key: `sendlock:${batchId}` } } });
-  const when = new Date(Date.now() - ms).toISOString();
+  // Claims are stamped and aged on the database's clock.
+  const [{ now }] = await t.prisma.$queryRaw<Array<{ now: Date }>>`SELECT now() AS now`;
+  const when = new Date(new Date(now).getTime() - ms).toISOString();
   await t.prisma.companySetting.update({ where: { companyId_key: { companyId: t.company.id, key: row.key } }, data: { value: { ...(row.value as object), at: when, beat: when } } });
 }
 
@@ -477,6 +479,26 @@ describe('a send claim', () => {
     expect(buffer.get().creates()).toHaveLength(before);
     expect(await s.claims()).toBe(1);
     expect(await s.record()).toMatchObject({ state: 'running' });
+    await s.finish();
+  });
+
+  it("is aged on the database's clock, so a process whose own clock is off neither clears a live claim nor keeps a dead one", async () => {
+    const s = await stuckSend();
+    t.jobs.states.set(s.jobId, 'failed');
+    await ageClaim(s.batch.id, 60_000);
+    // This process's clock runs a day ahead: the claim beat a minute ago on the database's clock, so it is kept.
+    t.setNow(new Date(Date.now() + 24 * 3600_000));
+    try {
+      expect(await endInterruptedSends(t.deps)).toBe(0);
+      expect(await s.claims()).toBe(1);
+      // A day behind, a claim silent for longer than STALE_BEAT_MS is still given up.
+      t.setNow(new Date(Date.now() - 24 * 3600_000));
+      await ageClaim(s.batch.id, STALE_BEAT_MS + 60_000);
+      expect(await endInterruptedSends(t.deps)).toBe(1);
+      expect(await s.claims()).toBe(0);
+    } finally {
+      t.setNow(null);
+    }
     await s.finish();
   });
 

@@ -712,7 +712,7 @@ longer allowed to send this batch live").
 per company: the process works four companies' jobs of each queue at once and one job of a company at a time, so one company's
 long redesigns or sends never hold another company's; in one process two sends of one batch never run at once. A send also takes
 the batch's claim (company setting `sendlock:<batchId>`, naming the send's run and so its pg-boss job) before it reads the plan, and a
-second send that finds it held sends nothing. The running send beats its claim every 30 seconds and after each post. A claim is
+second send that finds it held sends nothing. The running send beats its claim every 30 seconds and after each post; the claim's times are taken from the database's clock and aged against it, so processes with different clocks agree. A claim is
 given up only when pg-boss shows its job is no longer active (completed, failed, cancelled, expired or gone) and the claim has not
 beaten for 5 minutes; a claim whose job cannot be told (pg-boss errors included) is kept, unless it has not beaten for an hour.
 `send-batch` jobs expire after 4 hours. The send's `queued` record is written before its job is queued (a worker may start it at

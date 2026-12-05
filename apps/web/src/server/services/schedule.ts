@@ -264,11 +264,18 @@ export const HEARTBEAT_MS = 30_000;
 export const STALE_BEAT_MS = 5 * 60_000;
 export const ABANDONED_BEAT_MS = 60 * 60_000;
 
+// The database's clock. A claim's `at` and `beat` are stamped with it and aged against it, so two processes whose own clocks differ
+// still agree on how long a send has been silent.
+async function dbNow(deps: Pick<Deps, 'prisma'>): Promise<Date> {
+  const [row] = await deps.prisma.$queryRaw<Array<{ now: Date }>>`SELECT now() AS now`;
+  return new Date(row!.now);
+}
+
 async function claimIsStale(scope: CompanyScope, deps: SettleDeps, claim: Claim): Promise<boolean> {
   const state = await jobStateOf(scope, deps, claim.activityId);
   if (state === 'active') return false;
   const last = Date.parse(claim.beat ?? claim.at);
-  const age = Number.isFinite(last) ? deps.now().getTime() - last : Infinity;
+  const age = Number.isFinite(last) ? (await dbNow(deps)).getTime() - last : Infinity;
   return state === null ? age > ABANDONED_BEAT_MS : age > STALE_BEAT_MS;
 }
 
@@ -353,7 +360,7 @@ export const ALREADY_SENDING = 'Another send of this batch is running, so nothin
 // A stale claim (claimIsStale) is settled with its record first (settleSend), and the claim is tried once more.
 async function claimSend(scope: CompanyScope, deps: SettleDeps, batchId: string, activityId: string | undefined): Promise<string | null> {
   const claim = randomUUID();
-  const value: Claim = { claim, at: deps.now().toISOString(), ...(activityId ? { activityId } : {}) };
+  const value: Claim = { claim, at: (await dbNow(deps)).toISOString(), ...(activityId ? { activityId } : {}) };
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
       await dbFor(deps, scope).companySetting.create({ data: { companyId: scope.companyId, key: claimKey(batchId), value: value as unknown as Prisma.InputJsonValue } });
@@ -367,12 +374,12 @@ async function claimSend(scope: CompanyScope, deps: SettleDeps, batchId: string,
 }
 
 // The send's heartbeat: rewrites its own claim's `beat`, only while the claim is still its own.
-async function beatSend(scope: CompanyScope, deps: Pick<Deps, 'prisma' | 'now'>, batchId: string, claim: string): Promise<void> {
+async function beatSend(scope: CompanyScope, deps: Pick<Deps, 'prisma'>, batchId: string, claim: string): Promise<void> {
   const db = dbFor(deps, scope);
   const row = await db.companySetting.findUnique({ where: { companyId_key: { companyId: scope.companyId, key: claimKey(batchId) } } });
   const value = row?.value as unknown as Claim | undefined;
   if (!row || value?.claim !== claim) return;
-  await db.companySetting.updateMany({ where: { key: row.key, value: { path: ['claim'], equals: claim } }, data: { value: { ...value, beat: deps.now().toISOString() } as unknown as Prisma.InputJsonValue } });
+  await db.companySetting.updateMany({ where: { key: row.key, value: { path: ['claim'], equals: claim } }, data: { value: { ...value, beat: (await dbNow(deps)).toISOString() } as unknown as Prisma.InputJsonValue } });
 }
 
 async function releaseSend(scope: CompanyScope, deps: Pick<Deps, 'prisma'>, batchId: string, claim: string): Promise<void> {

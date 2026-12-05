@@ -28,6 +28,7 @@ const RAW_SQL: Record<string, { why: string; statements: string[] }> = {
     why: 'counts where a picture is used; every table is filtered on "companyId" (checked below)',
     statements: ['SELECT count(*) AS n FROM posts WHERE "companyId" =', 'SELECT (SELECT count(*) FROM brand_looks WHERE "companyId" ='],
   },
+  'services/schedule.ts': { why: "a send claim's times come from the database's clock; it reads no table", statements: ['SELECT now() AS now'] },
 };
 const RAW_CALL = /\$(?:queryRaw|executeRaw)(?:Unsafe)?\b(?:<[^`(]*>)?\s*(?:`([^`]*)`|\()/g;
 
