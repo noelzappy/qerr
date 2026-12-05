@@ -579,6 +579,11 @@ leaves the post's own out by its id) and `lookIsOwn` from the brand's active loo
 item without a rule row is not sent. A draft's `calendarEntries` are the company's marked entries that fall in or lead into the period
 (those the person kept ticked), and its `occasions` input carries only occasions found on the web that nobody added to the calendar.
 
+A template pack's rules ("Packs" in [design.md](design.md)) are checked by `validatePackWithRules(doc, { withData })` in `src/rules.ts`:
+the engine's `validatePack` (shape, limits, files, looks, and the rules' envelope: a look of the pack, an existing composition, no
+calendar entries) plus `validateUsageRule(rule, 'template')` for each rule, every problem under its JSON path
+(`rules["<look>"]["<kind>/<index>"].<field>`). The staff app's publish, the web app's import and the starter pack's seeding call it.
+
 
 ## Where the web app enforces usage rules
 

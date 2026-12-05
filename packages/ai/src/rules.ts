@@ -13,6 +13,7 @@
 import { NETWORKS } from '@qerr/engine/networks';
 import { POST_KINDS } from '@qerr/engine/design/tokens';
 import { PLACEMENTS, type Placement } from '@qerr/engine/design/placements';
+import { validatePack } from '@qerr/engine/design/pack';
 import { OCCASION_KINDS, type OccasionKind } from './occasions.ts';
 
 export { PLACEMENTS };
@@ -209,4 +210,23 @@ export function validatePictureFields(f: unknown, role: string, kind: string): {
   }
   if (problems.length) return { fields: null, problems };
   return { fields: { placements, topics }, problems: [] };
+}
+
+const KEY = /^[A-Za-z0-9 ._+/-]{1,40}$/;
+/** A template pack (the engine's validatePack: its shape, limits, files, looks and the envelope of its rules) with every template rule
+ * checked as the app checks one (validateUsageRule(rule, 'template')). -> problem sentences, each starting with its JSON path, empty when
+ * the pack is sound. The staff app's publish, the web app's import and the starter pack's seeding all call this, never validatePack alone. */
+export function validatePackWithRules(doc: unknown, opts: { withData?: boolean } = {}): string[] {
+  const problems = validatePack(doc, opts);
+  const rules = isRecord(doc) ? doc.rules : undefined;
+  if (!isRecord(rules)) return problems;
+  for (const [lookId, perLook] of Object.entries(rules)) {
+    if (!isRecord(perLook) || !KEY.test(lookId)) continue; // the envelope's problems are validatePack's
+    for (const [slot, rule] of Object.entries(perLook)) {
+      if (!isRecord(rule) || !KEY.test(slot)) continue;
+      const at = `rules[${JSON.stringify(lookId)}][${JSON.stringify(slot)}]`;
+      for (const p of validateUsageRule(rule, 'template').problems) problems.push(`${p.path ? `${at}.${p.path}` : at}: ${p.message}`);
+    }
+  }
+  return problems;
 }

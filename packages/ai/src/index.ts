@@ -39,7 +39,7 @@ export { occasionsFor, cleanOccasions, OCCASION_COUNTRIES, OCCASION_KINDS, OCCAS
 export { DESIGN_SCHEMA, designCatalogue } from './design.ts';
 export {
   RULE_WHEN, PLACEMENTS, CALENDAR_KINDS, PRIORITIES, RULE_LIMITS, defaultRule, defaultPlacements, validateUsageRule, validateFactFields,
-  validatePictureFields,
+  validatePictureFields, validatePackWithRules,
 } from './rules.ts';
 export type { RuleWhen, Placement, CalendarKind, Priority, UsageRule, RuleTarget, RuleProblem, FactFields, PictureFields } from './rules.ts';
 export { checkPostRules, itemOpenOn, openDays, wordingProblems, occasionMatches, dayDiff } from './eligibility.ts';
