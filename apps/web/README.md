@@ -704,7 +704,15 @@ skip this check); and the row the job names (the post, batch or design reference
 that fails the check does nothing: its run ends as failed with the reason ("Refused: the company is not active (disabled)",
 "Refused: the post was not found in this company"), and the handler returns without throwing, so the queue never retries it. A refused `send-batch` also ends the batch's send record
 (state `refused`, with the reason), so the schedule pages stop showing a send as running; a refused `render-post` marks its
-post's queued render as failed. Only records the job's own company holds are changed.
+post's queued render as failed. Only records the job's own company holds are changed. A `send-batch` must also quote the plan
+the person confirmed (`planToken`), and a `live` one is checked again for the right to go live (an owner or admin, or the
+batch's own author): a person demoted while the send waited sends nothing live ("Refused: the person who started this is no
+longer allowed to send this batch live").
+`send-batch`, `draft-batch`, `research-run`, `rewrite-post`, `analyse-reference` and `redesign-batch` are sent in a pg-boss group
+per company: the process works four companies' jobs of each queue at once and one job of a company at a time, so one company's
+long redesigns or sends never hold another company's. Two sends of one batch never run at once: a send takes the batch's claim
+(company setting `sendlock:<batchId>`) before it reads the plan, and a second one that finds it held sends nothing. On start-up
+the app ends a send left `running` as interrupted and drops any claim of the stopped process.
 A payload with no `companyId` is refused when it is queued and again when it runs. "One waiting job per key" is per company:
 the queue keys each job by `<companyId>:<key>`, so one company's waiting job never stands in for another's. The
 handlers are plain functions (`src/server/jobs/handlers.ts`), so tests call them directly.
@@ -712,7 +720,7 @@ handlers are plain functions (`src/server/jobs/handlers.ts`), so tests call them
 | Job | Payload | Does |
 |---|---|---|
 | `render-post` | `{ companyId, postId }` | Renders the post's `design` block with the real design engine and Chrome into private storage under `<companyId>/renders/<random>/<batchId>/`. One waiting job per post; each company's jobs are taken `RENDER_CONCURRENCY` at a time (a pg-boss group per company) and drawn in the company's turn of the render queue (class `post`). A render that a newer one of the same post replaced while it waited, or that waited over 5 minutes, draws nothing and leaves the post waiting for its images, never failed (the one that waited too long queues the post again). Queued when a batch is imported and when a post's design changes. |
-| `send-batch` | `{ batchId, mode, actorId, planToken }` | Copies the media about to be sent to the public prefix, then runs the engine's push loop against Buffer as `draft` or `live`. Never retried: an unclear answer is stored as `unknown` for a person to resolve. |
+| `send-batch` | `{ batchId, mode, actorId, planToken }` | Copies the media about to be sent to the public prefix, then runs the engine's push loop against Buffer as `draft` or `live`. Never retried: an unclear answer is stored as `unknown` for a person to resolve, and each create is stored as `unknown` before it is sent, so one cut short by a stop is refused until a person has looked in Buffer. |
 | `refresh-delivery` | `{ batchId }` | Lists scheduled and draft posts in each Buffer account and reconciles the deliveries. |
 | `refresh-sweep` | none | Cron, every 15 minutes: for each active company, enqueues `refresh-delivery` for batches that have deliveries to check. |
 | `draft-batch` | `{ actorId, brief }` | Asks the AI for a batch and imports it as a draft batch owned by `actorId`, marked as an AI draft, with a render queued for each design (see AI, below). Queued by `POST /api/batches/ai-draft`. |

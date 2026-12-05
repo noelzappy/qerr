@@ -220,8 +220,8 @@ export async function endRefusedSend(scope: CompanyScope, deps: Pick<Deps, 'pris
 
 export const INTERRUPTED = 'Interrupted: the server stopped while this send was running. Some posts may have reached Buffer: look in Buffer and refresh the status before sending again';
 
-// On server start, before the workers run: a send record still `running` belongs to the process that stopped (this app runs one
-// process). It ends as done, stopped with INTERRUPTED, with what the deliveries show since it started; a delivery left in flight is
+// On server start, before the workers run: a send record still `running`, and a send claim, belong to the process that stopped (this
+// app runs one process). It ends as done, stopped with INTERRUPTED, with what the deliveries show since it started; a delivery left in flight is
 // already `unknown` (the engine writes that before each create), so every plan refuses it until a person has looked in Buffer.
 // The write is conditional on the record still being the one read.
 export async function endInterruptedSends(deps: Pick<Deps, 'prisma' | 'now'>): Promise<number> {
@@ -229,6 +229,8 @@ export async function endInterruptedSends(deps: Pick<Deps, 'prisma' | 'now'>): P
   for (const c of await deps.prisma.company.findMany({ select: { id: true } })) {
     const scope = scopeOf(c.id);
     const db = dbFor(deps, scope);
+    // A claim left by the stopped process is no one's now.
+    await db.companySetting.deleteMany({ where: { key: { startsWith: 'sendlock:' } } });
     for (const row of await db.companySetting.findMany({ where: { key: { startsWith: 'send:' } } })) {
       const run = row.value as unknown as RunRecord | null;
       if (!run || run.state !== 'running') continue;
@@ -277,9 +279,36 @@ export function sendBatch(deps: Deps, payload: { companyId: string; batchId: str
 
 const LIST_CAP = 100;
 
-async function sendNow(scope: CompanyScope, deps: Deps, payload: { batchId: string; mode: Mode; actorId: string; planToken: string }, handle: RunHandle): Promise<void> {
+export const ALREADY_SENDING = 'Another send of this batch is running, so nothing was sent by this one. Wait for it to finish, then look at the plan again';
+const claimKey = (batchId: string) => `sendlock:${batchId}`;
+
+// Takes the batch's send claim (a company setting only one row can hold), or answers null when another send holds it.
+async function claimSend(scope: CompanyScope, deps: Pick<Deps, 'prisma' | 'now'>, batchId: string): Promise<string | null> {
+  const claim = randomUUID();
+  try {
+    await dbFor(deps, scope).companySetting.create({ data: { companyId: scope.companyId, key: claimKey(batchId), value: { claim, at: deps.now().toISOString() } } });
+    return claim;
+  } catch (err) {
+    if ((err as { code?: string }).code === 'P2002') return null;
+    throw err;
+  }
+}
+
+async function releaseSend(scope: CompanyScope, deps: Pick<Deps, 'prisma'>, batchId: string, claim: string): Promise<void> {
+  await dbFor(deps, scope).companySetting.deleteMany({ where: { key: claimKey(batchId), value: { path: ['claim'], equals: claim } } });
+}
+
+async function sendNow(scope: CompanyScope, deps: Deps, payload: { batchId: string; mode: Mode; actorId: string; planToken: string; activityId?: string }, handle: RunHandle): Promise<void> {
   const { batchId, mode } = payload;
-  const actor = await deps.prisma.user.findUnique({ where: { id: payload.actorId }, select: { id: true, email: true } });
+  // Every record this send writes names its run, so a refusal of another job never ends it (endRefusedSend).
+  const record = (run: RunRecord) => writeRun(scope, deps, batchId, { ...run, ...(payload.activityId ? { activityId: payload.activityId } : {}) });
+  // Two sends of one batch never run at once: the claim is taken before the plan is read, so a second send reads the plan only once
+  // the first has stored what it sent. A send that finds the batch claimed does nothing and leaves the batch's record alone.
+  const claim = await claimSend(scope, deps, batchId);
+  if (!claim) {
+    handle.fail(ALREADY_SENDING);
+    return;
+  }
   const startedAt = deps.now().toISOString();
   const lines: string[] = [];
   let tmp: string | null = null;
@@ -288,21 +317,22 @@ async function sendNow(scope: CompanyScope, deps: Deps, payload: { batchId: stri
     if (lines.length < 300) lines.push(String(m));
   };
   try {
+    const actor = await deps.prisma.user.findUnique({ where: { id: payload.actorId }, select: { id: true, email: true } });
     handle.progress({ step: 'Checking the plan' });
     const ctx = await buildPlan(scope, deps, batchId, mode);
     secrets.push(...ctx.cfg.accounts.map((a) => a.apiKey).filter(Boolean));
     handle.hide(...secrets);
     if (!payload.planToken || payload.planToken !== ctx.plan.token) {
       handle.fail('The plan changed after it was confirmed, so nothing was sent. Review the plan again and confirm');
-      await writeRun(scope, deps, batchId, { state: 'refused', mode, at: startedAt, actorId: payload.actorId, message: 'The plan changed after it was confirmed, so nothing was sent. Review the plan again and confirm' });
+      await record({ state: 'refused', mode, at: startedAt, actorId: payload.actorId, message: 'The plan changed after it was confirmed, so nothing was sent. Review the plan again and confirm' });
       return;
     }
     if (!ctx.plan.willSend) {
       handle.fail('Nothing in the plan can be sent');
-      await writeRun(scope, deps, batchId, { state: 'refused', mode, at: startedAt, actorId: payload.actorId, message: 'Nothing in the plan can be sent' });
+      await record({ state: 'refused', mode, at: startedAt, actorId: payload.actorId, message: 'Nothing in the plan can be sent' });
       return;
     }
-    await writeRun(scope, deps, batchId, { state: 'running', mode, at: startedAt, actorId: payload.actorId, count: ctx.plan.count, willSend: ctx.plan.willSend });
+    await record({ state: 'running', mode, at: startedAt, actorId: payload.actorId, count: ctx.plan.count, willSend: ctx.plan.willSend });
     const { engine } = ctx;
     const sendable = new Set(ctx.plan.rows.filter((r) => r.willSend).map((r) => `${r.postKey}|${r.network}`));
     handle.progress({ step: 'Preparing the images', done: 0, total: sendable.size });
@@ -345,7 +375,7 @@ async function sendNow(scope: CompanyScope, deps: Deps, payload: { batchId: stri
     }
     if (uploadStopped) {
       handle.fail(engine.maskSecrets(uploadStopped, secrets));
-      await writeRun(scope, deps, batchId, { state: 'done', mode, at: startedAt, actorId: payload.actorId, message: uploadStopped, log: maskLines(engine.maskSecrets, lines, secrets) });
+      await record({ state: 'done', mode, at: startedAt, actorId: payload.actorId, message: uploadStopped, log: maskLines(engine.maskSecrets, lines, secrets) });
       return;
     }
 
@@ -393,7 +423,7 @@ async function sendNow(scope: CompanyScope, deps: Deps, payload: { batchId: stri
       sent: sent.slice(0, LIST_CAP), failedPosts: [...notSent, ...skippedRows].slice(0, LIST_CAP),
     });
     if (!created && (failed || unknown || stopped)) handle.fail(stopped ? engine.maskSecrets(stopped, secrets) : `Nothing was sent: ${failed} failed and ${unknown} unclear`);
-    await writeRun(scope, deps, batchId, {
+    await record({
       state: 'done', mode, at: startedAt, actorId: payload.actorId, count: ctx.plan.count, willSend: ctx.plan.willSend,
       summary: { created, skipped, refused, failed, unknown, stopped: stopped ? engine.maskSecrets(stopped, secrets) : null, notAttempted, byAccount },
       log: maskLines(engine.maskSecrets, lines, secrets),
@@ -411,10 +441,11 @@ async function sendNow(scope: CompanyScope, deps: Deps, payload: { batchId: stri
     } catch {
       log = undefined;
     }
-    await writeRun(scope, deps, batchId, { state: 'refused', mode, at: startedAt, actorId: payload.actorId, message: log ? message : 'The send stopped before finishing', ...(log ? { log } : {}) });
+    await record({ state: 'refused', mode, at: startedAt, actorId: payload.actorId, message: log ? message : 'The send stopped before finishing', ...(log ? { log } : {}) });
     handle.fail(message);
   } finally {
     if (tmp) await fs.rm(tmp, { recursive: true, force: true });
+    await releaseSend(scope, deps, batchId, claim).catch((err) => logger.error('send.release_failed', { batchId, ...describeError(err, [deps.config.authSecret]) }));
   }
 }
 

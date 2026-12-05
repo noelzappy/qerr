@@ -37,18 +37,27 @@ const SETTINGS: Record<JobName, QueueSetting> = {
 // (pg-boss fetches the oldest job of a company with room, which is usually that company's own next one). Fairness is per process.
 export const RENDER_POST_COMPANIES_PER_SLOT = 8;
 
+// The queues worked per company: each job is sent in its company's pg-boss group, and this process takes at most one job of a company
+// at a time from each, while other companies' jobs run beside it (JOB_COMPANIES_AT_ONCE). So one company's long redesigns or sends
+// never hold another company's. Two sends of one batch never run at once: one job per company at a time here, and the send's own
+// claim (services/schedule.ts claimSend) refuses a second one wherever it runs.
+export const PER_COMPANY: ReadonlySet<JobName> = new Set<JobName>(['send-batch', 'draft-batch', 'research-run', 'rewrite-post', 'analyse-reference', 'redesign-batch']);
+export const JOB_COMPANIES_AT_ONCE = 4;
+
 // The pg-boss options of a queue's worker. render-post: RENDER_POST_COMPANIES_PER_SLOT times RENDER_CONCURRENCY jobs at once in this
-// process, at most RENDER_CONCURRENCY of them of one company.
+// process, at most RENDER_CONCURRENCY of them of one company. The PER_COMPANY queues: JOB_COMPANIES_AT_ONCE at once, one per company.
 export function workOptions(name: JobName, renderConcurrency = 1): { localConcurrency: number; batchSize: 1; localGroupConcurrency?: number } {
+  if (PER_COMPANY.has(name)) return { localConcurrency: JOB_COMPANIES_AT_ONCE, batchSize: 1, localGroupConcurrency: 1 };
   if (name !== 'render-post') return { localConcurrency: SETTINGS[name].localConcurrency, batchSize: 1 };
   const slots = Math.max(1, renderConcurrency);
   return { localConcurrency: slots * RENDER_POST_COMPANIES_PER_SLOT, batchSize: 1, localGroupConcurrency: slots };
 }
 
-// The pg-boss group a job is sent in: render-post jobs are grouped by company, so workOptions can hold each company to its share.
+// The pg-boss group a job is sent in: render-post and the PER_COMPANY jobs are grouped by company, so workOptions can hold each
+// company to its share.
 export function groupOf(name: JobName, payload: unknown): { id: string } | undefined {
   const companyId = (payload as { companyId?: unknown } | null)?.companyId;
-  return name === 'render-post' && typeof companyId === 'string' && companyId ? { id: companyId } : undefined;
+  return (name === 'render-post' || PER_COMPANY.has(name)) && typeof companyId === 'string' && companyId ? { id: companyId } : undefined;
 }
 
 // How long stopping waits for the jobs in hand: longer than one Buffer call (the engine's client gives up after 30 s), so a send that is

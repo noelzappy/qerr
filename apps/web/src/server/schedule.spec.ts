@@ -2,7 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { handlers } from './jobs/index.js';
 import { CHANNELS, createFakeBuffer, KEYS, seedBatch, seedBufferAccounts } from './testing-batches.js';
 import { dbFor } from './scope.js';
-import { endInterruptedSends, INTERRUPTED } from './services/schedule.js';
+import { ALREADY_SENDING, endInterruptedSends, endRefusedSend, INTERRUPTED } from './services/schedule.js';
 import { createTestApp, type TestApp } from './testing.js';
 
 let t: TestApp;
@@ -378,7 +378,9 @@ describe('a create in flight', () => {
     expect(inFlight.error).toMatch(/stopped before Buffer answered/);
     expect((await owner.api.get(`/api/schedule/batches/${batch.id}/deliveries`)).body.lastRun).toMatchObject({ state: 'running' });
 
+    expect(await t.prisma.companySetting.count({ where: { key: `sendlock:${batch.id}` } })).toBe(1);
     expect(await endInterruptedSends(t.deps)).toBe(1);
+    expect(await t.prisma.companySetting.count({ where: { key: `sendlock:${batch.id}` } })).toBe(0);
     const last = (await owner.api.get(`/api/schedule/batches/${batch.id}/deliveries`)).body.lastRun;
     expect(last).toMatchObject({ state: 'done', mode: 'draft', message: INTERRUPTED, summary: { created: 2, unknown: 1, stopped: INTERRUPTED } });
     expect(await endInterruptedSends(t.deps)).toBe(0);
@@ -392,6 +394,43 @@ describe('a create in flight', () => {
 
     answer(new Response('', { status: 502 }));
     await running;
+  });
+});
+
+describe('two sends of one batch', () => {
+  it('never run at once: the second finds the batch claimed, sends nothing and leaves the first one\'s record alone', async () => {
+    const { owner, batch } = await world();
+    const plan = await planOf(owner.api, batch.id, 'draft');
+    const payload = { companyId: t.company.id, batchId: batch.id, mode: 'draft' as const, actorId: owner.user.id, planToken: plan.token as string };
+    // Buffer answers slowly, so both jobs would be in flight together.
+    t.setFetch(async (url, init) => { if (String(init?.body ?? '').includes('createPost(')) await new Promise((r) => setTimeout(r, 30)); return buffer.get().fetch(url, init); });
+    await Promise.all([handlers.sendBatch(t.deps, payload), handlers.sendBatch(t.deps, payload)]);
+    expect(buffer.get().creates()).toHaveLength(8);
+    const runs = await t.prisma.activityRun.findMany({ where: { kind: 'send-batch' }, orderBy: { createdAt: 'asc' } });
+    expect(runs.map((r) => r.status).sort()).toEqual(['done', 'failed']);
+    expect(runs.find((r) => r.status === 'failed')!.error).toBe(ALREADY_SENDING);
+    expect((await owner.api.get(`/api/schedule/batches/${batch.id}/deliveries`)).body.lastRun).toMatchObject({ state: 'done', summary: { created: 8 } });
+    // the claim is given back: a later send reads the plan afresh (nothing left to send)
+    expect(await t.prisma.companySetting.count({ where: { key: { startsWith: 'sendlock:' } } })).toBe(0);
+    await handlers.sendBatch(t.deps, payload);
+    expect(buffer.get().creates()).toHaveLength(8);
+  });
+
+  it("a running send's record names its run, so a refusal of another job does not end it", async () => {
+    const { owner, batch } = await world();
+    let checked = false;
+    t.setFetch(async (url, init) => {
+      if (!checked && String(init?.body ?? '').includes('createPost(')) {
+        checked = true;
+        await endRefusedSend({ companyId: t.company.id }, t.deps, batch.id, 'Refused: an older job', 'another-run');
+        const rec = (await owner.api.get(`/api/schedule/batches/${batch.id}/deliveries`)).body.lastRun;
+        expect(rec).toMatchObject({ state: 'running', activityId: expect.any(String) });
+      }
+      return buffer.get().fetch(url, init);
+    });
+    await sendAndRun(owner.api, batch.id, 'draft');
+    expect(checked).toBe(true);
+    expect((await owner.api.get(`/api/schedule/batches/${batch.id}/deliveries`)).body.lastRun).toMatchObject({ state: 'done', summary: { created: 8 } });
   });
 });
 

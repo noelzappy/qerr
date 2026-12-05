@@ -63,6 +63,64 @@ describe('pg-boss', () => {
   });
 });
 
+describe('pg-boss, company by company', () => {
+  const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  // Replaces a handler for the test and notes, per job, when it started and ended.
+  function watch(key: 'redesignBatch' | 'sendBatch', holdMs: number) {
+    const original = handlers[key];
+    const spans: Array<{ companyId: string; batchId: string; start: number; end: number }> = [];
+    (handlers as Record<string, unknown>)[key] = async (_deps: unknown, payload: { companyId: string; batchId: string }) => {
+      const span = { companyId: payload.companyId, batchId: payload.batchId, start: Date.now(), end: 0 };
+      spans.push(span);
+      await sleep(holdMs);
+      span.end = Date.now();
+    };
+    return { spans, restore: () => { (handlers as Record<string, unknown>)[key] = original; } };
+  }
+  const overlap = (a: { start: number; end: number }, b: { start: number; end: number }) => a.start < b.end && b.start < a.end;
+  const waitFor = async (done: () => boolean) => { const until = Date.now() + 30_000; while (!done() && Date.now() < until) await sleep(100); };
+
+  it("runs one job of a company at a time, and another company's job beside it", async () => {
+    const jobs = createBossJobs({ databaseUrl: testDatabaseUrl(), schema: 'pgboss_company_groups_test' });
+    const w = watch('redesignBatch', 1500);
+    const b = await t.makeCompany({ status: 'active' });
+    try {
+      await jobs.start(t.deps);
+      for (const id of ['a1', 'a2', 'a3']) await jobs.enqueue('redesign-batch', { companyId: t.company.id, batchId: id, actorId: 'u' }, { singletonKey: id });
+      await jobs.enqueue('redesign-batch', { companyId: b.id, batchId: 'b1', actorId: 'u' }, { singletonKey: 'b1' });
+      await waitFor(() => w.spans.filter((x) => x.end).length === 4);
+      const a = w.spans.filter((x) => x.companyId === t.company.id);
+      const bs = w.spans.filter((x) => x.companyId === b.id);
+      expect(a).toHaveLength(3);
+      expect(bs).toHaveLength(1);
+      for (const x of a) for (const y of a) if (x !== y) expect(overlap(x, y)).toBe(false);
+      // B did not wait for A's three
+      expect(bs[0]!.start).toBeLessThan(Math.max(...a.map((x) => x.start)));
+    } finally {
+      w.restore();
+      await jobs.stop();
+    }
+  }, 60_000);
+
+  it('never runs two sends of one batch at once, even when the second is queued while the first runs', async () => {
+    const jobs = createBossJobs({ databaseUrl: testDatabaseUrl(), schema: 'pgboss_company_groups_test' });
+    const w = watch('sendBatch', 1500);
+    try {
+      await jobs.start(t.deps);
+      const payload = { companyId: t.company.id, batchId: 'x', mode: 'draft' as const, actorId: 'u', planToken: 'p' };
+      expect(await jobs.enqueue('send-batch', payload, { singletonKey: 'x' })).not.toBeNull();
+      await waitFor(() => w.spans.length === 1);
+      expect(await jobs.enqueue('send-batch', payload, { singletonKey: 'x' })).not.toBeNull();
+      await waitFor(() => w.spans.filter((x) => x.end).length === 2);
+      expect(w.spans).toHaveLength(2);
+      expect(overlap(w.spans[0]!, w.spans[1]!)).toBe(false);
+    } finally {
+      w.restore();
+      await jobs.stop();
+    }
+  }, 60_000);
+});
+
 describe('AI seam', () => {
   it('loads the AI library', async () => {
     const loaded = await loadAI();
