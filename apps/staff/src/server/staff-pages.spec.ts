@@ -33,3 +33,14 @@ describe('the staff look', () => {
     expect(fs.readFileSync(path.join(staffRoot(), 'vite.config.ts'), 'utf8')).toContain('design/fonts');
   });
 });
+
+describe('the Template packs page', () => {
+  it('is reachable from the header, asks in the page before publishing, and shows pack text only as text', () => {
+    const app = fs.readFileSync(path.join(staffRoot(), 'web', 'src', 'App.tsx'), 'utf8');
+    expect(app).toMatch(/Template packs/);
+    expect(app).toMatch(/<Packs \/>/);
+    const page = fs.readFileSync(path.join(staffRoot(), 'web', 'src', 'pages', 'Packs.tsx'), 'utf8');
+    expect(page).toMatch(/role="alertdialog"/);
+    expect(page).not.toMatch(/window\.confirm|\bconfirm\(|dangerouslySetInnerHTML|innerHTML/);
+  });
+});
