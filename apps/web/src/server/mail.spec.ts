@@ -198,6 +198,20 @@ describe('logs of a failed send', () => {
     for (const s of secrets) expect(logged).not.toContain(s);
     expect(logged).toBe(`failed: ${secrets.map(() => '[hidden]').join(' | ')}`);
   });
+
+  it('hide the encryption keys exactly as written in the environment, current and old, padded or not', () => {
+    // base64 with '+' and '/' in it, written without its padding: neither the padded nor the base64url form contains it
+    const current = Buffer.alloc(32, 0xfb).toString('base64').replace(/=+$/, '');
+    const old = Buffer.alloc(32, 0xff).toString('base64').replace(/=+$/, '');
+    expect(current).toMatch(/[+/]/);
+    const config = testConfig({ APP_ENCRYPTION_KEY: current, APP_ENCRYPTION_KEY_VERSION: '2', APP_ENCRYPTION_KEY_OLD: `1:${old}` });
+    expect(config.keyring.keys.size).toBe(2);
+    registerLogSecrets(logSecretsOf(config));
+    const logged = describeError(new Error(`env: APP_ENCRYPTION_KEY=${current} APP_ENCRYPTION_KEY_OLD=1:${old}`)).message;
+    expect(logged).not.toContain(current);
+    expect(logged).not.toContain(old);
+    expect(logged).toBe('env: APP_ENCRYPTION_KEY=[hidden] APP_ENCRYPTION_KEY_OLD=1:[hidden]');
+  });
 });
 
 describe('sign-up and waitlist templates', () => {
