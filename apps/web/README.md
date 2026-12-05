@@ -617,7 +617,10 @@ answers 409 `{ error, companyChanged: true }` before any route runs, so a tab le
 another. `GET /api/me`, `/api/auth/*`, `POST /api/session/company`, `/api/companies` and `/api/invites/*` are not checked; a
 request without the header (a script) keeps the usual rules. Tabs also tell each other about a switch or a sign-out on a
 `BroadcastChannel` (`qerr-session`): a tab that shows another company or person then stays as it is, with a notice asking the
-person to reload, and a tab that shows no company follows at once.
+person to reload, and a tab that shows no company follows at once. After any 403, or a 404 whose body is only
+`{ error: 'Not found' }`, the web app asks `GET /api/me` again (at most every five seconds): a company disabled or declined
+since the page loaded sends its people to the waiting page, a person removed from it goes to the picker, and a changed role
+hides what it no longer allows, without a reload.
 
 **The scope rule.** Server code reaches a company's rows only through `dbFor(deps, scope)` or `forCompany(prisma, companyId)`
 (`src/server/scope.ts`), a Prisma client extension that adds the company to the `where` of every read, update and delete and

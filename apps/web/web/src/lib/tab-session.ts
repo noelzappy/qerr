@@ -37,3 +37,10 @@ export function readTabState(data: unknown): TabState | null {
   const ok = (v: unknown) => v === null || typeof v === 'string';
   return ok(userId) && ok(companyId) ? { userId: userId as string | null, companyId: companyId as string | null } : null;
 }
+
+/** Same person and company, but something the page acts on changed: the company's status, the person's role, or their list of
+ * companies. The session provider then takes the server's answer, and the shell follows it. */
+export function sessionDiffers(a: Pick<Me, 'role' | 'active' | 'companies'>, b: Pick<Me, 'role' | 'active' | 'companies'>): boolean {
+  const view = (m: Pick<Me, 'role' | 'active' | 'companies'>) => JSON.stringify([m.role, m.active?.status ?? null, m.active?.role ?? null, m.active?.name ?? null, m.companies.map((c) => [c.id, c.status, c.role, c.name])]);
+  return view(a) !== view(b);
+}

@@ -30,6 +30,10 @@ export function setPageCompany(id: string | null): void { pageCompany = id; }
 export const pageCompanyId = (): string | null => pageCompany;
 // Fired when the server says the session now works in another company than this tab shows (another tab switched).
 export const COMPANY_MOVED_EVENT = 'qerr:company-moved';
+// Fired on a 403, or a 404 with nothing but { error: 'Not found' } (what a company route answers once the person is no longer in
+// the company): the company may have been disabled, the person removed or their role changed, so the session provider asks the
+// server who the session is now.
+export const SESSION_CHECK_EVENT = 'qerr:session-check';
 
 // True for the error a request raises when its AbortSignal fires: a request someone cancelled, not a failure to show.
 export const isAbort = (err: unknown) => err instanceof DOMException && err.name === 'AbortError';
@@ -57,6 +61,8 @@ async function send<T>(method: string, url: string, body: BodyInit | undefined, 
     const retry = Number(res.headers.get('retry-after'));
     if (res.status === 401 && !QUIET_401.some((p) => url.startsWith(p))) window.dispatchEvent(new Event(UNAUTHORISED_EVENT));
     if (res.status === 409 && e.companyChanged === true) window.dispatchEvent(new Event(COMPANY_MOVED_EVENT));
+    const bareNotFound = res.status === 404 && data !== null && typeof data === 'object' && Object.keys(data).length === 1 && e.error === 'Not found';
+    if ((res.status === 403 || bareNotFound) && !QUIET_401.some((p) => url.startsWith(p))) window.dispatchEvent(new Event(SESSION_CHECK_EVENT));
     throw new ApiError(
       res.status,
       e.error ?? e.message ?? `The request failed (${res.status})`,
