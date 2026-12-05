@@ -36,11 +36,17 @@ export function localStorageRoutes(deps: Deps): Hono<AppEnv> {
     }
   }
 
+  // A key from the path, or null when its percent-encoding is malformed (`%E0`): that is a key nobody has, so 404, never a 500.
+  const decodedKey = (raw: string): string | null => {
+    try { return decodeURIComponent(raw); } catch { return null; }
+  };
+
   // /api/_local-storage/<key>?exp=&sig=: needs the session's active company, and only that company's keys answer (404 otherwise).
   app.get('/api/_local-storage/*', requireMember(deps), requireActiveCompany, async (c) => {
     const storage = deps.storage;
     if (!isLocal(storage)) return c.json({ error: 'Not found' }, 404);
-    const key = decodeURIComponent(c.req.path.replace(/^\/api\/_local-storage\//, ''));
+    const key = decodedKey(c.req.path.replace(/^\/api\/_local-storage\//, ''));
+    if (key === null) return c.json({ error: 'Not found' }, 404);
     const exp = Number(c.req.query('exp'));
     const sig = c.req.query('sig') ?? '';
     if (!storage.verify(key, exp, sig)) return c.json({ error: 'This link has expired or is not valid' }, 403);
@@ -51,8 +57,8 @@ export function localStorageRoutes(deps: Deps): Hono<AppEnv> {
   app.get('/_local-public/*', async (c) => {
     const storage = deps.storage;
     if (!isLocal(storage)) return c.json({ error: 'Not found' }, 404);
-    const key = decodeURIComponent(c.req.path.replace(/^\/_local-public\//, ''));
-    if (!storage.isPublicKey(key)) return c.json({ error: 'Not found' }, 404);
+    const key = decodedKey(c.req.path.replace(/^\/_local-public\//, ''));
+    if (key === null || !storage.isPublicKey(key)) return c.json({ error: 'Not found' }, 404);
     return await serve(key, null);
   });
 

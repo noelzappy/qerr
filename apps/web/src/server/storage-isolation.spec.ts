@@ -122,6 +122,18 @@ describe('the app', () => {
     expect((await app.request(`/_local-public/${key}`)).status).toBe(404);
   });
 
+  it('the local-storage routes answer 404, not 500, to a malformed percent-encoding', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qerr-iso-'));
+    const local = createLocalStorage({ dir, appUrl: 'http://localhost:3000', secret: 'k', now: t.now });
+    const app = (await import('./app.js')).createAppAndDeps({ ...t.deps, storage: local }).app;
+    const a = await t.signIn(await t.createUser('editor'));
+    const pub = await app.request('/_local-public/public/%E0.png');
+    expect(pub.status).toBe(404);
+    const priv = await app.request(`/api/_local-storage/${t.company.id}/vault/%E0?exp=1&sig=x`, { headers: { cookie: a } });
+    expect(priv.status).toBe(404);
+    expect(await priv.json()).toEqual({ error: 'Not found' });
+  });
+
   it('sending A\'s post copies media only under <prefix><companyId>/, and nothing else is public', async () => {
     const fake = createFakeBuffer(t);
     t.setFetch(fake.fetch);
