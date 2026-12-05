@@ -1,8 +1,12 @@
 // The isolation sweep. Two active companies, A and B, each with one of everything, made through the API where the API makes it.
 // The sweep reads the app's own route table, so a route added later is swept too (or fails the sweep until it says how):
 //   - every route with a path id, called by B's owner with A's id, answers 404 with the same body as a missing id, and changes
-//     nothing of A's;
-//   - every list route (a GET with no path parameter), read by B's owner, holds no id of A's anywhere in its body;
+//     nothing of A's (no row, no audit or run record, no queued job, no stored file); a row inside a row (a look's composition)
+//     is also called under B's own parent;
+//   - the same routes called with B's own ids answer something other than 404, so each 404 above came from the route's own
+//     lookup, not from a path that never reached it;
+//   - every list route (a GET with no path parameter), read by B's owner and by B's editor, answers and holds no id, name or
+//     address of A's anywhere in its body;
 //   - every company model (COMPANY_MODELS) has a row in A and in B, so the sweep has something of each model to look for.
 // A failure here is a leak: fix the owning service (with a focused test there), never this file.
 import fs from 'node:fs';
@@ -36,7 +40,7 @@ interface Side {
 }
 
 const MISSING = '00000000-0000-4000-8000-0000000000ff';
-const DEMO_LOGO = () => fs.readFileSync(path.join(appRoot()!, '..', '..', 'brands', 'demo', 'logos', 'logo-mark.png'));
+const DEMO_LOGO = (name = 'logo-mark.png') => fs.readFileSync(path.join(appRoot()!, '..', '..', 'brands', 'demo', 'logos', name));
 const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(64, 1)]);
 const form = (name: string, bytes: Buffer, type: string) => { const f = new FormData(); f.set('file', new File([new Uint8Array(bytes)], name, { type })); return f; };
 const noRequestId = (body: unknown) => { const { requestId: _r, ...rest } = (body ?? {}) as Record<string, unknown>; return rest; };
@@ -67,6 +71,8 @@ async function fill(company: TestCompany, tag: string): Promise<Side> {
   ids.invite = (await forCompany(t.prisma, company.id).invite.findFirstOrThrow()).id;
   // brand, look (with its compositions), series
   ok(await api.put('/api/settings/brand', { ...currentSettings(null), name: `Brand ${tag}` }), 'brand');
+  ok(await api.post('/api/settings/brand/logo/full?wordmarkFrom=360&markGap=39', form('full.png', DEMO_LOGO('logo-full.png'), 'image/png')), 'full logo');
+  ok(await api.post('/api/settings/brand/logo/mark', form('mark.png', DEMO_LOGO(), 'image/png')), 'logo mark');
   const look = ok(await api.post('/api/settings/looks/duplicate', { source: 'shipped:retail', slug: `look-${tag}`, name: `Look ${tag}` }), 'look').look;
   ids.lookSlug = look.slug;
   ids.composition = look.compositions[0].id;
@@ -103,6 +109,7 @@ async function fill(company: TestCompany, tag: string): Promise<Side> {
   const media: MediaEntry[] = [{ rel: 'image-1.jpg', key: mediaKey, sha256, size: bytes.length, contentType: 'image/jpeg', kind: 'image', source: 'render' } as MediaEntry];
   await db.post.update({ where: { id: post.id }, data: { media: media as never, renderStatus: 'ok' } });
   ids.rel = 'image-1.jpg';
+  ids.mediaKey = mediaKey;
   // A delivery: a send needs Buffer, so the row a draft send leaves is written through the company scope.
   ids.delivery = (await db.delivery.create({
     data: { companyId: company.id, postId: post.id, network: 'linkedin', account: `Account ${tag}`, channelId: `ch-${tag}`, bufferId: `buf_${tag}`, mode: 'draft', status: 'created', bufferStatus: 'draft', hash: 'h', dueAt: new Date('2027-06-03T09:00:00Z') },
@@ -190,6 +197,15 @@ const BODIES: Record<string, unknown> = {
   'POST /api/vault/:id/file': 'upload',
 };
 const SCHEDULE_QUERY: Record<string, string> = { 'GET /api/schedule/batches/:id/plan': '?mode=draft' };
+// The query a list needs to answer; the window holds the day of each side's post (2027-06-03).
+const LIST_QUERY: Record<string, string> = {
+  '/api/overview/calendar': '?from=2027-06-01&to=2027-06-30',
+  '/api/batches/ai-draft/occasions': '?from=2027-06-01&to=2027-06-30',
+};
+// Lists that are not read, and why (none today; a list that cannot answer here must say so).
+const LIST_NOT_READ: Record<string, string> = {};
+// Routes that answer 404 even with B's own ids, and why. Each is still checked to answer exactly 404.
+const OWN_404: Record<string, string> = {};
 
 const routeTable = () => {
   const seen = new Set<string>();
@@ -202,13 +218,20 @@ const routeTable = () => {
   return out;
 };
 
-function fillPath(p: string, side: Side | null): string {
+// Fills each path parameter with one side's value (null: a missing one). Given a list, the n-th parameter takes the n-th side.
+function fillPath(p: string, sides: Side | null | Array<Side | null>): string {
+  let n = 0;
   return p.replace(/:([A-Za-z]+)/g, (param, _name: string, offset: number) => {
-    const key = `${p.slice(0, offset).split('/').filter(Boolean).pop() ?? ''}/${param}`;
+    const key = paramKey(p, param, offset);
     if (!Object.hasOwn(ROW_PARAMS, key)) throw new Error(`${p}: the sweep does not know what ${param} names; add it to ROW_PARAMS or NOT_ROW_IDS`);
+    const side = Array.isArray(sides) ? sides[n] ?? null : sides;
+    n++;
     return encodeURIComponent(side ? ROW_PARAMS[key]!(side) : MISSING_PARAMS[key] ?? MISSING);
   });
 }
+const paramKey = (p: string, param: string, offset: number) => `${p.slice(0, offset).split('/').filter(Boolean).pop() ?? ''}/${param}`;
+// The parameters of a route that name a row of their own (a media name is the same in every post, so it names none).
+const rowParams = (p: string) => [...p.matchAll(/:([A-Za-z]+)/g)].map((m) => paramKey(p, m[0], m.index!)).filter((k) => k !== 'media/:rel');
 
 function send(api: Api, method: string, url: string, body: unknown) {
   const payload = body === 'upload' ? form('x.png', PNG, 'image/png') : body;
@@ -226,10 +249,15 @@ async function snapshotOfA() {
   const scoped = forCompany(t.prisma, a.company.id) as unknown as Record<string, { findMany(): Promise<unknown[]> }>;
   const out: Record<string, unknown[]> = {};
   for (const model of COMPANY_MODELS) {
-    if (model === 'AuditLog' || model === 'ActivityRun') continue; // A's own requests in the sweep add these; B's never do (checked below)
     out[model] = (await scoped[model[0]!.toLowerCase() + model.slice(1)]!.findMany()).map((r) => JSON.stringify(r)).sort();
   }
   return out;
+}
+
+// A's files in storage are still there, unchanged, after B's requests.
+async function expectMediaOfA() {
+  const got = await storageForCompany(t.storage, { companyId: a.company.id }).getObject(a.ids.mediaKey!);
+  expect(got.toString('latin1')).toContain('render-zebrafinch');
 }
 
 describe('the company isolation sweep', () => {
@@ -246,7 +274,9 @@ describe('the company isolation sweep', () => {
     expect(routes.length).toBeGreaterThan(40);
     const before = await snapshotOfA();
     const bAuditBefore = await dbFor(t.deps, { companyId: b.company.id }).auditLog.count();
+    const jobsBefore = t.jobs.enqueued.length;
     const swept: string[] = [];
+    const nested: string[] = [];
     for (const { method, path: p } of routes) {
       if (Object.hasOwn(NOT_ROW_IDS, p)) continue;
       const k = `${method} ${p}`;
@@ -256,16 +286,28 @@ describe('the company isolation sweep', () => {
       expect(theirs.status, `${k} with A's id: ${JSON.stringify(theirs.body)}`).toBe(404);
       expect(noRequestId(theirs.body), `${k}: A's id must read as a missing one`).toEqual(noRequestId(missing.body));
       swept.push(k);
+      // A row inside a row (a look's composition): B's own parent with A's child reads as B's parent with a missing child.
+      if (rowParams(p).length > 1) {
+        const mixed = await send(b.api, method, fillPath(p, [b, a]) + query, BODIES[k]);
+        const mixedMissing = await send(b.api, method, fillPath(p, [b, null]) + query, BODIES[k]);
+        expect(mixed.status, `${k} with B's parent and A's child: ${JSON.stringify(mixed.body)}`).toBe(404);
+        expect(noRequestId(mixed.body), `${k}: A's child under B's parent must read as a missing one`).toEqual(noRequestId(mixedMissing.body));
+        nested.push(k);
+      }
     }
     expect(swept.length).toBeGreaterThan(40);
+    expect(nested.length).toBeGreaterThanOrEqual(5);
     expect(await snapshotOfA()).toEqual(before);
     expect(await dbFor(t.deps, { companyId: b.company.id }).auditLog.count()).toBe(bAuditBefore);
+    expect(t.jobs.enqueued.length, 'B queued work while answering 404').toBe(jobsBefore);
+    await expectMediaOfA();
     for (const p of Object.keys(NOT_ROW_IDS)) expect(routes.some((r) => r.path === p), `${p} is still a route`).toBe(true);
   }, 120_000);
 
   it("a route that takes a row of the company in its body answers A's row as a missing one", async () => {
     const ref = (s: Side | null) => (s ? `own:${s.ids.lookSlug}` : 'own:no-such-look');
-    const calls: Array<[string, string, (s: Side | null) => unknown]> = [
+    // [method, url, body for a side (null: a missing row), the status a missing row answers when it is not 404]
+    const calls: Array<[string, string, (s: Side | null) => unknown, number?]> = [
       ['PUT', '/api/routing', (s) => ({ network: 'x', accountId: s ? s.ids.bufferAccount : MISSING, channelId: 'ch-taken' })],
       ['POST', '/api/settings/looks/duplicate', (s) => ({ source: ref(s), slug: 'taken' })],
       ['PUT', '/api/settings/looks/active', (s) => ({ ref: ref(s) })],
@@ -274,6 +316,8 @@ describe('the company isolation sweep', () => {
       ['POST', '/api/settings/looks/preview', (s) => ({ ref: ref(s) })],
       ['POST', '/api/settings/looks/preview-design', (s) => ({ ref: ref(s), kind: 'statement', index: 0 })],
       ['POST', '/api/suggest/picture-description', (s) => ({ vaultItemId: s ? s.ids.vault : MISSING })],
+      // B's own batch, asked to redesign A's post: a post not in the batch is no post of it (nothing to design)
+      ['POST', `/api/batches/${b.ids.batch}/redesign`, (s) => ({ postIds: [s ? s.ids.post : MISSING] }), 409],
     ];
     const drawn: unknown[] = [];
     setLookRenderer({
@@ -282,13 +326,16 @@ describe('the company isolation sweep', () => {
       designSamples: async (req) => { drawn.push(req); return { designs: [] }; },
     });
     const before = await snapshotOfA();
-    for (const [method, url, body] of calls) {
+    const jobsBefore = t.jobs.enqueued.length;
+    for (const [method, url, body, status] of calls) {
       const theirs = await send(b.api, method, url, body(a));
       const missing = await send(b.api, method, url, body(null));
-      expect(theirs.status, `${method} ${url} with A's row: ${JSON.stringify(theirs.body)}`).toBe(404);
+      expect(theirs.status, `${method} ${url} with A's row: ${JSON.stringify(theirs.body)}`).toBe(status ?? 404);
       expect(noRequestId(theirs.body), `${method} ${url}`).toEqual(noRequestId(missing.body));
     }
     expect(await snapshotOfA()).toEqual(before);
+    expect(t.jobs.enqueued.length, 'B queued work for A').toBe(jobsBefore);
+    await expectMediaOfA();
     expect(drawn).toEqual([]);
     setLookRenderer(null);
   });
@@ -297,17 +344,49 @@ describe('the company isolation sweep', () => {
     const lists = routeTable().filter((r) => r.method === 'GET' && !r.path.includes(':') && !r.path.includes('*'));
     expect(lists.length).toBeGreaterThan(20);
     expect(aIds.size).toBeGreaterThan(20);
+    // A's words: the tag in every name A gave, and the addresses of A's people
+    const aWords = ['zebrafinch', a.owner.email, a.member.email];
     for (const { path: p } of lists) {
-      const res = await b.api.get(p);
+      if (Object.hasOwn(LIST_NOT_READ, p)) continue;
+      const res = await b.api.get(p + (LIST_QUERY[p] ?? ''));
+      // a list that answers with an error shows nothing, so it would pass without being read
+      expect(res.status, `GET ${p}: ${JSON.stringify(res.body)}`).toBeLessThan(300);
       const text = typeof res.body === 'string' ? res.body : JSON.stringify(res.body);
-      for (const id of aIds) expect(text.includes(id), `GET ${p} (${res.status}) shows A's ${id}`).toBe(false);
-      expect(text.includes('zebrafinch'), `GET ${p} shows one of A's names`).toBe(false);
+      for (const id of aIds) expect(text.includes(id), `GET ${p} shows A's ${id}`).toBe(false);
+      for (const word of aWords) expect(text.includes(word), `GET ${p} shows A's ${word}`).toBe(false);
     }
-    // and the same for B's own member, who is no admin
+    // and the same for B's own member, who is no admin (an admin-only list answers 403 and is read above)
     const memberApi = t.api(await t.asMember(b.member, b.company));
+    let read = 0;
     for (const { path: p } of lists) {
-      const text = JSON.stringify((await memberApi.get(p)).body);
+      const res = await memberApi.get(p + (LIST_QUERY[p] ?? ''));
+      if (res.status < 300) read++;
+      const text = typeof res.body === 'string' ? res.body : JSON.stringify(res.body);
       for (const id of aIds) expect(text.includes(id), `GET ${p} as B's member shows A's ${id}`).toBe(false);
+      for (const word of aWords) expect(text.includes(word), `GET ${p} as B's member shows A's ${word}`).toBe(false);
     }
+    expect(read).toBeGreaterThan(10);
+  }, 120_000);
+
+  // Last, as it changes B's own rows (deleting some): each route reached with B's own ids answers something other than 404, so
+  // the 404s above came from the route's own lookup, not from a route that never matched (a shadowed path, a wrong fill).
+  it("every route with a path id reaches its handler with B's own ids", async () => {
+    const routes = routeTable().filter((r) => r.path.includes('/:') && !Object.hasOwn(NOT_ROW_IDS, r.path));
+    // what a delete removes, other routes still need: deletes go last, the rows inside a row before the row, batches at the end
+    const rank = (r: { method: string; path: string }) => (r.method !== 'DELETE' ? 0 : r.path.startsWith('/api/batches/') ? 3 : 2 - Math.min(1, rowParams(r.path).length - 1));
+    routes.sort((x, y) => rank(x) - rank(y));
+    const reached: string[] = [];
+    for (const { method, path: p } of routes) {
+      const k = `${method} ${p}`;
+      const own = await send(b.api, method, fillPath(p, b) + (SCHEDULE_QUERY[k] ?? ''), BODIES[k]);
+      if (Object.hasOwn(OWN_404, k)) {
+        expect(own.status, `${k} is listed as answering 404 with B's own ids: ${JSON.stringify(own.body)}`).toBe(404);
+        continue;
+      }
+      expect(own.status, `${k} with B's own ids: ${JSON.stringify(own.body)}`).not.toBe(404);
+      reached.push(k);
+    }
+    expect(reached.length).toBeGreaterThan(40);
+    for (const k of Object.keys(OWN_404)) expect(routes.some((r) => `${r.method} ${r.path}` === k), `${k} is still a route`).toBe(true);
   }, 120_000);
 });
