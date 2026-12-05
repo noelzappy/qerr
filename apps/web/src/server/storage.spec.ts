@@ -110,6 +110,13 @@ describe('the S3 prefix', () => {
       await expect(createStorage(s3(prefix), refuse as typeof fetch), JSON.stringify(prefix)).rejects.toThrow(/S3_PREFIX must not be empty/);
     }
   });
+  it('refuses a prefix under packs/, where the template library keeps its shared files', async () => {
+    for (const prefix of ['packs/', '/packs/media/', 'packs']) {
+      await expect(createStorage(s3(prefix), refuse as typeof fetch), JSON.stringify(prefix)).rejects.toThrow(/S3_PREFIX must not start with packs\//);
+      await expect(createStorage({ ...s3(prefix), storageDriver: 'local' as const }, refuse as typeof fetch), JSON.stringify(prefix)).rejects.toThrow(/packs\//);
+    }
+    await expect(createStorage(s3('packshots/'), refuse as typeof fetch)).resolves.toBeTruthy();
+  });
   it('takes a named prefix, or the default when none is set', async () => {
     await expect(createStorage(s3('public/'), refuse as typeof fetch)).resolves.toBeTruthy();
     await expect(createStorage(s3('media/'), refuse as typeof fetch)).resolves.toBeTruthy();

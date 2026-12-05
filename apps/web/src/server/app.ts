@@ -24,6 +24,7 @@ import { inviteRoutes } from './routes/invites.js';
 import { designPreviewRoutes } from './routes/design-preview.js';
 import { postKindsRoutes } from './routes/post-kinds.js';
 import { lookRoutes, looksBriefRoute } from './routes/looks.js';
+import { packRoutes } from './routes/packs.js';
 import { seriesReadRoutes, seriesSettingsRoutes } from './routes/series.js';
 import { localStorageRoutes } from './routes/local-storage.js';
 import { reviewRoutes } from './routes/review.js';
@@ -157,6 +158,7 @@ export function createAppAndDeps(input: AppDeps | Deps, options: { webDir?: stri
   app.route('/api/brand', companyBrandRoutes(deps));
   app.route('/api/settings/looks', lookRoutes(deps));
   app.route('/api/looks', looksBriefRoute(deps));
+  app.route('/api/packs', packRoutes(deps));
   app.route('/api/settings/series', seriesSettingsRoutes(deps));
   app.route('/api/series', seriesReadRoutes(deps));
   app.route('/api/overview', overviewRoutes(deps));

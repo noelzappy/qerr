@@ -5,6 +5,7 @@ import { connectLookRenderer } from './services/look-render.js';
 import { loadConfig } from './config.js';
 import { reconcileActivity } from './services/activity.js';
 import { endInterruptedSends } from './services/schedule.js';
+import { seedStarterPackAtStart } from './services/packs.js';
 import { assertMigrated, createPrisma } from './db.js';
 import { createBossJobs } from './jobs/index.js';
 import { describeError, logger } from './log.js';
@@ -16,6 +17,8 @@ async function main() {
   const config = loadConfig();
   const prisma = createPrisma(config.databaseUrl);
   await assertMigrated(prisma);
+  // The template library's starter pack: the engine's shipped looks, a new version only when they changed (logged on failure, never fatal).
+  await seedStarterPackAtStart({ prisma });
   // How many images are drawn at once, and how many previews may wait (RENDER_CONCURRENCY, RENDER_QUEUE_MAX). The engine reads the same
   // RENDER_CONCURRENCY from the environment for its machine-wide Chrome slots.
   setRenderLimits({ concurrency: config.renderConcurrency, queueMax: config.renderQueueMax, queueMaxPerCompany: config.renderQueueMaxPerCompany });
