@@ -1,5 +1,6 @@
 // Tests of the AI designer (src/design.ts). No real provider: the provider is a fake fetch. The brand is the fictional Kettleworks pack, whose
 // look (roast) is in use, so the engine's own validator judges what the fake model returns.
+import '../engine/testlib/network-guard.ts'; // first: guards a focused run too
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';

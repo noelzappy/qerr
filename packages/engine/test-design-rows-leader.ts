@@ -2,6 +2,7 @@
 // left and the rest (a price, the hours) at the right end of the row after a dotted or solid line. A fixed list, refused value by value, list rows
 // only, and every word escaped. Pure: no Chrome (the roast and plate look tests draw it through every check).
 // Run: node --test test-design-rows-leader.ts
+import './testlib/network-guard.ts'; // first: guards a focused run too
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { validateLook } from './lib/design/look.ts';

@@ -4,6 +4,7 @@
 //   4. an own design that cannot be drawn is refused before anything is drawn;
 //   5. Chrome: an own design with art behind the words is drawn and said; art over the words is refused by the page, and the post falls
 //      back to the look's variant with a note naming the reason (strictOwn refuses instead); an own design the look refuses falls back too.
+import './testlib/network-guard.ts'; // first: guards a focused run too
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

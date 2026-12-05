@@ -2,6 +2,7 @@
 // readers and the photo treatment, in the page runtime and in the picture probe). A loader that compiles TypeScript with esbuild's
 // keepNames, as tsx does for the web app's dev server, wraps those functions in __name(...), which the page does not have.
 // This loads the engine under tsx and runs the serialized scripts in a bare context, as the page would.
+import './testlib/network-guard.ts'; // first: guards a focused run too
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';

@@ -3,6 +3,7 @@
 // When / Where / Book on rows and a button, a chef's quote, tonight's special and a big figure. The pure checks run without Chrome; the last test
 // draws every composition with the fictional Salt & Ember pack (brands/saltandember) and its drawn pictures through every check (skipped without Chrome).
 // Run: node --test test-design-look-plate.ts
+import './testlib/network-guard.ts'; // first: guards a focused run too
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

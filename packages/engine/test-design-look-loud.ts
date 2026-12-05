@@ -3,6 +3,7 @@
 // first; then, with Chrome, every composition from sample, stress and minimal copy in three sets of brand colours through every check
 // (test-design-look-equivalence.ts draws it with the other shipped looks too).
 // Run: node --test test-design-look-loud.ts
+import './testlib/network-guard.ts'; // first: guards a focused run too
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

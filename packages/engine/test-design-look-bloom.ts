@@ -1,4 +1,5 @@
 // The shipped bloom look as data (lib/design/looks/bloom.look.json): pure checks, no Chrome. Run: node --test test-design-look-bloom.ts
+import './testlib/network-guard.ts'; // first: guards a focused run too
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

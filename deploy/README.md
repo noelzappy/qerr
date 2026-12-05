@@ -182,6 +182,10 @@ Push to `main` and press **Redeploy** (or turn on auto-deploy for the branch). T
 migrations and then the server; if a migration fails the container stops and the old data is untouched. Migrations
 should be additive so a rollback to the previous image still works.
 
+A deployment made before companies (Stage 0) cannot be updated in place: its database was built by an earlier text of the
+baseline migration, and the app refuses to start on it ("This database was made by an earlier baseline ..."). Start it
+from an empty database.
+
 ## Chromium and the sandbox
 
 The design engine launches Chromium without any sandbox flag. Inside a container as a non-root user Chromium's own

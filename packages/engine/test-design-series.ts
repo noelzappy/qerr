@@ -1,4 +1,5 @@
 // node --test   (named recurring series: validation against a look, marks, dates at a cadence, numbering, and the batch field. Pure.)
+import './testlib/network-guard.ts'; // first: guards a focused run too
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { shippedLooks } from './lib/design/directions/index.ts';

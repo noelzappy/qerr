@@ -10,7 +10,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import type { Batch, Delivery, Post, Prisma } from '@prisma/client';
+import { Prisma, type Batch, type Delivery, type Post } from '@prisma/client';
 import { audit, type AuditActor } from '../audit.js';
 import type { Deps, Role } from '../deps.js';
 import { assertCompanyKey, publicPrefixFor } from '../storage/types.js';
@@ -174,8 +174,26 @@ export async function requestSend(scope: CompanyScope, deps: Deps, actor: Actor,
   }
   if (!ctx.plan.willSend) throw new HttpError(409, 'Nothing in this plan can be sent. The plan lists why for each post and channel', ctx.plan.rows.filter((r) => !r.willSend).map((r) => `${r.postKey} / ${r.network}: ${[...r.problems, r.explanation].filter(Boolean).join('; ')}`));
 
-  const { jobId, activityId } = await enqueueTracked(scope, deps, 'send-batch', { batchId, mode: req.mode, actorId: actor.id, planToken: ctx.plan.token }, { singletonKey: batchId }, { title: sendTitle(ctx.batch.title, req.mode), actorId: actor.id, batchId });
-  await writeRun(scope, deps, batchId, { state: 'queued', mode: req.mode, at: deps.now().toISOString(), actorId: actor.id, count: ctx.plan.count, willSend: ctx.plan.willSend, ...(activityId ? { activityId } : {}) });
+  // The `queued` record is written before the job is queued: a worker can pick the job up at once and write `running` (or `done`),
+  // and a `queued` written after that would hide the send and later be ended as "never started". Until the job's run is attached
+  // below, the record names no job, so nothing settles it. Every later write is conditional on the record still being this one.
+  const db = dbFor(deps, scope);
+  const key = settingKey(batchId);
+  const before = await db.companySetting.findUnique({ where: { companyId_key: { companyId: scope.companyId, key } } });
+  const queued: RunRecord = JSON.parse(JSON.stringify({ state: 'queued', mode: req.mode, at: deps.now().toISOString(), actorId: actor.id, count: ctx.plan.count, willSend: ctx.plan.willSend }));
+  await writeRun(scope, deps, batchId, queued);
+  const stillQueued = { key, value: { equals: queued as unknown as Prisma.InputJsonValue } };
+  let jobId: string | null;
+  let activityId: string | null;
+  try {
+    ({ jobId, activityId } = await enqueueTracked(scope, deps, 'send-batch', { batchId, mode: req.mode, actorId: actor.id, planToken: ctx.plan.token }, { singletonKey: batchId }, { title: sendTitle(ctx.batch.title, req.mode), actorId: actor.id, batchId }));
+  } catch (err) {
+    // Nothing was queued: the record goes back to what it was.
+    if (before) await db.companySetting.updateMany({ where: stillQueued, data: { value: before.value as Prisma.InputJsonValue } });
+    else await db.companySetting.deleteMany({ where: stillQueued });
+    throw err;
+  }
+  if (activityId) await db.companySetting.updateMany({ where: stillQueued, data: { value: JSON.parse(JSON.stringify({ ...queued, activityId })) } });
   await audit(scope, deps, actor, req.mode === 'live' ? 'schedule.send_live' : 'schedule.send_draft', 'batch', batchId, { count: ctx.plan.count, willSend: ctx.plan.willSend, token: ctx.plan.token, queued: !!jobId });
   return { jobId, plan: ctx.plan };
 }
@@ -218,6 +236,102 @@ export async function endRefusedSend(scope: CompanyScope, deps: Pick<Deps, 'pris
   });
 }
 
+export const INTERRUPTED = 'Interrupted: the server stopped while this send was running. Some posts may have reached Buffer: look in Buffer and refresh the status before sending again';
+
+export const QUEUED_GONE = 'The send never started: its job is gone (the server stopped before it began)';
+
+type SettleDeps = Pick<Deps, 'prisma' | 'now' | 'jobs'>;
+
+// The pg-boss state of the job an activity run belongs to: null when it cannot be told (no run, no job id, no way to ask pg-boss, or
+// pg-boss answered with an error); 'missing' only when pg-boss answered and no longer has the job.
+async function jobStateOf(scope: CompanyScope, deps: SettleDeps, activityId: string | undefined): Promise<string | null> {
+  if (!activityId || !deps.jobs.jobStates) return null;
+  const run = await dbFor(deps, scope).activityRun.findUnique({ where: { id: activityId }, select: { kind: true, jobId: true } });
+  if (!run?.jobId) return null;
+  const states = await deps.jobs.jobStates([{ kind: run.kind, jobId: run.jobId }]).catch(() => null);
+  return states ? (states.get(run.jobId) ?? 'missing') : null;
+}
+
+const claimKey = (batchId: string) => `sendlock:${batchId}`;
+// claim: this send's own id; at: when it was taken; beat: the send's last heartbeat; activityId: its run, and so its pg-boss job.
+interface Claim { claim: string; at: string; beat?: string; activityId?: string }
+
+// A running send beats its claim every HEARTBEAT_MS and after each post. A claim whose job pg-boss shows as no longer active is stale
+// only once its heartbeat is older than STALE_BEAT_MS (a send can outlive its job's expiry, and a pg-boss answer can be late). A claim
+// whose job cannot be told at all is stale only once its heartbeat is older than ABANDONED_BEAT_MS: no send that runs goes that long
+// without a beat.
+export const HEARTBEAT_MS = 30_000;
+export const STALE_BEAT_MS = 5 * 60_000;
+export const ABANDONED_BEAT_MS = 60 * 60_000;
+
+// The database's clock. A claim's `at` and `beat` are stamped with it and aged against it, so two processes whose own clocks differ
+// still agree on how long a send has been silent.
+async function dbNow(deps: Pick<Deps, 'prisma'>): Promise<Date> {
+  const [row] = await deps.prisma.$queryRaw<Array<{ now: Date }>>`SELECT now() AS now`;
+  return new Date(row!.now);
+}
+
+async function claimIsStale(scope: CompanyScope, deps: SettleDeps, claim: Claim): Promise<boolean> {
+  const state = await jobStateOf(scope, deps, claim.activityId);
+  if (state === 'active') return false;
+  const last = Date.parse(claim.beat ?? claim.at);
+  const age = Number.isFinite(last) ? (await dbNow(deps)).getTime() - last : Infinity;
+  return state === null ? age > ABANDONED_BEAT_MS : age > STALE_BEAT_MS;
+}
+
+// Settles one batch's send bookkeeping left by a send that no longer runs (the server stopped, or crashed, during it):
+//  - its claim is removed when stale (claimIsStale: no heartbeat for a while, and its job not active); while a claim may still be
+//    held, nothing else is touched;
+//  - a record still `running` whose job is not active ends as done, stopped with INTERRUPTED, with what the deliveries show since it
+//    started (a delivery left in flight is already `unknown`: the engine writes that before each create, so every plan refuses it
+//    until a person has looked in Buffer); a record whose job cannot be told (no run to ask about) is display only and ends too;
+//  - a record still `queued` whose job pg-boss no longer holds (or has ended) ends refused: nothing was sent before `running`.
+// Every write is conditional on the row still being the one read. Answers whether a record was ended.
+async function settleSend(scope: CompanyScope, deps: SettleDeps, batchId: string): Promise<boolean> {
+  const db = dbFor(deps, scope);
+  const held = await db.companySetting.findUnique({ where: { companyId_key: { companyId: scope.companyId, key: claimKey(batchId) } } });
+  if (held) {
+    // A claim that may still be held means its send may still be running: its record is left as it is.
+    if (!await claimIsStale(scope, deps, held.value as unknown as Claim)) return false;
+    await db.companySetting.deleteMany({ where: { key: held.key, value: { equals: held.value as Prisma.InputJsonValue } } });
+  }
+  const row = await db.companySetting.findUnique({ where: { companyId_key: { companyId: scope.companyId, key: settingKey(batchId) } } });
+  const run = row?.value as unknown as RunRecord | null;
+  if (!row || !run) return false;
+  let ended: RunRecord | null = null;
+  const base = { mode: run.mode, at: run.at, ...(run.actorId ? { actorId: run.actorId } : {}), ...(run.count !== undefined ? { count: run.count } : {}), ...(run.willSend !== undefined ? { willSend: run.willSend } : {}), ...(run.activityId ? { activityId: run.activityId } : {}) };
+  if (run.state === 'running') {
+    const state = await jobStateOf(scope, deps, run.activityId);
+    if (state === 'active') return false;
+    const touched = await db.delivery.findMany({ where: { post: { batchId }, updatedAt: { gte: new Date(run.at) } }, select: { status: true } });
+    const n = (status: string) => touched.filter((d) => d.status === status).length;
+    ended = { state: 'done', ...base, message: INTERRUPTED, summary: { created: n('created'), skipped: 0, refused: 0, failed: n('failed'), unknown: n('unknown'), stopped: INTERRUPTED, notAttempted: [], byAccount: {} } };
+  } else if (run.state === 'queued') {
+    const state = await jobStateOf(scope, deps, run.activityId);
+    if (state === null || ['created', 'retry', 'active'].includes(state)) return false;
+    ended = { state: 'refused', ...base, at: deps.now().toISOString(), message: `${QUEUED_GONE}. Nothing was sent` };
+  }
+  if (!ended) return false;
+  const r = await db.companySetting.updateMany({ where: { key: row.key, value: { equals: row.value as Prisma.InputJsonValue } }, data: { value: JSON.parse(JSON.stringify(ended)) } });
+  return r.count > 0;
+}
+
+// On server start (before the workers run) and on every refresh sweep: settles every company's sends (settleSend). A send's claim is
+// cleared only when its job is in a known state that is not active and its heartbeat is older than STALE_BEAT_MS (or, when the job
+// cannot be told, older than ABANDONED_BEAT_MS); a send another process is running keeps its claim and its record. After a crash
+// pg-boss marks the job failed once its own heartbeat (2 minutes) lapses, so the batch is free again a few minutes later.
+export async function endInterruptedSends(deps: SettleDeps, companyIds?: string[]): Promise<number> {
+  let ended = 0;
+  const ids = companyIds ?? (await deps.prisma.company.findMany({ select: { id: true } })).map((c) => c.id);
+  for (const id of ids) {
+    const scope = scopeOf(id);
+    const keys = await dbFor(deps, scope).companySetting.findMany({ where: { OR: [{ key: { startsWith: 'send:' } }, { key: { startsWith: 'sendlock:' } }] }, select: { key: true } });
+    const batches = new Set(keys.map((k) => k.key.slice(k.key.indexOf(':') + 1)));
+    for (const batchId of batches) if (await settleSend(scope, deps, batchId)) ended++;
+  }
+  return ended;
+}
+
 async function lastRun(scope: CompanyScope, deps: Pick<Deps, 'prisma'>, batchId: string): Promise<RunRecord | null> {
   return getSetting<RunRecord | null>(scope, deps, settingKey(batchId), null);
 }
@@ -230,7 +344,7 @@ export const maskLines = (mask: (text: string, secrets?: string[]) => string, li
 const sendTitle = (batchTitle: string, mode: Mode) => `Send batch ${batchTitle} to Buffer${mode === 'live' ? ' (live)' : ' as drafts'}`;
 export const refreshTitle = (batchTitle?: string) => (batchTitle ? `Buffer status check: ${batchTitle}` : 'Buffer status check');
 
-export function sendBatch(deps: Deps, payload: { companyId: string; batchId: string; mode: Mode; actorId: string; planToken?: string; activityId?: string }): Promise<void> {
+export function sendBatch(deps: Deps, payload: { companyId: string; batchId: string; mode: Mode; actorId: string; planToken: string; activityId?: string }): Promise<void> {
   const scope = scopeOf(payload.companyId);
   const meta = async () => {
     const batch = await dbFor(deps, scope).batch.findUnique({ where: { id: payload.batchId }, select: { title: true } });
@@ -241,9 +355,51 @@ export function sendBatch(deps: Deps, payload: { companyId: string; batchId: str
 
 const LIST_CAP = 100;
 
-async function sendNow(scope: CompanyScope, deps: Deps, payload: { batchId: string; mode: Mode; actorId: string; planToken?: string }, handle: RunHandle): Promise<void> {
+export const ALREADY_SENDING = 'Another send of this batch is running, so nothing was sent by this one. Wait for it to finish, then look at the plan again';
+// Takes the batch's send claim (a company setting only one row can hold), or answers null when a send that may still run holds it.
+// A stale claim (claimIsStale) is settled with its record first (settleSend), and the claim is tried once more.
+async function claimSend(scope: CompanyScope, deps: SettleDeps, batchId: string, activityId: string | undefined): Promise<string | null> {
+  const claim = randomUUID();
+  const value: Claim = { claim, at: (await dbNow(deps)).toISOString(), ...(activityId ? { activityId } : {}) };
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      await dbFor(deps, scope).companySetting.create({ data: { companyId: scope.companyId, key: claimKey(batchId), value: value as unknown as Prisma.InputJsonValue } });
+      return claim;
+    } catch (err) {
+      if ((err as { code?: string }).code !== 'P2002') throw err;
+      if (attempt === 0) await settleSend(scope, deps, batchId);
+    }
+  }
+  return null;
+}
+
+// The send's heartbeat: rewrites its own claim's `beat`, only while the claim is still its own.
+async function beatSend(scope: CompanyScope, deps: Pick<Deps, 'prisma'>, batchId: string, claim: string): Promise<void> {
+  const db = dbFor(deps, scope);
+  const row = await db.companySetting.findUnique({ where: { companyId_key: { companyId: scope.companyId, key: claimKey(batchId) } } });
+  const value = row?.value as unknown as Claim | undefined;
+  if (!row || value?.claim !== claim) return;
+  await db.companySetting.updateMany({ where: { key: row.key, value: { path: ['claim'], equals: claim } }, data: { value: { ...value, beat: (await dbNow(deps)).toISOString() } as unknown as Prisma.InputJsonValue } });
+}
+
+async function releaseSend(scope: CompanyScope, deps: Pick<Deps, 'prisma'>, batchId: string, claim: string): Promise<void> {
+  await dbFor(deps, scope).companySetting.deleteMany({ where: { key: claimKey(batchId), value: { path: ['claim'], equals: claim } } });
+}
+
+async function sendNow(scope: CompanyScope, deps: Deps, payload: { batchId: string; mode: Mode; actorId: string; planToken: string; activityId?: string }, handle: RunHandle): Promise<void> {
   const { batchId, mode } = payload;
-  const actor = await deps.prisma.user.findUnique({ where: { id: payload.actorId }, select: { id: true, email: true } });
+  // Every record this send writes names its run, so a refusal of another job never ends it (endRefusedSend).
+  const record = (run: RunRecord) => writeRun(scope, deps, batchId, { ...run, ...(payload.activityId ? { activityId: payload.activityId } : {}) });
+  // Two sends of one batch never run at once: the claim is taken before the plan is read, so a second send reads the plan only once
+  // the first has stored what it sent. A send that finds the batch claimed does nothing and leaves the batch's record alone.
+  const claim = await claimSend(scope, deps, batchId, payload.activityId);
+  if (!claim) {
+    handle.fail(ALREADY_SENDING);
+    return;
+  }
+  const beat = () => beatSend(scope, deps, batchId, claim).catch((err) => logger.warn('send.heartbeat_failed', { batchId, ...describeError(err, [deps.config.authSecret]) }));
+  const heartbeat = setInterval(() => { void beat(); }, HEARTBEAT_MS);
+  heartbeat.unref?.();
   const startedAt = deps.now().toISOString();
   const lines: string[] = [];
   let tmp: string | null = null;
@@ -252,21 +408,22 @@ async function sendNow(scope: CompanyScope, deps: Deps, payload: { batchId: stri
     if (lines.length < 300) lines.push(String(m));
   };
   try {
+    const actor = await deps.prisma.user.findUnique({ where: { id: payload.actorId }, select: { id: true, email: true } });
     handle.progress({ step: 'Checking the plan' });
     const ctx = await buildPlan(scope, deps, batchId, mode);
     secrets.push(...ctx.cfg.accounts.map((a) => a.apiKey).filter(Boolean));
     handle.hide(...secrets);
-    if (payload.planToken && payload.planToken !== ctx.plan.token) {
+    if (!payload.planToken || payload.planToken !== ctx.plan.token) {
       handle.fail('The plan changed after it was confirmed, so nothing was sent. Review the plan again and confirm');
-      await writeRun(scope, deps, batchId, { state: 'refused', mode, at: startedAt, actorId: payload.actorId, message: 'The plan changed after it was confirmed, so nothing was sent. Review the plan again and confirm' });
+      await record({ state: 'refused', mode, at: startedAt, actorId: payload.actorId, message: 'The plan changed after it was confirmed, so nothing was sent. Review the plan again and confirm' });
       return;
     }
     if (!ctx.plan.willSend) {
       handle.fail('Nothing in the plan can be sent');
-      await writeRun(scope, deps, batchId, { state: 'refused', mode, at: startedAt, actorId: payload.actorId, message: 'Nothing in the plan can be sent' });
+      await record({ state: 'refused', mode, at: startedAt, actorId: payload.actorId, message: 'Nothing in the plan can be sent' });
       return;
     }
-    await writeRun(scope, deps, batchId, { state: 'running', mode, at: startedAt, actorId: payload.actorId, count: ctx.plan.count, willSend: ctx.plan.willSend });
+    await record({ state: 'running', mode, at: startedAt, actorId: payload.actorId, count: ctx.plan.count, willSend: ctx.plan.willSend });
     const { engine } = ctx;
     const sendable = new Set(ctx.plan.rows.filter((r) => r.willSend).map((r) => `${r.postKey}|${r.network}`));
     handle.progress({ step: 'Preparing the images', done: 0, total: sendable.size });
@@ -309,7 +466,7 @@ async function sendNow(scope: CompanyScope, deps: Deps, payload: { batchId: stri
     }
     if (uploadStopped) {
       handle.fail(engine.maskSecrets(uploadStopped, secrets));
-      await writeRun(scope, deps, batchId, { state: 'done', mode, at: startedAt, actorId: payload.actorId, message: uploadStopped, log: maskLines(engine.maskSecrets, lines, secrets) });
+      await record({ state: 'done', mode, at: startedAt, actorId: payload.actorId, message: uploadStopped, log: maskLines(engine.maskSecrets, lines, secrets) });
       return;
     }
 
@@ -336,7 +493,7 @@ async function sendNow(scope: CompanyScope, deps: Deps, payload: { batchId: stri
       handle.progress({ step: 'Sending to Buffer', done, total: sendable.size });
     };
     handle.progress({ step: 'Sending to Buffer', done: 0, total: sendable.size });
-    const summary = await engine.runPush({ rows, clients, state: ctx.state, saveState: () => { persister.save(); reportProgress(); }, live: mode === 'live', fetchImpl: deps.fetchImpl, log, now: () => deps.now().getTime() });
+    const summary = await engine.runPush({ rows, clients, state: ctx.state, saveState: async () => { await persister.saveNow(); reportProgress(); await beat(); }, live: mode === 'live', fetchImpl: deps.fetchImpl, log, now: () => deps.now().getTime() });
     await persister.flush();
 
     // A batch is "scheduled" once every post that goes out has a live post in Buffer for each of its channels.
@@ -357,7 +514,7 @@ async function sendNow(scope: CompanyScope, deps: Deps, payload: { batchId: stri
       sent: sent.slice(0, LIST_CAP), failedPosts: [...notSent, ...skippedRows].slice(0, LIST_CAP),
     });
     if (!created && (failed || unknown || stopped)) handle.fail(stopped ? engine.maskSecrets(stopped, secrets) : `Nothing was sent: ${failed} failed and ${unknown} unclear`);
-    await writeRun(scope, deps, batchId, {
+    await record({
       state: 'done', mode, at: startedAt, actorId: payload.actorId, count: ctx.plan.count, willSend: ctx.plan.willSend,
       summary: { created, skipped, refused, failed, unknown, stopped: stopped ? engine.maskSecrets(stopped, secrets) : null, notAttempted, byAccount },
       log: maskLines(engine.maskSecrets, lines, secrets),
@@ -375,10 +532,12 @@ async function sendNow(scope: CompanyScope, deps: Deps, payload: { batchId: stri
     } catch {
       log = undefined;
     }
-    await writeRun(scope, deps, batchId, { state: 'refused', mode, at: startedAt, actorId: payload.actorId, message: log ? message : 'The send stopped before finishing', ...(log ? { log } : {}) });
+    await record({ state: 'refused', mode, at: startedAt, actorId: payload.actorId, message: log ? message : 'The send stopped before finishing', ...(log ? { log } : {}) });
     handle.fail(message);
   } finally {
+    clearInterval(heartbeat);
     if (tmp) await fs.rm(tmp, { recursive: true, force: true });
+    await releaseSend(scope, deps, batchId, claim).catch((err) => logger.error('send.release_failed', { batchId, ...describeError(err, [deps.config.authSecret]) }));
   }
 }
 
@@ -446,6 +605,13 @@ async function refreshCore(scope: CompanyScope, deps: Deps, payload: { batchId: 
     }
   }
 
+  // Every Buffer id a delivery of this company already holds (any batch): a guess from text and time never takes one of them.
+  const heldIds = new Set<string>();
+  for (const d of await dbFor(deps, scope).delivery.findMany({ where: { OR: [{ bufferId: { not: null } }, { previous: { not: Prisma.DbNull } }] }, select: { bufferId: true, previous: true } })) {
+    if (d.bufferId) heldIds.add(d.bufferId);
+    if (Array.isArray(d.previous)) for (const p of d.previous as Array<{ bufferId?: unknown }>) if (typeof p?.bufferId === 'string') heldIds.add(p.bufferId);
+  }
+
   let unknown = 0;
   const accountsToCheck = cfg.accounts.filter((a) => watching.some((d) => d.account === a.name));
   let accountsDone = 0;
@@ -474,7 +640,7 @@ async function refreshCore(scope: CompanyScope, deps: Deps, payload: { batchId: 
       for (const d of mine) await note(d, `Could not reach Buffer for "${account.name}": ${engine.maskSecrets(String((e as Error).message), secrets).slice(0, 200)}`);
       continue;
     }
-    const { remote } = await engine.runStatus({ accounts: [{ name: account.name, client, orgId }], accountOf: () => account.name, state, saveState: () => {}, log: (m: string) => lines.push(String(m)) });
+    const { remote } = await engine.runStatus({ accounts: [{ name: account.name, client, orgId }], accountOf: () => account.name, state, saveState: () => {}, log: (m: string) => lines.push(String(m)), heldIds });
     const listingFailed = lines.some((l) => l.startsWith('Could not list'));
     for (const d of mine) {
       if (listingFailed) {

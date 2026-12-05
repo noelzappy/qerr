@@ -1,4 +1,5 @@
 // node --test   (the design tool: no network, no dependencies; two tests render for real and need Google Chrome)
+import './testlib/network-guard.ts'; // first: guards a focused run too
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

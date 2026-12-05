@@ -10,6 +10,8 @@ services:
       context: ..
       dockerfile: Dockerfile
     restart: unless-stopped
+    # On a stop or redeploy the app waits up to 45 s for a send in progress to store Buffer's answer (jobs/index.ts STOP_TIMEOUT_MS).
+    stop_grace_period: 60s
     depends_on:
       postgres:
         condition: service_healthy

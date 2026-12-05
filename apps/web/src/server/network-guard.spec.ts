@@ -107,9 +107,29 @@ describe('every other way out', () => {
     const env: Record<string, string | undefined> = {
       ZEPTOMAIL_API_KEY: 'x', S3_SECRET_ACCESS_KEY: 'x', S3_BUCKET: 'b', SEED_SECRETS_B64: 'x', BUFFER_API_KEY: 'x', ANTHROPIC_API_KEY: 'x',
       OPENAI_API_KEY: 'x', BRAVE_SEARCH_API_KEY: 'x', TAVILY_API_KEY: 'x', EXA_API_KEY: 'x', SMTP_PASS: 'x', HTTPS_PROXY: 'http://127.0.0.1:44025',
+      APP_ENCRYPTION_KEY: 'x', BETTER_AUTH_SECRET: 'x', STAFF_AUTH_SECRET: 'x', GH_TOKEN: 'x', CLOUDFLARE_API_TOKEN: 'x', POSTGRES_PASSWORD: 'x', SOME_ACCESS_KEY_ID: 'x',
       NODE_ENV: 'test', TEST_DB_NAME: 'kept',
     };
     expect([...scrubEnv(env)]).toEqual([44025]);
     expect(env).toEqual({ NODE_ENV: 'test', TEST_DB_NAME: 'kept' });
+  });
+
+  it('every DNS query is refused: callback and promise forms, reverse, the Resolver classes and lookupService', async () => {
+    const refusedBy = (call: (cb: (err: Error | null) => void) => void) => new Promise<Error | null>((resolve) => call((err) => resolve(err)));
+    for (const err of [
+      await refusedBy((cb) => dns.resolve('example.com', cb)),
+      await refusedBy((cb) => dns.resolve4('example.com', cb)),
+      await refusedBy((cb) => dns.reverse('93.184.215.14', cb)),
+      await refusedBy((cb) => new dns.Resolver().resolveTxt('example.com', cb)),
+      await refusedBy((cb) => dns.lookupService('93.184.215.14', 443, cb)),
+    ]) expect(String(err?.message)).toContain(BLOCKED);
+    await expect(dns.promises.resolveMx('example.com')).rejects.toThrow(BLOCKED);
+    await expect(dns.promises.reverse('93.184.215.14')).rejects.toThrow(BLOCKED);
+    await expect(new dns.promises.Resolver().resolve4('example.com')).rejects.toThrow(BLOCKED);
+  });
+
+  it('only localhost, 127.0.0.1 and ::1 count as this machine: a name ending in .localhost does not', async () => {
+    await expect(fetch('http://api.localhost:9/')).rejects.toThrow(BLOCKED);
+    await expect(dns.promises.lookup('evil.localhost')).rejects.toThrow(BLOCKED);
   });
 });

@@ -1,6 +1,7 @@
 // node --test   (font weights: which weights each type role is drawn at, how several weights of one family are declared, what
 // brand.json may say about font files, and, in a real browser, that a look's bold headline is drawn with the true bold face. The render at
 // the end needs Google Chrome and is skipped without it.)
+import './testlib/network-guard.ts'; // first: guards a focused run too
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

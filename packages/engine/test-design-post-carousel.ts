@@ -1,4 +1,5 @@
 // node --test   (carousels of post pages: validation against the brand's look, file names, and normalising. Pure: no Chrome.)
+import './testlib/network-guard.ts'; // first: guards a focused run too
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { shippedLooks } from './lib/design/directions/index.ts';

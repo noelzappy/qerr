@@ -1,6 +1,7 @@
 // node --test   (a design read without its caption: where a look leaves a big pale shape, it holds words. Without a picture, the Clean, Soft and
 // Bloom offers carry the sub (what the price buys) in the card with the price; Soft's Quiet statement sets its sub in a card at the foot
 // instead of leaving the bottom half to two bare circles.)
+import './testlib/network-guard.ts'; // first: guards a focused run too
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { shippedLooks } from './lib/design/directions/index.ts';

@@ -76,7 +76,7 @@ describe('a payload naming another company', () => {
       ['render-post', () => enqueueTracked(sb, t.deps, 'render-post', { postId: post.id }, undefined, { title: 'Render' })],
       ['rewrite-post', () => enqueueTracked(sb, t.deps, 'rewrite-post', { postId: post.id, instruction: 'Shorter', actorId: owner.id }, undefined, { title: 'Rewrite' })],
       ['refresh-delivery', () => enqueueTracked(sb, t.deps, 'refresh-delivery', { batchId: batch.id }, undefined, { title: 'Check' })],
-      ['send-batch', () => enqueueTracked(sb, t.deps, 'send-batch', { batchId: batch.id, mode: 'draft', actorId: owner.id }, undefined, { title: 'Send' })],
+      ['send-batch', () => enqueueTracked(sb, t.deps, 'send-batch', { batchId: batch.id, mode: 'draft', actorId: owner.id, planToken: 'x' }, undefined, { title: 'Send' })],
       ['redesign-batch', () => enqueueTracked(sb, t.deps, 'redesign-batch', { batchId: batch.id, actorId: owner.id }, undefined, { title: 'Redesign' })],
       ['analyse-reference', () => enqueueTracked(sb, t.deps, 'analyse-reference', { referenceId: ref.id }, undefined, { title: 'Describe' })],
     ];
@@ -213,7 +213,7 @@ describe('a company that is no longer active', () => {
     const b = await t.makeCompany({ status: 'active' });
     const bMember = await t.createUser('admin', { company: null });
     await t.addMember(b, bMember, 'admin');
-    await handlers.sendBatch(t.deps, { companyId: b.id, batchId: batch.id, mode: 'draft', actorId: bMember.id });
+    await handlers.sendBatch(t.deps, { companyId: b.id, batchId: batch.id, mode: 'draft', actorId: bMember.id, planToken: 'x' });
     expect(await t.prisma.companySetting.count({ where: { companyId: b.id } })).toBe(0);
     expect((await t.db.companySetting.findUniqueOrThrow({ where: { companyId_key: { companyId: t.company.id, key: `send:${batch.id}` } } })).value).toEqual(record.value);
     expect(buffer.get().requests).toHaveLength(0);
@@ -237,7 +237,7 @@ describe('a company that is no longer active', () => {
     await handlers.draftBatch(t.deps, { companyId: id, actorId: owner.id });
     await handlers.researchRun(t.deps, { companyId: id, topics: ['x'] });
     await handlers.rewritePost(t.deps, { companyId: id, postId: post.id, instruction: 'Shorter' });
-    await handlers.sendBatch(t.deps, { companyId: id, batchId: batch.id, mode: 'draft', actorId: owner.id });
+    await handlers.sendBatch(t.deps, { companyId: id, batchId: batch.id, mode: 'draft', actorId: owner.id, planToken: 'x' });
     await handlers.redesignBatch(t.deps, { companyId: id, batchId: batch.id, actorId: owner.id });
     expect(fake.calls).toBe(0);
     expect(buffer.get().requests).toHaveLength(0);
@@ -293,7 +293,7 @@ describe('the person who started the job', () => {
       await handlers.draftBatch(t.deps, { companyId: id, actorId });
       await handlers.researchRun(t.deps, { companyId: id, actorId, topics: ['x'] });
       await handlers.rewritePost(t.deps, { companyId: id, postId: post.id, instruction: 'Shorter', actorId });
-      await handlers.sendBatch(t.deps, { companyId: id, batchId: batch.id, mode: 'live', actorId });
+      await handlers.sendBatch(t.deps, { companyId: id, batchId: batch.id, mode: 'live', actorId, planToken: 'x' });
       await handlers.redesignBatch(t.deps, { companyId: id, batchId: batch.id, actorId });
       await handlers.analyseReference(t.deps, { companyId: id, referenceId: (await t.db.designReference.create({ data: { companyId: id, fileKey: `${id}/brand/r/a.png`, fileName: 'a.png', contentType: 'image/png', size: 1 } })).id, actorId });
     }
@@ -307,6 +307,48 @@ describe('the person who started the job', () => {
       // The refused run names no row and no person of another company.
       expect(r).toMatchObject({ actorId: null, batchId: null, postId: null });
     }
+  });
+
+  it("a live send queued by an admin of a colleague's batch is refused when the admin is demoted before it runs", async () => {
+    const author = await t.signedIn('editor');
+    const admin = await t.signedIn('admin');
+    await seedBufferAccounts(t);
+    const { batch } = await seedBatch(t, author.user, { name: 'june', posts: [{ key: 'p1', status: 'approved', date: '2027-06-01' }] });
+    const send = async (mode: 'draft' | 'live') => {
+      const plan = (await admin.api.get(`/api/schedule/batches/${batch.id}/plan?mode=${mode}`)).body.plan;
+      return admin.api.post(`/api/schedule/batches/${batch.id}/send`, { mode, confirm: { postsXChannels: plan.count, token: plan.token } });
+    };
+    expect((await send('draft')).status).toBe(202);
+    await t.jobs.drain(t.deps);
+    const drafts = buffer.get().requests.filter((r) => r.kind === 'create').length;
+    expect(drafts).toBeGreaterThan(0);
+    const queued = await send('live');
+    expect(queued.status, JSON.stringify(queued.body)).toBe(202);
+
+    await t.prisma.membership.update({ where: { userId_companyId: { userId: admin.user.id, companyId: t.company.id } }, data: { role: 'editor' } });
+    await t.jobs.drain(t.deps);
+
+    expect(buffer.get().requests.filter((r) => r.kind === 'create')).toHaveLength(drafts);
+    expect((await t.prisma.delivery.findMany()).every((d) => d.mode === 'draft')).toBe(true);
+    const run = (await runsOf(t.company.id)).at(-1)!;
+    expect(run).toMatchObject({ kind: 'send-batch', status: 'failed' });
+    expect(run.error).toMatch(/no longer allowed to send this batch live/);
+    const record = (await author.api.get(`/api/schedule/batches/${batch.id}/deliveries`)).body.lastRun;
+    expect(record).toMatchObject({ state: 'refused', mode: 'live' });
+    expect(record.message).toMatch(/no longer allowed/);
+  });
+
+  it('a send-batch job that quotes no confirmed plan is refused and sends nothing', async () => {
+    const owner = await t.signedIn('admin');
+    await seedBufferAccounts(t);
+    const { batch } = await seedBatch(t, owner.user, { name: 'june', posts: [{ key: 'p1', status: 'approved', date: '2027-06-01' }] });
+    for (const planToken of [undefined, '']) {
+      await handlers.sendBatch(t.deps, { companyId: t.company.id, batchId: batch.id, mode: 'draft', actorId: owner.user.id, planToken } as never);
+    }
+    expect(buffer.get().requests).toHaveLength(0);
+    const runs = await runsOf(t.company.id);
+    expect(runs.map((r) => [r.kind, r.status])).toEqual([['send-batch', 'failed'], ['send-batch', 'failed']]);
+    for (const r of runs) expect(r.error).toMatch(/names no confirmed plan/);
   });
 
   it('a job that requires an actor is refused without one', async () => {

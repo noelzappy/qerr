@@ -2,6 +2,7 @@
 // line; the clean Number page with its sparkline) pass every check of a post; a chart's words are held to their cells (a value too wide for its
 // slot is refused) and their contrast is measured on the pixels behind them (bars and lines included); the marks stay inside the chart's box.
 // Run: node --test test-design-chart-render.ts
+import './testlib/network-guard.ts'; // first: guards a focused run too
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

@@ -2,6 +2,7 @@
 // Punctuation right after a headline pill ("[[one question]].") sits snug against the pill, on the same line, in every shipped look that
 // draws pills: the pill drops its outer margin on that side, and the page pulls the mark in by its own side bearing, so the ink of the
 // mark starts a hair after the pill's edge. Measured on the screenshot's pixels, in each look's own faces (Inter, Anton, Fraunces ...).
+import './testlib/network-guard.ts'; // first: guards a focused run too
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

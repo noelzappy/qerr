@@ -23,11 +23,12 @@ const EXEMPT = new Set(['scope.ts', 'testing.ts', 'testing-batches.ts']);
 // no more than these.
 const RAW_SQL: Record<string, { why: string; statements: string[] }> = {
   'app.ts': { why: 'the health check reads no table', statements: ['SELECT 1'] },
-  'db.ts': { why: 'the start-up check reads the migrations table, which belongs to no company', statements: ['SELECT count(*) AS pending FROM "_prisma_migrations"'] },
+  'db.ts': { why: 'the start-up check reads the migrations table, which belongs to no company', statements: ['SELECT migration_name, checksum, finished_at, rolled_back_at FROM "_prisma_migrations"'] },
   'services/graphics.ts': {
     why: 'counts where a picture is used; every table is filtered on "companyId" (checked below)',
     statements: ['SELECT count(*) AS n FROM posts WHERE "companyId" =', 'SELECT (SELECT count(*) FROM brand_looks WHERE "companyId" ='],
   },
+  'services/schedule.ts': { why: "a send claim's times come from the database's clock; it reads no table", statements: ['SELECT now() AS now'] },
 };
 const RAW_CALL = /\$(?:queryRaw|executeRaw)(?:Unsafe)?\b(?:<[^`(]*>)?\s*(?:`([^`]*)`|\()/g;
 
@@ -41,6 +42,8 @@ const RAW_STORAGE: Record<string, { why: string; uses: number }> = {
 const STORAGE_REACH = /(?:\??\.\s*storage\b(?!\s*\())|\[\s*['"`]storage['"`]\s*\]|\{[^{}]*\bstorage\b[^{}]*\}\s*=\s*[\w.]+/g;
 
 const lowerFirst = (s: string) => s[0]!.toLowerCase() + s.slice(1);
+// The bare client followed by a company model: prisma.post, prisma .post, prisma?.post.
+const BARE_MODEL = new RegExp(`\\bprisma\\s*\\??\\.\\s*(${COMPANY_MODELS.map(lowerFirst).join('|')})\\b`, 'g');
 const files = sources(here).map((f) => ({ rel: path.relative(here, f).split(path.sep).join('/'), text: fs.readFileSync(f, 'utf8') }));
 
 describe('the company scope in the server source', () => {
@@ -50,12 +53,20 @@ describe('the company scope in the server source', () => {
   });
 
   it('never uses prisma.<companyModel> outside scope.ts', () => {
-    const models = COMPANY_MODELS.map(lowerFirst).join('|');
-    const bare = new RegExp(`\\bprisma\\s*\\.\\s*(${models})\\b`, 'g');
     const found = files
       .filter((f) => !EXEMPT.has(f.rel))
-      .flatMap((f) => [...f.text.matchAll(bare)].map((m) => `${f.rel}: prisma.${m[1]}`));
+      .flatMap((f) => [...f.text.matchAll(BARE_MODEL)].map((m) => `${f.rel}: prisma.${m[1]}`));
     expect(found).toEqual([]);
+  });
+
+  it('finds every way to a company model through the bare client the rule knows', () => {
+    const reach = (code: string) => code.match(BARE_MODEL)?.length ?? 0;
+    expect(reach('await deps.prisma.post.findMany()')).toBe(1);
+    expect(reach('await deps.prisma .post.findMany()')).toBe(1);
+    expect(reach('await deps.prisma?.post.findMany()')).toBe(1);
+    expect(reach('await deps.prisma ?. batch.findMany()')).toBe(1);
+    expect(reach('await deps.prisma.user.findUnique()')).toBe(0);
+    expect(reach('await dbFor(deps, scope).post.findMany()')).toBe(0);
   });
 
   it('keeps raw SQL to the allowlisted statements, call by call', () => {

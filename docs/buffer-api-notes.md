@@ -33,11 +33,22 @@ query { account { organizations { id name } } }
 query { channels(input: { organizationId: "<id>" }) { id name displayName service isQueuePaused } }
 
 query { posts(input: { organizationId: "<id>", sort: [{ field: dueAt, direction: asc }], filter: { status: [scheduled] } }) {
-  edges { node { id text dueAt } } } }
+  edges { node { id text dueAt channelId } } } }
 ```
 
 The account check in Settings runs the first two. The posts query is run twice by a status refresh, with
 `status: [scheduled]` and `status: [draft]`. It reads the first page only.
+
+**Unconfirmed:** that a listed post carries `channelId`. The app reads `channelId` from a single `post(input: { id })`
+when an admin attaches an id by hand; it has not been seen on the posts listing against real Buffer. A status refresh
+resolves an `unknown` delivery from its text and time only when the listed post's `channelId` equals the delivery's own
+channel, the post is of the kind it was sent as, and no other delivery of the company holds that Buffer id.
+
+Fallback: if Buffer answers the listing with a GraphQL error (as it would for a field its `Post` type does not have), the
+same status is listed once more without `channelId` (`node { id text dueAt }`), and the log says so. Posts known by their
+Buffer id are then still checked as before; posts from that listing carry no channel, so no `unknown` delivery is matched
+by text and time (it stays `unknown`, and a person looks in Buffer). Any other failure (network, HTTP status, a body that
+is not JSON) is a listing failure, as before: the status of that account's deliveries is left unchanged.
 
 ### The mutation
 

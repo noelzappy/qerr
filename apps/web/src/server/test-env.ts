@@ -3,7 +3,9 @@
 
 export const BLOCKED = 'network is blocked in tests';
 
-const SECRET_ENV = /^(ZEPTOMAIL_|SMTP_|S3_|SEED_|BUFFER|OPENAI|ANTHROPIC|GEMINI|MISTRAL|GROQ|DEEPSEEK|OPENROUTER|XAI_|BRAVE_|TAVILY_|EXA_|SERP|PERPLEXITY|AWS_|MAIL_)|_API_KEY$|_SECRET_ACCESS_KEY$/i;
+// Every key, mail, storage, seed, Buffer, AI or search variable, and anything named like a key, a secret, a token or a password
+// (APP_ENCRYPTION_KEY, BETTER_AUTH_SECRET, STAFF_AUTH_SECRET, GH_TOKEN, SMTP_PASS ...). A test that needs one sets its own value.
+const SECRET_ENV = /^(ZEPTOMAIL_|SMTP_|S3_|SEED_|BUFFER|OPENAI|ANTHROPIC|GEMINI|MISTRAL|GROQ|DEEPSEEK|OPENROUTER|XAI_|BRAVE_|TAVILY_|EXA_|SERP|PERPLEXITY|AWS_|MAIL_)|_KEY$|_KEY_ID$|_SECRET$|_SECRETS$|_TOKEN$|_PASSWORD$|_PASS$|_B64$/i;
 const PROXY_ENV = /^(https?_proxy|all_proxy|global_agent_https?_proxy|npm_config_(https_)?proxy)$/i;
 
 /** Removes every key and proxy variable from `env`; answers the ports of the proxies it named. Exported for the spec. */

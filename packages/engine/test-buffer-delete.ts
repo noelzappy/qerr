@@ -1,4 +1,5 @@
 // node --test   deletePost against a fake Buffer (no network).
+import './testlib/network-guard.ts'; // first: guards a focused run too
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { BufferError, createClient } from './lib/client.ts';

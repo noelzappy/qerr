@@ -2,6 +2,7 @@
 // block, the variant choice, the font library, hostile words through every composition of every shipped look, the kit's builders, the
 // checks of a post page and the fit-to-width headline. The code design directions (editorial, swiss, retail) are gone: every post is
 // drawn by a look written as data. The renders at the end need Google Chrome and are skipped without it.)
+import './testlib/network-guard.ts'; // first: guards a focused run too
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

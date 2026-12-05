@@ -7,6 +7,9 @@ import { buildRequest } from './batch.ts';
 
 export const getRecord = (state, item) => state.posts[item.postId]?.[item.network];
 
+// The error of the record written just before a create is sent. It stays only when no answer was ever stored.
+export const IN_FLIGHT = 'the send stopped before Buffer answered (the process ended or the answer was lost)';
+
 function setRecord(state, item, rec) {
   (state.posts[item.postId] ??= {})[item.network] = rec;
 }
@@ -37,7 +40,8 @@ export function planRows(items, state, opts) {
 }
 
 // One Buffer client per account (`clients`, by account name). Stops at the first unexpected error and says which account
-// and channel it was, and what was left undone.
+// and channel it was, and what was left undone. saveState() may return a promise; it is awaited after every record change,
+// including the in-flight record written before each create.
 export async function runPush({ rows, clients, state, saveState, live, fetchImpl, log, now = Date.now }) {
   const summary = { created: 0, skipped: 0, refused: 0, failed: 0, unknown: 0, stopped: null, byAccount: {} as Record<string, any>, notAttempted: [] };
   const mode = live ? 'live' : 'draft';
@@ -80,18 +84,33 @@ export async function runPush({ rows, clients, state, saveState, live, fetchImpl
 
     const { query, variables } = buildRequest(item, { draft: !live });
     const previous = getRecord(state, item);
-    const base = { account: item.account, mode, dueAt: item.dueAt, hash: item.hash, at: new Date(now()).toISOString() };
+    const base = { account: item.account, channelId: item.channelId, mode, dueAt: item.dueAt, hash: item.hash, at: new Date(now()).toISOString() };
     const history = previous?.bufferId ? [...(previous.previous ?? []), { bufferId: previous.bufferId, mode: previous.mode, hash: previous.hash, ...(previous.account ? { account: previous.account } : {}) }] : previous?.previous;
     const withHistory = (rec) => (history ? { ...rec, previous: history } : rec);
+    // Before Buffer is asked, the record says "unknown": a run that stops while the create is in flight (the process ends, the
+    // answer is lost) leaves a record every later plan refuses until a person has looked in Buffer. saveState is awaited, so the
+    // create is never sent before that record is stored; if it cannot be stored, nothing is sent.
+    setRecord(state, item, withHistory({ ...base, status: 'unknown', text: item.text, error: IN_FLIGHT }));
+    await saveState();
+    // Buffer clearly created nothing: the record goes back to what it was (no record, or the draft that was being made live).
+    const restore = async () => {
+      if (previous) setRecord(state, item, previous);
+      else {
+        delete state.posts[item.postId][item.network];
+        if (!Object.keys(state.posts[item.postId]).length) delete state.posts[item.postId];
+      }
+      await saveState();
+    };
     try {
       const data = await api.gql(query, variables);
       const res = data?.createPost;
       if (res?.post?.id) {
         setRecord(state, item, withHistory({ ...base, status: 'created', bufferId: res.post.id }));
-        saveState();
+        await saveState();
         count(item, 'created');
         log(`created ${label}: ${mode} ${res.post.id} for ${item.dueAt} (account "${item.account}")`);
       } else if (res && typeof res.message === 'string') {
+        await restore();
         count(item, 'failed');
         stop(`Buffer refused ${label} (${where}): ${res.message}`);
         break;
@@ -99,13 +118,15 @@ export async function runPush({ rows, clients, state, saveState, live, fetchImpl
         throw new BufferError(`createPost returned an unrecognised answer (${res?.__typename ?? 'nothing'})`, { kind: 'parse', ambiguous: true });
       }
     } catch (e) {
+      // Anything else (a bug, a state that could not be saved) leaves the in-flight record as it is: unknown.
       if (!(e instanceof BufferError)) throw e;
       if (e.ambiguous) {
         setRecord(state, item, withHistory({ ...base, status: 'unknown', text: item.text, error: e.message }));
-        saveState();
+        await saveState();
         count(item, 'unknown');
         stop(`No clear answer for ${label} (${where}): ${e.message}. It may or may not exist in Buffer. NOT retried. Refresh the status and look in Buffer before anything else.`);
       } else {
+        await restore();
         count(item, 'failed');
         stop(`Stopped at ${label} (${where}): ${e.message}`);
       }
@@ -123,13 +144,16 @@ export async function resolveOrg(client, configuredId) {
   throw new Error(orgs.length ? `Several organizations found; set the account's organization id to one of: ${orgs.map((o) => `${o.id} (${o.name})`).join(', ')}` : 'No organizations found for this key.');
 }
 
-const postsQuery = (orgId, status) => `query { posts(input: { organizationId: ${JSON.stringify(orgId)}, sort: [{ field: dueAt, direction: asc }], filter: { status: [${status}] } }) { edges { node { id text dueAt } } } }`;
+// withChannel: whether the listing asks for each post's channelId (unconfirmed against real Buffer; see docs/buffer-api-notes.md).
+const postsQuery = (orgId, status, withChannel = true) => `query { posts(input: { organizationId: ${JSON.stringify(orgId)}, sort: [{ field: dueAt, direction: asc }], filter: { status: [${status}] } }) { edges { node { id text dueAt${withChannel ? ' channelId' : ''} } } } }`;
 const norm = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
 
 // Lists what Buffer holds, per account, and reconciles it with the state. Unknown records are resolved only on an
-// unambiguous match inside the account they belong to. accounts: [{ name, client, orgId }]; accountOf(network) names the
-// account for a record that carries no `account`.
-export async function runStatus({ accounts, accountOf = (_network?: string) => null, state, saveState, log }) {
+// unambiguous match inside the account they belong to, on the channel they were sent to, of the kind they were sent as, never to
+// a post the record already names and never to one another record (or the caller's heldIds) holds. accounts: [{ name, client,
+// orgId }]; accountOf(network) names the account for a record that carries no `account`. A record or a listed post without a
+// channel id is never guessed.
+export async function runStatus({ accounts, accountOf = (_network?: string) => null, state, saveState, log, heldIds = new Set<string>() }: { accounts: any[]; accountOf?: (network?: string) => string | null; state: any; saveState: () => unknown; log: (line: string) => void; heldIds?: Set<string> }) {
   const list = accounts;
   const remote = new Map();
   const failed = new Set();
@@ -138,7 +162,17 @@ export async function runStatus({ accounts, accountOf = (_network?: string) => n
     remote.set(acc.name, found);
     for (const status of ['scheduled', 'draft']) {
       try {
-        const data = await acc.client.gql(postsQuery(acc.orgId, status));
+        let data;
+        try {
+          data = await acc.client.gql(postsQuery(acc.orgId, status));
+        } catch (e) {
+          // A GraphQL error (Buffer answered, and refused the query) may mean the channelId field does not exist: list once more
+          // without it, so posts known by id are still checked. Posts listed that way carry no channel, so no unknown record is
+          // ever guessed from them. Any other error is a listing failure, as before.
+          if (!(e instanceof BufferError) || e.kind !== 'graphql') throw e;
+          log(`Buffer refused the "${status}" listing with channel ids for account "${acc.name}" (${e.message}); listed without them, so unknown records are not matched by text and time`);
+          data = await acc.client.gql(postsQuery(acc.orgId, status, false));
+        }
         for (const e of data?.posts?.edges ?? []) found.push({ ...e.node, listedAs: status });
       } catch (e) {
         failed.add(acc.name);
@@ -151,17 +185,33 @@ export async function runStatus({ accounts, accountOf = (_network?: string) => n
 
   const rows = [];
   let changed = false;
+  // Every Buffer id a record already holds: a guess never takes one, so two rows can never stand for one Buffer post.
+  const held = new Set<string>(heldIds);
+  for (const byNetwork of Object.values(state.posts) as any[]) {
+    for (const rec of Object.values(byNetwork) as any[]) {
+      if (rec.bufferId) held.add(rec.bufferId);
+      for (const p of rec.previous ?? []) if (p.bufferId) held.add(p.bufferId);
+    }
+  }
   for (const [postId, byNetwork] of Object.entries(state.posts)) {
     for (const [network, rec] of Object.entries(byNetwork)) {
       const name = rec.account ?? accountOf(network);
       const mine = remote.get(name);
       let hit = mine?.find((p) => p.id === rec.bufferId);
       if (!hit && rec.status === 'unknown' && mine) {
-        const guesses = mine.filter((p) => p.dueAt === rec.dueAt && rec.text && norm(p.text) === norm(rec.text));
+        // A guess must be listed as the kind the record was sent as (live: scheduled, draft: draft), and is never a post the record
+        // already knew: the draft an interrupted promote was made from has the same text and time, and must not stand for the live post.
+        const known = new Set([rec.bufferId, ...(rec.previous ?? []).map((p) => p.bufferId)].filter(Boolean));
+        const kind = rec.mode === 'live' ? 'scheduled' : 'draft';
+        // It must also be on the record's own channel (two networks of one account can carry the same text and time), and never
+        // a post another record holds.
+        const guesses = mine.filter((p) => p.listedAs === kind && !known.has(p.id) && !held.has(p.id) && rec.channelId && p.channelId === rec.channelId
+          && p.dueAt === rec.dueAt && rec.text && norm(p.text) === norm(rec.text));
         if (guesses.length === 1) {
           hit = guesses[0];
           Object.assign(rec, { status: 'created', bufferId: hit.id, resolvedBy: 'status', account: name });
           delete rec.error;
+          held.add(hit.id);
           changed = true;
         }
       }

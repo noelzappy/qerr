@@ -2,6 +2,7 @@
 // fonts and colours, never a shipped look. The pure checks need no Chrome; the drawing test (every composition from sample, stress and minimal
 // copy, in three sets of brand colours, through every page check) is skipped without Chrome.
 // Run: node --test test-design-look-starter.ts
+import './testlib/network-guard.ts'; // first: guards a focused run too
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

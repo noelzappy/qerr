@@ -1,5 +1,6 @@
 // node --test   The fictional Pennyhive pack (brands/pennyhive), the finance test brand beside the demo: it loads as a complete brand,
 // its spelling rules leave the right spelling alone, and its example batch passes the batch and post checks against the pack's copy of the shipped Retail look.
+import './testlib/network-guard.ts'; // first: guards a focused run too
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

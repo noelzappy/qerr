@@ -23,7 +23,6 @@
 //
 // The database: TEST_DB_NAME (default qerr_test) on TEST_DATABASE_ADMIN_URL (default the qerr-test-pg
 // container on 127.0.0.1:55440). Use your own name when several agents run at once. Run vitest with file parallelism off.
-import crypto from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -31,7 +30,7 @@ import pg from 'pg';
 import { createAppAndDeps } from './app.js';
 import { forCompany } from './scope.js';
 import { loadConfig, type AppConfig } from './config.js';
-import { createPrisma } from './db.js';
+import { createPrisma, migrationChecksum } from './db.js';
 import type { CompanyStatus, Role } from './deps.js';
 import { appRoot } from './engine/root.js';
 import { createFakeJobs, type FakeJobs } from './jobs/fake.js';
@@ -93,10 +92,7 @@ async function ensureTestDatabase(): Promise<string> {
   return testDatabaseUrl();
 }
 
-/** Prisma's checksum of a migration: the SHA-256, in hex, of its migration.sql. */
-export function migrationChecksum(root: string, name: string): string {
-  return crypto.createHash('sha256').update(fs.readFileSync(path.join(root, 'prisma', 'migrations', name, 'migration.sql'))).digest('hex');
-}
+export { migrationChecksum } from './db.js';
 
 async function truncateAll(): Promise<void> {
   const db = new pg.Client({ connectionString: testDatabaseUrl() });
@@ -294,6 +290,7 @@ export async function createTestApp(options: { config?: Record<string, string | 
       await ensureCompany();
       mailer.sent.length = 0;
       jobs.enqueued.length = 0;
+      jobs.states.clear();
       storage.objects.clear();
       fetchCalls.length = 0;
       fixed = null;

@@ -1,5 +1,6 @@
 // node --test   (emoji in the words of a post: off unless the brand turns them on; then real emoji only, at most three per text, drawn with the
 // engine's own colour emoji font and measured like any other letter)
+import './testlib/network-guard.ts'; // first: guards a focused run too
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

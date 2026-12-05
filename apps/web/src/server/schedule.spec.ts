@@ -2,6 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { handlers } from './jobs/index.js';
 import { CHANNELS, createFakeBuffer, KEYS, seedBatch, seedBufferAccounts } from './testing-batches.js';
 import { dbFor } from './scope.js';
+import { ABANDONED_BEAT_MS, ALREADY_SENDING, endInterruptedSends, endRefusedSend, INTERRUPTED, STALE_BEAT_MS } from './services/schedule.js';
 import { createTestApp, type TestApp } from './testing.js';
 
 let t: TestApp;
@@ -29,6 +30,15 @@ async function world(options: { posts?: Parameters<typeof seedBatch>[2] extends 
     posts: options.posts ?? [{ key: 'p1', status: 'approved', date: '2027-06-01' }, { key: 'p2', status: 'approved', date: '2027-06-02' }, { key: 'p3', date: '2027-06-03' }],
   });
   return { owner, accounts, ...seeded };
+}
+
+// Makes a batch's send claim look as if its send last beat `ms` ago (a send that stopped beating when its process went away).
+async function ageClaim(batchId: string, ms: number) {
+  const row = await t.prisma.companySetting.findUniqueOrThrow({ where: { companyId_key: { companyId: t.company.id, key: `sendlock:${batchId}` } } });
+  // Claims are stamped and aged on the database's clock.
+  const [{ now }] = await t.prisma.$queryRaw<Array<{ now: Date }>>`SELECT now() AS now`;
+  const when = new Date(new Date(now).getTime() - ms).toISOString();
+  await t.prisma.companySetting.update({ where: { companyId_key: { companyId: t.company.id, key: row.key } }, data: { value: { ...(row.value as object), at: when, beat: when } } });
 }
 
 const planOf = async (api: Api, batchId: string, mode: 'draft' | 'live') => (await api.get(`/api/schedule/batches/${batchId}/plan?mode=${mode}`)).body.plan;
@@ -299,12 +309,12 @@ describe('duplicate protection', () => {
     const refused = await send(owner.api, batch.id, 'draft');
     expect(refused.res.status).toBe(409);
     // Even a job queued by hand, or twice, creates nothing new.
-    await handlers.sendBatch(t.deps, { companyId: t.company.id, batchId: batch.id, mode: 'draft', actorId: owner.user.id });
+    await handlers.sendBatch(t.deps, { companyId: t.company.id, batchId: batch.id, mode: 'draft', actorId: owner.user.id, planToken: again.token });
     expect(buffer.get().creates()).toHaveLength(8);
 
     await sendAndRun(owner.api, batch.id, 'live');
-    await handlers.sendBatch(t.deps, { companyId: t.company.id, batchId: batch.id, mode: 'live', actorId: owner.user.id });
-    await handlers.sendBatch(t.deps, { companyId: t.company.id, batchId: batch.id, mode: 'draft', actorId: owner.user.id });
+    await handlers.sendBatch(t.deps, { companyId: t.company.id, batchId: batch.id, mode: 'live', actorId: owner.user.id, planToken: (await planOf(owner.api, batch.id, 'live')).token });
+    await handlers.sendBatch(t.deps, { companyId: t.company.id, batchId: batch.id, mode: 'draft', actorId: owner.user.id, planToken: (await planOf(owner.api, batch.id, 'draft')).token });
     expect(buffer.get().creates()).toHaveLength(16);
     const live = await planOf(owner.api, batch.id, 'live');
     expect(live.rows.every((r: any) => r.action === 'skip' && r.explanation.includes('already scheduled'))).toBe(true);
@@ -318,6 +328,307 @@ describe('duplicate protection', () => {
     const changed = plan.rows.filter((r: any) => r.postKey === 'p1');
     expect(changed.every((r: any) => r.action === 'refuse' && r.explanation.includes('content changed'))).toBe(true);
     expect(plan.rows.filter((r: any) => r.postKey === 'p2').every((r: any) => r.action === 'skip')).toBe(true);
+  });
+});
+
+describe('a create in flight', () => {
+  const isCreate = (init?: RequestInit) => String(init?.body ?? '').includes('createPost(');
+
+  it('is stored as unknown before Buffer is asked, and replaced by the answer', async () => {
+    const { owner, batch } = await world();
+    const seen: Array<{ unknown: number; created: number }> = [];
+    t.setFetch(async (url, init) => {
+      if (isCreate(init)) {
+        const rows = await t.prisma.delivery.findMany({ select: { status: true } });
+        seen.push({ unknown: rows.filter((r) => r.status === 'unknown').length, created: rows.filter((r) => r.status === 'created').length });
+      }
+      return buffer.get().fetch(url, init);
+    });
+    await sendAndRun(owner.api, batch.id, 'draft');
+    expect(seen).toHaveLength(8);
+    seen.forEach((s, i) => expect(s, `create ${i + 1}`).toEqual({ unknown: 1, created: i }));
+    expect((await t.prisma.delivery.findMany()).every((d) => d.status === 'created')).toBe(true);
+  });
+
+  it('a clear refusal from Buffer leaves a failed row, not an unknown one, and the post can be sent again', async () => {
+    const { owner, batch } = await world({ posts: [{ key: 'p1', status: 'approved', date: '2027-06-01' }] });
+    await t.prisma.channelRoute.update({ where: { companyId_network: { companyId: t.company.id, network: 'instagram' } }, data: { channelId: 'ch_not_in_account' } });
+    await sendAndRun(owner.api, batch.id, 'draft');
+    const rows = await t.prisma.delivery.findMany();
+    expect(rows.some((d) => d.status === 'unknown')).toBe(false);
+    expect(rows.filter((d) => d.status === 'failed')).toHaveLength(1);
+    const plan = await planOf(owner.api, batch.id, 'draft');
+    expect(plan.rows.find((r: any) => r.network === 'instagram')).toMatchObject({ action: 'create' });
+  });
+
+  it('when the server stops during the create, the row stays unknown, every plan refuses it, and start-up ends the send as interrupted', async () => {
+    const { owner, batch } = await world();
+    let creates = 0;
+    let reached!: () => void;
+    const atThird = new Promise<void>((r) => { reached = r; });
+    let answer!: (r: Response) => void;
+    t.setFetch(async (url, init) => {
+      if (isCreate(init) && ++creates === 3) {
+        reached();
+        // The process "stops" here: Buffer may have the post, but no answer is ever stored.
+        return new Promise<Response>((r) => { answer = r; });
+      }
+      return buffer.get().fetch(url, init);
+    });
+    const { res } = await send(owner.api, batch.id, 'draft');
+    expect(res.status).toBe(202);
+    const running = t.jobs.drain(t.deps);
+    await atThird;
+
+    // What a restarted server finds:
+    const rows = await t.prisma.delivery.findMany({ include: { post: true } });
+    expect(rows.map((d) => d.status).sort()).toEqual(['created', 'created', 'unknown']);
+    const inFlight = rows.find((d) => d.status === 'unknown')!;
+    expect(inFlight.error).toMatch(/stopped before Buffer answered/);
+    expect((await owner.api.get(`/api/schedule/batches/${batch.id}/deliveries`)).body.lastRun).toMatchObject({ state: 'running' });
+
+    expect(await t.prisma.companySetting.count({ where: { key: `sendlock:${batch.id}` } })).toBe(1);
+    // pg-boss no longer has the job, but the send beat a moment ago: kept until its heartbeat is old.
+    expect(await endInterruptedSends(t.deps)).toBe(0);
+    await ageClaim(batch.id, STALE_BEAT_MS + 60_000);
+    expect(await endInterruptedSends(t.deps)).toBe(1);
+    expect(await t.prisma.companySetting.count({ where: { key: `sendlock:${batch.id}` } })).toBe(0);
+    const last = (await owner.api.get(`/api/schedule/batches/${batch.id}/deliveries`)).body.lastRun;
+    expect(last).toMatchObject({ state: 'done', mode: 'draft', message: INTERRUPTED, summary: { created: 2, unknown: 1, stopped: INTERRUPTED } });
+    expect(await endInterruptedSends(t.deps)).toBe(0);
+
+    for (const mode of ['draft', 'live'] as const) {
+      const plan = await planOf(owner.api, batch.id, mode);
+      const row = plan.rows.find((r: any) => r.postKey === inFlight.post.postKey && r.network === inFlight.network);
+      expect(row, mode).toMatchObject({ action: 'refuse', willSend: false });
+      expect(row.explanation, mode).toMatch(/unknown, check Buffer/);
+    }
+
+    answer(new Response('', { status: 502 }));
+    await running;
+  });
+});
+
+describe('a send claim', () => {
+  const isCreate = (init?: RequestInit) => String(init?.body ?? '').includes('createPost(');
+
+  // Starts a draft send whose third create never gets an answer (its process is busy, or gone), and returns what the test needs.
+  async function stuckSend() {
+    const w = await world();
+    let creates = 0;
+    let reached!: () => void;
+    const atThird = new Promise<void>((r) => { reached = r; });
+    let answer!: (r: Response) => void;
+    t.setFetch(async (url, init) => {
+      if (isCreate(init) && ++creates === 3) { reached(); return new Promise<Response>((r) => { answer = r; }); }
+      return buffer.get().fetch(url, init);
+    });
+    expect((await send(w.owner.api, w.batch.id, 'draft')).res.status).toBe(202);
+    const running = t.jobs.drain(t.deps);
+    await atThird;
+    const jobId = (await t.prisma.activityRun.findFirstOrThrow({ where: { kind: 'send-batch' } })).jobId!;
+    const claims = () => t.prisma.companySetting.count({ where: { key: `sendlock:${w.batch.id}` } });
+    const record = async () => (await w.owner.api.get(`/api/schedule/batches/${w.batch.id}/deliveries`)).body.lastRun;
+    const finish = async () => { answer(new Response('', { status: 502 })); await running; };
+    return { ...w, jobId, claims, record, finish };
+  }
+
+  it('whose job pg-boss still shows active is kept at start-up and refuses a new send of the batch', async () => {
+    const s = await stuckSend();
+    t.jobs.states.set(s.jobId, 'active');
+    expect(await endInterruptedSends(t.deps)).toBe(0);
+    expect(await s.claims()).toBe(1);
+    expect(await s.record()).toMatchObject({ state: 'running' });
+
+    const plan = await planOf(s.owner.api, s.batch.id, 'draft');
+    const createsBefore = buffer.get().creates().length;
+    await handlers.sendBatch(t.deps, { companyId: t.company.id, batchId: s.batch.id, mode: 'draft', actorId: s.owner.user.id, planToken: plan.token });
+    expect(buffer.get().creates()).toHaveLength(createsBefore);
+    const refused = await t.prisma.activityRun.findFirstOrThrow({ where: { kind: 'send-batch', error: ALREADY_SENDING } });
+    expect(refused.status).toBe('failed');
+    expect(await s.claims()).toBe(1);
+    expect(await s.record()).toMatchObject({ state: 'running' });
+    await s.finish();
+  });
+
+  it('whose job is no longer active is cleared by a new send, which ends the old record as interrupted and sends the rest', async () => {
+    const s = await stuckSend();
+    t.jobs.states.set(s.jobId, 'failed');
+    await ageClaim(s.batch.id, STALE_BEAT_MS + 60_000);
+    const plan = await planOf(s.owner.api, s.batch.id, 'draft');
+    expect(plan.willSend).toBe(5);
+    await handlers.sendBatch(t.deps, { companyId: t.company.id, batchId: s.batch.id, mode: 'draft', actorId: s.owner.user.id, planToken: plan.token });
+    const rows = await t.prisma.delivery.findMany();
+    expect(rows.filter((d) => d.status === 'created')).toHaveLength(7);
+    expect(rows.filter((d) => d.status === 'unknown')).toHaveLength(1);
+    expect(await s.claims()).toBe(0);
+    // the old send's interrupted record was replaced by the new send's own
+    expect(await s.record()).toMatchObject({ state: 'done', summary: { created: 5 } });
+    await s.finish();
+    expect(await s.claims()).toBe(0);
+  });
+
+  it('whose job has expired but whose send still beats is kept, at start-up and on a new send', async () => {
+    const s = await stuckSend();
+    t.jobs.states.set(s.jobId, 'failed');
+    await ageClaim(s.batch.id, 60_000);
+    expect(await endInterruptedSends(t.deps)).toBe(0);
+    const plan = await planOf(s.owner.api, s.batch.id, 'draft');
+    const before = buffer.get().creates().length;
+    await handlers.sendBatch(t.deps, { companyId: t.company.id, batchId: s.batch.id, mode: 'draft', actorId: s.owner.user.id, planToken: plan.token });
+    expect(buffer.get().creates()).toHaveLength(before);
+    expect(await s.claims()).toBe(1);
+    expect(await s.record()).toMatchObject({ state: 'running' });
+    await s.finish();
+  });
+
+  it("is aged on the database's clock, so a process whose own clock is off neither clears a live claim nor keeps a dead one", async () => {
+    const s = await stuckSend();
+    t.jobs.states.set(s.jobId, 'failed');
+    await ageClaim(s.batch.id, 60_000);
+    // This process's clock runs a day ahead: the claim beat a minute ago on the database's clock, so it is kept.
+    t.setNow(new Date(Date.now() + 24 * 3600_000));
+    try {
+      expect(await endInterruptedSends(t.deps)).toBe(0);
+      expect(await s.claims()).toBe(1);
+      // A day behind, a claim silent for longer than STALE_BEAT_MS is still given up.
+      t.setNow(new Date(Date.now() - 24 * 3600_000));
+      await ageClaim(s.batch.id, STALE_BEAT_MS + 60_000);
+      expect(await endInterruptedSends(t.deps)).toBe(1);
+      expect(await s.claims()).toBe(0);
+    } finally {
+      t.setNow(null);
+    }
+    await s.finish();
+  });
+
+  it('is kept when pg-boss answers with an error, even with an old heartbeat', async () => {
+    const s = await stuckSend();
+    const jobStates = t.jobs.jobStates;
+    t.jobs.jobStates = async () => { throw new Error('connection reset'); };
+    try {
+      await ageClaim(s.batch.id, STALE_BEAT_MS + 60_000);
+      expect(await endInterruptedSends(t.deps)).toBe(0);
+      expect(await s.claims()).toBe(1);
+      expect(await s.record()).toMatchObject({ state: 'running' });
+    } finally {
+      t.jobs.jobStates = jobStates;
+    }
+    await s.finish();
+  });
+
+  it('whose job cannot be told is given up only after a long silence', async () => {
+    const { batch } = await world();
+    const key = `sendlock:${batch.id}`;
+    const claimed = (ms: number) => ({ claim: 'c', at: new Date(Date.now() - ms).toISOString() });
+    await t.db.companySetting.create({ data: { companyId: t.company.id, key, value: claimed(ABANDONED_BEAT_MS - 60_000) } });
+    await endInterruptedSends(t.deps);
+    expect(await t.prisma.companySetting.count({ where: { key } })).toBe(1);
+    await t.prisma.companySetting.updateMany({ where: { key }, data: { value: claimed(ABANDONED_BEAT_MS + 60_000) } });
+    await endInterruptedSends(t.deps);
+    expect(await t.prisma.companySetting.count({ where: { key } })).toBe(0);
+  });
+
+  it('whose job pg-boss no longer has is cleared at start-up', async () => {
+    const s = await stuckSend();
+    t.jobs.states.set(s.jobId, 'active');
+    expect(await endInterruptedSends(t.deps)).toBe(0);
+    t.jobs.states.delete(s.jobId);
+    await ageClaim(s.batch.id, STALE_BEAT_MS + 60_000);
+    expect(await endInterruptedSends(t.deps)).toBe(1);
+    expect(await s.claims()).toBe(0);
+    expect(await s.record()).toMatchObject({ state: 'done', message: INTERRUPTED });
+    await s.finish();
+  });
+
+  it('a queued send whose job is gone ends refused at start-up; one whose job still waits is left', async () => {
+    const { owner, batch } = await world();
+    expect((await send(owner.api, batch.id, 'draft')).res.status).toBe(202);
+    const jobId = (await t.prisma.activityRun.findFirstOrThrow({ where: { kind: 'send-batch' } })).jobId!;
+    t.jobs.states.set(jobId, 'created');
+    expect(await endInterruptedSends(t.deps)).toBe(0);
+    expect((await owner.api.get(`/api/schedule/batches/${batch.id}/deliveries`)).body.lastRun).toMatchObject({ state: 'queued' });
+    t.jobs.states.set(jobId, 'failed');
+    expect(await endInterruptedSends(t.deps)).toBe(1);
+    const last = (await owner.api.get(`/api/schedule/batches/${batch.id}/deliveries`)).body.lastRun;
+    expect(last).toMatchObject({ state: 'refused' });
+    expect(last.message).toMatch(/never started.*Nothing was sent/);
+    expect(buffer.get().requests).toHaveLength(0);
+  });
+
+  it('a send a worker finishes before the request returns keeps its record, and is never ended as "never started"', async () => {
+    const { owner, batch } = await world();
+    // A worker picks the job up at once: the send runs to the end inside the enqueue.
+    const enqueue = t.jobs.enqueue;
+    t.jobs.enqueue = (async (name: any, payload: any, options: any) => {
+      const id = await enqueue.call(t.jobs, name, payload, options);
+      if (name === 'send-batch') await t.jobs.drain(t.deps);
+      return id;
+    }) as typeof enqueue;
+    try {
+      expect((await send(owner.api, batch.id, 'draft')).res.status).toBe(202);
+    } finally {
+      t.jobs.enqueue = enqueue;
+    }
+    expect(buffer.get().creates()).toHaveLength(8);
+    const view = async () => (await owner.api.get(`/api/schedule/batches/${batch.id}/deliveries`)).body.lastRun;
+    expect(await view()).toMatchObject({ state: 'done', summary: { created: 8 } });
+    // pg-boss no longer has the job (it completed): the record is still the send's own.
+    expect(await endInterruptedSends(t.deps)).toBe(0);
+    expect(await view()).toMatchObject({ state: 'done', summary: { created: 8 } });
+  });
+
+  it('a send that cannot be queued leaves the last record as it was', async () => {
+    const { owner, batch } = await world();
+    await sendAndRun(owner.api, batch.id, 'draft');
+    const before = (await owner.api.get(`/api/schedule/batches/${batch.id}/deliveries`)).body.lastRun;
+    expect(before).toMatchObject({ state: 'done' });
+    await t.prisma.post.updateMany({ where: { batchId: batch.id }, data: { status: 'approved' } });
+    const enqueue = t.jobs.enqueue;
+    t.jobs.enqueue = (async () => { throw new Error('queue down'); }) as typeof enqueue;
+    try {
+      expect((await send(owner.api, batch.id, 'draft')).res.status).toBeGreaterThanOrEqual(500);
+    } finally {
+      t.jobs.enqueue = enqueue;
+    }
+    expect((await owner.api.get(`/api/schedule/batches/${batch.id}/deliveries`)).body.lastRun).toEqual(before);
+  });
+});
+
+describe('two sends of one batch', () => {
+  it('never run at once: the second finds the batch claimed, sends nothing and leaves the first one\'s record alone', async () => {
+    const { owner, batch } = await world();
+    const plan = await planOf(owner.api, batch.id, 'draft');
+    const payload = { companyId: t.company.id, batchId: batch.id, mode: 'draft' as const, actorId: owner.user.id, planToken: plan.token as string };
+    // Buffer answers slowly, so both jobs would be in flight together.
+    t.setFetch(async (url, init) => { if (String(init?.body ?? '').includes('createPost(')) await new Promise((r) => setTimeout(r, 30)); return buffer.get().fetch(url, init); });
+    await Promise.all([handlers.sendBatch(t.deps, payload), handlers.sendBatch(t.deps, payload)]);
+    expect(buffer.get().creates()).toHaveLength(8);
+    const runs = await t.prisma.activityRun.findMany({ where: { kind: 'send-batch' }, orderBy: { createdAt: 'asc' } });
+    expect(runs.map((r) => r.status).sort()).toEqual(['done', 'failed']);
+    expect(runs.find((r) => r.status === 'failed')!.error).toBe(ALREADY_SENDING);
+    expect((await owner.api.get(`/api/schedule/batches/${batch.id}/deliveries`)).body.lastRun).toMatchObject({ state: 'done', summary: { created: 8 } });
+    // the claim is given back: a later send reads the plan afresh (nothing left to send)
+    expect(await t.prisma.companySetting.count({ where: { key: { startsWith: 'sendlock:' } } })).toBe(0);
+    await handlers.sendBatch(t.deps, payload);
+    expect(buffer.get().creates()).toHaveLength(8);
+  });
+
+  it("a running send's record names its run, so a refusal of another job does not end it", async () => {
+    const { owner, batch } = await world();
+    let checked = false;
+    t.setFetch(async (url, init) => {
+      if (!checked && String(init?.body ?? '').includes('createPost(')) {
+        checked = true;
+        await endRefusedSend({ companyId: t.company.id }, t.deps, batch.id, 'Refused: an older job', 'another-run');
+        const rec = (await owner.api.get(`/api/schedule/batches/${batch.id}/deliveries`)).body.lastRun;
+        expect(rec).toMatchObject({ state: 'running', activityId: expect.any(String) });
+      }
+      return buffer.get().fetch(url, init);
+    });
+    await sendAndRun(owner.api, batch.id, 'draft');
+    expect(checked).toBe(true);
+    expect((await owner.api.get(`/api/schedule/batches/${batch.id}/deliveries`)).body.lastRun).toMatchObject({ state: 'done', summary: { created: 8 } });
   });
 });
 
@@ -388,6 +699,58 @@ describe('an unclear answer from Buffer', () => {
     await t.jobs.drain(t.deps);
     const still = await t.prisma.delivery.findUniqueOrThrow({ where: { id: found.id } });
     expect(still).toMatchObject({ status: 'unknown', bufferStatus: 'unknown' });
+    expect(still.statusNote).toContain('Look in Buffer by hand');
+  });
+
+  it('never resolves an unknown delivery to a Buffer post another delivery of the company already holds, even in another batch', async () => {
+    const { owner, batch } = await world({ posts: [{ key: 'only', status: 'approved' }] });
+    buffer.get().state.createsPostOnFailure = true;
+    buffer.get().state.failCreate = (req) => (req.input!.channelId === CHANNELS.linkedin ? 'network' : null);
+    await sendAndRun(owner.api, batch.id, 'draft');
+    const unknown = await t.prisma.delivery.findFirstOrThrow({ where: { network: 'linkedin' } });
+    expect(unknown.status).toBe('unknown');
+    const listed = [...buffer.get().posts.values()].find((p) => p.channelId === CHANNELS.linkedin)!;
+    expect(listed).toBeTruthy();
+
+    // A delivery in another batch already stands for that Buffer post: the text and time guess must not take it as well.
+    const other = await seedBatch(t, owner.user, { name: 'other', posts: [{ key: 'q1', status: 'approved', date: '2027-07-01' }] });
+    await t.prisma.delivery.create({ data: {
+      companyId: t.company.id, postId: other.posts[0]!.id, network: 'linkedin', account: unknown.account, channelId: unknown.channelId,
+      bufferId: listed.id, mode: 'draft', status: 'created', bufferStatus: 'draft', hash: 'other', dueAt: new Date('2027-07-01T09:00:00Z'),
+    } });
+    expect((await owner.api.post(`/api/schedule/batches/${batch.id}/refresh`)).status).toBe(202);
+    await t.jobs.drain(t.deps);
+    const still = await t.prisma.delivery.findUniqueOrThrow({ where: { id: unknown.id } });
+    expect(still).toMatchObject({ status: 'unknown', bufferId: null, bufferStatus: 'unknown' });
+    expect(still.statusNote).toContain('Look in Buffer by hand');
+  });
+
+  it('when Buffer refuses the channel field on its listing, still checks the posts it knows by id and guesses nothing', async () => {
+    const { owner, batch } = await world({ posts: [{ key: 'only', status: 'approved' }] });
+    buffer.get().state.createsPostOnFailure = true;
+    buffer.get().state.failCreate = (req) => (req.input!.channelId === CHANNELS.linkedin ? 'network' : null);
+    await sendAndRun(owner.api, batch.id, 'draft');
+    const unknown = await t.prisma.delivery.findFirstOrThrow({ where: { network: 'linkedin' } });
+    expect(unknown.status).toBe('unknown');
+    const known = await t.prisma.delivery.findMany({ where: { status: 'created' } });
+    expect(known.length).toBeGreaterThan(0);
+    // One known post was published or deleted: it leaves the lists.
+    buffer.get().state.hidden.add(known[0]!.bufferId!);
+
+    buffer.get().state.listingRefusesChannel = true;
+    expect((await owner.api.post(`/api/schedule/batches/${batch.id}/refresh`)).status).toBe(202);
+    await t.jobs.drain(t.deps);
+    const after = await t.prisma.delivery.findMany({ where: { id: { in: known.map((d) => d.id) } } });
+    for (const d of after) {
+      expect(d.statusNote ?? '').not.toMatch(/Could not list/);
+      expect(d.lastCheckedAt).toBeTruthy();
+    }
+    expect(after.find((d) => d.id === known[0]!.id)).toMatchObject({ bufferStatus: 'unknown' });
+    expect(after.find((d) => d.id === known[0]!.id)!.statusNote).toContain('Not in Buffer');
+    for (const d of after.filter((x) => x.id !== known[0]!.id)) expect(d).toMatchObject({ status: 'created', bufferStatus: 'draft' });
+    // The unclear one is on Buffer with its text and time, but without a channel the listing cannot say where: it stays unknown.
+    const still = await t.prisma.delivery.findUniqueOrThrow({ where: { id: unknown.id } });
+    expect(still).toMatchObject({ status: 'unknown', bufferId: null, bufferStatus: 'unknown' });
     expect(still.statusNote).toContain('Look in Buffer by hand');
   });
 
@@ -643,8 +1006,8 @@ describe('approval going stale', () => {
     expect(buffer.get().creates()).toHaveLength(4);
     expect((await t.prisma.delivery.findMany({ include: { post: true } })).every((d) => d.post.postKey === 'b')).toBe(true);
 
-    // The job checks again by itself, even without a token.
-    await handlers.sendBatch(t.deps, { companyId: t.company.id, batchId: w.batch.id, mode: 'draft', actorId: w.owner.user.id });
+    // The job checks again by itself: a job quoting the plan from before the change sends nothing.
+    await handlers.sendBatch(t.deps, { companyId: t.company.id, batchId: w.batch.id, mode: 'draft', actorId: w.owner.user.id, planToken: before.token });
     expect(buffer.get().creates()).toHaveLength(4);
   });
 

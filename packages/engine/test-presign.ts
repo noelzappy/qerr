@@ -1,4 +1,5 @@
 // node --test   SigV4 query-string presigning against AWS's published example (no network).
+import './testlib/network-guard.ts'; // first: guards a focused run too
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { presignGetUrl, presignUrl } from './lib/storage/presign.ts';

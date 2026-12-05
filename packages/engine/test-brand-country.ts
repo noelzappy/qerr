@@ -1,4 +1,5 @@
 // brand.json "country": optional, and when set an ISO 3166-1 alpha-2 code in capitals (lib/countries.ts).
+import './testlib/network-guard.ts'; // first: guards a focused run too
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import fs from 'node:fs';

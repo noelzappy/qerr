@@ -1,5 +1,6 @@
 // node --test   (looks as data wired into the engine: shippedLooks(), validateBrand with brand.looks and style.direction, post designs held to a data
 // look's kinds, variants and budgets, postKinds(brand). Pure: no Chrome.)
+import './testlib/network-guard.ts'; // first: guards a focused run too
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

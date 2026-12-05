@@ -1,4 +1,5 @@
 // node --test   (no network, no dependencies; Buffer is played by a fake fetch)
+import './testlib/network-guard.ts'; // first: guards a focused run too
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -206,6 +207,70 @@ test('a MutationError stops the run and records nothing for that post', async ()
   assert.deepEqual(h.state.posts, {});
 });
 
+// Runs a push whose saveState keeps a copy of the state each time (what a database would hold), and whose fake Buffer notes how
+// many saves had happened when each create arrived.
+function savingHarness({ items = itemsOf().slice(0, 1), api, live = false, state = { batch: 't', posts: {} }, save = async () => {} }: { items?: any[]; api: (n: number) => Response | Promise<Response>; live?: boolean; state?: any; save?: (snapshot: any) => Promise<void> }) {
+  const saved = [];
+  const savesAtCreate = [];
+  const server = fakeServer({ api: (n) => { savesAtCreate.push(saved.length); return api(n); } });
+  const client = createClient({ apiKey: KEY, fetchImpl: server.fetchImpl, sleep: async () => {} });
+  const run = () => runPush({
+    rows: planRows(items, state, { live }), clients: { main: client }, state,
+    saveState: async () => { const snapshot = JSON.parse(JSON.stringify(state)); await save(snapshot); saved.push(snapshot); },
+    live, fetchImpl: server.fetchImpl, log() {}, now: () => Date.parse('2026-11-20T00:00:00Z'),
+  });
+  return { server, run, state, saved, savesAtCreate, items };
+}
+
+test('before each create is sent, an "unknown" record for it is saved, and the save is awaited', async () => {
+  const h = savingHarness({ save: () => new Promise((r) => setTimeout(r, 20)), api: () => ok('b1') });
+  const s = await h.run();
+  assert.equal(s.created, 1);
+  // the first save finished before Buffer was asked, and holds the in-flight record
+  assert.deepEqual(h.savesAtCreate, [1]);
+  const [item] = h.items;
+  const inflight = h.saved[0].posts[item.postId][item.network];
+  assert.equal(inflight.status, 'unknown');
+  assert.match(inflight.error, /stopped before Buffer answered/);
+  assert.equal(inflight.hash, item.hash);
+  // the answer replaces it
+  assert.equal(h.saved.at(-1).posts[item.postId][item.network].status, 'created');
+});
+
+test('a run that stops while a create is in flight leaves a record every later plan refuses', async () => {
+  // The process ends while Buffer is being asked: what was saved before the request is all a later run sees.
+  let persisted = null;
+  const h = savingHarness({ api: () => { persisted = JSON.parse(JSON.stringify(h.saved.at(-1))); return ok('b1'); } });
+  await h.run();
+  for (const live of [false, true]) {
+    const [row] = planRows(h.items, persisted, { live });
+    assert.equal(row.action, 'refuse');
+    assert.match(row.reason, /no clear answer/);
+  }
+});
+
+test('when the in-flight record cannot be saved, nothing is sent', async () => {
+  const h = savingHarness({ save: async () => { throw new Error('database is gone'); }, api: () => ok('b1') });
+  await assert.rejects(h.run(), /database is gone/);
+  assert.equal(h.server.posts().length, 0);
+});
+
+test('a clear refusal puts the record back as it was: none for a new post, the draft for one being made live', async () => {
+  const refuse = () => new Response(JSON.stringify({ data: { createPost: { __typename: 'MutationError', message: 'Channel is disconnected' } } }));
+  const fresh = savingHarness({ api: refuse });
+  assert.equal((await fresh.run()).failed, 1);
+  assert.deepEqual(fresh.state.posts, {});
+  assert.deepEqual(fresh.saved.at(-1).posts, {});
+
+  const [item] = itemsOf().slice(0, 1);
+  const draft = { account: 'main', status: 'created', mode: 'draft', bufferId: 'd1', hash: item.hash, dueAt: item.dueAt, at: '2026-11-19T00:00:00.000Z' };
+  const promote = savingHarness({ live: true, state: { batch: 't', posts: { [item.postId]: { [item.network]: { ...draft } } } }, api: refuse });
+  assert.equal((await promote.run()).failed, 1);
+  assert.equal(promote.saved[0].posts[item.postId][item.network].status, 'unknown');
+  assert.deepEqual(promote.state.posts[item.postId][item.network], draft);
+  assert.deepEqual(promote.saved.at(-1).posts[item.postId][item.network], draft);
+});
+
 test('429 honours Retry-After, sleeps, and retries the same request', async () => {
   const h = harness({
     items: itemsOf().slice(0, 1),
@@ -295,17 +360,139 @@ test('warnings: limits, hashtags, missing Instagram media, carousel size, Linked
 
 test('status resolves an unknown record only on an exact text and dueAt match', async () => {
   const state = { batch: 't', posts: {
-    p1: { instagram: { status: 'unknown', mode: 'draft', dueAt: '2026-12-01T09:00:00.000Z', text: 'Hello  world', hash: 'h' } },
-    p2: { instagram: { status: 'unknown', mode: 'draft', dueAt: '2026-12-02T09:00:00.000Z', text: 'Nothing like it', hash: 'h' } },
+    p1: { instagram: { status: 'unknown', mode: 'draft', channelId: 'ig1', dueAt: '2026-12-01T09:00:00.000Z', text: 'Hello  world', hash: 'h' } },
+    p2: { instagram: { status: 'unknown', mode: 'draft', channelId: 'ig1', dueAt: '2026-12-02T09:00:00.000Z', text: 'Nothing like it', hash: 'h' } },
   } };
   const server = fakeServer({
-    api: (_n, call) => new Response(JSON.stringify({ data: { posts: { edges: call.body.query.includes('[scheduled]') ? [] : [{ node: { id: 'found1', text: 'Hello world', dueAt: '2026-12-01T09:00:00.000Z' } }] } } })),
+    api: (_n, call) => new Response(JSON.stringify({ data: { posts: { edges: call.body.query.includes('[scheduled]') ? [] : [{ node: { id: 'found1', text: 'Hello world', dueAt: '2026-12-01T09:00:00.000Z', channelId: 'ig1' } }] } } })),
   });
   const client = createClient({ apiKey: KEY, fetchImpl: server.fetchImpl, sleep: async () => {} });
   await runStatus({ accounts: [{ name: 'main', client, orgId: 'o1' }], accountOf: () => 'main', state, saveState() {}, log() {} });
   assert.equal(state.posts.p1.instagram.status, 'created');
   assert.equal(state.posts.p1.instagram.bufferId, 'found1');
   assert.equal(state.posts.p2.instagram.status, 'unknown');
+});
+
+test('an interrupted promote is never resolved to its own draft, nor an unknown to a post of the other kind', async () => {
+  const dueAt = '2026-12-01T09:00:00.000Z';
+  const text = 'Hello world';
+  const channelId = 'ig1';
+  const draft = { account: 'main', channelId, status: 'created', mode: 'draft', bufferId: 'draft1', hash: 'h', dueAt, at: '2026-11-19T00:00:00.000Z' };
+  // What runPush leaves when a promote is cut off before Buffer answers: in flight, live, the draft in its history.
+  const inflight = { account: 'main', channelId, mode: 'live', dueAt, hash: 'h', at: '2026-11-20T00:00:00.000Z', status: 'unknown', text, error: 'the send stopped before Buffer answered', previous: [{ bufferId: 'draft1', mode: 'draft', hash: 'h', account: 'main' }] };
+  const list = (drafts, scheduled) => fakeServer({
+    api: (_n, call) => new Response(JSON.stringify({ data: { posts: { edges: (call.body.query.includes('[scheduled]') ? scheduled : drafts).map((node) => ({ node })) } } })),
+  });
+  const run = async (server, state) => runStatus({ accounts: [{ name: 'main', client: createClient({ apiKey: KEY, fetchImpl: server.fetchImpl, sleep: async () => {} }), orgId: 'o1' }], accountOf: () => 'main', state, saveState() {}, log() {} });
+
+  // Buffer holds only the draft (the live create never reached it): the row stays unknown, and every plan still refuses it.
+  const state = { batch: 't', posts: { p1: { instagram: structuredClone(inflight) } } };
+  await run(list([{ id: 'draft1', text, dueAt, channelId }], []), state);
+  assert.equal(state.posts.p1.instagram.status, 'unknown');
+  assert.equal(state.posts.p1.instagram.bufferId, undefined);
+  assert.equal(decide(state.posts.p1.instagram, { account: 'main', hash: 'h', network: 'instagram' }, { live: true }).action, 'refuse');
+
+  // A draft-mode unknown is not resolved to a scheduled post with its text, nor the live one to a draft.
+  const other = { batch: 't', posts: { p1: { instagram: { ...structuredClone(inflight), previous: undefined } }, p2: { instagram: { ...structuredClone(draft), status: 'unknown', bufferId: undefined, text } } } };
+  await run(list([{ id: 'd9', text, dueAt, channelId }], [{ id: 's9', text, dueAt, channelId }]), other);
+  assert.equal(other.posts.p1.instagram.bufferId, 's9');
+  assert.equal(other.posts.p2.instagram.bufferId, 'd9');
+  const crossed = { batch: 't', posts: { p1: { instagram: { ...structuredClone(inflight), previous: undefined } } } };
+  await run(list([{ id: 'd9', text, dueAt, channelId }], []), crossed);
+  assert.equal(crossed.posts.p1.instagram.status, 'unknown');
+
+  // Once the live post is in Buffer, it is the one found.
+  const later = { batch: 't', posts: { p1: { instagram: structuredClone(inflight) } } };
+  await run(list([{ id: 'draft1', text, dueAt, channelId }], [{ id: 'live1', text, dueAt, channelId }]), later);
+  assert.equal(later.posts.p1.instagram.status, 'created');
+  assert.equal(later.posts.p1.instagram.bufferId, 'live1');
+});
+
+test('status never guesses an unknown row onto another channel, nor onto a Buffer post another row holds', async () => {
+  // One account, Instagram and Facebook, the same text and time. The Facebook create came back; the Instagram one got no clear
+  // answer. Buffer lists only the Facebook post: the Instagram row must stay unknown.
+  const dueAt = '2026-12-01T09:00:00.000Z';
+  const text = 'Same words on two networks';
+  const fresh = () => ({ batch: 't', posts: { p1: {
+    instagram: { account: 'main', channelId: 'ch_ig', status: 'unknown', mode: 'draft', dueAt, text, hash: 'h', error: 'timeout' },
+    facebook: { account: 'main', channelId: 'ch_fb', status: 'created', mode: 'draft', dueAt, hash: 'h', bufferId: 'fb1' },
+  } } });
+  const listing = (nodes) => fakeServer({
+    api: (_n, call) => new Response(JSON.stringify({ data: { posts: { edges: call.body.query.includes('[scheduled]') ? [] : nodes.map((node) => ({ node })) } } })),
+  });
+  const run = async (server, state, heldIds?) => runStatus({ accounts: [{ name: 'main', client: createClient({ apiKey: KEY, fetchImpl: server.fetchImpl, sleep: async () => {} }), orgId: 'o1' }], accountOf: () => 'main', state, saveState() {}, log() {}, heldIds });
+
+  // The listed post is on the Facebook channel and held by the Facebook row: no guess.
+  const state = fresh();
+  const server = listing([{ id: 'fb1', text, dueAt, channelId: 'ch_fb' }]);
+  await run(server, state);
+  assert.match(server.calls[0].body.query, /channelId/, 'the posts listing asks Buffer for the channel id');
+  assert.equal(state.posts.p1.instagram.status, 'unknown');
+  assert.equal(state.posts.p1.instagram.bufferId, undefined);
+  assert.equal(state.posts.p1.facebook.bufferId, 'fb1');
+  assert.equal(decide(state.posts.p1.instagram, { account: 'main', hash: 'h', network: 'instagram' }, { live: false }).action, 'refuse');
+
+  // Even if the listing gave no channel, the held id alone keeps the Instagram row unknown.
+  const noChannel = fresh();
+  await run(listing([{ id: 'fb1', text, dueAt }]), noChannel);
+  assert.equal(noChannel.posts.p1.instagram.status, 'unknown');
+
+  // An id another delivery holds outside this state (heldIds) is never taken, even on the right channel.
+  const elsewhere = fresh();
+  delete elsewhere.posts.p1.facebook;
+  await run(listing([{ id: 'x1', text, dueAt, channelId: 'ch_ig' }]), elsewhere, new Set(['x1']));
+  assert.equal(elsewhere.posts.p1.instagram.status, 'unknown');
+
+  // A record without a channel id is never guessed.
+  const bare = fresh();
+  delete bare.posts.p1.facebook;
+  delete bare.posts.p1.instagram.channelId;
+  await run(listing([{ id: 'ig1', text, dueAt, channelId: 'ch_ig' }]), bare);
+  assert.equal(bare.posts.p1.instagram.status, 'unknown');
+
+  // The Instagram post on its own channel, held by no one, is found.
+  const found = fresh();
+  await run(listing([{ id: 'fb1', text, dueAt, channelId: 'ch_fb' }, { id: 'ig1', text, dueAt, channelId: 'ch_ig' }]), found);
+  assert.equal(found.posts.p1.instagram.status, 'created');
+  assert.equal(found.posts.p1.instagram.bufferId, 'ig1');
+});
+
+test('a Buffer that refuses channelId on the posts listing: posts known by id are still found, and no unknown record is guessed', async () => {
+  const dueAt = '2026-12-01T09:00:00.000Z';
+  const text = 'Same words';
+  const state = { batch: 't', posts: {
+    p1: { instagram: { account: 'main', channelId: 'ch_ig', status: 'unknown', mode: 'draft', dueAt, text, hash: 'h', error: 'timeout' } },
+    p2: { facebook: { account: 'main', channelId: 'ch_fb', status: 'created', mode: 'draft', dueAt, hash: 'h', bufferId: 'fb1' } },
+  } };
+  // The only post that could match the unknown Instagram record is on its own channel; the fallback listing cannot show that.
+  const nodes = [{ id: 'fb1', text: 'Other words', dueAt, channelId: 'ch_fb' }, { id: 'ig1', text, dueAt, channelId: 'ch_ig' }];
+  const server = fakeServer({
+    api: (_n, call) => {
+      const q = call.body.query;
+      if (q.includes('channelId')) return new Response(JSON.stringify({ errors: [{ message: 'Cannot query field "channelId" on type "Post".' }] }));
+      const edges = q.includes('[scheduled]') ? [] : nodes.map(({ channelId: _c, ...node }) => ({ node }));
+      return new Response(JSON.stringify({ data: { posts: { edges } } }));
+    },
+  });
+  const lines = [];
+  const { remote } = await runStatus({ accounts: [{ name: 'main', client: createClient({ apiKey: KEY, fetchImpl: server.fetchImpl, sleep: async () => {} }), orgId: 'o1' }], accountOf: () => 'main', state, saveState() {}, log: (l) => lines.push(l) });
+  // Each status asked once with channelId and once without.
+  assert.equal(server.posts().length, 4);
+  assert.deepEqual(remote.map((p) => p.id).sort(), ['fb1', 'ig1']);
+  assert.ok(remote.every((p) => p.channelId === undefined));
+  assert.equal(state.posts.p2.facebook.bufferId, 'fb1');
+  assert.equal(state.posts.p1.instagram.status, 'unknown');
+  assert.equal(state.posts.p1.instagram.bufferId, undefined);
+  assert.ok(!lines.some((l) => l.startsWith('Could not list')), lines.join('\n'));
+  assert.ok(lines.some((l) => /refused the "draft" listing with channel ids/.test(l)));
+  assert.match(lines.join('\n'), /fb1.*in Buffer \(draft\)/);
+
+  // Any other failure (here HTTP 500) is still a listing failure, and is not retried without the field.
+  const down = fakeServer({ api: () => new Response('down', { status: 500 }) });
+  const out = [];
+  await runStatus({ accounts: [{ name: 'main', client: createClient({ apiKey: KEY, fetchImpl: down.fetchImpl, sleep: async () => {} }), orgId: 'o1' }], accountOf: () => 'main', state: structuredClone(state), saveState() {}, log: (l) => out.push(l) });
+  assert.ok(out.some((l) => l.startsWith('Could not list')));
+  assert.ok(down.posts().every((c) => c.body.query.includes('channelId')));
 });
 
 test('the example launch batch validates and resolves to 28 channel posts (seven posts on four channels, X included) without warnings', () => {

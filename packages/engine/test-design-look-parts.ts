@@ -6,6 +6,7 @@
 //   2. the look schema: pills and icons on a headline text, the info-rows, button and photo-row primitives, their own rules and ink pairs;
 //   3. drawing: a look that uses all of them, from hostile copy, holds only allowed tags, attributes, classes and styles; counts are bounded;
 //   4. the brief, the post kinds and the page's picture loading know the new fields.
+import './testlib/network-guard.ts'; // first: guards a focused run too
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

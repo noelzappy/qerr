@@ -2,6 +2,7 @@
 // (poster, dots, glow, phone, window, gradient, figure) are refused, as are radius, shadows, scale, font.tracking, font.leading, text.hair
 // and surfaces.line, which nothing draws with; lint holds the feed's length guidance and nothing else; a pack whose
 // style.direction names none of its looks is refused; and the dot map (map.json), which no design draws, is no longer read; no Chrome needed)
+import './testlib/network-guard.ts'; // first: guards a focused run too
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -64,7 +65,7 @@ test('brand file: the shadows, radii, scale and type fields no look reads are re
   assert.ok(has(mod((b) => { b.text.hair = { color: '#14213D', alpha: 0.12 }; }), '"text.hair" is no longer read'));
   assert.ok(has(mod((b) => { b.surfaces.line = { color: '#14213D', alpha: 0.08 }; }), '"surfaces.line" is no longer read'));
   // the page carries none of the variables no stylesheet, template or primitive reads
-  const vars = brandCssVars(loadBrand());
+  const vars = brandCssVars(loadBrand({ dir: testBrandDir() }));
   const unread = ['--r-btn', '--h-track', '--h-lead', '--r-card', '--shadow-card', '--ow', '--hair', '--line', '--body', '--muted', '--muted-inv', '--inv-body',
     '--gold-deep', '--panel', '--card', '--outline', '--pill', '--hw', '--aw', '--b-w', '--l-w', '--d-case', '--b-track', '--b-case', '--l-track', '--l-track-n', '--l-case'];
   for (const v of unread) assert.equal(new RegExp(`(^|;)${v}:`).test(vars), false, `${v} is still a page variable`);

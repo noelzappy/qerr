@@ -4,6 +4,7 @@
 //   3. rows with icons: an icon on each row's tile instead of a number (a feature list, an event's date, time and place);
 //   4. a figure may carry a tag (a change pill) and a quote a gallery (round pictures); both reach the page only through the kit;
 //   5. drawing: only the engine's own path data, sizes in whole pixels, colours as palette roles; nothing of the post reaches an icon.
+import './testlib/network-guard.ts'; // first: guards a focused run too
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

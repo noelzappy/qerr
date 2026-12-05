@@ -6,6 +6,7 @@
 //   4. the markup: a picture of a look that takes its colour carries data-pcolour (a fixed word), the brand mode the old data-bsample;
 //   5. Chrome (skipped without it): a picture on a plain colour gives the page that colour and is shown whole, with the type set for it;
 //      the same look in brand mode keeps the brand's page; a busy picture keeps the brand's page in picture mode too.
+import './testlib/network-guard.ts'; // first: guards a focused run too
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

@@ -159,6 +159,9 @@ export STORAGE_DRIVER=local
 npm run build && npm run migrate && npm start      # or `npm run dev` with `npm run dev:web` for Vite
 ```
 
+The app refuses to start on a database built by the migrations of a version from before companies (the baseline,
+`0001_baseline`, was rewritten in place, so `npm run migrate` would apply nothing to it). Start from an empty database.
+
 Accounts belong to companies: a person is an owner, admin or editor of each company they are in, and works in one company at a time. People join by signing up (`/signup`: name and email), confirming their email by choosing a password from the link sent to them, signing in, and creating a company (`/companies/new`), which they own. A new company waits on the waitlist (`/waiting`) until Qerr staff approve it, unless the platform's `waitlist` setting is off; teammates join by invitation. Sign-up needs email (ZeptoMail or SMTP) to be set up.
 
 **The first account on your machine.** With `NODE_ENV` unset (it defaults to `development`), `APP_URL` on `localhost` and no mail
@@ -446,7 +449,17 @@ thing that stops a second send from creating a duplicate.
 - **No automatic retry after an uncertain result.** A network error, timeout, 5xx answer, a 200 answer that is not JSON
   or not a recognised result: the delivery is recorded as `unknown`, the run stops, and nothing is retried. The post may
   or may not exist in Buffer. Refresh the status: an `unknown` delivery is resolved only when exactly one Buffer post in
-  that account has the same due time and the same text. Otherwise look in Buffer and resolve it by hand in the app.
+  that account, on the delivery's own channel and listed as the kind it was sent as (draft or scheduled), has the same due
+  time and the same text, and no other delivery of the company holds that post's id. (The channel on Buffer's posts list
+  is unconfirmed against real Buffer: if Buffer refuses it, the list is read without it, posts known by id are still checked,
+  and nothing is guessed.) Otherwise look in Buffer and resolve it by hand in the app.
+- **A create in flight is already `unknown`.** Before each create is sent, its delivery is stored as `unknown` ("the send
+  stopped before Buffer answered"), and the request waits for that write. If the server stops before Buffer's answer is
+  stored, the row stays `unknown` and every plan refuses it; once pg-boss shows the send's job is no longer active, the send is
+  ended as interrupted ("look in Buffer and refresh the status before sending again"). The status refresh never takes an
+  `unknown` row for a post it already names (the draft a promote was made from) or for a post of the other kind (draft or
+  scheduled). A clear refusal from Buffer turns the row into `failed`
+  (nothing was created), or back into the draft it was being made live from.
 - **Other errors stop the run.** A `MutationError` from Buffer, an HTTP 4xx or a GraphQL error stops the whole run.
   Posts already created stay recorded, and the run says which account and channel it stopped at and what was not sent.
 - **Rate limits.** Requests go one at a time. Each Buffer account has its own client: its own window (under 140 requests
@@ -513,10 +526,12 @@ npm run test:staff       # vitest in apps/staff; the same Postgres (it builds th
 npm run typecheck        # the engine, the AI library, the web app and the staff app
 ```
 
-`npm test` needs no keys and no network: Buffer, the AI providers and the bucket are faked. It also cannot reach them: the engine and AI
-runs load `packages/engine/testlib/network-guard.ts`, and the web and staff runs `apps/web/src/server/test-network-guard.ts`,
-which remove key, mail, storage, seed and proxy variables from the environment and refuse any fetch, connection or name lookup
-that is not to this machine (`network is blocked in tests`). The render tests need Google
+`npm test` needs no keys and no network: Buffer, the AI providers and the bucket are faked. It also cannot reach them: the engine, AI
+and script runs load `packages/engine/testlib/network-guard.ts` (every test file imports it first, so a focused
+`node --test test-x.ts` is guarded too), and the web and staff runs `apps/web/src/server/test-network-guard.ts`, which remove key,
+mail, storage, seed and proxy variables, and anything named like a key, secret, token or password, from the environment, and
+refuse any fetch, connection, name lookup or DNS query that is not to this machine (only `localhost`, `127.0.0.1` and `::1`:
+`network is blocked in tests`). The render tests need Google
 Chrome or Chromium (`CHROME_PATH`) and are skipped with a message without it; the web app's tests need Postgres 16 on
 `127.0.0.1:55440` (a throwaway `docker run -d -e POSTGRES_PASSWORD=postgres -p 127.0.0.1:55440:5432 postgres:16` will do).
 

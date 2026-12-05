@@ -1,5 +1,6 @@
 // The shipped soft look as data (lib/design/looks/soft.look.json) and the bounded round-shape capabilities it uses: pure checks, no Chrome.
 // Run: node --test test-design-look-soft.ts
+import './testlib/network-guard.ts'; // first: guards a focused run too
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

@@ -1,4 +1,5 @@
 // node --test   Every task takes the brand folder per call (brandDir): the library reads no BRAND_DIR, so one process can draft for several brands.
+import '../engine/testlib/network-guard.ts'; // first: guards a focused run too
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import fs from 'node:fs';

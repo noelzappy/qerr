@@ -2,6 +2,7 @@
 // One Chrome at a time on the whole machine (AGENTS.md rule 10): every render, from any checkout of the repository, takes one lock file in the
 // system's temporary folder (or the one QERR_CHROME_LOCK names), waits while another live process holds it, takes over a lock left by a
 // process that is gone, and never lets two processes hold it at once.
+import './testlib/network-guard.ts'; // first: guards a focused run too
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

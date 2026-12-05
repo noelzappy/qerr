@@ -1,4 +1,5 @@
 // Which browser the renderer finds: CHROME_PATH first, then Chrome, then Chromium, on macOS and Linux.
+import './testlib/network-guard.ts'; // first: guards a focused run too
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { findChrome, NO_CHROME } from './lib/design/chrome.ts';

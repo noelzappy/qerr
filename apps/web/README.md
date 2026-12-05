@@ -44,6 +44,10 @@ npm run migrate
 npm start                                              # or `npm run dev` (reload) with `npm run dev:web` for Vite
 ```
 
+Start from an empty database. The server refuses to start on one built by the migrations of a version from before
+companies: the baseline (`0001_baseline`) was rewritten in place, so `npm run migrate` applies nothing to such a database
+and its recorded checksum no longer matches.
+
 There is no `.env` loader: the variables must be in the process environment. Do not put real keys in a file in the
 repository. The server listens on `PORT` (default 3000) and answers `GET /healthz` with 200 and `{"ok":true}` once the
 database is reachable. Accounts belong to companies: a person is an owner, admin or editor of each company they are in, and works in one company at a time. People join by signing up (`/signup`: name and email), confirming their email by choosing a password from the link sent to them, signing in, and creating a company (`/companies/new`), which they own. A new company waits on the waitlist (`/waiting`) until Qerr staff approve it, unless the platform's `waitlist` setting is off; teammates join by invitation. Sign-up needs email (ZeptoMail or SMTP) to be set up.
@@ -729,7 +733,23 @@ skip this check); and the row the job names (the post, batch or design reference
 that fails the check does nothing: its run ends as failed with the reason ("Refused: the company is not active (disabled)",
 "Refused: the post was not found in this company"), and the handler returns without throwing, so the queue never retries it. A refused `send-batch` also ends the batch's send record
 (state `refused`, with the reason), so the schedule pages stop showing a send as running; a refused `render-post` marks its
-post's queued render as failed. Only records the job's own company holds are changed.
+post's queued render as failed. Only records the job's own company holds are changed. A `send-batch` must also quote the plan
+the person confirmed (`planToken`), and a `live` one is checked again for the right to go live (an owner or admin, or the
+batch's own author): a person demoted while the send waited sends nothing live ("Refused: the person who started this is no
+longer allowed to send this batch live").
+`send-batch`, `draft-batch`, `research-run`, `rewrite-post`, `analyse-reference` and `redesign-batch` are sent in a pg-boss group
+per company: the process works four companies' jobs of each queue at once and one job of a company at a time, so one company's
+long redesigns or sends never hold another company's; in one process two sends of one batch never run at once. A send also takes
+the batch's claim (company setting `sendlock:<batchId>`, naming the send's run and so its pg-boss job) before it reads the plan, and a
+second send that finds it held sends nothing. The running send beats its claim every 30 seconds and after each post; the claim's times are taken from the database's clock and aged against it, so processes with different clocks agree. A claim is
+given up only when pg-boss shows its job is no longer active (completed, failed, cancelled, expired or gone) and the claim has not
+beaten for 5 minutes; a claim whose job cannot be told (pg-boss errors included) is kept, unless it has not beaten for an hour.
+`send-batch` jobs expire after 4 hours. The send's `queued` record is written before its job is queued (a worker may start it at
+once), names the job only while it is still unchanged, and goes back to the previous record if the job cannot be queued. On start-up and on every refresh sweep, and when a
+new send meets a stale claim, the app removes that claim, ends a `running` send record whose job is no longer active as
+interrupted, and ends a `queued` one whose job is gone as refused (nothing was sent). After a crash pg-boss fails the send's job
+once its worker has missed its heartbeat for 2 minutes (the `send-batch` queue's `heartbeatSeconds`), and the claim goes 5 minutes
+after the send's last beat, at the next sweep or send.
 A payload with no `companyId` is refused when it is queued and again when it runs. "One waiting job per key" is per company:
 the queue keys each job by `<companyId>:<key>`, so one company's waiting job never stands in for another's. The
 handlers are plain functions (`src/server/jobs/handlers.ts`), so tests call them directly.
@@ -737,7 +757,7 @@ handlers are plain functions (`src/server/jobs/handlers.ts`), so tests call them
 | Job | Payload | Does |
 |---|---|---|
 | `render-post` | `{ companyId, postId }` | Renders the post's `design` block with the real design engine and Chrome into private storage under `<companyId>/renders/<random>/<batchId>/`. One waiting job per post; each company's jobs are taken `RENDER_CONCURRENCY` at a time (a pg-boss group per company) and drawn in the company's turn of the render queue (class `post`). A render that a newer one of the same post replaced while it waited, or that waited over 5 minutes, draws nothing and leaves the post waiting for its images, never failed (the one that waited too long queues the post again). Queued when a batch is imported and when a post's design changes. |
-| `send-batch` | `{ batchId, mode, actorId, planToken }` | Copies the media about to be sent to the public prefix, then runs the engine's push loop against Buffer as `draft` or `live`. Never retried: an unclear answer is stored as `unknown` for a person to resolve. |
+| `send-batch` | `{ batchId, mode, actorId, planToken }` | Copies the media about to be sent to the public prefix, then runs the engine's push loop against Buffer as `draft` or `live`. Never retried: an unclear answer is stored as `unknown` for a person to resolve, and each create is stored as `unknown` before it is sent, so one cut short by a stop is refused until a person has looked in Buffer. |
 | `refresh-delivery` | `{ batchId }` | Lists scheduled and draft posts in each Buffer account and reconciles the deliveries. |
 | `refresh-sweep` | none | Cron, every 15 minutes: for each active company, enqueues `refresh-delivery` for batches that have deliveries to check. |
 | `draft-batch` | `{ actorId, brief }` | Asks the AI for a batch and imports it as a draft batch owned by `actorId`, marked as an AI draft, with a render queued for each design (see AI, below). Queued by `POST /api/batches/ai-draft`. |

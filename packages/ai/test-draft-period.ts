@@ -1,6 +1,7 @@
 // Drafting for a period: the occasions a person chose reach the model and may be named with their dates (numbers still need a
 // vault source), the search_facts tool reaches the whole confirmed vault, and a fact from search_web becomes a flagged find that
 // never passes as confirmed. Every call goes to a fake fetch.
+import '../engine/testlib/network-guard.ts'; // first: guards a focused run too
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { searchFacts, WEB_FACT_WARNING } from './src/draft-tools.ts';

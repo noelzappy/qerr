@@ -8,6 +8,7 @@
 //   7. the shipped ledger and soft looks offer the avatar, and ledger's phone page draws its phone;
 //   8. Chrome (skipped without it): a bare screenshot is framed, a pre-framed capture is shown as it is (never twice), a landscape one refused,
 //      the avatar's enlargement is checked like every picture.
+import './testlib/network-guard.ts'; // first: guards a focused run too
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

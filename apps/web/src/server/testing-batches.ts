@@ -46,6 +46,8 @@ export function createFakeBuffer(t: Pick<TestApp, 'storage'>) {
     mediaPublic: true,
     // When set, a media check throws an error with this message (as a network failure might).
     headError: null as string | null,
+    // When set, the posts listing refuses the channelId field with a GraphQL error, as a Buffer without that field would.
+    listingRefusesChannel: false,
   };
   const accountOf = (auth: string | null): 'A' | 'B' | null => (auth === `Bearer ${KEYS.A}` ? 'A' : auth === `Bearer ${KEYS.B}` ? 'B' : null);
   const channelsOf = (a: 'A' | 'B'): string[] => (a === 'A' ? [CHANNELS.linkedin, CHANNELS.x] : [CHANNELS.instagram, CHANNELS.facebook]);
@@ -111,7 +113,10 @@ export function createFakeBuffer(t: Pick<TestApp, 'storage'>) {
     if (body.query.includes('posts(input')) {
       requests.push({ kind: 'list', account, authorization: authorization ?? undefined, url: u });
       const status = /status: \[(\w+)\]/.exec(body.query)?.[1];
-      const edges = [...posts.values()].filter((p) => p.account === account && p.status === status && !state.hidden.has(p.id)).map((p) => ({ node: { id: p.id, text: p.text, dueAt: p.dueAt } }));
+      const withChannel = body.query.includes('channelId');
+      if (withChannel && state.listingRefusesChannel) return json({ errors: [{ message: 'Cannot query field "channelId" on type "Post".' }] });
+      const edges = [...posts.values()].filter((p) => p.account === account && p.status === status && !state.hidden.has(p.id))
+        .map((p) => ({ node: { id: p.id, text: p.text, dueAt: p.dueAt, ...(withChannel ? { channelId: p.channelId } : {}) } }));
       return json({ data: { posts: { edges } } });
     }
     requests.push({ kind: 'other', account, url: u });
@@ -133,6 +138,7 @@ export function createFakeBuffer(t: Pick<TestApp, 'storage'>) {
       state.hidden.clear();
       state.mediaPublic = true;
       state.headError = null;
+      state.listingRefusesChannel = false;
       counter = 0;
     },
   };

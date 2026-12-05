@@ -1,5 +1,6 @@
 // node --test   The brand pack: the folder with brand.json, the logos and the optional map, vault and prompts. The library takes it per call;
 // BRAND_DIR (core.ts brandDir) names it only for the command-line tools and the tests.
+import './testlib/network-guard.ts'; // first: guards a focused run too
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
