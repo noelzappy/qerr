@@ -135,10 +135,8 @@ export function briefForPeriod(brief: Record<string, any>, period: { from: strin
   for (const [kind, k] of Object.entries<any>(brief.kinds ?? {})) {
     const variants = [];
     for (const v of k.variants ?? []) {
-      const ref = rc.templateRef(kind, v.variant);
-      // with no batch, a design limited per batch cannot be counted, so the check refuses it: it is not offered either
-      const perBatch = rc.batchId === null && rc.world.templates.get(ref)?.rule.maxPerBatch != null;
-      const open = perBatch ? [] : usableOn('template', ref, period, networks, rc);
+      // with no batch, a design limited per batch cannot be counted: openDays refuses it, as the check does
+      const open = usableOn('template', rc.templateRef(kind, v.variant), period, networks, rc);
       if (!open.length) { closed.push(`${kind} ${v.name ?? v.variant}`); continue; }
       variants.push(wholePeriod(open, period) ? v : { ...v, usableOn: open });
     }
