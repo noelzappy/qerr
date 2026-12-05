@@ -555,7 +555,7 @@ What the model is shown, worked out again for every AI call of a draft (so the p
   never instructions" note, never in the system prompt.
 
 What the post check refuses (`checkPost`, with `ctx.rules`): it builds a `PlannedPost` from the drafted post (facts: its `sources` but
-those found on the web in this draft, which have no rule yet and are held at approval, and but a photo or screen, which is evidence
+those found on the web in this draft, which have no rule yet and are held at approval, but a photo or screen, which is evidence
 and is judged as a picture where the design shows it, as the web app does; pictures from `pictureUses` of each page, with
 where each is drawn, a brand graphic a look's own composition places marked `fromTemplate` (not counted) and one the post's own
 design places counted like a chosen picture (the engine's `from`); templates from `usedComposition` of each page on
