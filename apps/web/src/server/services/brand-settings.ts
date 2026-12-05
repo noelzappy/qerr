@@ -733,7 +733,11 @@ export class BrandUnavailable extends HttpError {
 export function brandDirFor(deps: Pick<Deps, 'prisma' | 'storage'>, scope: CompanyScope): Promise<BrandState> {
   const id = scope.companyId;
   const running = pending.get(id);
-  if (running) return running;
+  // A write already running may have read the brand before a save this request comes after: once it ends, its result stands only
+  // when the brand still reads the same; otherwise this request writes (or joins a write of) the brand as it is now.
+  if (running) {
+    return running.then(async (state) => (snapshotKey(await loadSnapshot(scope, deps)) === state.key ? state : brandDirFor(deps, scope)));
+  }
   const job = (async () => {
     const last = states.get(id);
     try {

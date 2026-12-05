@@ -227,6 +227,39 @@ describe('a company saving its first brand', () => {
   });
 });
 
+describe('a request made just after a save, while a write from before it is still running', () => {
+  it('gets the saved brand, not the folder the earlier write was making', async () => {
+    const a = await company('A');
+    await saveBrand(a.api, A_SETTINGS, 'pennyhive');
+    resetBrandState();
+    // The first write stalls reading the logos (a slow store), after it has read the brand as it was.
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    let stalled!: () => void;
+    const reading = new Promise<void>((r) => { stalled = r; });
+    const real = t.storage.getObject.bind(t.storage);
+    const spy = vi.spyOn(t.storage, 'getObject').mockImplementation(async (key: string) => {
+      stalled();
+      await gate;
+      return real(key);
+    });
+    try {
+      const before = brandDirFor(t.deps, a.scope);
+      await reading;
+      // the save lands while that write is still running
+      await forCompany(t.prisma, a.c.id).brandProfile.update({ where: { companyId: a.c.id }, data: { settings: { ...A_SETTINGS, name: 'Globex Saved' } as object } });
+      const after = brandDirFor(t.deps, a.scope);
+      release();
+      expect(brandJson((await before).dir).name).toBe('Globex Garden');
+      expect(brandJson((await after).dir).name).toBe('Globex Saved');
+      expect(brandJson((await brandDirFor(t.deps, a.scope)).dir).name).toBe('Globex Saved');
+    } finally {
+      release();
+      spy.mockRestore();
+    }
+  });
+});
+
 describe('post kinds per company', () => {
   it('answers each company with its own look, interleaved with the other company\'s brand writes', async () => {
     const a = await company('A'), b = await company('B');
