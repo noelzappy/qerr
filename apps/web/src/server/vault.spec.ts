@@ -135,9 +135,9 @@ describe('vault: stale figures', () => {
     const now = new Date('2026-11-20T10:00:00Z');
     t.setNow(now);
     const iso = (days: number) => new Date(now.getTime() + days * DAY).toISOString();
-    // A window rule, set straight on the table (the rule routes come with the rules service).
+    // A window rule, set straight on the item's rule row (rules.spec.ts sets it through the route).
     const windowUntil = async (id: string, until: string) => {
-      await t.db.usageRule.create({ data: { companyId: t.company.id, vaultItemId: id, when: 'window', windowFrom: '2026-01-01', windowUntil: until, minGapDays: 30 } });
+      await t.db.usageRule.update({ where: { vaultItemId: id }, data: { when: 'window', windowFrom: '2026-01-01', windowUntil: until } });
       return (await editorApi.get(`/api/vault/${id}`)).body.item;
     };
     const expired = await windowUntil((await editorApi.post('/api/vault', { kind: 'figure', title: 'Expired' })).body.item.id, iso(-1).slice(0, 10));

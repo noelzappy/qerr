@@ -28,6 +28,7 @@ const RAW_SQL: Record<string, { why: string; statements: string[] }> = {
     why: 'counts where a picture is used; every table is filtered on "companyId" (checked below)',
     statements: ['SELECT count(*) AS n FROM posts WHERE "companyId" =', 'SELECT (SELECT count(*) FROM brand_looks WHERE "companyId" ='],
   },
+  'services/rules.ts': { why: 'locks the calendar entries a rule names (FOR SHARE) while the rule is written; filtered on "companyId" (checked below)', statements: ['SELECT id FROM calendar_entries WHERE "companyId" ='] },
   'services/schedule.ts': { why: "a send claim's times come from the database's clock; it reads no table", statements: ['SELECT now() AS now'] },
   'services/calendar.ts': {
     why: 'removing a calendar entry locks its row (FOR UPDATE) before reading the rules that name it; filtered on "companyId" (checked below)',
@@ -95,9 +96,9 @@ describe('the company scope in the server source', () => {
   });
 
   it('filters every raw query on a company table by companyId', () => {
-    const texts = ['services/graphics.ts', 'services/calendar.ts'].map((rel) => files.find((f) => f.rel === rel)!.text);
-    const queries = texts.flatMap((text) => [...text.matchAll(/\$queryRaw[^`]*`([^`]*)`/g)].map((m) => m[1]!));
-    expect(queries.length).toBeGreaterThan(0);
+    const onTables = ['services/graphics.ts', 'services/rules.ts', 'services/calendar.ts'].map((rel) => files.find((f) => f.rel === rel)!.text);
+    const queries = onTables.flatMap((text) => [...text.matchAll(/\$queryRaw[^`]*`([^`]*)`/g)].map((m) => m[1]!));
+    expect(queries.length).toBeGreaterThan(3);
     for (const q of queries) {
       const tables = [...q.matchAll(/\b(?:FROM|JOIN)\s+("?\w+"?)/gi)].length;
       const filters = [...q.matchAll(/"companyId"\s*=\s*\$\{/g)].length;

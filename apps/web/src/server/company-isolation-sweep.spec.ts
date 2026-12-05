@@ -114,9 +114,8 @@ async function fill(company: TestCompany, tag: string): Promise<Side> {
   ids.delivery = (await db.delivery.create({
     data: { companyId: company.id, postId: post.id, network: 'linkedin', account: `Account ${tag}`, channelId: `ch-${tag}`, bufferId: `buf_${tag}`, mode: 'draft', status: 'created', bufferStatus: 'draft', hash: 'h', dueAt: new Date('2027-06-03T09:00:00Z') },
   })).id;
-  // the vault item's usage rule: written through the company scope until its own routes make it
-  ids.rule = (await db.usageRule.create({ data: { companyId: company.id, vaultItemId: ids.vault, minGapDays: 30 } })).id;
-  // a calendar entry of the company's own
+  // the vault item's usage rule (made with the item) and a calendar entry of the company's own
+  ids.rule = (await db.usageRule.findUniqueOrThrow({ where: { vaultItemId: ids.vault } })).id;
   ids.calendarEntry = ok(await api.post('/api/calendar', { origin: 'own', name: `Open day ${tag}`, startDate: '2027-06-01' }), 'calendar entry').entry.id;
   // an activity run (a queued research run)
   ids.run = ok(await api.post('/api/settings/research/run'), 'research run').activityId;
@@ -200,6 +199,8 @@ const BODIES: Record<string, unknown> = {
   'PATCH /api/calendar/:id': { name: 'Taken' },
   'PATCH /api/team/members/:userId': { role: 'admin' },
   'PATCH /api/vault/:id': { title: 'Taken' },
+  'PATCH /api/vault/:id/rule': { maxUses: 7 },
+  'PATCH /api/settings/looks/:slug/compositions/:id/rule': { maxUses: 7 },
   'POST /api/vault/:id/file': 'upload',
 };
 const SCHEDULE_QUERY: Record<string, string> = { 'GET /api/schedule/batches/:id/plan': '?mode=draft' };

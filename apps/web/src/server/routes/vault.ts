@@ -3,6 +3,10 @@
 // Trust rule: only a person signed in can make an item "confirmed" (POST /:id/confirm). No create or update body may
 // carry a status, and code that adds items (research, imports) goes through createVaultItemFromSystem, which always
 // writes "unconfirmed".
+//
+// Usage rules (services/rules.ts): every item is created with its rule row in the same write. PATCH /:id/rule changes it (owner or
+// admin; audited rule.update). A fact's wording fields and a picture's placement fields are fields of POST / and PATCH /:id:
+// mustInclude, mustAvoid, placements and topics are rules (owner or admin), presentation, preferredKinds and priority are not.
 import { revokeApprovalsFor } from '../services/approval-revoke.js';
 import { createHash } from 'node:crypto';
 import { Hono, type Context } from 'hono';
@@ -14,12 +18,13 @@ import { requireCompany } from '../middleware.js';
 import { LICENCES, publicVaultItem, staleFigureDays, VAULT_KINDS } from '../services/vault.js';
 import { staleInfo } from '../services/vault-rules.js';
 import { describeError, logger } from '../log.js';
+import { FACT_FIELDS, itemRuleFields, newVaultItemRules, PICTURE_FIELDS, rulesFor, type ItemFieldInput } from '../services/rules.js';
 import { privateKey, StorageError } from '../storage/types.js';
 import { framingOfBytes, phoneFramedOf } from '../services/screen-framing.js';
 import { cutoutProblem, imageFacts, pictureSizeProblem } from '../services/image-header.js';
 import { graphicUsage } from '../services/graphics.js';
 import type { Prisma } from '@prisma/client';
-import { dbFor, companyScope, storageOf, type CompanyScope } from '../scope.js';
+import { actorOf, dbFor, companyScope, storageOf, type CompanyScope } from '../scope.js';
 
 const MAX_FILE_BYTES = 15 * 1024 * 1024;
 // Set by the system or by the confirm routes, never by a request body.
@@ -42,7 +47,12 @@ const fields = {
   peoplePresent: z.boolean(),
   consentRecorded: z.boolean(),
   tintable: z.boolean(),
+  // checked by the rule contract's validators (services/rules.ts itemRuleFields), which give each problem its field
+  presentation: z.unknown(), preferredKinds: z.unknown(), mustInclude: z.unknown(), mustAvoid: z.unknown(), priority: z.unknown(),
+  placements: z.unknown(), topics: z.unknown(),
 };
+const RULE_FIELD_KEYS: readonly string[] = [...FACT_FIELDS, ...PICTURE_FIELDS];
+const ruleFieldsOf = (b: Record<string, unknown>): ItemFieldInput => Object.fromEntries(RULE_FIELD_KEYS.filter((k) => b[k] !== undefined).map((k) => [k, b[k]]));
 // A picture's role: an ordinary photo, a cut-out or a graphic. It is chosen when the item is made and may be changed later
 // (marking a picture as a brand graphic); a cut-out or graphic always has its file checked for it (image-header.ts cutoutProblem).
 const PICTURE_ROLES = ['photo', 'cutout', 'graphic'] as const;
@@ -183,16 +193,24 @@ export function vaultRoutes(deps: Deps): Hono<AppEnv> {
     const actor = c.get('user');
     const b = await readVaultBody(c, createBody);
     if (b.role && b.role !== 'photo' && b.kind !== 'photo') throw new HttpError(422, 'Only a picture item can be a cut-out or a graphic', { fields: ['role'] });
+    const role = b.role ?? 'photo';
+    // the item with its default rule and placements, and the wording and placement fields the request sets on them
+    const defaults = await newVaultItemRules(b.kind!, role);
+    const fields = await itemRuleFields(
+      { kind: b.kind!, role, presentation: '', preferredKinds: [], mustInclude: [], mustAvoid: [], priority: 'normal', placements: defaults.placements, topics: [] },
+      ruleFieldsOf(b), { kind: b.kind!, role }, actorOf(c).role,
+    );
     const item = await dbFor(deps, companyScope(c)).vaultItem.create({
       data: {
+        ...defaults, ...fields.data,
         companyId: companyScope(c).companyId, kind: b.kind!, title: b.title!, body: b.body ?? '', sourceUrl: b.sourceUrl ?? null, sourceNotes: b.sourceNotes ?? null,
         recordedAt: toDate(b.recordedAt) ?? null,
-        tags: b.tags ?? [], role: b.role ?? 'photo', tintable: b.role === 'graphic' ? (b.tintable ?? false) : false, licence: b.licence ?? null, licenceNotes: b.licenceNotes ?? null,
+        tags: b.tags ?? [], role, tintable: b.role === 'graphic' ? (b.tintable ?? false) : false, licence: b.licence ?? null, licenceNotes: b.licenceNotes ?? null,
         peoplePresent: b.peoplePresent ?? false, consentRecorded: b.consentRecorded ?? false,
         status: 'unconfirmed', createdById: actor.id,
       },
     });
-    await audit(companyScope(c), deps, actor, 'vault.create', 'vault_item', item.id, { kind: item.kind, role: item.role, title: item.title, source: 'person', status: 'unconfirmed' });
+    await audit(companyScope(c), deps, actor, 'vault.create', 'vault_item', item.id, { kind: item.kind, role: item.role, title: item.title, source: 'person', status: 'unconfirmed', ...(fields.changed.length ? { fields: fields.after } : {}) });
     return c.json({ item: await view(companyScope(c), item) }, 201);
   });
 
@@ -212,10 +230,11 @@ export function vaultRoutes(deps: Deps): Hono<AppEnv> {
       // only a graphic is ever recoloured
       if (b.role !== 'graphic' && existing.tintable) b.tintable = false;
     }
-    const data: Record<string, unknown> = {};
-    const changed: string[] = [];
+    const fields = await itemRuleFields(existing, ruleFieldsOf(b), { kind: b.kind ?? existing.kind, role }, actorOf(c).role);
+    const data: Record<string, unknown> = { ...fields.data };
+    const changed: string[] = [...fields.changed];
     for (const [k, v] of Object.entries(b)) {
-      if (v === undefined) continue;
+      if (v === undefined || RULE_FIELD_KEYS.includes(k)) continue;
       const next = k === 'recordedAt' ? toDate(v as string | null) : v;
       if (k === 'tags' ? JSON.stringify(next) === JSON.stringify(existing.tags) : same((existing as Record<string, unknown>)[k], next)) continue;
       data[k] = next;
@@ -227,8 +246,21 @@ export function vaultRoutes(deps: Deps): Hono<AppEnv> {
     if (reset) Object.assign(data, { status: 'unconfirmed', confirmedById: null, confirmedAt: null });
     const item = changed.length ? await dbFor(deps, companyScope(c)).vaultItem.update({ where: { id: existing.id }, data }) : existing;
     if (changed.length) await revokeApprovalsFor(companyScope(c), deps, actor, item.id, 'The vault item was edited');
-    if (changed.length) await audit(companyScope(c), deps, actor, 'vault.update', 'vault_item', item.id, { title: item.title, changed, ...(reset ? { unconfirmed: true } : {}) });
+    if (changed.length) {
+      await audit(companyScope(c), deps, actor, 'vault.update', 'vault_item', item.id, {
+        title: item.title, changed, ...(reset ? { unconfirmed: true } : {}), ...(fields.changed.length ? { before: fields.before, after: fields.after } : {}),
+      });
+    }
     return c.json({ item: await view(companyScope(c), item) });
+  });
+
+  // The item's usage rule: keys left out keep their stored value. Owner or admin; audited rule.update with before and after. Posts
+  // already approved are not changed here: the checks before every send refuse one that no longer passes.
+  app.patch('/:id/rule', async (c) => {
+    let raw: unknown;
+    try { raw = await c.req.json(); } catch { throw new HttpError(400, 'The request body must be JSON'); }
+    const rule = await rulesFor(deps).setVaultRule(companyScope(c), actorOf(c), c.req.param('id'), raw);
+    return c.json({ item: await view(companyScope(c), await live(companyScope(c), rule.vaultItemId!)) });
   });
 
   app.delete('/:id', async (c) => {

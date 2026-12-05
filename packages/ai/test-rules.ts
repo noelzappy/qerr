@@ -73,6 +73,9 @@ test('rules: valid rules pass, normalised', () => {
   const ids = validateUsageRule({ ...defaultRule('picture'), when: 'occasions', calendarEntryIds: [ID, ID], maxUses: 3 }, 'picture');
   assert.deepEqual(ids.rule?.calendarEntryIds, [ID]);
   assert.deepEqual(ids.problems, []);
+  // ids are compared lower-cased: the same entry in capitals is one entry, stored as the database writes it
+  const upper = validateUsageRule({ when: 'occasions', calendarEntryIds: [ID.toUpperCase(), ID] }, 'fact');
+  assert.deepEqual(upper.rule?.calendarEntryIds, [ID]);
   // missing keys take the target's defaults
   assert.deepEqual(validateUsageRule({ when: 'always' }, 'template').rule, defaultRule('template'));
 });

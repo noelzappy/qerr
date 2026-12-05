@@ -116,7 +116,9 @@ export function validateUsageRule(rule: unknown, target: RuleTarget): { rule: Us
   }
 
   // Occasions: entry ids and kinds, at least one of them; and only with when = 'occasions'.
-  const ids = stringList(r.calendarEntryIds, 'calendarEntryIds', 'Calendar entries', problems, (s) => (UUID.test(s) ? null : 'A calendar entry id is not valid'));
+  // Ids are lower-cased first (as the database writes a uuid), so one entry written in two cases is one entry.
+  const rawIds = Array.isArray(r.calendarEntryIds) ? r.calendarEntryIds.map((x) => (typeof x === 'string' ? x.toLowerCase() : x)) : r.calendarEntryIds;
+  const ids = stringList(rawIds, 'calendarEntryIds', 'Calendar entries', problems, (s) => (UUID.test(s) ? null : 'A calendar entry id is not valid'));
   if (ids.length > RULE_LIMITS.calendarEntries) problems.push({ path: 'calendarEntryIds', message: `A rule names at most ${RULE_LIMITS.calendarEntries} calendar entries` });
   const kinds = stringList(r.occasionKinds, 'occasionKinds', 'Occasion kinds', problems, (s) => ((CALENDAR_KINDS as readonly string[]).includes(s) ? null : `"${s.slice(0, 40)}" is not a kind of occasion (${CALENDAR_KINDS.join(', ')})`));
   if (when === 'occasions') {

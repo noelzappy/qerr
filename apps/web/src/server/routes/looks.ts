@@ -21,6 +21,7 @@
 //   DELETE /:slug/compositions/:id/draft     discard them
 //   POST   /:slug/compositions/:id/publish   the draft becomes the composition (when the gate passes)
 //   PATCH  /:slug/compositions/:id           { enabled?, position? }
+//   PATCH  /:slug/compositions/:id/rule      the composition's usage rule (keys left out keep their stored value); audited rule.update
 //   DELETE /:slug/compositions/:id           remove it (never the last of its kind)
 //   POST   /:slug/publish                    the look is ready
 //   POST   /:slug/gate                       the render checks of every enabled design, stored on each: { look }
@@ -40,7 +41,8 @@ import { badRequest, notFound, readJson } from '../http.js';
 import { requireCompany } from '../middleware.js';
 import { brandDirFor } from '../services/brand-settings.js';
 import { fontFamilies, lookEngine, looksFor, lookCatalogue, lookLimits, lookRenderer, PREVIEW_UNAVAILABLE, SLUG, type CompositionRect } from '../services/looks.js';
-import { companyScope } from '../scope.js';
+import { rulesFor } from '../services/rules.js';
+import { actorOf, companyScope } from '../scope.js';
 
 // The engine's shipped font files, by the library's own list (design/fonts/library.json): `${family}/${file}` -> the file on disk. A request's
 // words are only ever looked up here; no part of a request becomes a path.
@@ -215,6 +217,15 @@ export function lookRoutes(deps: Deps): Hono<AppEnv> {
     if (body.enabled !== undefined) look = await looks.setCompositionEnabled(scope, actor, slugOf(c), id, body.enabled);
     if (body.position !== undefined) look = await looks.moveComposition(scope, actor, slugOf(c), id, body.position);
     return c.json({ look });
+  });
+
+  // A template's usage rule (services/rules.ts): when it may draw a post, how often, on which networks. Owner or admin (this whole family).
+  app.patch('/:slug/compositions/:id/rule', async (c) => {
+    let raw: unknown;
+    try { raw = await c.req.json(); } catch { throw badRequest('The request body must be JSON'); }
+    const scope = companyScope(c);
+    await rulesFor(deps).setCompositionRule(scope, actorOf(c), slugOf(c), c.req.param('id'), raw);
+    return c.json({ look: await looks.getLook(scope, `own:${slugOf(c)}`) });
   });
 
   app.delete('/:slug/compositions/:id', async (c) => c.json({ look: await looks.removeComposition(companyScope(c), c.get('user'), slugOf(c), c.req.param('id')) }));
