@@ -10,7 +10,7 @@ import type { CreateAiOptions } from './ai.js';
 import { aiImport, engineImport } from './engine/root.js';
 import { handlerFor } from './jobs/handlers.js';
 import { dbFor } from './scope.js';
-import { resetBrandState } from './services/brand-settings.js';
+import { currentSettings, resetBrandState } from './services/brand-settings.js';
 import { setLookRenderer, type GateCheck, type LookRenderer } from './services/looks.js';
 import { seedStarterPack, STARTER_SLUG } from './services/packs.js';
 import { candidateLooks } from './services/template-candidates.js';
@@ -83,8 +83,10 @@ beforeEach(async () => {
 afterEach(() => setLookRenderer(null));
 
 type Api = ReturnType<TestApp['api']>;
-async function setup(opts: { provider?: boolean; budget?: number | null } = {}) {
+async function setup(opts: { provider?: boolean; budget?: number | null; brand?: boolean } = {}) {
   const admin = t.api(await t.signIn(await t.createUser('admin')));
+  // Templates are drafted for the company's own saved brand, never for the example pack's.
+  if (opts.brand !== false) expect((await admin.put('/api/settings/brand', { ...currentSettings(null), name: 'Kettle and Co', website: 'kettle.example' })).status).toBe(200);
   if (opts.provider !== false) expect((await admin.post('/api/settings/ai/providers', { name: 'Claude', kind: 'anthropic', model: 'm', apiKey: KEY, tasks: ['draft'], inputPricePerMTok: 3, outputPricePerMTok: 15 })).status).toBe(201);
   if (opts.budget !== null) await admin.put('/api/settings/ai/budget', { monthlyBudgetUsd: opts.budget ?? 5 });
   return admin;
@@ -278,6 +280,16 @@ describe('who may draft, and refusals before any AI call', () => {
     expect(many.body.error).toMatch(/at most/);
     expect(t.jobs.enqueued.filter((j) => j.name === 'draft-template-set')).toEqual([]);
     expect(fake.aiCalls).toEqual([]);
+  });
+
+  it('refuses with 409 while the company has no saved brand: nothing is drafted for the example pack\'s brand or its website', async () => {
+    const unsaved = await setup({ brand: false });
+    const res = await unsaved.post('/api/templates/draft', { website: 'acmesavings.example' });
+    expect(res.status).toBe(409);
+    expect(res.body.error).toMatch(/Save your brand first/);
+    expect(t.jobs.enqueued.filter((j) => j.name === 'draft-template-set')).toEqual([]);
+    expect(fake.aiCalls).toEqual([]);
+    expect(fake.siteCalls).toEqual([]);
   });
 
   it('the job itself refuses a company no longer active and a person no longer an admin, before any AI call', async () => {

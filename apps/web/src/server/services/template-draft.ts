@@ -51,8 +51,12 @@ const slugOf = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, '-').
 
 const NO_PROVIDER = 'No AI provider is set up for drafting. Ask an admin to add one in Settings, AI and search';
 const NO_BUDGET = 'No monthly AI budget is set, so the AI cannot run. Ask an admin to set one in Settings, AI and search';
+// Until a company saves its brand, the brand it reads is the example pack's (its name, website and words): a draft would be made, and paid
+// for, for that example. The request and the job both refuse it.
+export const NO_SAVED_BRAND = 'Save your brand first, in the setup or Settings, Brand: templates are drafted for your own brand and website, never for the example brand';
 // Refusals that come before any AI call: the route answers them as 409, the job fails with them.
 async function readyOrWhy(scope: CompanyScope, deps: Deps): Promise<string | null> {
+  if (!(await dbFor(deps, scope).brandProfile.findUnique({ where: { companyId: scope.companyId }, select: { companyId: true } }))) return NO_SAVED_BRAND;
   const { missing } = await aiReadiness(scope, deps, 'draft');
   if (missing === 'provider') return NO_PROVIDER;
   if (missing === 'budget') return NO_BUDGET;

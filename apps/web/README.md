@@ -569,7 +569,7 @@ Audited `ai.template_draft_requested`, `ai.draft_template_set` and `ai.draft_tem
 
 | Route | Does |
 |---|---|
-| `POST /api/templates/draft` | owner or admin: `{ website }` (an address such as `example.com`, at most 300 characters): `202 { queued, alreadyQueued, activityId }` (one draft per company at a time: a request while one waits or runs answers that run, `alreadyQueued: true`, and queues nothing); 409 with the reason when no provider or budget is ready or the company holds 20 looks |
+| `POST /api/templates/draft` | owner or admin: `{ website }` (an address such as `example.com`, at most 300 characters): `202 { queued, alreadyQueued, activityId }` (one draft per company at a time: a request while one waits or runs answers that run, `alreadyQueued: true`, and queues nothing); 409 with the reason when the company has not saved its brand yet (nothing is drafted for the example brand), when no provider or budget is ready, or when the company holds 20 looks |
 | `GET /api/templates/draft/:activityId` | owner or admin: `{ activityId, status, progress, error, createdAt, finishedAt, result? }`; when `done`, `result` is `{ look: { slug, name }, picked: { from, name }, why, settings, kinds: [{ kind, index, source: 'ai' \| 'original', reasons, tries }], aiCompositions, notPassed, model, promptVersions, usage }`; 404 for another company's run, another kind of run or none |
 
 **Named series** (`/api/settings/series`, `src/server/routes/series.ts`, `src/server/services/series.ts`, owners and admins; table `brand_series`,

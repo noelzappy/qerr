@@ -2,8 +2,9 @@
 // of an active company (requireCompany: a company that is not active is refused before anything runs); drafting is for owners and admins
 // (an editor gets 403, on the server).
 //
-//   POST /draft                { website }: queues the draft (refused with 409, before any AI call, when no provider or budget is ready or
-//                              the company holds the most looks it may): 202 { queued, alreadyQueued, activityId }
+//   POST /draft                { website }: queues the draft (refused with 409, before any AI call, when the company has no saved brand,
+//                              when no provider or budget is ready, or the company holds the most looks it may): 202 { queued, alreadyQueued,
+//                              activityId }
 //   GET  /draft/:activityId    the draft's run: { activityId, status, progress, error, createdAt, finishedAt, result? }; when done, result
 //                              holds the new own look ({ slug, name }, a draft, not in use) and the report per kind; another company's run
 //                              is 404, like a missing one

@@ -2,7 +2,8 @@
 // switched on (GET /api/looks/designs/:kind), and each design's "when to use this template" rule. Owners and admins also get:
 //   Tweak                         the simple tweaks (SimpleTweaks) of an own look in use
 //   Make a copy to tweak          a shipped look is read only: a copy of the company's own, tweaked and then used ("Use it": publish, then use)
-//   Draft again from the website  POST /api/templates/draft, then the setup's templates step shows the run (pages/setup/StepTemplates.tsx)
+//   Draft again from the website  POST /api/templates/draft with the saved brand's website, then the setup's templates step shows the run
+//                                 (pages/setup/StepTemplates.tsx); until the brand is saved it is off and says to save the brand first
 //   Check and publish             the look's publish (the gate) after a change made it a draft again
 //   Edit rule                     Stage 2's TemplateRule (PATCH /api/settings/looks/:slug/compositions/:id/rule)
 // Editors read all of it and change nothing; the server refuses each of these routes to them.
@@ -10,7 +11,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Check, Copy, Loader2, SlidersHorizontal, Sparkles } from 'lucide-react';
 import { toast } from 'sonner';
-import { ApiError } from '../../api';
+import { api, ApiError } from '../../api';
 import { useAppInfo } from '../../app-info';
 import { useLoad } from '../../hooks';
 import { errorMessage } from '../../lib/errors';
@@ -121,6 +122,8 @@ export interface InUseViewProps {
   tweaking?: boolean;
   onCopy?: () => void;
   onDraftAgain?: () => void;
+  // Why drafting again is off (the brand is not saved yet: the website would be the example brand's), or null.
+  draftBlocked?: string | null;
   onPublish?: () => void;
   onEditRule?: (d: InUseDesign) => void;
   onRetry?: (kind: string) => void; // ask again for a kind's samples
@@ -128,7 +131,7 @@ export interface InUseViewProps {
 }
 
 // The tab as drawn from what was loaded (no requests of its own), so it can be tested for each role.
-export function InUseView({ look, isAdmin, pictures, kinds, entries = [], busy = '', error = '', problems = [], onTweak, tweaking, onCopy, onDraftAgain, onPublish, onEditRule, onRetry, children }: InUseViewProps) {
+export function InUseView({ look, isAdmin, pictures, kinds, entries = [], busy = '', error = '', problems = [], onTweak, tweaking, onCopy, onDraftAgain, draftBlocked = null, onPublish, onEditRule, onRetry, children }: InUseViewProps) {
   if (!look) {
     return <EmptyBlock title="No look is in use">Posts are drawn with the brand pack&apos;s own look. {isAdmin ? 'Pick one in the Library tab, or under Advanced.' : 'An owner or admin picks one.'}</EmptyBlock>;
   }
@@ -155,10 +158,13 @@ export function InUseView({ look, isAdmin, pictures, kinds, entries = [], busy =
               {look.source === 'own'
                 ? <Button type="button" variant="outline" className="max-sm:min-h-11" aria-expanded={!!tweaking} disabled={off} onClick={onTweak}><SlidersHorizontal aria-hidden="true" />Tweak</Button>
                 : <BusyButton variant="outline" className="max-sm:min-h-11" loading={busy === 'copy'} disabled={off} onClick={onCopy}><Copy aria-hidden="true" />Make a copy to tweak</BusyButton>}
-              <BusyButton variant="outline" className="max-sm:min-h-11" loading={busy === 'draft'} disabled={off} onClick={onDraftAgain}><Sparkles aria-hidden="true" />Draft again from the website</BusyButton>
+              <BusyButton variant="outline" className="max-sm:min-h-11" loading={busy === 'draft'} disabled={off || !!draftBlocked} aria-describedby={draftBlocked ? 'draft-blocked' : undefined} onClick={onDraftAgain}><Sparkles aria-hidden="true" />Draft again from the website</BusyButton>
             </div>
           )}
         </div>
+        {isAdmin && draftBlocked && (
+          <p id="draft-blocked" className="text-[12.5px] text-muted-foreground">{draftBlocked} <Link className="font-medium text-foreground underline underline-offset-2" to={stepPath('brand')}>Go to the brand step</Link></p>
+        )}
         {look.source === 'shipped' && (
           <p className="text-[12.5px] text-muted-foreground">One of the looks Qerr ships. It cannot be changed itself{isAdmin ? ': make a copy of your own to tweak it.' : '.'}</p>
         )}
@@ -259,6 +265,8 @@ function CopyPanel({ copy, kinds, onUsed, onClose }: { copy: { slug: string; nam
   );
 }
 
+export const BRAND_NOT_SAVED = 'Your brand is not saved yet: templates are drafted from your own brand and website, so save your brand first.';
+
 export function InUse({ isAdmin }: { isAdmin: boolean }) {
   const loaded = useLoad(() => templatesApi.inUse(), []);
   const look = loaded.data ?? null;
@@ -266,9 +274,20 @@ export function InUse({ isAdmin }: { isAdmin: boolean }) {
   const { pictures, retry } = usePictures(look, version);
   const needsEntries = !!look?.compositions.some((c) => (c.rule?.calendarEntryIds.length ?? 0) > 0);
   const { entries } = useCalendarEntries(needsEntries);
-  const appInfo = useAppInfo();
   const { me } = useSession();
   const navigate = useNavigate();
+  // The saved brand (GET /api/settings/brand): a draft starts from its website, and only once it is saved; until then the brand read is the
+  // example pack's, and drafting from its website would draft, and spend, for that example (the server refuses it too).
+  const [savedBrand, setSavedBrand] = useState<{ saved: boolean; website: string } | null>(null);
+  useEffect(() => {
+    if (!isAdmin) return;
+    let live = true;
+    api.get<{ saved: boolean; settings: { website?: string } }>('/api/settings/brand')
+      .then((b) => { if (live) setSavedBrand({ saved: b.saved, website: b.settings.website ?? '' }); })
+      .catch(() => { if (live) setSavedBrand(null); });
+    return () => { live = false; };
+  }, [isAdmin]);
+  const draftBlocked = savedBrand && !savedBrand.saved ? BRAND_NOT_SAVED : null;
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const [problems, setProblems] = useState<Problem[]>([]);
@@ -295,7 +314,8 @@ export function InUse({ isAdmin }: { isAdmin: boolean }) {
     toast.success(`${made.name} was made from ${look.name}.`);
   });
   const draftAgain = () => run('draft', async () => {
-    const website = appInfo.company?.website ?? '';
+    if (!savedBrand?.saved) throw new Error(BRAND_NOT_SAVED);
+    const website = savedBrand.website;
     if (!website) throw new Error('Add your website in Settings, Brand first.');
     const r = await templatesApi.draft(website);
     if (!r.activityId) throw new Error('The draft could not be started. Try again.');
@@ -314,7 +334,7 @@ export function InUse({ isAdmin }: { isAdmin: boolean }) {
   return (
     <>
       <InUseView look={look} isAdmin={isAdmin} pictures={pictures} onRetry={retry} entries={entries} busy={busy} error={error} problems={problems}
-        tweaking={tweaking} onTweak={() => setTweaking(!tweaking)} onCopy={() => void makeCopy()} onDraftAgain={() => void draftAgain()} onPublish={() => void publish()} onEditRule={setRuleOf}>
+        tweaking={tweaking} onTweak={() => setTweaking(!tweaking)} onCopy={() => void makeCopy()} onDraftAgain={() => void draftAgain()} draftBlocked={draftBlocked} onPublish={() => void publish()} onEditRule={setRuleOf}>
         {isAdmin && tweaking && look?.source === 'own' && look.slug && (
           <section aria-label="Tweak the look in use" className="rounded-lg border p-3 sm:p-4">
             <SimpleTweaks slug={look.slug} disabled={!!busy} onChanged={() => void refresh()} />

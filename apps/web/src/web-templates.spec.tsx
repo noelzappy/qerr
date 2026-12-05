@@ -29,6 +29,7 @@ const { InUseView, kindPictures } = await import('../web/src/pages/templates/InU
 const { ApiError } = await import('../web/src/api');
 const { LibraryView, updateFlow } = await import('../web/src/pages/templates/PackLibrary');
 const { BrandColours } = await import('../web/src/pages/templates/SimpleTweaks');
+const { BRAND_NOT_SAVED } = await import('../web/src/pages/templates/InUse');
 const { confirmUpdate, lookPreviews, pictureIndex, templatesApi, updateMessage, waitingDesigns } = await import('../web/src/pages/templates/templates-api');
 type InUseLook = import('../web/src/pages/templates/templates-api').InUseLook;
 type ImportedLook = import('../web/src/pages/templates/templates-api').ImportedLook;
@@ -231,6 +232,20 @@ describe('pictures', () => {
 });
 
 describe('a company whose brand is not saved yet', () => {
+  // The button's own tag, as drawn.
+  const draftButton = (html: string) => /<button[^>]*>(?:(?!<\/button>).)*Draft again from the website<\/button>/s.exec(html)?.[0] ?? '';
+
+  it('cannot draft again from the website: the button is off and says to save the brand first, with the way to the brand step', () => {
+    const html = text(renderToString(<MemoryRouter>
+      <InUseView look={look} isAdmin pictures={{}} onTweak={noop} onCopy={noop} onDraftAgain={noop} draftBlocked={BRAND_NOT_SAVED} onPublish={noop} onEditRule={noop} />
+    </MemoryRouter>));
+    expect(draftButton(html)).toMatch(/disabled=""/);
+    expect(html).toContain('Your brand is not saved yet');
+    expect(html).toContain('href="/setup/brand"');
+    // a saved brand: the button is on
+    expect(draftButton(inUse(true))).not.toMatch(/disabled=""/);
+  });
+
   const colours = { primary: '#112233', accent: '#445566', dark: '#000000', light: '#FFFFFF' };
   const changed = { ...colours, primary: '#AA0000' };
   const brandColours = (saved: boolean) => text(renderToString(<MemoryRouter>
