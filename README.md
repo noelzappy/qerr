@@ -58,20 +58,7 @@ A newly saved brand starts on Clean. See "The post template" and "Looks as data:
 Qerr has not yet been run against the real Buffer API or a real S3 bucket, apart from one read-only account check against
 Buffer. Its Buffer client is built from Buffer's public documentation and tested against a fake Buffer; its storage is
 tested against a fake bucket. [docs/buffer-api-notes.md](docs/buffer-api-notes.md) lists what Qerr relies on in Buffer's
-API and which points are unconfirmed. Follow "The first run against real Buffer" below before sending a real batch.
-
-### The first run against real Buffer
-
-1. Add one Buffer account in Settings, Channels, and run Check. It must list the organisation and the channels you expect.
-   Route one network to one channel.
-2. Make a batch with one post, approve it, and send it as a draft to that channel only.
-3. Open Buffer and look at the draft: text, line breaks and hashtags, date and time zone, media and their order, post type,
-   first comment and channel.
-4. Refresh the status in the app. The delivery must show as a draft in Buffer.
-5. The first time you use several accounts, X or the bucket: send one draft through each account and check it in the right
-   Buffer login, and open one public media URL in a private browser window.
-6. Write what you confirmed, with the date, into [docs/buffer-api-notes.md](docs/buffer-api-notes.md). If anything was
-   wrong, delete the test draft and stop until it is fixed.
+API, which points are unconfirmed, and how to check them before sending a real batch.
 
 ## Quick start
 

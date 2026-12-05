@@ -13,7 +13,7 @@ other mutation has been sent. The tests use a fake Buffer that was built from th
 with its own assumptions, not with Buffer.
 
 The way to turn assumptions into facts is the first run against real Buffer: Check on the account in Settings, then
-one draft to one channel, looked at in Buffer (see "The first run against real Buffer" in the [README](../README.md)).
+one draft to one channel, looked at in Buffer (see "The first run against real Buffer" below).
 
 ## What Qerr uses
 
@@ -163,7 +163,7 @@ is what the app does with a real key:
 
 1. **Check** on an account (Settings, Channels, Buffer accounts) confirms that the key works and lists the organisations and the
    channels (points 1, 2, 15 and 17).
-2. **One draft to one channel** (see "The first run against real Buffer" in the [README](../README.md)) shows whether
+2. **One draft to one channel** (see "The first run against real Buffer" below) shows whether
    `createPost`, `saveToDraft`, the assets and the metadata are accepted (points 3 to 8, 10, 11 and 14; a carousel draft also shows point 19).
 3. **Refresh status** after it shows whether the `posts` query and the `draft` status filter work (point 9).
 4. **Delete from Buffer** on that draft shows whether `deletePost` works (point 20).
@@ -178,3 +178,16 @@ message, which usually names the field it did not accept.
   rules in `packages/engine/lib/batch.ts`, the channel matching in `apps/web/src/server/engine/buffer.ts` and the web app's
   pages, with tests.
 - WhatsApp is not a supported Buffer channel, so it cannot be added through Buffer.
+
+## The first run against real Buffer
+
+1. Add one Buffer account in Settings, Channels, and run Check. It must list the organisation and the channels you expect.
+   Route one network to one channel.
+2. Make a batch with one post, approve it, and send it as a draft to that channel only.
+3. Open Buffer and look at the draft: text, line breaks and hashtags, date and time zone, media and their order, post type,
+   first comment and channel.
+4. Refresh the status in the app. The delivery must show as a draft in Buffer.
+5. The first time you use several accounts, X or the bucket: send one draft through each account and check it in the right
+   Buffer login, and open one public media URL in a private browser window.
+6. Write what you confirmed, with the date, into this file. If anything was
+   wrong, delete the test draft and stop until it is fixed.
