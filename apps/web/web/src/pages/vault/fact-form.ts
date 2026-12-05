@@ -7,7 +7,7 @@ import type { VaultItem } from '../vault-types';
 
 export interface FactForm {
   kind: VaultKind; title: string; body: string; sourceUrl: string; sourceNotes: string;
-  recordedAt: string; validFrom: string; validUntil: string; tags: string[];
+  recordedAt: string; tags: string[];
   licence: '' | 'own' | 'licensed' | 'rights_to_confirm'; licenceNotes: string; peoplePresent: boolean; consentRecorded: boolean;
 }
 
@@ -24,7 +24,7 @@ export function todayInput(now: Date = new Date()): string {
 export function toFactForm(i: VaultItem | null, today: string = todayInput()): FactForm {
   return {
     kind: i?.kind ?? 'fact', title: i?.title ?? '', body: i?.body ?? '', sourceUrl: i?.sourceUrl ?? '', sourceNotes: i?.sourceNotes ?? '',
-    recordedAt: i ? dateInputValue(i.recordedAt) : today, validFrom: dateInputValue(i?.validFrom), validUntil: dateInputValue(i?.validUntil), tags: i?.tags ?? [],
+    recordedAt: i ? dateInputValue(i.recordedAt) : today, tags: i?.tags ?? [],
     licence: i?.licence ?? '', licenceNotes: i?.licenceNotes ?? '', peoplePresent: i?.peoplePresent ?? false, consentRecorded: i?.consentRecorded ?? false,
   };
 }
@@ -66,12 +66,7 @@ export function dayLabel(v: string): string {
   return new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }).format(new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
 }
 
-// The three dates in one line, for the closed "Dates" disclosure.
-export function datesSummary(f: Pick<FactForm, 'recordedAt' | 'validFrom' | 'validUntil'>, today: string = todayInput()): string {
-  const recorded = f.recordedAt ? `Recorded ${f.recordedAt === today ? 'today' : dayLabel(f.recordedAt)}` : 'No date recorded';
-  const valid = f.validFrom && f.validUntil ? `valid ${dayLabel(f.validFrom)} to ${dayLabel(f.validUntil)}`
-    : f.validFrom ? `valid from ${dayLabel(f.validFrom)}`
-    : f.validUntil ? `valid until ${dayLabel(f.validUntil)}`
-    : 'no end date';
-  return `${recorded}, ${valid}`;
+// The date in one line, for the closed "Dates" disclosure. (The days an item may be used are its usage rule's window.)
+export function datesSummary(f: Pick<FactForm, 'recordedAt'>, today: string = todayInput()): string {
+  return f.recordedAt ? `Recorded ${f.recordedAt === today ? 'today' : dayLabel(f.recordedAt)}` : 'No date recorded';
 }

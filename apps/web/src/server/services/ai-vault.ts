@@ -8,7 +8,7 @@
 import type { VaultItem } from '@prisma/client';
 import path from 'node:path';
 import { framingOfItem } from './screen-framing.js';
-import { rightsProblems, sourceProblems, staleInfo } from './vault-rules.js';
+import { rightsProblems, sourceProblems, staleInfo, type RuleWindow } from './vault-rules.js';
 
 type Json = Record<string, unknown>;
 const isObj = (v: unknown): v is Json => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -33,17 +33,21 @@ export const kindFromAi = (kind: string): string => kind.replace(/-/g, '_');
 // never starts from something the approval would refuse. The AI library applies the same rule to what it is sent
 // (packages/ai vault.ts unusableReason) and rejects a post that cites or pictures anything else.
 // Cut-outs and graphics are not ordinary pictures: only role 'photo' (and facts, which have it by default) is offered for now.
-export const usableForAi = (item: VaultItem, now: Date): boolean => item.role === 'photo' && sourceProblems(item, { now }).length === 0 && rightsProblems(item).length === 0;
+// The item comes with its usage rule (`include: { rule: true }`): a window rule's end makes it stale.
+export type VaultItemWithRule = VaultItem & { rule: RuleWindow | null };
+export const usableForAi = (item: VaultItemWithRule, now: Date): boolean => item.role === 'photo' && sourceProblems(item, item.rule, { now }).length === 0 && rightsProblems(item).length === 0;
 
 // What the AI is sent: only the usable items, in the library's shape. Unconfirmed items, research findings included, never go.
-export const vaultListForAi = (items: VaultItem[], now: Date): Json[] => items.filter((i) => usableForAi(i, now)).map((i) => vaultForAi(i, now));
+export const vaultListForAi = (items: VaultItemWithRule[], now: Date): Json[] => items.filter((i) => usableForAi(i, now)).map((i) => vaultForAi(i, now));
 
-export function vaultForAi(item: VaultItem, now: Date): Json {
+export function vaultForAi(item: VaultItemWithRule, now: Date): Json {
   const isFile = item.kind === 'photo' || item.kind === 'screen';
-  const stale = staleInfo(item, now).stale;
+  const stale = staleInfo(item, item.rule, now).stale;
+  // The AI library's item shape keeps `validUntil`: the last day of the item's window rule.
+  const validUntil = item.rule?.when === 'window' ? item.rule.windowUntil : null;
   return {
     id: item.id, kind: kindForAi(item.kind), title: item.title, body: item.body, status: item.status,
-    sourceUrl: item.sourceUrl, validUntil: item.validUntil?.toISOString() ?? null, recordedAt: item.recordedAt?.toISOString() ?? null,
+    sourceUrl: item.sourceUrl, validUntil, recordedAt: item.recordedAt?.toISOString() ?? null,
     tags: item.tags, stale,
     ...(isFile && item.fileKey && !item.deletedAt
       ? { file: syntheticPhotoPath(item), ...(item.kind === 'screen' && framingOfItem(item) ? { framing: framingOfItem(item) } : {}), identifiable: item.peoplePresent, consent: item.consentRecorded, ...(rightsProblems(item).length ? { rightsToConfirm: true } : {}) }

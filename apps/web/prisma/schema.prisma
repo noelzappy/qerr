@@ -117,6 +117,8 @@ model Company {
   brandLooks        BrandLook[]
   lookCompositions  BrandLookComposition[]
   brandSeries       BrandSeries[]
+  usageRules        UsageRule[]
+  calendarEntries   CalendarEntry[]
 
   @@map("companies")
 }
@@ -329,8 +331,6 @@ model VaultItem {
   status          String    @default("unconfirmed")
   confirmedById   String?
   confirmedAt     DateTime?
-  validFrom       DateTime?
-  validUntil      DateTime?
   tags            String[]
   // file fields (photos and screens); fileKey starts with '<companyId>/vault/'
   fileKey         String?
@@ -356,7 +356,22 @@ model VaultItem {
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @default(now()) @updatedAt
   deletedAt       DateTime?
+  // Facts: how the AI should present it (free text, at most 500 characters), the post kinds it suits best, phrases every caption
+  // must carry word for word and phrases no caption or image text may carry, and 'normal' | 'high' (offered first). Validated by
+  // the AI library's validateFactFields. Untrusted text: it reaches models only as JSON data, never the render page.
+  presentation    String    @default("")
+  preferredKinds  String[]
+  mustInclude     String[]
+  mustAvoid       String[]
+  priority        String    @default("normal")
+  // Pictures: where the design may draw it ('main' | 'background' | 'element'), and the topics a post's facts must carry for it
+  // to be used (empty: any post).
+  placements      String[]
+  topics          String[]
+  // When, how often and where it may be used. Every vault item has exactly one (made with it, with the defaults); none is a bug.
+  rule            UsageRule?
 
+  @@unique([id, companyId])
   @@index([kind])
   @@index([status])
   @@index([companyId, role])
@@ -437,11 +452,16 @@ model Post {
   // NoAction here; the migration's hand-written block makes it ON DELETE SET NULL ("seriesId") so only the link is cleared, never companyId.
   series       BrandSeries? @relation(fields: [seriesId, companyId], references: [id, companyId], onDelete: NoAction, onUpdate: Restrict)
   seriesNumber Int?
+  // The company calendar entry (occasion) this post is for. Deleting the entry keeps the post and clears only the link.
+  calendarEntryId String?
+  // NoAction here; the migration's hand-written block makes it ON DELETE SET NULL ("calendarEntryId") so companyId is never cleared.
+  calendarEntry   CalendarEntry? @relation(fields: [calendarEntryId, companyId], references: [id, companyId], onDelete: NoAction, onUpdate: Restrict)
 
   @@unique([id, companyId])
   @@unique([batchId, postKey])
   @@index([batchId])
   @@index([seriesId])
+  @@index([calendarEntryId])
   @@map("posts")
 }
 
@@ -631,10 +651,91 @@ model BrandLookComposition {
   gate       Json?
   createdAt  DateTime  @default(now())
   updatedAt  DateTime  @default(now()) @updatedAt
+  // When, how often and where this template may be used. Every own composition has exactly one; shipped looks' have none.
+  rule       UsageRule?
 
+  @@unique([id, companyId])
   @@unique([lookId, kind, position])
   @@index([companyId])
   @@map("brand_look_compositions")
+}
+
+// ---- Usage rules and the company calendar ---------------------------------------------------------------------
+
+// When, how often and where one vault item (a fact or a picture) or one own-look composition (a template) may be used.
+// Exactly one target: vaultItemId XOR compositionId (CHECK in the migration); each target has at most one rule. Validated by the
+// AI library's validateUsageRule (packages/ai/src/rules.ts) before every write. Uses and last-use dates are never stored here:
+// they are worked out from posts and deliveries.
+model UsageRule {
+  id               String                @id @default(uuid())
+  companyId        String
+  company          Company               @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  vaultItemId      String?               @unique
+  vaultItem        VaultItem?            @relation(fields: [vaultItemId, companyId], references: [id, companyId], onDelete: Cascade, onUpdate: Restrict)
+  compositionId    String?               @unique
+  composition      BrandLookComposition? @relation(fields: [compositionId, companyId], references: [id, companyId], onDelete: Cascade, onUpdate: Restrict)
+  // 'always' | 'window' | 'occasions' (CHECK in the migration)
+  when             String                @default("always")
+  // 'YYYY-MM-DD', only with when = 'window'; at least one of the two, the other may be open (null)
+  windowFrom       String?
+  windowUntil      String?
+  // only with when = 'occasions': the company's calendar entries, and/or kinds of entry the company has marked
+  calendarEntryIds String[]
+  // 'holiday' | 'observance' | 'season' | 'commerce' | 'own'
+  occasionKinds    String[]
+  // lifetime; null = unlimited
+  maxUses          Int?
+  // days between two uses (CHECK >= 0): 30 by default for vault items, 0 for compositions (set by the creating service)
+  minGapDays       Int
+  // compositions only (CHECK in the migration)
+  maxPerBatch      Int?
+  // empty = every network
+  networks         String[]
+  updatedById      String?
+  createdAt        DateTime              @default(now())
+  updatedAt        DateTime              @default(now()) @updatedAt
+
+  // Prisma needs the composite keys unique for a one-to-one link; vaultItemId and compositionId are unique on their own as well.
+  @@unique([vaultItemId, companyId])
+  @@unique([compositionId, companyId])
+  @@index([companyId])
+  @@map("usage_rules")
+}
+
+// One occasion on a company's own calendar. origin 'catalogue': an occasionsFor entry for the company's country, stored by its
+// catalogue id, its dates worked out each year; 'own': a date or range a person entered, optionally yearly; 'found': from
+// findOccasions, a date or range with its source address. Name and note are untrusted text.
+model CalendarEntry {
+  id          String   @id @default(uuid())
+  companyId   String
+  company     Company  @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  // 'catalogue' | 'own' | 'found'
+  origin      String
+  // the occasionsFor entry id (origin catalogue), e.g. 'christmas'
+  catalogueId String?
+  // the country it was marked for (origin catalogue): its dates are worked out with it, whatever the brand's country is later
+  country     String?
+  name        String
+  // 'holiday' | 'observance' | 'season' | 'commerce' | 'own'
+  kind        String
+  // 'YYYY-MM-DD' (own, found); null for catalogue
+  startDate   String?
+  // null: a one-day entry
+  endDate     String?
+  // own only
+  yearly      Boolean  @default(false)
+  leadDays    Int      @default(7)
+  note        String   @default("")
+  sourceUrl   String?
+  createdById String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @default(now()) @updatedAt
+  posts       Post[]
+
+  @@unique([id, companyId])
+  @@unique([companyId, catalogueId])
+  @@index([companyId])
+  @@map("calendar_entries")
 }
 
 // A named recurring series of the brand (Settings, Looks, Series): a kind of post drawn by chosen designs of the active look, with an

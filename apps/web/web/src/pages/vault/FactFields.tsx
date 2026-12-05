@@ -38,9 +38,9 @@ export function FactFields({ draft, onDraft, fields, autoRecordedAt, picture, to
   const f = draft.form;
   const set = <K extends Exclude<keyof FactForm, 'title' | 'body'>>(k: K, v: FactForm[K]) => onDraft(editField(draft, k, v));
   const fileKind = isFileKind(f.kind);
-  // Open at first when a validity date is set; a problem with a date always opens it.
-  const [datesOpen, setDatesOpen] = useState(() => !!(f.validFrom || f.validUntil));
-  const dateProblem = !!(fields.recordedAt || fields.validFrom || fields.validUntil);
+  // Closed at first; a problem with the date always opens it.
+  const [datesOpen, setDatesOpen] = useState(false);
+  const dateProblem = !!fields.recordedAt;
   const showDates = datesOpen || dateProblem;
   const recordedAuto = !!autoRecordedAt && f.recordedAt === autoRecordedAt;
   const titleAuto = draft.titleAuto && !!f.title;
@@ -70,13 +70,11 @@ export function FactFields({ draft, onDraft, fields, autoRecordedAt, picture, to
             <span className="text-[13.5px] font-semibold">Dates</span>
             <span className="min-w-0 truncate text-[12.5px] text-muted-foreground">{datesSummary(f, today)}</span>
           </button>
-          <Hint about="Dates">Figures carry the date they were true. Once the valid-until date passes, or the figure is older than the stale limit, it is flagged as stale.</Hint>
+          <Hint about="Dates">Figures carry the date they were true. Once the figure is older than the stale limit, or the last day its usage rule allows has passed, it is flagged as stale.</Hint>
         </div>
         {showDates && (
           <div id="fact-dates" className="grid gap-3 md:grid-cols-3">
             <TextField label={<>Recorded on{recordedAuto && <FilledTag>Today</FilledTag>}</>} type="date" value={f.recordedAt} onChange={(e) => set('recordedAt', e.target.value)} error={fields.recordedAt} optional />
-            <TextField label="Valid from" type="date" value={f.validFrom} onChange={(e) => set('validFrom', e.target.value)} error={fields.validFrom} optional />
-            <TextField label="Valid until" type="date" value={f.validUntil} onChange={(e) => set('validUntil', e.target.value)} error={fields.validUntil} optional />
           </div>
         )}
       </section>

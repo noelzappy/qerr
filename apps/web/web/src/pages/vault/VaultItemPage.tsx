@@ -34,7 +34,7 @@ function toPayload(f: FactForm) {
   return {
     kind: f.kind, title: f.title.trim(), body: f.body,
     sourceUrl: f.sourceUrl.trim() || null, sourceNotes: f.sourceNotes.trim() || null,
-    recordedAt: f.recordedAt || null, validFrom: f.validFrom || null, validUntil: f.validUntil || null, tags: f.tags,
+    recordedAt: f.recordedAt || null, tags: f.tags,
     ...(isFileKind(f.kind) ? { licence: f.licence || null, licenceNotes: f.licenceNotes.trim() || null, peoplePresent: f.peoplePresent, consentRecorded: f.peoplePresent && f.consentRecorded } : {}),
   };
 }
@@ -44,7 +44,6 @@ function validate(f: FactForm, file: File | null): Record<string, string> {
   if (!f.title.trim()) e.title = 'Give the item a title';
   else if (f.title.trim().length > 200) e.title = 'Keep the title to 200 characters or fewer';
   if (f.sourceUrl.trim() && !(/^https?:\/\//i.test(f.sourceUrl.trim()) && URL.canParse(f.sourceUrl.trim()))) e.sourceUrl = 'Enter a full address starting with http:// or https://';
-  if (f.validFrom && f.validUntil && f.validUntil < f.validFrom) e.validUntil = 'This date must be on or after "Valid from"';
   if (file) {
     if (!IMAGE_TYPES.includes(file.type)) e.file = 'Choose a JPG, PNG, WebP or GIF image';
     else if (file.size > MAX_FILE) e.file = 'The file is larger than 15 MB';

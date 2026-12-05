@@ -37,3 +37,8 @@ export { BRAND_SITE_SCHEMA, BRAND_SITE_LIMITS, PICTURE_SCHEMA, PICTURE_LIMITS, s
 export { VAULT_KINDS, RESEARCH_KINDS } from './vault.ts';
 export { occasionsFor, cleanOccasions, OCCASION_COUNTRIES, OCCASION_KINDS, OCCASION_LIMITS } from './occasions.ts';
 export { DESIGN_SCHEMA, designCatalogue } from './design.ts';
+export {
+  RULE_WHEN, PLACEMENTS, CALENDAR_KINDS, PRIORITIES, RULE_LIMITS, defaultRule, defaultPlacements, validateUsageRule, validateFactFields,
+  validatePictureFields,
+} from './rules.ts';
+export type { RuleWhen, Placement, CalendarKind, Priority, UsageRule, RuleTarget, RuleProblem, FactFields, PictureFields } from './rules.ts';

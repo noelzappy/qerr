@@ -2,7 +2,7 @@
 import type { VaultItem } from '@prisma/client';
 import { audit } from '../audit.js';
 import type { Deps } from '../deps.js';
-import { DEFAULT_STALE_FIGURE_DAYS, rightsProblems, sourceProblems, staleInfo } from './vault-rules.js';
+import { DEFAULT_STALE_FIGURE_DAYS, rightsProblems, sourceProblems, staleInfo, type RuleWindow } from './vault-rules.js';
 import { framingOfItem } from './screen-framing.js';
 import { dbFor, type CompanyScope } from '../scope.js';
 import { getSetting } from './ai-config.js';
@@ -15,10 +15,10 @@ export async function staleFigureDays(scope: CompanyScope, deps: Pick<Deps, 'pri
   return typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : DEFAULT_STALE_FIGURE_DAYS;
 }
 
-// What a page sees: no storage key; stale computed now; the reasons the item is not yet usable.
-export function publicVaultItem(item: VaultItem, now: Date, days: number) {
+// What a page sees: no storage key; stale computed now (from the item and its usage rule); the reasons the item is not yet usable.
+export function publicVaultItem(item: VaultItem, rule: RuleWindow | null, now: Date, days: number) {
   const { fileKey, ...rest } = item;
-  const s = staleInfo(item, now, days);
+  const s = staleInfo(item, rule, now, days);
   return {
     ...rest,
     hasFile: !!fileKey,
@@ -26,7 +26,7 @@ export function publicVaultItem(item: VaultItem, now: Date, days: number) {
     framing: framingOfItem(item),
     stale: s.stale,
     staleReason: s.staleReason,
-    problems: { rights: rightsProblems(item), source: sourceProblems(item, { now, staleFigureDays: days }) },
+    problems: { rights: rightsProblems(item), source: sourceProblems(item, rule, { now, staleFigureDays: days }) },
   };
 }
 
@@ -37,8 +37,6 @@ export interface SystemVaultInput {
   sourceUrl?: string | null;
   sourceNotes?: string | null;
   recordedAt?: Date | null;
-  validFrom?: Date | null;
-  validUntil?: Date | null;
   tags?: string[];
   createdById?: string | null;
 }
@@ -50,7 +48,7 @@ export async function createVaultItemFromSystem(scope: CompanyScope, deps: Pick<
     data: {
       companyId: scope.companyId, kind: data.kind, title: data.title.slice(0, 200), body: (data.body ?? '').slice(0, 20_000),
       sourceUrl: data.sourceUrl ?? null, sourceNotes: data.sourceNotes ?? null,
-      recordedAt: data.recordedAt ?? null, validFrom: data.validFrom ?? null, validUntil: data.validUntil ?? null,
+      recordedAt: data.recordedAt ?? null,
       tags: data.tags ?? [], createdById: data.createdById ?? null,
       status: 'unconfirmed', confirmedById: null, confirmedAt: null,
     },

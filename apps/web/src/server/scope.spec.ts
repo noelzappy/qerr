@@ -201,17 +201,19 @@ const CASES: Record<string, ModelCase> = {
   VaultItem: { create: (db, _r, _u, companyId) => db.vaultItem.create({ data: { companyId, kind: 'fact', title: 'f', tags: [] } }), key: (r) => ({ id: r.id }), change: { title: 'changed' } },
   Batch: { create: (db, _r, user, companyId) => db.batch.create({ data: { companyId, name: 'b', title: 'b', timezone: 'UTC', defaultTime: '09:00', defaultNetworks: [], ownerId: user } }), key: (r) => ({ companyId_name: { companyId: r.companyId, name: 'b' } }), change: { title: 'changed' } },
   BrandSeries: { create: (db, _r, _u, companyId) => db.brandSeries.create({ data: { companyId, slug: 's', name: 's', kind: 'statement', variants: [], cadence: 'weekly' } }), key: (r) => ({ companyId_slug: { companyId: r.companyId, slug: 's' } }), change: { name: 'changed' } },
-  Post: { create: (db, rows, _u, companyId) => db.post.create({ data: { companyId, batchId: rows.Batch!.id as string, seriesId: rows.BrandSeries!.id as string, postKey: 'p', position: 0, title: 'p', date: '2027-06-01', time: '09:00', caption: 'c', sources: [], warnings: [] } }), key: (r) => ({ id: r.id }), change: { title: 'changed' } },
+  CalendarEntry: { create: (db, _r, _u, companyId) => db.calendarEntry.create({ data: { companyId, origin: 'own', name: 'e', kind: 'own', startDate: '2027-06-01' } }), key: (r) => ({ id: r.id }), change: { name: 'changed' } },
+  Post: { create: (db, rows, _u, companyId) => db.post.create({ data: { companyId, batchId: rows.Batch!.id as string, seriesId: rows.BrandSeries!.id as string, calendarEntryId: rows.CalendarEntry!.id as string, postKey: 'p', position: 0, title: 'p', date: '2027-06-01', time: '09:00', caption: 'c', sources: [], warnings: [] } }), key: (r) => ({ id: r.id }), change: { title: 'changed' } },
   Delivery: { create: (db, rows, _u, companyId) => db.delivery.create({ data: { companyId, postId: rows.Post!.id as string, network: 'x', account: 'main', channelId: 'c', mode: 'draft', status: 'sent', hash: 'h', dueAt: new Date() } }), key: (r) => ({ postId_network: { postId: r.postId, network: 'x' } }), change: { channelId: 'changed' } },
   ActivityRun: { create: (db, rows, _u, companyId) => db.activityRun.create({ data: { companyId, kind: 'render-post', title: 'r', batchId: rows.Batch!.id as string, postId: rows.Post!.id as string } }), key: (r) => ({ id: r.id }), change: { title: 'changed' } },
   BrandProfile: { create: (db, _r, _u, companyId) => db.brandProfile.create({ data: { companyId, settings: {} } }), key: (r) => ({ companyId: r.companyId }), change: { settings: { changed: true } } },
   DesignReference: { create: (db, _r, _u, companyId) => db.designReference.create({ data: { companyId, fileKey: `${companyId}/brand/${tag()}`, fileName: 'r.png', contentType: 'image/png', size: 1 } }), key: (r) => ({ id: r.id }), change: { fileName: 'changed.png' } },
   BrandLook: { create: (db, _r, _u, companyId) => db.brandLook.create({ data: { companyId, slug: 'l', name: 'l', definition: {}, origin: 'starter', engineSchema: 1 } }), key: (r) => ({ companyId_slug: { companyId: r.companyId, slug: 'l' } }), change: { name: 'changed' } },
   BrandLookComposition: { create: (db, rows, _u, companyId) => db.brandLookComposition.create({ data: { companyId, lookId: rows.BrandLook!.id as string, kind: 'statement', name: 'c', definition: {} } }), key: (r) => ({ id: r.id }), change: { name: 'changed' } },
+  UsageRule: { create: (db, rows, _u, companyId) => db.usageRule.create({ data: { companyId, vaultItemId: rows.VaultItem!.id as string, minGapDays: 30 } }), key: (r) => ({ vaultItemId: r.vaultItemId }), change: { minGapDays: 7 } },
 };
 // parents before children
 const ORDER = ['Membership', 'Invite', 'AuditLog', 'CompanySetting', 'BufferAccount', 'ChannelRoute', 'AiProvider', 'AiCall', 'SearchSetting', 'VaultItem',
-  'Batch', 'BrandSeries', 'Post', 'Delivery', 'ActivityRun', 'BrandProfile', 'DesignReference', 'BrandLook', 'BrandLookComposition'];
+  'Batch', 'BrandSeries', 'CalendarEntry', 'Post', 'Delivery', 'ActivityRun', 'BrandProfile', 'DesignReference', 'BrandLook', 'BrandLookComposition', 'UsageRule'];
 const delegate = (client: unknown, model: string) => (client as Record<string, Delegate>)[model[0]!.toLowerCase() + model.slice(1)]!;
 // A miss through the wrong company: nothing found, or refused outright (a key that names the other company).
 async function misses(p: Promise<unknown>): Promise<void> {
@@ -275,7 +277,7 @@ describe('relation writes through a company scope', () => {
     const user = await t.createUser('editor', { company: null });
     const dbA = forCompany(t.prisma, a.id), dbB = forCompany(t.prisma, b.id);
     const rowsA: Record<string, Row> = {}, rowsB: Record<string, Row> = {};
-    for (const m of ['BufferAccount', 'Batch', 'BrandSeries', 'Post', 'BrandLook']) {
+    for (const m of ['BufferAccount', 'VaultItem', 'Batch', 'BrandSeries', 'CalendarEntry', 'Post', 'BrandLook', 'BrandLookComposition']) {
       rowsA[m] = await CASES[m]!.create(dbA, rowsA, user.id, a.id);
       rowsB[m] = await CASES[m]!.create(dbB, rowsB, user.id, b.id);
     }
@@ -359,10 +361,16 @@ describe('relation writes through a company scope', () => {
     expect(ok?.posts.every((p) => p.companyId === t.company.id)).toBe(true);
   });
 
-  it('allows the one nested create it lists: a look\'s compositions, which take the look\'s company', async () => {
-    const { dbA } = await two();
-    const look = await dbA.brandLook.create({ data: { companyId: t.company.id, slug: 'nested', name: 'n', definition: {}, origin: 'starter', engineSchema: 1, compositions: { create: [{ kind: 'statement', name: 'c', definition: {} }] } }, include: { compositions: true } });
+  it('allows the nested creates it lists: a look\'s compositions and a vault item\'s or a composition\'s rule, which take the parent\'s company', async () => {
+    const { b, dbA } = await two();
+    const look = await dbA.brandLook.create({ data: { companyId: t.company.id, slug: 'nested', name: 'n', definition: {}, origin: 'starter', engineSchema: 1, compositions: { create: [{ kind: 'statement', name: 'c', definition: {}, rule: { create: { minGapDays: 0 } } }] } }, include: { compositions: { include: { rule: true } } } });
     expect(look.compositions.map((c) => c.companyId)).toEqual([t.company.id]);
+    expect(look.compositions.map((c) => c.rule?.companyId)).toEqual([t.company.id]);
+    const item = await dbA.vaultItem.create({ data: { companyId: t.company.id, kind: 'fact', title: 'f', rule: { create: { minGapDays: 30 } } }, include: { rule: true } });
+    expect(item.rule?.companyId).toBe(t.company.id);
+    // a nested rule that names a company is refused
+    await expect(dbA.vaultItem.create({ data: { companyId: t.company.id, kind: 'fact', title: 'f', rule: { create: { companyId: b.id, minGapDays: 30 } } } as never })).rejects.toThrow(ScopeError);
+    expect(await t.prisma.usageRule.count({ where: { companyId: b.id } })).toBe(0);
   });
 
   it('links a child to a parent of its own company only, for every composite link, and clears only the link when the parent goes', async () => {
@@ -372,12 +380,25 @@ describe('relation writes through a company scope', () => {
     await expect(dbA.post.update({ where: { id: post }, data: { seriesId: rowsB.BrandSeries!.id as string } })).rejects.toThrow();
     await expect(dbA.activityRun.create({ data: { companyId: t.company.id, kind: 'k', title: 't', batchId: rowsB.Batch!.id as string } })).rejects.toThrow();
     await expect(dbA.activityRun.create({ data: { companyId: t.company.id, kind: 'k', title: 't', postId: rowsB.Post!.id as string } })).rejects.toThrow();
+    // a post of A naming B's calendar entry, and rules of A naming B's vault item or composition
+    await expect(dbA.post.update({ where: { id: post }, data: { calendarEntryId: rowsB.CalendarEntry!.id as string } })).rejects.toThrow();
+    await expect(dbA.usageRule.create({ data: { companyId: t.company.id, vaultItemId: rowsB.VaultItem!.id as string, minGapDays: 30 } })).rejects.toThrow();
+    await expect(dbA.usageRule.create({ data: { companyId: t.company.id, compositionId: rowsB.BrandLookComposition!.id as string, minGapDays: 0 } })).rejects.toThrow();
+    expect(await t.prisma.usageRule.count()).toBe(0);
     // a row never moves company, not even by hand
     await expect(t.prisma.batch.update({ where: { id: rowsA.Batch!.id as string }, data: { companyId: b.id } })).rejects.toThrow();
     // deleting a series or a batch clears the link and keeps companyId
     const run = await dbA.activityRun.create({ data: { companyId: t.company.id, kind: 'k', title: 't', batchId: rowsA.Batch!.id as string, postId: post } });
     await dbA.brandSeries.delete({ where: { id: rowsA.BrandSeries!.id as string } });
     expect(await t.prisma.post.findUniqueOrThrow({ where: { id: post } })).toMatchObject({ seriesId: null, companyId: t.company.id });
+    await dbA.calendarEntry.delete({ where: { id: rowsA.CalendarEntry!.id as string } });
+    expect(await t.prisma.post.findUniqueOrThrow({ where: { id: post } })).toMatchObject({ calendarEntryId: null, companyId: t.company.id });
+    // deleting a vault item or a composition takes its rule with it
+    const ruleOfItem = await dbA.usageRule.create({ data: { companyId: t.company.id, vaultItemId: rowsA.VaultItem!.id as string, minGapDays: 30 } });
+    const ruleOfComposition = await dbA.usageRule.create({ data: { companyId: t.company.id, compositionId: rowsA.BrandLookComposition!.id as string, minGapDays: 0 } });
+    await dbA.vaultItem.delete({ where: { id: rowsA.VaultItem!.id as string } });
+    await dbA.brandLookComposition.delete({ where: { id: rowsA.BrandLookComposition!.id as string } });
+    expect(await t.prisma.usageRule.count({ where: { id: { in: [ruleOfItem.id, ruleOfComposition.id] } } })).toBe(0);
     await dbA.batch.delete({ where: { id: rowsA.Batch!.id as string } });
     expect(await t.prisma.activityRun.findUniqueOrThrow({ where: { id: run.id } })).toMatchObject({ batchId: null, postId: null, companyId: t.company.id });
   });

@@ -137,6 +137,8 @@ other call.
 `{ id, kind, title?, body, status: 'confirmed' | 'unconfirmed', recordedAt?, validFrom?, validUntil?, tags?, sourceUrls?, file?, framing?, license?, identifiable?, consent? }`.
 Kinds: fact, figure, news, event, product-note, story, photo, screen. `file` (photos and screens) is a path relative to the
 repository. A figure is stale when `validUntil` has passed, or when it has no `validUntil` and was recorded over 180 days ago.
+The web app fills `validUntil` from the last day of the item's usage-rule window (`usage_rules.windowUntil`, `when: 'window'`);
+the item itself has no validity dates.
 A photo with `license: 'rights-to-confirm'`, or with identifiable people and no recorded consent, has its rights unsettled.
 An item that carries an explicit boolean `stale` (the web app sends one, from its own rules in `vault-rules.ts`) is judged by it;
 the 180-day rule is for items that say nothing.

@@ -9,8 +9,6 @@ export interface VaultItem {
   sourceUrl: string | null;
   sourceNotes: string | null;
   recordedAt: string | null;
-  validFrom: string | null;
-  validUntil: string | null;
   status: 'confirmed' | 'unconfirmed';
   confirmedById: string | null;
   confirmedAt: string | null;

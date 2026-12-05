@@ -36,8 +36,6 @@ const fields = {
   sourceUrl: httpUrl.nullable(),
   sourceNotes: z.string().max(20_000).nullable(),
   recordedAt: date,
-  validFrom: date,
-  validUntil: date,
   tags: z.array(tag).max(30).transform((t) => [...new Set(t)]),
   licence: z.enum(LICENCES).nullable(),
   licenceNotes: z.string().max(2000).nullable(),
@@ -66,7 +64,7 @@ const listQuery = pageQuery.extend({
 });
 
 // Fields whose change means the facts are no longer what a person confirmed.
-const CONFIRMED_FIELDS = ['kind', 'role', 'title', 'body', 'sourceUrl', 'validFrom', 'validUntil', 'recordedAt'] as const;
+const CONFIRMED_FIELDS = ['kind', 'role', 'title', 'body', 'sourceUrl', 'recordedAt'] as const;
 
 const toDate = (v: string | null | undefined): Date | null | undefined => (v === undefined ? undefined : v === null ? null : new Date(v));
 const same = (a: unknown, b: unknown) => (a instanceof Date || b instanceof Date ? (a as Date | null)?.getTime() === (b as Date | null)?.getTime() : a === b);
@@ -107,12 +105,15 @@ export function vaultRoutes(deps: Deps): Hono<AppEnv> {
     if (!item || item.deletedAt) throw notFound('Vault item not found');
     return item;
   };
-  const view = async (scope: CompanyScope, item: Parameters<typeof publicVaultItem>[0]) => publicVaultItem(item, deps.now(), await staleFigureDays(scope, deps));
+  // An item is shown with what its usage rule makes of it (a window that has ended makes it stale).
+  const ruleOf = (scope: CompanyScope, id: string) => dbFor(deps, scope).usageRule.findUnique({ where: { vaultItemId: id } });
+  const view = async (scope: CompanyScope, item: Parameters<typeof publicVaultItem>[0]) => publicVaultItem(item, await ruleOf(scope, item.id), deps.now(), await staleFigureDays(scope, deps));
 
   const FILE_URL_TTL_SECONDS = 300;
-  const listView = async (scope: CompanyScope, items: Array<Parameters<typeof publicVaultItem>[0]>, withFileUrls: boolean, now: Date, days: number) =>
-    Promise.all(items.map(async (i) => {
-      const out = publicVaultItem(i, now, days);
+  const listView = async (scope: CompanyScope, items: Array<Parameters<typeof publicVaultItem>[0]>, withFileUrls: boolean, now: Date, days: number) => {
+    const rules = new Map((await dbFor(deps, scope).usageRule.findMany({ where: { vaultItemId: { in: items.map((i) => i.id) } } })).map((r) => [r.vaultItemId, r]));
+    return Promise.all(items.map(async (i) => {
+      const out = publicVaultItem(i, rules.get(i.id) ?? null, now, days);
       if (!withFileUrls || !i.fileKey) return out;
       let fileUrl: string | null = null;
       try {
@@ -123,6 +124,7 @@ export function vaultRoutes(deps: Deps): Hono<AppEnv> {
       }
       return { ...out, fileUrl };
     }));
+  };
 
   app.get('/', async (c) => {
     const q = readQuery(c, listQuery);
@@ -139,8 +141,8 @@ export function vaultRoutes(deps: Deps): Hono<AppEnv> {
     const orderBy = { updatedAt: 'desc' as const };
     if (q.stale) {
       // Staleness depends on the clock and a setting, so it is decided here; the vault is small.
-      const all = await dbFor(deps, companyScope(c)).vaultItem.findMany({ where, orderBy, take: 5000 });
-      const wanted = all.filter((i) => staleInfo(i, now, days).stale === (q.stale === 'true'));
+      const all = await dbFor(deps, companyScope(c)).vaultItem.findMany({ where, orderBy, take: 5000, include: { rule: true } });
+      const wanted = all.filter((i) => staleInfo(i, i.rule, now, days).stale === (q.stale === 'true')).map(({ rule: _rule, ...i }) => i);
       const items = wanted.slice((q.page - 1) * q.pageSize, q.page * q.pageSize);
       return c.json({ items: await listView(companyScope(c), items, withUrls, now, days), total: wanted.length, page: q.page, pageSize: q.pageSize });
     }
@@ -184,7 +186,7 @@ export function vaultRoutes(deps: Deps): Hono<AppEnv> {
     const item = await dbFor(deps, companyScope(c)).vaultItem.create({
       data: {
         companyId: companyScope(c).companyId, kind: b.kind!, title: b.title!, body: b.body ?? '', sourceUrl: b.sourceUrl ?? null, sourceNotes: b.sourceNotes ?? null,
-        recordedAt: toDate(b.recordedAt) ?? null, validFrom: toDate(b.validFrom) ?? null, validUntil: toDate(b.validUntil) ?? null,
+        recordedAt: toDate(b.recordedAt) ?? null,
         tags: b.tags ?? [], role: b.role ?? 'photo', tintable: b.role === 'graphic' ? (b.tintable ?? false) : false, licence: b.licence ?? null, licenceNotes: b.licenceNotes ?? null,
         peoplePresent: b.peoplePresent ?? false, consentRecorded: b.consentRecorded ?? false,
         status: 'unconfirmed', createdById: actor.id,
@@ -214,7 +216,7 @@ export function vaultRoutes(deps: Deps): Hono<AppEnv> {
     const changed: string[] = [];
     for (const [k, v] of Object.entries(b)) {
       if (v === undefined) continue;
-      const next = ['recordedAt', 'validFrom', 'validUntil'].includes(k) ? toDate(v as string | null) : v;
+      const next = k === 'recordedAt' ? toDate(v as string | null) : v;
       if (k === 'tags' ? JSON.stringify(next) === JSON.stringify(existing.tags) : same((existing as Record<string, unknown>)[k], next)) continue;
       data[k] = next;
       changed.push(k);

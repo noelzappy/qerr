@@ -49,7 +49,7 @@ describe('a bare phone screenshot', () => {
 
   it('is offered to the AI and shown on the item page as one', async () => {
     const b = await bare();
-    expect(vaultForAi(b, new Date())).toMatchObject({ kind: 'screen', framing: 'phone-bare' });
+    expect(vaultForAi({ ...b, rule: null }, new Date())).toMatchObject({ kind: 'screen', framing: 'phone-bare' });
     const res = await (await admin()).get(`/api/vault/${b.id}`);
     expect(res.status).toBe(200);
     expect(res.body.item.framing).toBe('phone-bare');

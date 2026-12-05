@@ -579,7 +579,10 @@ Vault items keep the `status` the file gives them, with no creator and no confir
 `vault.json` vouches for the confirmed ones, and each item has an audit entry `seed.vault_import` by actor `system` (with a
 `confirmedBy` note on a confirmed item). The file is `{ note?, vault: [...], research?: { topics: [...] } }`. Field
 mapping: `kind` (`product` becomes `product_note`), `title`, `body`, `sourceUrl`, `sourceNote` to `sourceNotes`, `status`,
-`validFrom`, `validUntil`, `tags`.
+`tags`; `validFrom` and `validUntil` (days, either may be left out) become the item's usage rule as a window (`when: 'window'`,
+`windowFrom`, `windowUntil`; an item with neither gets the default rule, `always`), and a figure's `validFrom` is also its
+`recordedAt`, the day its age is counted from. Every item is created with its usage rule in the same transaction; a pair of days
+the rule check refuses (the last before the first) stops the import with `seed.invalid` naming the field.
 
 Build the secrets on your own machine with `scripts/make-seed-secrets.ts` (plain Node, from the repository root):
 
@@ -642,10 +645,11 @@ hides what it no longer allows, without a reload.
 **The scope rule.** Server code reaches a company's rows only through `dbFor(deps, scope)` or `forCompany(prisma, companyId)`
 (`src/server/scope.ts`), a Prisma client extension that adds the company to the `where` of every read, update and delete and
 to the `data` of every create, and throws on a `companyId` that names another company. Children point at their parent with a
-composite foreign key on `(id, companyId)` (a post at its batch and its series, a delivery at its post, a route at its account, a
-composition at its look, a run at its batch and post; `ON UPDATE RESTRICT`, so no row moves company), so a row cannot hang off
-another company's parent. Through the scoped client a link to company rows is written as its scalar id, never as a nested
-`connect`, `create` or `set` (the one exception, a look's compositions created with it, is listed in `NESTED_CREATES`). `company-scope-lint.spec.ts` refuses `prisma.<companyModel>`
+composite foreign key on `(id, companyId)` (a post at its batch, its series and its calendar entry, a delivery at its post, a
+route at its account, a composition at its look, a run at its batch and post, a usage rule at its vault item or composition;
+`ON UPDATE RESTRICT`, so no row moves company), so a row cannot hang off another company's parent. Through the scoped client a
+link to company rows is written as its scalar id, never as a nested `connect`, `create` or `set` (the exceptions, listed in
+`NESTED_CREATES`: a look's compositions created with it, and a vault item's or a composition's usage rule created with it). `company-scope-lint.spec.ts` refuses `prisma.<companyModel>`
 outside `scope.ts` and raw SQL outside a short allowlist. Routes take the scope from the session's member
 (`companyScope(c)`), never from the request; jobs carry `companyId` in their payload. Stored files live under
 `<companyId>/<area>/<random>/...`.

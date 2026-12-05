@@ -233,8 +233,6 @@ CREATE TABLE "vault_items" (
     "status" TEXT NOT NULL DEFAULT 'unconfirmed',
     "confirmedById" TEXT,
     "confirmedAt" TIMESTAMP(3),
-    "validFrom" TIMESTAMP(3),
-    "validUntil" TIMESTAMP(3),
     "tags" TEXT[],
     "fileKey" TEXT,
     "fileName" TEXT,
@@ -253,6 +251,13 @@ CREATE TABLE "vault_items" (
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "deletedAt" TIMESTAMP(3),
+    "presentation" TEXT NOT NULL DEFAULT '',
+    "preferredKinds" TEXT[],
+    "mustInclude" TEXT[],
+    "mustAvoid" TEXT[],
+    "priority" TEXT NOT NULL DEFAULT 'normal',
+    "placements" TEXT[],
+    "topics" TEXT[],
 
     CONSTRAINT "vault_items_pkey" PRIMARY KEY ("id")
 );
@@ -303,6 +308,7 @@ CREATE TABLE "posts" (
     "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "seriesId" TEXT,
     "seriesNumber" INTEGER,
+    "calendarEntryId" TEXT,
 
     CONSTRAINT "posts_pkey" PRIMARY KEY ("id")
 );
@@ -431,6 +437,50 @@ CREATE TABLE "brand_look_compositions" (
     "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
     CONSTRAINT "brand_look_compositions_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "usage_rules" (
+    "id" TEXT NOT NULL,
+    "companyId" TEXT NOT NULL,
+    "vaultItemId" TEXT,
+    "compositionId" TEXT,
+    "when" TEXT NOT NULL DEFAULT 'always',
+    "windowFrom" TEXT,
+    "windowUntil" TEXT,
+    "calendarEntryIds" TEXT[],
+    "occasionKinds" TEXT[],
+    "maxUses" INTEGER,
+    "minGapDays" INTEGER NOT NULL,
+    "maxPerBatch" INTEGER,
+    "networks" TEXT[],
+    "updatedById" TEXT,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "usage_rules_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "calendar_entries" (
+    "id" TEXT NOT NULL,
+    "companyId" TEXT NOT NULL,
+    "origin" TEXT NOT NULL,
+    "catalogueId" TEXT,
+    "country" TEXT,
+    "name" TEXT NOT NULL,
+    "kind" TEXT NOT NULL,
+    "startDate" TEXT,
+    "endDate" TEXT,
+    "yearly" BOOLEAN NOT NULL DEFAULT false,
+    "leadDays" INTEGER NOT NULL DEFAULT 7,
+    "note" TEXT NOT NULL DEFAULT '',
+    "sourceUrl" TEXT,
+    "createdById" TEXT,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "calendar_entries_pkey" PRIMARY KEY ("id")
 );
 
 -- CreateTable
@@ -598,6 +648,9 @@ CREATE INDEX "vault_items_status_idx" ON "vault_items"("status");
 CREATE INDEX "vault_items_companyId_role_idx" ON "vault_items"("companyId", "role");
 
 -- CreateIndex
+CREATE UNIQUE INDEX "vault_items_id_companyId_key" ON "vault_items"("id", "companyId");
+
+-- CreateIndex
 CREATE INDEX "batches_ownerId_idx" ON "batches"("ownerId");
 
 -- CreateIndex
@@ -611,6 +664,9 @@ CREATE INDEX "posts_batchId_idx" ON "posts"("batchId");
 
 -- CreateIndex
 CREATE INDEX "posts_seriesId_idx" ON "posts"("seriesId");
+
+-- CreateIndex
+CREATE INDEX "posts_calendarEntryId_idx" ON "posts"("calendarEntryId");
 
 -- CreateIndex
 CREATE UNIQUE INDEX "posts_id_companyId_key" ON "posts"("id", "companyId");
@@ -652,7 +708,34 @@ CREATE UNIQUE INDEX "brand_looks_companyId_slug_key" ON "brand_looks"("companyId
 CREATE INDEX "brand_look_compositions_companyId_idx" ON "brand_look_compositions"("companyId");
 
 -- CreateIndex
+CREATE UNIQUE INDEX "brand_look_compositions_id_companyId_key" ON "brand_look_compositions"("id", "companyId");
+
+-- CreateIndex
 CREATE UNIQUE INDEX "brand_look_compositions_lookId_kind_position_key" ON "brand_look_compositions"("lookId", "kind", "position");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "usage_rules_vaultItemId_key" ON "usage_rules"("vaultItemId");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "usage_rules_compositionId_key" ON "usage_rules"("compositionId");
+
+-- CreateIndex
+CREATE INDEX "usage_rules_companyId_idx" ON "usage_rules"("companyId");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "usage_rules_vaultItemId_companyId_key" ON "usage_rules"("vaultItemId", "companyId");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "usage_rules_compositionId_companyId_key" ON "usage_rules"("compositionId", "companyId");
+
+-- CreateIndex
+CREATE INDEX "calendar_entries_companyId_idx" ON "calendar_entries"("companyId");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "calendar_entries_id_companyId_key" ON "calendar_entries"("id", "companyId");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "calendar_entries_companyId_catalogueId_key" ON "calendar_entries"("companyId", "catalogueId");
 
 -- CreateIndex
 CREATE INDEX "brand_series_companyId_position_idx" ON "brand_series"("companyId", "position");
@@ -748,6 +831,9 @@ ALTER TABLE "posts" ADD CONSTRAINT "posts_batchId_companyId_fkey" FOREIGN KEY ("
 ALTER TABLE "posts" ADD CONSTRAINT "posts_seriesId_companyId_fkey" FOREIGN KEY ("seriesId", "companyId") REFERENCES "brand_series"("id", "companyId") ON DELETE NO ACTION ON UPDATE RESTRICT;
 
 -- AddForeignKey
+ALTER TABLE "posts" ADD CONSTRAINT "posts_calendarEntryId_companyId_fkey" FOREIGN KEY ("calendarEntryId", "companyId") REFERENCES "calendar_entries"("id", "companyId") ON DELETE NO ACTION ON UPDATE RESTRICT;
+
+-- AddForeignKey
 ALTER TABLE "deliveries" ADD CONSTRAINT "deliveries_companyId_fkey" FOREIGN KEY ("companyId") REFERENCES "companies"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
@@ -778,6 +864,18 @@ ALTER TABLE "brand_look_compositions" ADD CONSTRAINT "brand_look_compositions_co
 ALTER TABLE "brand_look_compositions" ADD CONSTRAINT "brand_look_compositions_lookId_companyId_fkey" FOREIGN KEY ("lookId", "companyId") REFERENCES "brand_looks"("id", "companyId") ON DELETE CASCADE ON UPDATE RESTRICT;
 
 -- AddForeignKey
+ALTER TABLE "usage_rules" ADD CONSTRAINT "usage_rules_companyId_fkey" FOREIGN KEY ("companyId") REFERENCES "companies"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "usage_rules" ADD CONSTRAINT "usage_rules_vaultItemId_companyId_fkey" FOREIGN KEY ("vaultItemId", "companyId") REFERENCES "vault_items"("id", "companyId") ON DELETE CASCADE ON UPDATE RESTRICT;
+
+-- AddForeignKey
+ALTER TABLE "usage_rules" ADD CONSTRAINT "usage_rules_compositionId_companyId_fkey" FOREIGN KEY ("compositionId", "companyId") REFERENCES "brand_look_compositions"("id", "companyId") ON DELETE CASCADE ON UPDATE RESTRICT;
+
+-- AddForeignKey
+ALTER TABLE "calendar_entries" ADD CONSTRAINT "calendar_entries_companyId_fkey" FOREIGN KEY ("companyId") REFERENCES "companies"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
 ALTER TABLE "brand_series" ADD CONSTRAINT "brand_series_companyId_fkey" FOREIGN KEY ("companyId") REFERENCES "companies"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
@@ -787,17 +885,25 @@ ALTER TABLE "staff_sessions" ADD CONSTRAINT "staff_sessions_userId_fkey" FOREIGN
 ALTER TABLE "staff_accounts" ADD CONSTRAINT "staff_accounts_userId_fkey" FOREIGN KEY ("userId") REFERENCES "staff_users"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 
--- Added by hand from here on (CHECK constraints, then three foreign keys): Prisma's schema language cannot state them. When the
+-- Added by hand from here on (CHECK constraints, then four foreign keys): Prisma's schema language cannot state them. When the
 -- baseline is regenerated with `prisma migrate diff --from-empty`, append this block again, in step with the comments in
--- prisma/schema.prisma (Company.status, Membership.role, Invite.role; Post.series, ActivityRun.batch, ActivityRun.post).
+-- prisma/schema.prisma (Company.status, Membership.role, Invite.role, UsageRule; Post.series, Post.calendarEntry,
+-- ActivityRun.batch, ActivityRun.post).
 ALTER TABLE "companies" ADD CONSTRAINT "companies_status_check" CHECK ("status" IN ('waiting', 'active', 'declined', 'disabled'));
 ALTER TABLE "memberships" ADD CONSTRAINT "memberships_role_check" CHECK ("role" IN ('owner', 'admin', 'editor'));
 ALTER TABLE "invites" ADD CONSTRAINT "invites_role_check" CHECK ("role" IN ('admin', 'editor'));
+-- A usage rule belongs to exactly one target: a vault item or an own-look composition.
+ALTER TABLE "usage_rules" ADD CONSTRAINT "usage_rules_one_target_check" CHECK (("vaultItemId" IS NULL) <> ("compositionId" IS NULL));
+ALTER TABLE "usage_rules" ADD CONSTRAINT "usage_rules_when_check" CHECK ("when" IN ('always', 'window', 'occasions'));
+ALTER TABLE "usage_rules" ADD CONSTRAINT "usage_rules_minGapDays_check" CHECK ("minGapDays" >= 0);
+ALTER TABLE "usage_rules" ADD CONSTRAINT "usage_rules_maxPerBatch_check" CHECK ("maxPerBatch" IS NULL OR "compositionId" IS NOT NULL);
 
 -- Nullable links inside a company, by hand: the composite foreign key would, as Prisma writes SET NULL, also null "companyId"
--- (NOT NULL). PostgreSQL 15+ clears only the named column. The schema says onDelete: NoAction for these three; keep them in step.
+-- (NOT NULL). PostgreSQL 15+ clears only the named column. The schema says onDelete: NoAction for these four; keep them in step.
 ALTER TABLE "posts" DROP CONSTRAINT "posts_seriesId_companyId_fkey";
 ALTER TABLE "posts" ADD CONSTRAINT "posts_seriesId_companyId_fkey" FOREIGN KEY ("seriesId", "companyId") REFERENCES "brand_series"("id", "companyId") ON DELETE SET NULL ("seriesId") ON UPDATE RESTRICT;
+ALTER TABLE "posts" DROP CONSTRAINT "posts_calendarEntryId_companyId_fkey";
+ALTER TABLE "posts" ADD CONSTRAINT "posts_calendarEntryId_companyId_fkey" FOREIGN KEY ("calendarEntryId", "companyId") REFERENCES "calendar_entries"("id", "companyId") ON DELETE SET NULL ("calendarEntryId") ON UPDATE RESTRICT;
 ALTER TABLE "activity_runs" DROP CONSTRAINT "activity_runs_batchId_companyId_fkey";
 ALTER TABLE "activity_runs" ADD CONSTRAINT "activity_runs_batchId_companyId_fkey" FOREIGN KEY ("batchId", "companyId") REFERENCES "batches"("id", "companyId") ON DELETE SET NULL ("batchId") ON UPDATE RESTRICT;
 ALTER TABLE "activity_runs" DROP CONSTRAINT "activity_runs_postId_companyId_fkey";

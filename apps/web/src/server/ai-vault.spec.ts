@@ -12,15 +12,17 @@ beforeEach(() => t.reset());
 
 const NOW = new Date('2026-11-20T10:00:00Z');
 const file = { fileKey: 'vault/x.jpg', fileName: 'x.jpg', contentType: 'image/jpeg', size: 10 };
+// A usage rule whose window ended on 1 January 2026: the item is out of date.
+const ended = { rule: { create: { when: 'window', windowFrom: '2025-01-01', windowUntil: '2026-01-01', minGapDays: 30 } } };
 
 describe('what the AI is offered from the vault', () => {
   it('offers confirmed, current items and cleared pictures, and nothing else', async () => {
-    const make = (data: Record<string, unknown>) => t.db.vaultItem.create({ data: { companyId: t.company.id, kind: 'fact', title: 'T', body: 'B', status: 'confirmed', ...data } as never });
+    const make = (data: Record<string, unknown>) => t.db.vaultItem.create({ data: { companyId: t.company.id, kind: 'fact', title: 'T', body: 'B', status: 'confirmed', ...data } as never, include: { rule: true } });
     const ok = await make({ title: 'Confirmed fact' });
     const figure = await make({ kind: 'figure', title: 'Fresh figure', recordedAt: new Date('2026-10-01') });
     const photo = await make({ kind: 'photo', title: 'Cleared photo', licence: 'own', ...file });
     const unconfirmed = await make({ title: 'Research finding', status: 'unconfirmed' });
-    const expired = await make({ title: 'Expired', validUntil: new Date('2026-01-01') });
+    const expired = await make({ title: 'Expired', ...ended });
     const oldFigure = await make({ kind: 'figure', title: 'Old figure', recordedAt: new Date('2024-01-01') });
     const unconfirmedPhoto = await make({ kind: 'photo', title: 'Draft photo', status: 'unconfirmed', licence: 'own', ...file });
     const noLicence = await make({ kind: 'photo', title: 'No licence', ...file });
@@ -29,7 +31,7 @@ describe('what the AI is offered from the vault', () => {
     const noFile = await make({ kind: 'photo', title: 'No file', licence: 'own' });
     const deleted = await make({ title: 'Deleted', deletedAt: new Date('2026-11-01') });
 
-    const items = await t.prisma.vaultItem.findMany();
+    const items = await t.prisma.vaultItem.findMany({ include: { rule: true } });
     const offered = vaultListForAi(items, NOW).map((i) => i.id);
     expect(new Set(offered)).toEqual(new Set([ok.id, figure.id, photo.id]));
     for (const hidden of [unconfirmed, expired, oldFigure, unconfirmedPhoto, noLicence, toConfirm, people, noFile, deleted]) {
@@ -41,11 +43,13 @@ describe('what the AI is offered from the vault', () => {
   });
 
   it('says in a boolean whether an item is stale, by the app\'s own rule, so the library need not guess', async () => {
-    const fresh = await t.db.vaultItem.create({ data: { companyId: t.company.id, kind: 'figure', title: 'F', body: 'B', status: 'confirmed', recordedAt: new Date('2026-06-01') } });
+    const fresh = await t.db.vaultItem.create({ data: { companyId: t.company.id, kind: 'figure', title: 'F', body: 'B', status: 'confirmed', recordedAt: new Date('2026-06-01') }, include: { rule: true } });
     // Older than the library's own 180-day default, inside the app's 365 days: the app says it is not stale.
     expect(vaultForAi(fresh, NOW)).toMatchObject({ stale: false });
-    const expired = await t.db.vaultItem.create({ data: { companyId: t.company.id, kind: 'fact', title: 'E', body: 'B', status: 'confirmed', validUntil: new Date('2026-01-01') } });
-    expect(vaultForAi(expired, NOW)).toMatchObject({ stale: true });
+    const expired = await t.db.vaultItem.create({ data: { companyId: t.company.id, kind: 'fact', title: 'E', body: 'B', status: 'confirmed', ...ended }, include: { rule: true } });
+    expect(vaultForAi(expired, NOW)).toMatchObject({ stale: true, validUntil: '2026-01-01' });
+    // the window's last day is still a day it may be used: stale only from the day after
+    expect(vaultForAi(expired, new Date('2026-01-01T23:00:00Z'))).toMatchObject({ stale: false });
     expect(usableForAi(fresh, NOW)).toBe(true);
   });
 });

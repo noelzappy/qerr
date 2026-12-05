@@ -72,7 +72,7 @@ describe('seed: vault', () => {
     await runSeed(t.scope, deps(), {}, log);
     expect(done(lines)).toMatchObject({ vault: file.vault.length, researchTopics: file.research.topics.length, bufferAccounts: 0 });
 
-    const rows = await t.prisma.vaultItem.findMany({ orderBy: { createdAt: 'asc' } });
+    const rows = await t.prisma.vaultItem.findMany({ orderBy: { createdAt: 'asc' }, include: { rule: true } });
     expect(rows).toHaveLength(file.vault.length);
     const byTitle = new Map(rows.map((r) => [r.title, r]));
     for (const src of file.vault) {
@@ -82,8 +82,11 @@ describe('seed: vault', () => {
       expect(r.sourceUrl).toBe(src.sourceUrl ?? null);
       expect(r.sourceNotes).toBe(src.sourceNote ?? null);
       expect(r.status).toBe(src.status);
-      expect(r.validFrom?.toISOString().slice(0, 10) ?? null).toBe(src.validFrom ?? null);
-      expect(r.validUntil?.toISOString().slice(0, 10) ?? null).toBe(src.validUntil ?? null);
+      // a figure is dated by its first valid day
+      expect(r.recordedAt?.toISOString().slice(0, 10) ?? null).toBe(src.kind === 'figure' ? src.validFrom ?? null : null);
+      // every item gets its usage rule: the pack's days become its window (either end may be open), else it is always usable
+      const dated = !!(src.validFrom || src.validUntil);
+      expect(r.rule).toMatchObject({ companyId: t.company.id, when: dated ? 'window' : 'always', windowFrom: src.validFrom ?? null, windowUntil: src.validUntil ?? null, minGapDays: 30, maxUses: null, maxPerBatch: null, networks: [] });
       expect(r.tags).toEqual(src.tags);
       expect(r.createdById).toBeNull();
       expect(r.confirmedById).toBeNull();
@@ -147,6 +150,22 @@ describe('seed: vault', () => {
     expect(await t.prisma.vaultItem.count()).toBe(0);
     expect(await t.db.companySetting.findUnique({ where: { companyId_key: { companyId: t.company.id, key: 'researchTopics' } } })).toBeNull();
     expect(lines).toHaveLength(0);
+  });
+
+  it('refuses days the usage-rule check refuses, naming the field, and imports nothing', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'seed-test-'));
+    try {
+      const file = path.join(dir, 'v.json');
+      const ok = { kind: 'fact', title: 'Fine', status: 'confirmed', validFrom: '2026-01-01' };
+      fs.writeFileSync(file, JSON.stringify({ vault: [ok, { kind: 'fact', title: 'Backwards', status: 'confirmed', validFrom: '2026-12-31', validUntil: '2026-01-01' }] }));
+      const { lines, log } = capture();
+      await runSeed(t.scope, deps(), {}, log, { vaultFile: file });
+      expect(lines.find((l) => l.event === 'seed.invalid')!.fields).toMatchObject({ part: 'vault', field: 'vault.1.validUntil' });
+      expect(await t.prisma.vaultItem.count()).toBe(0);
+      expect(await t.prisma.usageRule.count()).toBe(0);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it('reports a seed file that does not fit the model, naming the field, and imports nothing', async () => {

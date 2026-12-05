@@ -21,6 +21,7 @@ import path from 'node:path';
 import { z } from 'zod';
 import { audit, auditRow, type AuditActor } from './audit.js';
 import type { Deps } from './deps.js';
+import { loadRules, type RuleTarget } from './ai.js';
 import { engineImport } from './engine/root.js';
 import { importBrandPack } from './routes/brand.js';
 import { HttpError } from './http.js';
@@ -70,7 +71,8 @@ export async function packFolder(pack: string): Promise<string> {
 
 // ---- Vault ----------------------------------------------------------------------------------------------------
 
-const day = z.union([z.iso.datetime({ offset: true }), z.iso.date()]).transform((v) => new Date(v));
+// A day, 'YYYY-MM-DD' (a full timestamp is read as its date).
+const day = z.union([z.iso.datetime({ offset: true }), z.iso.date()]).transform((v) => v.slice(0, 10));
 const seedItem = z.object({
   // The seed file says "product"; the app's name for it is "product_note".
   kind: z.enum([...VAULT_KINDS, 'product']).transform((k) => (k === 'product' ? 'product_note' : k) as (typeof VAULT_KINDS)[number]),
@@ -79,6 +81,8 @@ const seedItem = z.object({
   sourceUrl: z.string().trim().max(2000).refine((v) => /^https?:\/\//i.test(v) && URL.canParse(v)).optional(),
   sourceNote: z.string().max(20_000).optional(),
   status: z.enum(['confirmed', 'unconfirmed']),
+  // The days the item may be used ('YYYY-MM-DD'; either may be left out): they become its usage rule's window. A figure's first
+  // day is also the day it is dated (recordedAt), which its age is counted from.
   validFrom: day.optional(),
   validUntil: day.optional(),
   tags: z.array(z.string().trim().min(1).max(40)).max(30).default([]).transform((t) => [...new Set(t)]),
@@ -107,6 +111,15 @@ async function seedVault(scope: CompanyScope, deps: Pick<Deps, 'prisma' | 'now'>
     return;
   }
   const { vault, research } = parsed.data;
+  // Every item gets its usage rule; a rule the validator refuses stops the import before anything is written.
+  const rules = await loadRules();
+  const targetOf = (kind: string): RuleTarget => (kind === 'photo' || kind === 'screen' ? 'picture' : 'fact');
+  const checked = vault.map((i) => rules.validateUsageRule(i.validFrom || i.validUntil ? { when: 'window', windowFrom: i.validFrom ?? null, windowUntil: i.validUntil ?? null } : {}, targetOf(i.kind)));
+  const refused = checked.findIndex((r) => !r.rule);
+  if (refused >= 0) {
+    log('seed.invalid', { part: 'vault', field: `vault.${refused}.${checked[refused]!.problems[0]?.path === 'windowUntil' ? 'validUntil' : 'validFrom'}`, problem: 'refused by the usage-rule check' });
+    return;
+  }
 
   if (await hasSetting(scope, deps, SETTING_VAULT_SEEDED)) return;
   if ((await dbFor(deps, scope).vaultItem.count()) === 0) {
@@ -114,15 +127,18 @@ async function seedVault(scope: CompanyScope, deps: Pick<Deps, 'prisma' | 'now'>
     // One transaction: a failure leaves the vault empty, so the next start tries again from the top.
     const created = await dbFor(deps, scope).$transaction(async (tx) => {
       const rows = [];
-      for (const i of vault) {
+      for (const [n, i] of vault.entries()) {
         const confirmed = i.status === 'confirmed';
+        const isPicture = targetOf(i.kind) === 'picture';
         // Created confirmed on purpose: the owner confirmed these facts. There is no human user to record as confirmer,
         // so confirmedById stays null and the audit entry says who vouched (see CONFIRMED_BY).
         rows.push(await tx.vaultItem.create({
           data: {
             companyId: scope.companyId, kind: i.kind, title: i.title, body: i.body, sourceUrl: i.sourceUrl ?? null, sourceNotes: i.sourceNote ?? null,
             status: i.status, confirmedById: null, confirmedAt: confirmed ? now : null,
-            validFrom: i.validFrom ?? null, validUntil: i.validUntil ?? null, tags: i.tags, createdById: null,
+            recordedAt: i.kind === 'figure' && i.validFrom ? new Date(`${i.validFrom}T00:00:00Z`) : null, tags: i.tags, createdById: null,
+            placements: isPicture ? rules.defaultPlacements('photo', i.kind) : [],
+            rule: { create: checked[n]!.rule! },
           },
         }));
       }

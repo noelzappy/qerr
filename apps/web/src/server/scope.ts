@@ -22,6 +22,7 @@ export const COMPANY_MODELS: readonly string[] = Object.freeze([
   'BufferAccount', 'ChannelRoute', 'AiProvider', 'AiCall', 'SearchSetting',
   'VaultItem', 'Batch', 'Post', 'Delivery', 'ActivityRun',
   'BrandProfile', 'DesignReference', 'BrandLook', 'BrandLookComposition', 'BrandSeries',
+  'UsageRule', 'CalendarEntry',
 ]);
 const SCOPED = new Set(COMPANY_MODELS);
 
@@ -39,6 +40,9 @@ export class ScopeError extends Error {
 // parent through a composite (id, companyId) key, so Prisma copies the parent's companyId, and the nested rows may not name one.
 export const NESTED_CREATES: Readonly<Record<string, Readonly<Record<string, string>>>> = Object.freeze({
   BrandLook: Object.freeze({ compositions: 'BrandLookComposition' }),
+  // a vault item or an own composition is made with its usage rule, in the same write
+  VaultItem: Object.freeze({ rule: 'UsageRule' }),
+  BrandLookComposition: Object.freeze({ rule: 'UsageRule' }),
 });
 
 // model -> relation field -> the model it points at, from the generated client.

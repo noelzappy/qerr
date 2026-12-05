@@ -122,21 +122,32 @@ describe('vault: crud and filters', () => {
     expect((await editorApi.post('/api/vault', fact({ sourceUrl: 'javascript:alert(1)' }))).status).toBe(400);
     expect((await editorApi.post('/api/vault', fact({ licence: 'stolen' }))).status).toBe(400);
     expect((await editorApi.post('/api/vault', fact({ validUntil: 'next week' }))).status).toBe(400);
+    // the days an item may be used are its usage rule's window now, not fields of the item
+    expect((await editorApi.post('/api/vault', fact({ validUntil: '2027-12-31' }))).status).toBe(400);
+    expect((await editorApi.post('/api/vault', fact({ validFrom: null }))).status).toBe(400);
     expect((await editorApi.get('/api/vault?kind=rumour')).status).toBe(400);
   });
 });
 
 describe('vault: stale figures', () => {
-  it('flags figures past validUntil, or older than staleFigureDays, on read and in the stale filter', async () => {
+  it('flags items past their rule\'s window, or figures older than staleFigureDays, on read and in the stale filter', async () => {
     const { editorApi } = await users();
     const now = new Date('2026-11-20T10:00:00Z');
     t.setNow(now);
     const iso = (days: number) => new Date(now.getTime() + days * DAY).toISOString();
-    const expired = (await editorApi.post('/api/vault', { kind: 'figure', title: 'Expired', validUntil: iso(-1) })).body.item;
-    const old = (await editorApi.post('/api/vault', { kind: 'figure', title: 'Old', validFrom: iso(-400) })).body.item;
+    // A window rule, set straight on the table (the rule routes come with the rules service).
+    const windowUntil = async (id: string, until: string) => {
+      await t.db.usageRule.create({ data: { companyId: t.company.id, vaultItemId: id, when: 'window', windowFrom: '2026-01-01', windowUntil: until, minGapDays: 30 } });
+      return (await editorApi.get(`/api/vault/${id}`)).body.item;
+    };
+    const expired = await windowUntil((await editorApi.post('/api/vault', { kind: 'figure', title: 'Expired' })).body.item.id, iso(-1).slice(0, 10));
+    const old = (await editorApi.post('/api/vault', { kind: 'figure', title: 'Old', recordedAt: iso(-400) })).body.item;
     const recorded = (await editorApi.post('/api/vault', { kind: 'figure', title: 'Recorded', recordedAt: iso(-100) })).body.item;
     const factOld = (await editorApi.post('/api/vault', { kind: 'fact', title: 'Old fact', recordedAt: iso(-900) })).body.item;
-    const factExpired = (await editorApi.post('/api/vault', { kind: 'event', title: 'Past event', validUntil: iso(-3) })).body.item;
+    const factExpired = await windowUntil((await editorApi.post('/api/vault', { kind: 'event', title: 'Past event' })).body.item.id, iso(-3).slice(0, 10));
+    // the window's last day is today: still current
+    const lastDay = await windowUntil((await editorApi.post('/api/vault', { kind: 'event', title: 'Ends today' })).body.item.id, iso(0).slice(0, 10));
+    expect(lastDay.stale).toBe(false);
     expect(expired).toMatchObject({ stale: true });
     expect(expired.staleReason).toContain('valid until 2026-11-19');
     expect(old.stale).toBe(true);
@@ -145,11 +156,11 @@ describe('vault: stale figures', () => {
     expect(factOld.stale).toBe(false);
     expect(factExpired.stale).toBe(true);
     expect((await editorApi.get('/api/vault?stale=true')).body.items.map((i: any) => i.title).sort()).toEqual(['Expired', 'Old', 'Past event']);
-    expect((await editorApi.get('/api/vault?stale=false')).body.total).toBe(2);
+    expect((await editorApi.get('/api/vault?stale=false')).body.total).toBe(3);
 
     await t.db.companySetting.create({ data: { companyId: t.company.id, key: 'staleFigureDays', value: 60 } });
     expect((await editorApi.get(`/api/vault/${recorded.id}`)).body.item.stale).toBe(true);
-    expect(staleInfo({ kind: 'figure', status: 'confirmed', recordedAt: new Date(now.getTime() - 10 * DAY) }, now, 60).stale).toBe(false);
+    expect(staleInfo({ kind: 'figure', status: 'confirmed', recordedAt: new Date(now.getTime() - 10 * DAY) }, null, now, 60).stale).toBe(false);
   });
 });
 
@@ -301,14 +312,16 @@ describe('vault rules', () => {
 
   it('sourceProblems explains unconfirmed, stale and deleted items', () => {
     const now = new Date('2026-11-20T00:00:00Z');
-    expect(sourceProblems({ kind: 'fact', title: 'F', status: 'confirmed' }, { now })).toEqual([]);
-    expect(sourceProblems({ kind: 'fact', title: 'F', status: 'unconfirmed' }, { now })[0]).toContain('not been confirmed');
-    const stale = sourceProblems({ kind: 'figure', title: 'Fig', status: 'confirmed', validUntil: new Date('2026-01-01') }, { now });
+    expect(sourceProblems({ kind: 'fact', title: 'F', status: 'confirmed' }, null, { now })).toEqual([]);
+    expect(sourceProblems({ kind: 'fact', title: 'F', status: 'unconfirmed' }, null, { now })[0]).toContain('not been confirmed');
+    const stale = sourceProblems({ kind: 'figure', title: 'Fig', status: 'confirmed' }, { when: 'window', windowUntil: '2026-01-01' }, { now });
     expect(stale).toHaveLength(1);
     expect(stale[0]).toContain('valid until 2026-01-01');
-    expect(sourceProblems({ kind: 'figure', title: 'Fig', status: 'unconfirmed', recordedAt: new Date('2020-01-01') }, { now })).toHaveLength(2);
-    expect(sourceProblems({ kind: 'figure', title: 'Fig', status: 'confirmed', recordedAt: new Date('2026-09-01') }, { now, staleFigureDays: 30 })).toHaveLength(1);
-    expect(sourceProblems({ kind: 'fact', title: 'F', status: 'confirmed', deletedAt: now }, { now })[0]).toContain('deleted');
+    // only a window rule's last day counts
+    expect(sourceProblems({ kind: 'fact', title: 'F', status: 'confirmed' }, { when: 'always', windowUntil: null }, { now })).toEqual([]);
+    expect(sourceProblems({ kind: 'figure', title: 'Fig', status: 'unconfirmed', recordedAt: new Date('2020-01-01') }, null, { now })).toHaveLength(2);
+    expect(sourceProblems({ kind: 'figure', title: 'Fig', status: 'confirmed', recordedAt: new Date('2026-09-01') }, null, { now, staleFigureDays: 30 })).toHaveLength(1);
+    expect(sourceProblems({ kind: 'fact', title: 'F', status: 'confirmed', deletedAt: now }, null, { now })[0]).toContain('deleted');
   });
 
   it('the item view carries the same problems', async () => {
@@ -380,8 +393,8 @@ describe('vault: brand graphics and cut-outs', () => {
     const { editorApi } = await users();
     const g = (await editorApi.post('/api/vault', { kind: 'photo', title: 'Leaf mark', role: 'graphic', licence: 'own' })).body.item;
     const row = await t.prisma.vaultItem.update({ where: { id: g.id }, data: { status: 'confirmed', fileKey: 'k', fileName: 'leaf.png' } });
-    expect(usableForAi(row, new Date())).toBe(false);
-    expect(usableForAi({ ...row, role: 'photo' }, new Date())).toBe(true);
+    expect(usableForAi({ ...row, rule: null }, new Date())).toBe(false);
+    expect(usableForAi({ ...row, rule: null, role: 'photo' }, new Date())).toBe(true);
   });
 
   it('refuses to delete a graphic a post or a look design still draws, and deletes it once nothing does', async () => {

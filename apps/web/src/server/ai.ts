@@ -82,3 +82,31 @@ export async function loadOccasions(): Promise<OccasionsModule> {
   const { occasionsFor, OCCASION_COUNTRIES } = await aiImport<OccasionsModule>();
   return { occasionsFor, OCCASION_COUNTRIES };
 }
+
+// The usage-rule contract (packages/ai src/rules.ts; no AI and no network, so it is never faked): every rule and every fact's
+// wording fields pass these validators before they are stored.
+export type RuleTarget = 'fact' | 'picture' | 'template';
+export interface UsageRuleInput {
+  when: 'always' | 'window' | 'occasions'; windowFrom: string | null; windowUntil: string | null;
+  calendarEntryIds: string[]; occasionKinds: string[];
+  maxUses: number | null; minGapDays: number; maxPerBatch: number | null; networks: string[];
+}
+export interface FactFieldsInput { presentation: string; preferredKinds: string[]; mustInclude: string[]; mustAvoid: string[]; priority: 'normal' | 'high' }
+export type Placement = 'main' | 'background' | 'element';
+export interface PictureFieldsInput { placements: Placement[]; topics: string[] }
+// `path` names the field ('' for the whole object); `message` is a plain sentence. A 400's details take them as they are.
+export interface RuleProblem { path: string; message: string }
+export interface RulesModule {
+  RULE_WHEN: readonly string[]; PLACEMENTS: readonly Placement[]; CALENDAR_KINDS: readonly string[]; PRIORITIES: readonly string[];
+  RULE_LIMITS: Record<'presentation' | 'phrase' | 'phrases' | 'topics' | 'topic' | 'maxUses' | 'minGapDays' | 'maxPerBatch' | 'leadDays' | 'calendarEntries', number>;
+  defaultRule(target: RuleTarget): UsageRuleInput;
+  defaultPlacements(role: string, kind: string): Placement[];
+  validateUsageRule(rule: unknown, target: RuleTarget): { rule: UsageRuleInput | null; problems: RuleProblem[] };
+  validateFactFields(f: unknown): { fields: FactFieldsInput | null; problems: RuleProblem[] };
+  validatePictureFields(f: unknown, role: string, kind: string): { fields: PictureFieldsInput | null; problems: RuleProblem[] };
+}
+export async function loadRules(): Promise<RulesModule> {
+  const m = await aiImport<RulesModule>();
+  const { RULE_WHEN, PLACEMENTS, CALENDAR_KINDS, PRIORITIES, RULE_LIMITS, defaultRule, defaultPlacements, validateUsageRule, validateFactFields, validatePictureFields } = m;
+  return { RULE_WHEN, PLACEMENTS, CALENDAR_KINDS, PRIORITIES, RULE_LIMITS, defaultRule, defaultPlacements, validateUsageRule, validateFactFields, validatePictureFields };
+}

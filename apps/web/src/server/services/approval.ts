@@ -87,14 +87,14 @@ export async function approvalReport(scope: CompanyScope, deps: Deps, post: Post
 
   const staleDays = await staleFigureDays(scope, deps);
   const now = deps.now();
-  const sources = post.sources.length ? await dbFor(deps, scope).vaultItem.findMany({ where: { id: { in: post.sources } } }) : [];
+  const sources = post.sources.length ? await dbFor(deps, scope).vaultItem.findMany({ where: { id: { in: post.sources } }, include: { rule: true } }) : [];
   for (const id of post.sources) {
     const item = sources.find((s) => s.id === id);
     if (!item) {
       blockers.push(`A source (${id}) is no longer in the vault`);
       continue;
     }
-    blockers.push(...sourceProblems(item, { now, staleFigureDays: staleDays }), ...rightsProblems(item));
+    blockers.push(...sourceProblems(item, item.rule, { now, staleFigureDays: staleDays }), ...rightsProblems(item));
   }
   for (const photo of post.design ? await photosOfDesign(scope, deps, post.design) : []) {
     // a missing or foreign id is already reported once by designProblems above

@@ -114,6 +114,9 @@ async function fill(company: TestCompany, tag: string): Promise<Side> {
   ids.delivery = (await db.delivery.create({
     data: { companyId: company.id, postId: post.id, network: 'linkedin', account: `Account ${tag}`, channelId: `ch-${tag}`, bufferId: `buf_${tag}`, mode: 'draft', status: 'created', bufferStatus: 'draft', hash: 'h', dueAt: new Date('2027-06-03T09:00:00Z') },
   })).id;
+  // the vault item's usage rule and a calendar entry: written through the company scope until their own routes make them
+  ids.rule = (await db.usageRule.create({ data: { companyId: company.id, vaultItemId: ids.vault, minGapDays: 30 } })).id;
+  ids.calendarEntry = (await db.calendarEntry.create({ data: { companyId: company.id, origin: 'own', name: `Open day ${tag}`, kind: 'own', startDate: '2027-06-01' } })).id;
   // an activity run (a queued research run)
   ids.run = ok(await api.post('/api/settings/research/run'), 'research run').activityId;
   return { company, owner, member, api, tag, ids };

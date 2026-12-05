@@ -79,10 +79,10 @@ describe('what the AI is told', () => {
     const phone = await screen('P', PHONE, { phoneFramed: true }), desk = await screen('D', DESKTOP, { phoneFramed: false }), unknown = await screen('U', DESKTOP);
     const photo = await t.db.vaultItem.create({ data: { companyId: t.company.id, kind: 'photo', title: 'Ph', body: '', status: 'confirmed', fileKey: `${t.company.id}/vault/p.jpg`, fileName: 'p.jpg', contentType: 'image/jpeg', size: 1 } });
     const now = new Date();
-    expect(vaultForAi(phone, now)).toMatchObject({ kind: 'screen', framing: 'phone' });
-    expect(vaultForAi(desk, now)).toMatchObject({ framing: 'desktop' });
-    expect(vaultForAi(unknown, now)).not.toHaveProperty('framing');
-    expect(vaultForAi(photo, now)).not.toHaveProperty('framing');
+    expect(vaultForAi({ ...phone, rule: null }, now)).toMatchObject({ kind: 'screen', framing: 'phone' });
+    expect(vaultForAi({ ...desk, rule: null }, now)).toMatchObject({ framing: 'desktop' });
+    expect(vaultForAi({ ...unknown, rule: null }, now)).not.toHaveProperty('framing');
+    expect(vaultForAi({ ...photo, rule: null }, now)).not.toHaveProperty('framing');
   });
 });
 

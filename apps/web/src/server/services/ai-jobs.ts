@@ -42,9 +42,10 @@ export async function aiFor(scope: CompanyScope, deps: Deps, task: 'draft' | 're
   return { ai: createAI(config), config, brand };
 }
 
-const vaultView = (i: { id: string; kind: string; title: string; body: string; status: string; sourceUrl: string | null; validUntil: Date | null; recordedAt: Date | null }) => ({
+const vaultView = (i: { id: string; kind: string; title: string; body: string; status: string; sourceUrl: string | null; recordedAt: Date | null; rule: { when: string; windowUntil: string | null } | null }) => ({
   id: i.id, kind: i.kind.replace(/_/g, '-'), title: i.title, body: i.body, status: i.status, sourceUrl: i.sourceUrl,
-  validUntil: i.validUntil?.toISOString() ?? null, recordedAt: i.recordedAt?.toISOString() ?? null,
+  // the last day of the item's window rule, in the AI library's item shape
+  validUntil: i.rule?.when === 'window' ? i.rule.windowUntil : null, recordedAt: i.recordedAt?.toISOString() ?? null,
 });
 
 // ---- research ----
@@ -88,7 +89,7 @@ async function researchNow(scope: CompanyScope, deps: Deps, payload: { actorId?:
   const { ai, config, brand } = await aiFor(scope, deps, 'research', {}, handle);
   const since = await getSetting<string | null>(scope, deps, SETTING_RESEARCH_LAST_RUN, null);
   const startedAt = deps.now();
-  const vault = (await dbFor(deps, scope).vaultItem.findMany({ where: { deletedAt: null }, orderBy: { updatedAt: 'desc' }, take: 300 })).map(vaultView);
+  const vault = (await dbFor(deps, scope).vaultItem.findMany({ where: { deletedAt: null }, orderBy: { updatedAt: 'desc' }, take: 300, include: { rule: true } })).map(vaultView);
 
   let result: ResearchResult;
   try {
@@ -156,7 +157,7 @@ async function rewriteNow(scope: CompanyScope, deps: Deps, payload: z.infer<type
   if (!post) throw new Error('The post was not found');
   const { ai, config, brand } = await aiFor(scope, deps, 'rewrite', {}, handle);
   const sources = post.sources.length
-    ? await dbFor(deps, scope).vaultItem.findMany({ where: { id: { in: post.sources }, deletedAt: null } })
+    ? await dbFor(deps, scope).vaultItem.findMany({ where: { id: { in: post.sources }, deletedAt: null }, include: { rule: true } })
     : [];
   // a post of a named series keeps it: the library writes its mark back from the series (the model never numbers it)
   const own = post.seriesId ? await dbFor(deps, scope).brandSeries.findFirst({ where: { id: post.seriesId }, select: { slug: true } }) : null;
@@ -386,7 +387,7 @@ async function draftNow(scope: CompanyScope, deps: Deps, payload: z.infer<typeof
     // sent nothing else, and its library rejects a post that cites or pictures anything else (vaultListForAi).
     const items = await dbFor(deps, scope).vaultItem.findMany({
       where: { deletedAt: null, status: 'confirmed' },
-      orderBy: { updatedAt: 'desc' }, take: 500,
+      orderBy: { updatedAt: 'desc' }, take: 500, include: { rule: true },
     });
     const recurring = await seriesFor(deps).forDrafting(scope);
     let result: DraftBatchResult;

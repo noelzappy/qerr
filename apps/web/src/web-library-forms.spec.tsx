@@ -56,10 +56,10 @@ describe('the fact form', () => {
     expect(d.form).toMatchObject({ kind: 'photo', licence: 'own', licenceNotes: 'Our photographer', peoplePresent: true, body: 'A jar on a stall', title: 'A jar on a stall' });
   });
 
-  it('says the three dates in one line', () => {
-    expect(datesSummary({ recordedAt: TODAY, validFrom: '', validUntil: '' }, TODAY)).toBe('Recorded today, no end date');
-    expect(datesSummary({ recordedAt: '2026-03-01', validFrom: '2026-01-01', validUntil: '2026-12-31' }, TODAY)).toBe('Recorded 1 Mar 2026, valid 1 Jan 2026 to 31 Dec 2026');
-    expect(datesSummary({ recordedAt: '', validFrom: '', validUntil: '2027-01-31' }, TODAY)).toBe('No date recorded, valid until 31 Jan 2027');
+  it('says the date in one line', () => {
+    expect(datesSummary({ recordedAt: TODAY }, TODAY)).toBe('Recorded today');
+    expect(datesSummary({ recordedAt: '2026-03-01' }, TODAY)).toBe('Recorded 1 Mar 2026');
+    expect(datesSummary({ recordedAt: '' }, TODAY)).toBe('No date recorded');
   });
 });
 
@@ -74,17 +74,18 @@ describe('the fact page fields', () => {
     expect(html).toContain('<legend');
   });
 
-  it('folds the dates into one closed line with their summary while no validity date is set', () => {
+  it('folds the date into one closed line with its summary, and has no validity dates (they are the usage rule\'s window)', () => {
     const html = fields();
     expect(html).toMatch(/aria-expanded="false"[^>]*aria-controls="fact-dates"/);
-    expect(html).toContain('Recorded today, no end date');
+    expect(html).toContain('Recorded today');
     expect(html).not.toContain('type="date"');
+    expect(html).not.toContain('Valid from');
+    expect(html).not.toContain('Valid until');
   });
 
-  it('opens the dates when a validity date is set, and marks today as filled in', () => {
-    const d = editField(startDraft(null, TODAY), 'validUntil', '2026-12-31');
-    const html = fields(d);
-    expect(html.match(/type="date"/g)?.length).toBe(3);
+  it('opens the dates when the date has a problem, and marks today as filled in', () => {
+    const html = draw(<FactFields draft={startDraft(null, TODAY)} onDraft={() => {}} fields={{ recordedAt: 'Enter a real date' }} autoRecordedAt={TODAY} today={TODAY} />);
+    expect(html.match(/type="date"/g)?.length).toBe(1);
     expect(html).toMatch(/Recorded on<span data-filled-tag="[^"]*"[^>]*>Today<\/span>/);
   });
 

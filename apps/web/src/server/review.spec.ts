@@ -181,7 +181,7 @@ describe('what stops an approval', () => {
     const mk = (data: Record<string, unknown>) => t.db.vaultItem.create({ data: { companyId: t.company.id, kind: 'fact', title: 'T', body: 'b', status: 'confirmed', createdById: editor.user.id, ...data } as never });
     const unconfirmed = await mk({ title: 'Unconfirmed claim', status: 'unconfirmed' });
     const deleted = await mk({ title: 'Deleted claim', deletedAt: new Date() });
-    const stale = await mk({ title: 'Old figure', kind: 'figure', validUntil: new Date('2020-01-01') });
+    const stale = await mk({ title: 'Old figure', kind: 'figure', rule: { create: { when: 'window', windowFrom: '2019-01-01', windowUntil: '2020-01-01', minGapDays: 30 } } });
     const good = await mk({ title: 'Good claim' });
     const missing = '22222222-2222-4222-8222-222222222222';
     const { batch } = await seedBatch(t, editor.user, {
