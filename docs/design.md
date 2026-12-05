@@ -1195,6 +1195,21 @@ and `routes/packs.ts` (`/api/packs`, see `apps/web/README.md`), and the own-look
   puts the new version's designs into drafts (what is drawn changes only through publish and the gate); otherwise, or when a look in
   use would change its settings, the new version becomes a new own look beside it.
 - **Trying** a pack look draws it with the company's own brand through the look preview renderer and stores nothing.
+- **Pack files in every render path** (`services/pack-files.ts`). A look validates with the files of the pack version it came from
+  (`BrandLook.packVersionId`; a look sent whole is checked with the version of the company's own look of that id) wherever the app
+  validates or gates a look, so an imported look that draws a pack file is never marked as needing attention. The files reach the engine
+  only through a brand's `packFiles` list, in a folder named `pack-files`:
+  - the **company folder** carries the active look's files in `state/brands/<companyId>/<hash>/pack-files/<sha>.<ext>`, listed in its
+    `brand.json` (the folder's hash covers them); render-post and the AI library read them from there;
+  - a **look preview, a pack try or a gate** copies the drawn look's files into its own run, `out/look-render/<uuid>/pack-files/`, and
+    lists them on the brand in memory (the company folder's own are left out); the run folder is removed afterwards.
+
+  Every copy is read from storage through `packStorage` and `readPackFile` (sha256 and sniff), only the files the look names and only from
+  its own version; a sha that version does not carry is refused. Nothing is written to storage, the vault or under `brands/`. A refusal
+  names the pack and the file's hash, never its key; the company folder then cannot be written, so nothing is drawn with the look in use
+  (`BrandUnavailable` says why) and no other brand stands in. A copy of an imported look, or a look the template drafter made from a pack
+  look, keeps drawing that version's files: it has `packVersionId` but no `packLookId` or `importedHash`, so it is not an import and is
+  offered no update.
 
 ## Packs: pictures and fonts a look carries
 

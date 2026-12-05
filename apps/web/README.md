@@ -355,7 +355,10 @@ How it reaches the engine (`src/server/services/brand-settings.ts`):
   one. One write runs at a time per company, never across companies. The app never reads or writes `BRAND_DIR`. A folder with the
   same hash is reused (a save that changes nothing writes nothing); a company's older folders are removed an hour after a
   newer one is written, so a render that started on one never loses it. `brandInfoFor(state)` (`brand.ts`) reads the name,
-  website, time zone, country, money and logo mark of a company's folder.
+  website, time zone, country, money and logo mark of a company's folder. When the active look came from a template pack and
+  draws its files (`pack:<sha256>`), they are read from storage (`packStorage`, sha-checked), written into the folder's
+  `pack-files/<sha>.<ext>` and listed in its `brand.json` `packFiles` (`services/pack-files.ts`); a look preview, a pack try or a gate
+  copies the drawn look's files into its own run instead. A stored file that no longer matches its sha refuses the folder, naming the pack.
 - **Before the logos exist.** Images are refused until the logos are uploaded.
 - **Without a saved brand.** With no saved brand and no reference briefs, the company draws with the demo pack
   (`brands/demo`, whatever `BRAND_DIR` says) as it is, read-only; Settings, Brand says so (`drawnWith` in `GET /api/settings/brand`).

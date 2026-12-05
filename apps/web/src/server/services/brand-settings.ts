@@ -22,6 +22,7 @@ import { badRequest, HttpError } from '../http.js';
 import { engineImport } from '../engine/root.js';
 import { logger, describeError } from '../log.js';
 import { looksFor, packWithLook } from './looks.js';
+import { packFileName, packFilesForLook, PackFileRefused } from './pack-files.js';
 import { dbFor, storageOf, type CompanyScope } from '../scope.js';
 
 interface EngineCore { ROOT: string; DEFAULT_BRAND_DIR: string }
@@ -693,7 +694,18 @@ async function materialise(scope: CompanyScope, deps: Pick<Deps, 'prisma' | 'sto
   }
   if (refs.length) brand.references = refs;
   // The active look (Settings, Looks), written as `looks` with style.direction naming it, (packWithLook, looks.ts).
-  if (snap.profile?.activeLookRef) brand = packWithLook(brand, await looksFor(deps).lookForPack(scope));
+  if (snap.profile?.activeLookRef) {
+    const active = await looksFor(deps).activeLook(scope);
+    brand = packWithLook(brand, active?.look ?? null);
+    // The files of a template pack the active look names, from the version it was imported from: read from storage and checked against their
+    // sha (pack-files.ts), written into the folder's pack-files/ (so the folder's hash covers them) and listed in brand.json packFiles.
+    // Nothing is written to storage or the vault.
+    const packFiles = active ? await packFilesForLook(deps, active.packVersionId, active.look) : [];
+    if (packFiles.length) {
+      for (const f of packFiles) files.push({ name: `pack-files/${packFileName(f)}`, body: f.bytes });
+      brand.packFiles = packFiles.map((f) => ({ ...f.entry, file: `${PACK}/pack-files/${packFileName(f)}` }));
+    }
+  }
   brand = withoutUnreadContrast(brand);
   const problems = brandProblems(brand);
   if (problems.length) throw new BrandNotValid(problems, 'The saved brand is not valid');
@@ -711,7 +723,10 @@ export class BrandUnavailable extends HttpError {
       409,
       invalid
         ? "This company's saved brand is not valid, so nothing can be drawn or written with it. Fix it in Settings, Brand"
-        : "This company's saved brand could not be read or written out just now, so nothing is drawn or written with it. Try again in a moment, and tell an admin if it keeps happening",
+        // a file of the template pack the look in use draws: the reason names the pack and the file's hash, never its storage key
+        : cause instanceof PackFileRefused
+          ? `${cause.message.replace(/\.$/, '')}. Nothing is drawn with the look in use until it can be; choose another look in Settings, Looks`
+          : "This company's saved brand could not be read or written out just now, so nothing is drawn or written with it. Try again in a moment, and tell an admin if it keeps happening",
       invalid ? cause.problems : undefined,
     );
     this.name = 'BrandUnavailable';
