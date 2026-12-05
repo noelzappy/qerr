@@ -42,3 +42,7 @@ export {
   validatePictureFields,
 } from './rules.ts';
 export type { RuleWhen, Placement, CalendarKind, Priority, UsageRule, RuleTarget, RuleProblem, FactFields, PictureFields } from './rules.ts';
+export { checkPostRules, itemOpenOn, openDays, wordingProblems, occasionMatches, dayDiff } from './eligibility.ts';
+export type {
+  RuleFact, RulePicture, RuleTemplate, CalendarDay, Use, PlannedPicture, PlannedPost, RuleWorld, RuleContext, RefusalTarget, RefusalRule, Refusal,
+} from './eligibility.ts';
