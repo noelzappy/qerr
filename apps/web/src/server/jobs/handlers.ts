@@ -50,6 +50,7 @@ export const refusedNotActive = (status: string) => `Refused: the company is not
 export const REFUSED_NO_ACTOR = 'Refused: the job names no person who started it';
 export const REFUSED_NOT_MEMBER = 'Refused: the person who started this is no longer a member of this company';
 export const refusedNotFound = (what: string) => `Refused: the ${what} was not found in this company`;
+export const REFUSED_NO_PLAN = 'Refused: the send names no confirmed plan';
 
 // A refused job also ends what was left waiting for it, in the job's company only, so no page waits forever: a send's record
 // (requestSend writes it `queued`) ends refused; a post queued for a render ends failed. A row the company does not hold is not
@@ -67,7 +68,7 @@ async function endWaitingRecord(deps: Deps, scope: CompanyScope, name: CompanyJo
 }
 
 // Checks a company job before it does anything, from the database, never from the payload alone: the company must exist and
-// be active, the person who started it (when the job has one) must still be a member, and the row the job names must be that company's (a job queued for a row that has since gone, been moved, or that
+// be active, the person who started it (when the job has one) must still be a member, a send must quote the plan that was confirmed, and the row the job names must be that company's (a job queued for a row that has since gone, been moved, or that
 // was never the company's, does nothing). A refusal ends the job's run with the reason and returns null: the handler returns
 // without throwing, so the queue never retries it (a send that may reach Buffer is never repeated on its own).
 export async function jobScope<N extends CompanyJobName>(deps: Deps, name: N, payload: JobPayloads[N]): Promise<CompanyScope | null> {
@@ -101,6 +102,11 @@ export async function jobScope<N extends CompanyJobName>(deps: Deps, name: N, pa
     const db = dbFor(deps, scope) as unknown as Record<string, { findFirst(args: unknown): Promise<unknown> }>;
     const row = typeof id === 'string' && id ? await db[named.model]!.findFirst({ where: { id }, select: { id: true } }) : null;
     if (!row) return refuse(scope, refusedNotFound(named.what));
+  }
+  if (name === 'send-batch') {
+    // A send quotes the plan the person confirmed (requestSend puts it in): a job without one would send whatever the plan is
+    // when it runs.
+    if (typeof raw.planToken !== 'string' || !raw.planToken || (raw.mode !== 'draft' && raw.mode !== 'live')) return refuse(scope, REFUSED_NO_PLAN);
   }
   return scope;
 }

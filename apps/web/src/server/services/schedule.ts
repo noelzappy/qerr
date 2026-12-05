@@ -230,7 +230,7 @@ export const maskLines = (mask: (text: string, secrets?: string[]) => string, li
 const sendTitle = (batchTitle: string, mode: Mode) => `Send batch ${batchTitle} to Buffer${mode === 'live' ? ' (live)' : ' as drafts'}`;
 export const refreshTitle = (batchTitle?: string) => (batchTitle ? `Buffer status check: ${batchTitle}` : 'Buffer status check');
 
-export function sendBatch(deps: Deps, payload: { companyId: string; batchId: string; mode: Mode; actorId: string; planToken?: string; activityId?: string }): Promise<void> {
+export function sendBatch(deps: Deps, payload: { companyId: string; batchId: string; mode: Mode; actorId: string; planToken: string; activityId?: string }): Promise<void> {
   const scope = scopeOf(payload.companyId);
   const meta = async () => {
     const batch = await dbFor(deps, scope).batch.findUnique({ where: { id: payload.batchId }, select: { title: true } });
@@ -241,7 +241,7 @@ export function sendBatch(deps: Deps, payload: { companyId: string; batchId: str
 
 const LIST_CAP = 100;
 
-async function sendNow(scope: CompanyScope, deps: Deps, payload: { batchId: string; mode: Mode; actorId: string; planToken?: string }, handle: RunHandle): Promise<void> {
+async function sendNow(scope: CompanyScope, deps: Deps, payload: { batchId: string; mode: Mode; actorId: string; planToken: string }, handle: RunHandle): Promise<void> {
   const { batchId, mode } = payload;
   const actor = await deps.prisma.user.findUnique({ where: { id: payload.actorId }, select: { id: true, email: true } });
   const startedAt = deps.now().toISOString();
@@ -256,7 +256,7 @@ async function sendNow(scope: CompanyScope, deps: Deps, payload: { batchId: stri
     const ctx = await buildPlan(scope, deps, batchId, mode);
     secrets.push(...ctx.cfg.accounts.map((a) => a.apiKey).filter(Boolean));
     handle.hide(...secrets);
-    if (payload.planToken && payload.planToken !== ctx.plan.token) {
+    if (!payload.planToken || payload.planToken !== ctx.plan.token) {
       handle.fail('The plan changed after it was confirmed, so nothing was sent. Review the plan again and confirm');
       await writeRun(scope, deps, batchId, { state: 'refused', mode, at: startedAt, actorId: payload.actorId, message: 'The plan changed after it was confirmed, so nothing was sent. Review the plan again and confirm' });
       return;

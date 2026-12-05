@@ -16,8 +16,8 @@ export interface JobPayloads {
   'draft-batch': { companyId: string; actorId: string; brief?: import('../services/ai-jobs.js').DraftBrief; activityId?: string };
   'research-run': { companyId: string; actorId?: string; topics?: string[]; activityId?: string };
   'rewrite-post': { companyId: string; postId: string; instruction: string; apply?: boolean; actorId?: string; activityId?: string };
-  // planToken: the plan fingerprint the person confirmed; the job sends nothing if the plan has changed since.
-  'send-batch': { companyId: string; batchId: string; mode: 'draft' | 'live'; actorId: string; planToken?: string; activityId?: string };
+  // planToken: the plan fingerprint the person confirmed; the job sends nothing if the plan has changed since, or without one.
+  'send-batch': { companyId: string; batchId: string; mode: 'draft' | 'live'; actorId: string; planToken: string; activityId?: string };
   // The AI describes one design reference picture (services/ai-jobs.ts)
   'analyse-reference': { companyId: string; referenceId: string; actorId?: string; activityId?: string };
   // The AI composes a new design for the batch's single posts, keeping their words (services/ai-design.ts); postIds narrows it.

@@ -299,12 +299,12 @@ describe('duplicate protection', () => {
     const refused = await send(owner.api, batch.id, 'draft');
     expect(refused.res.status).toBe(409);
     // Even a job queued by hand, or twice, creates nothing new.
-    await handlers.sendBatch(t.deps, { companyId: t.company.id, batchId: batch.id, mode: 'draft', actorId: owner.user.id });
+    await handlers.sendBatch(t.deps, { companyId: t.company.id, batchId: batch.id, mode: 'draft', actorId: owner.user.id, planToken: again.token });
     expect(buffer.get().creates()).toHaveLength(8);
 
     await sendAndRun(owner.api, batch.id, 'live');
-    await handlers.sendBatch(t.deps, { companyId: t.company.id, batchId: batch.id, mode: 'live', actorId: owner.user.id });
-    await handlers.sendBatch(t.deps, { companyId: t.company.id, batchId: batch.id, mode: 'draft', actorId: owner.user.id });
+    await handlers.sendBatch(t.deps, { companyId: t.company.id, batchId: batch.id, mode: 'live', actorId: owner.user.id, planToken: (await planOf(owner.api, batch.id, 'live')).token });
+    await handlers.sendBatch(t.deps, { companyId: t.company.id, batchId: batch.id, mode: 'draft', actorId: owner.user.id, planToken: (await planOf(owner.api, batch.id, 'draft')).token });
     expect(buffer.get().creates()).toHaveLength(16);
     const live = await planOf(owner.api, batch.id, 'live');
     expect(live.rows.every((r: any) => r.action === 'skip' && r.explanation.includes('already scheduled'))).toBe(true);
@@ -643,8 +643,8 @@ describe('approval going stale', () => {
     expect(buffer.get().creates()).toHaveLength(4);
     expect((await t.prisma.delivery.findMany({ include: { post: true } })).every((d) => d.post.postKey === 'b')).toBe(true);
 
-    // The job checks again by itself, even without a token.
-    await handlers.sendBatch(t.deps, { companyId: t.company.id, batchId: w.batch.id, mode: 'draft', actorId: w.owner.user.id });
+    // The job checks again by itself: a job quoting the plan from before the change sends nothing.
+    await handlers.sendBatch(t.deps, { companyId: t.company.id, batchId: w.batch.id, mode: 'draft', actorId: w.owner.user.id, planToken: before.token });
     expect(buffer.get().creates()).toHaveLength(4);
   });
 
