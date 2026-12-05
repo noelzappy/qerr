@@ -516,3 +516,22 @@ under the keys `monthlyBudgetUsd` and `researchTopics`). Every `ai_calls` row re
 spend, the unpriced count and the `budget` handed to `createAI` are summed over that company's rows only: one company's spend never
 counts against another's budget, and a company without a provider of its own cannot call the AI at all.
 
+
+## Where the web app enforces usage rules
+
+The draft-time checker (`src/eligibility.ts`, `checkPostRules`) is also what the web app runs, with no override, at three points.
+The app builds its input in one place, `apps/web/src/server/services/post-rules.ts`, so the three can never judge a post differently:
+the networks the post really goes to (after skips), every one of its sources (including facts the AI found on the web while drafting,
+which are saved as unconfirmed vault items with a rule row: approval refuses them while unconfirmed, and once a person confirms one it is
+judged like any other fact), each vault picture its design shows in each placement the engine names, the brand graphics the drawing
+composition places (checked, not counted), the composition of the active own look that draws each page (for a post's own design, the
+look's design it falls back to), every caption and image text, and its `calendarEntryId`. Uses are counted from the posts every time
+(`usage-history.ts`): approved, or with a delivery that reached Buffer or got no clear answer, never another company's.
+
+- **Approval** (every role, single and approve all): each refusal is a blocker, `Usage rule: <reason>`. The check runs again under the
+  company's advisory lock, inside the transaction that writes the approval, so two approvals cannot both take a rule's last use.
+- **Before every send** (draft and live plans): a rule broken now is `Approval no longer holds: Usage rule: …`, and nothing is sent.
+- **Render**: only the rules the design decides (`only: 'design'`), before anything is drawn; counts and gaps wait for approval.
+
+An item or composition without a rule row, a page no composition can draw and a picture the engine cannot place are refused, never
+passed.

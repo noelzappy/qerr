@@ -18,6 +18,7 @@ import { describeError, logger } from '../log.js';
 import { privateKey } from '../storage/types.js';
 import { enqueueTracked, readableError, trackRun, type RunHandle } from './activity.js';
 import { submit } from './render-queue.js';
+import { ruleProblems } from './post-rules.js';
 import { BrandUnavailable, brandDirFor } from './brand-settings.js';
 import { attachGraphics, copyVaultFile, designProblems, photosOfDesign, withoutVaultIds } from './design-images.js';
 import { asMedia, assertInside, MEDIA_TYPES, POST_KEY_RE, type MediaEntry } from './post-model.js';
@@ -94,7 +95,6 @@ async function renderNow(scope: CompanyScope, deps: Deps, postId: string, handle
       if (!(await designProblems(plain, deps, scope, brand.dir)).length) problems = [];
     }
     if (problems.length) return await fail(scope, deps, post, `The design is not valid: ${problems.join('; ')}`, handle);
-
     // A private copy of the spec whose vault photos point at files copied next to this run.
     const spec = structuredClone(post.design) as Record<string, unknown>;
     await fs.mkdir(path.join(runDir, 'in'), { recursive: true });
@@ -108,6 +108,14 @@ async function renderNow(scope: CompanyScope, deps: Deps, postId: string, handle
     // The brand graphics and cut-outs the active look's chosen composition places, found in the vault and copied the same way.
     const graphicIssues = await attachGraphics(scope, deps, spec, { runDir, brandDir: brand.dir });
     if (graphicIssues.length) return await fail(scope, deps, post, graphicIssues.join('; '), handle);
+
+    // The usage rules the design decides (post-rules.ts, only 'design'): where each vault picture is drawn, a picture's topics, and the
+    // look's design that draws the post (its when and networks). It runs once the pictures are found and copied to this run's scratch
+    // folder (so the checks above name a missing or deleted picture), and nothing is drawn for a design that breaks one. Counts and gaps
+    // wait for approval: a person can still see a draft while fixing its date.
+    const batch = await dbFor(deps, scope).batch.findUnique({ where: { id: post.batchId } });
+    const broken = batch ? await ruleProblems(scope, deps, { ...post, batch }, { only: 'design' }) : ['The post\'s batch is gone'];
+    if (broken.length) return await fail(scope, deps, post, `The design breaks a usage rule: ${broken.map((b) => b.replace(/^Usage rule: /, '')).join('; ')}`, handle);
 
     handle.progress({ step: 'Drawing the images' });
     // The folio is the post's number in its batch (removed posts do not count).

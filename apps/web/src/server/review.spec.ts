@@ -178,20 +178,24 @@ describe('what stops an approval', () => {
 
   it('blocks sources that are unconfirmed, missing, deleted or stale', async () => {
     const editor = await t.signedIn('editor');
-    const mk = (data: Record<string, unknown>) => t.db.vaultItem.create({ data: { companyId: t.company.id, kind: 'fact', title: 'T', body: 'b', status: 'confirmed', createdById: editor.user.id, ...data } as never });
+    // each with its rule row, as the app makes every vault item (the default fact rule: always, 30 days apart)
+    const mk = (data: Record<string, unknown>) => t.db.vaultItem.create({ data: { companyId: t.company.id, kind: 'fact', title: 'T', body: 'b', status: 'confirmed', createdById: editor.user.id, rule: { create: { minGapDays: 30 } }, ...data } as never });
     const unconfirmed = await mk({ title: 'Unconfirmed claim', status: 'unconfirmed' });
     const deleted = await mk({ title: 'Deleted claim', deletedAt: new Date() });
-    const stale = await mk({ title: 'Old figure', kind: 'figure', rule: { create: { when: 'window', windowFrom: '2019-01-01', windowUntil: '2020-01-01', minGapDays: 30 } } });
+    const old = await mk({ title: 'Old figure', kind: 'figure', rule: { create: { when: 'window', windowFrom: '2019-01-01', windowUntil: '2020-01-01', minGapDays: 30 } } });
     const good = await mk({ title: 'Good claim' });
     const missing = '22222222-2222-4222-8222-222222222222';
     const { batch } = await seedBatch(t, editor.user, {
       defaultNetworks: NETS,
-      posts: [{ key: 'u', sources: [unconfirmed.id] }, { key: 'd', sources: [deleted.id] }, { key: 's', sources: [stale.id] }, { key: 'm', sources: [missing] }, { key: 'g', sources: [good.id] }],
+      posts: [{ key: 'u', sources: [unconfirmed.id] }, { key: 'd', sources: [deleted.id] }, { key: 's', sources: [old.id] }, { key: 'm', sources: [missing] }, { key: 'g', sources: [good.id] }],
     });
     const posts = await t.prisma.post.findMany({ where: { batchId: batch.id }, orderBy: { position: 'asc' } });
     expect((await approveBlockers(editor.api, posts[0]!.id)).join('\n')).toContain('"Unconfirmed claim" has not been confirmed');
     expect((await approveBlockers(editor.api, posts[1]!.id)).join('\n')).toContain('"Deleted claim" was deleted');
-    expect((await approveBlockers(editor.api, posts[2]!.id)).join('\n')).toContain('only valid until');
+    // the window is the rule's: its refusal names it, and the same cause is not said twice as "only valid until" (preflight D6e)
+    const stale = (await approveBlockers(editor.api, posts[2]!.id)).join('\n');
+    expect(stale).toContain('fact "Old figure" may be used only from 2019-01-01 to 2020-01-01, and this post is planned for 2027-06-01');
+    expect(stale).not.toContain('only valid until');
     expect((await approveBlockers(editor.api, posts[3]!.id)).join('\n')).toContain('no longer in the vault');
     expect((await editor.api.post(`/api/posts/${posts[4]!.id}/approve`)).status).toBe(200);
   });
@@ -200,7 +204,8 @@ describe('what stops an approval', () => {
     const editor = await t.signedIn('editor');
     const photo = (title: string, extra: Record<string, unknown> = {}) =>
       t.db.vaultItem.create({
-        data: { companyId: t.company.id, kind: 'photo', title, body: '', status: 'confirmed', fileKey: `vault/${title}.jpg`, fileName: `${title}.jpg`, contentType: 'image/jpeg', size: 10, licence: 'own', createdById: editor.user.id, ...extra },
+        // with a photo's default placements and rule row, as the app makes it
+        data: { companyId: t.company.id, kind: 'photo', title, body: '', status: 'confirmed', fileKey: `vault/${title}.jpg`, fileName: `${title}.jpg`, contentType: 'image/jpeg', size: 10, licence: 'own', createdById: editor.user.id, placements: ['main', 'background'], rule: { create: { minGapDays: 30 } }, ...extra },
       });
     const unsure = await photo('Unsure photo', { licence: 'rights_to_confirm' });
     const people = await photo('Crowd photo', { peoplePresent: true });
@@ -213,7 +218,8 @@ describe('what stops an approval', () => {
     const posts = await t.prisma.post.findMany({ where: { batchId: batch.id }, orderBy: { position: 'asc' } });
     expect((await approveBlockers(editor.api, posts[0]!.id)).join('\n')).toContain('"rights to confirm"');
     expect((await approveBlockers(editor.api, posts[1]!.id)).join('\n')).toContain('shows people and no consent is recorded');
-    expect((await editor.api.post(`/api/posts/${posts[2]!.id}/approve`)).status).toBe(200);
+    const okRes = await editor.api.post(`/api/posts/${posts[2]!.id}/approve`);
+    expect(okRes.status, JSON.stringify(okRes.body)).toBe(200);
   });
 
   it('treats a design image with the file name of exactly one vault photo as that photo', async () => {

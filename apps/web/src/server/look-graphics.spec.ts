@@ -8,6 +8,7 @@ import path from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { pipelineEngine, type PipelineEngine, type RenderResult } from './engine/pipeline.js';
 import { currentSettings, resetBrandState, brandDirFor } from './services/brand-settings.js';
+import { newVaultItemRules } from './services/rules.js';
 import { previewDesign } from './services/design-preview.js';
 import { clearSampleCache, connectLookRenderer } from './services/look-render.js';
 import { setLookRenderer } from './services/looks.js';
@@ -48,7 +49,7 @@ const MARK = png(400, 600);
 async function graphicItem(over: Record<string, unknown> = {}) {
   await t.storage.putObject(`${t.company.id}/vault/${GRAPHIC_ID}.png`, MARK, 'image/png');
   return t.db.vaultItem.create({
-    data: { companyId: t.company.id, id: GRAPHIC_ID, kind: 'photo', role: 'graphic', tintable: true, title: 'Leaf mark', body: '', status: 'unconfirmed', fileKey: `${t.company.id}/vault/${GRAPHIC_ID}.png`, fileName: 'leaf mark.png', contentType: 'image/png', size: MARK.length, width: 400, height: 600, licence: 'own', ...over },
+    data: { companyId: t.company.id, id: GRAPHIC_ID, kind: 'photo', role: 'graphic', tintable: true, title: 'Leaf mark', body: '', status: 'unconfirmed', fileKey: `${t.company.id}/vault/${GRAPHIC_ID}.png`, fileName: 'leaf mark.png', contentType: 'image/png', size: MARK.length, width: 400, height: 600, licence: 'own', ...(await newVaultItemRules('photo', String(over.role ?? 'graphic'))), ...over },
   });
 }
 
@@ -189,6 +190,8 @@ describe('the post preview', () => {
     await t.prisma.vaultItem.update({ where: { id: item.id }, data: { fileKey: `${t.company.id}/vault/${GRAPHIC_ID}.png`, contentType: 'image/jpeg' } });
     expect((await preview()).error).toContain('whose file is not a PNG or WebP picture');
 
+    // the item becomes another company's: its rule row (this company's, held to it by the foreign key) goes first
+    await t.prisma.usageRule.deleteMany({ where: { vaultItemId: item.id } });
     await t.prisma.vaultItem.update({ where: { id: item.id }, data: { contentType: 'image/png', companyId: (await t.makeCompany()).id } });
     expect((await preview()).error).toContain('places a brand graphic that is not in Pictures');
 

@@ -171,6 +171,32 @@ The pages are in `web/src/pages`, the shared pieces in `web/src/components` and 
   role's default placements; an editor may do that only while the placements are still the old role's default. Fact fields on a
   photo or screen, or picture fields on a fact, are a 422. These changes are audited `vault.update` with `changed`, `before` and
   `after`, and, like any edit of the item, take the approval off posts that cite it.
+- **Where the rules refuse a post** (`src/server/services/post-rules.ts`, `usage-history.ts`). One function turns a stored post into the
+  checker's input (`packages/ai/src/eligibility.ts`): the networks it really goes to (after skips), every one of its sources (a fact the AI found on the web is judged too: unconfirmed, it
+  is refused for that as well; once confirmed, by its rule like any other; a photo or screen cited
+  as a source is judged only where its design shows it), each vault picture its design shows in each placement the engine names, the
+  brand graphics the drawing design places (checked, not counted), the active own look's design that draws each page (for a post's
+  own design, the look's design it falls back to), every caption and every text of the image, and its occasion (`calendarEntryId`).
+  Uses are counted from the posts every time, never stored: a post approved, or with a delivery in Buffer or whose answer was unknown
+  (even once removed), counts once as a use of each of its facts, chosen pictures and designs; another company's posts never count.
+  - **Approval** (`POST /api/posts/:id/approve`, `POST /api/posts/batches/:batchId/approve-all`, every role): each broken rule is a
+    blocker, `Usage rule: <reason>`, shown on the post page with the others. Both routes approve through one function that checks
+    everything, then takes the company's advisory lock (`pg_advisory_xact_lock(<class>, hashtext(companyId))`) in a transaction,
+    checks the rules again with the uses as they are then and writes the approval, so two approvals cannot both take a rule's last
+    use or land inside one gap; approve all goes one post at a time. A post edited while it was being approved is refused ("This post
+    changed while it was being approved"). No role or setting approves past a rule. A fact the rules refuse for its window is not
+    also listed as "only valid until". An item or design with no rule row refuses the post ("This is a fault in the app: tell an
+    admin") and is logged as `rules.missing`; so does a page that no design of the look can draw, a picture the engine cannot
+    place and a design of the active own look without a rule.
+  - **Before every send** (the send plan, draft and live): a rule broken now (a rule tightened, a gap filled by another post) is one
+    more `Approval no longer holds: Usage rule: …` problem on each of the post's rows, and nothing is sent for it. Nothing already
+    in Buffer is changed, deleted or sent again because a rule changed.
+  - **Render** (the `render-post` job): only the rules the design decides, before any file is copied or drawn: where each picture
+    is drawn, a picture's topics, and the drawing design's `when` and `networks`. The post fails with `renderError` "The design
+    breaks a usage rule: …". Counts and gaps wait for approval, so a draft can be seen while its date is fixed.
+  - **A post's occasion**: `PATCH /api/posts/:id`, `POST /api/batches/:id/posts` and the posts of `POST /api/batches` take
+    `calendarEntryId` (one of the company's calendar entries, or null; another company's or a missing one answers 404). Changing it,
+    like the date, takes an approval back.
 - **Dialogs.** New batch and Draft with AI open as centred dialogs (`/batches/new`, `/batches/ai-draft` still open them). Both
   take the period as one tap (Next week, next month, the month after, or Custom with two dates; next month first). New batch
   names the batch from the dates ("December 2026", "Week of 30 November") until someone types a title, and keeps the time zone,

@@ -22,7 +22,7 @@ import { auditRow, type AuditActor } from '../audit.js';
 import { brandInfoFor } from '../brand.js';
 import type { Deps } from '../deps.js';
 import { HttpError, badRequest, conflict, notFound } from '../http.js';
-import { loadOccasions, loadRules, type CalendarOccasion, type RuleTarget } from '../ai.js';
+import { loadOccasions, loadRules, type CalendarDay, type CalendarOccasion, type RuleTarget } from '../ai.js';
 import { dbFor, type CompanyScope } from '../scope.js';
 import { brandDirFor } from './brand-settings.js';
 
@@ -46,8 +46,8 @@ export interface CalendarEntryView {
 }
 // An occasion of the calendar for the brand's country, and whether the company has marked it (entryId: its calendar entry).
 export interface SuggestedOccasion extends CalendarOccasion { marked: boolean; entryId: string | null }
-// The checker's view of one entry (packages/ai eligibility.ts CalendarDay).
-export interface CalendarDay { id: string; name: string; kind: string; occurrences: CalendarOccurrence[]; leadDays: number }
+// The checker's view of one entry: packages/ai eligibility.ts CalendarDay (its type in ai.ts).
+export type { CalendarDay } from '../ai.js';
 export interface CalendarRange { from: string; to: string }
 
 // ---- days (calendar days written YYYY-MM-DD; UTC midnight arithmetic only) ----
@@ -374,3 +374,12 @@ export function calendarFor(deps: CalendarDeps) {
   return { list, get, suggestions, mark, addOwn, addFound, update, remove, days, country: countryOf };
 }
 export type CalendarService = ReturnType<typeof calendarFor>;
+
+/** The calendar entry a post names (Post.calendarEntryId) must be one of this company's: another company's id, or one that does not
+ * exist, is not found (404). null takes the post's occasion away. */
+export const CALENDAR_ENTRY_ID = z.string().regex(UUID, 'Use the id of one of your calendar entries');
+export async function assertOwnCalendarEntry(scope: CompanyScope, deps: Pick<Deps, 'prisma'>, id: string | null | undefined): Promise<void> {
+  if (id === null || id === undefined) return;
+  const row = UUID.test(id) ? await dbFor(deps, scope).calendarEntry.findUnique({ where: { id }, select: { id: true } }) : null;
+  if (!row) throw notFound('Calendar entry not found');
+}

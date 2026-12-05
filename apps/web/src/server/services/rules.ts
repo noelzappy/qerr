@@ -13,11 +13,11 @@
 // passes.
 import type { BrandLookComposition, UsageRule as UsageRuleRow, VaultItem } from '@prisma/client';
 import { auditRow, type AuditActor } from '../audit.js';
-import { loadRules, type Placement, type RuleProblem, type RuleTarget, type UsageRuleInput } from '../ai.js';
+import { loadRules, type Placement, type RuleFact, type RulePicture, type RuleProblem, type RuleTarget, type RuleTemplate, type RuleWorld, type UsageRuleInput } from '../ai.js';
 import type { Deps, Role } from '../deps.js';
 import { badRequest, HttpError, notFound } from '../http.js';
 import { dbFor, isCompanyAdmin, type CompanyScope } from '../scope.js';
-import { lookEngine, parseRef } from './looks.js';
+import { orderCompositions, parseRef } from './looks.js';
 
 export const PICTURE_KINDS: readonly string[] = Object.freeze(['photo', 'screen']);
 /** The rule target a vault item is: a photo or screen is a picture, every other kind a fact. */
@@ -119,12 +119,9 @@ export class MissingRuleError extends Error {
   }
 }
 
-// What the checker (packages/ai src/eligibility.ts) reads of each target. Titles and names are there so its reasons can name them.
-export interface RuleFact { id: string; title: string; tags: string[]; rule: UsageRuleInput; mustInclude: string[]; mustAvoid: string[] }
-export interface RulePicture { id: string; title: string; tags: string[]; placements: Placement[]; topics: string[]; rule: UsageRuleInput }
-// ref: the composition's id; variant: its index among the enabled compositions of its kind, in the order the engine draws them.
-export interface RuleTemplate { ref: string; kind: string; name: string; variant: number; rule: UsageRuleInput }
-export interface RuleTargets { facts: Map<string, RuleFact>; pictures: Map<string, RulePicture>; templates: Map<string, RuleTemplate> }
+// What the checker (packages/ai src/eligibility.ts, its types in ai.ts) reads of each target: the world without the calendar and the uses.
+// Titles and names are there so its reasons can name them.
+export type RuleTargets = Pick<RuleWorld, 'facts' | 'pictures' | 'templates'>;
 
 export function rulesFor(deps: Pick<Deps, 'prisma'>) {
   // Validates `input` over the stored rule (keys left out keep their stored value), checks that every calendar entry it names is the
@@ -194,8 +191,8 @@ export function rulesFor(deps: Pick<Deps, 'prisma'>) {
     if (ref?.source === 'own') {
       const look = await db.brandLook.findFirst({ where: { slug: ref.id }, include: { compositions: { include: { rule: true } } } });
       if (look) {
-        const kinds = (await lookEngine()).KINDS;
-        const enabled = look.compositions.filter((c) => c.enabled).sort((a, b) => kinds.indexOf(a.kind) - kinds.indexOf(b.kind) || a.position - b.position);
+        // the order the look is assembled in for the brand pack, so a variant number here is the engine's
+        const enabled = (await orderCompositions(look.compositions)).filter((c) => c.enabled);
         const seen: Record<string, number> = {};
         for (const c of enabled as Array<BrandLookComposition & { rule: UsageRuleRow | null }>) {
           if (!c.rule) throw new MissingRuleError('composition', c.id);

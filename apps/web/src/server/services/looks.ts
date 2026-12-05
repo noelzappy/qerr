@@ -271,6 +271,14 @@ const TYPEFACES = { travel: false, note: 'A design has no typefaces or colours o
 const slugify = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 34).replace(/-+$/g, '');
 const sha = (s: string) => createHash('sha256').update(s).digest('hex');
 
+// The order a look's compositions are written in when the look is assembled for the engine (the brand pack): by the engine's kinds, then
+// by position. A composition's variant number is its index among the enabled ones of its kind in this order; the usage rules
+// (services/rules.ts world) map variants to compositions with it, so both read one order.
+export async function orderCompositions<C extends Pick<BrandLookComposition, 'kind' | 'position'>>(comps: C[]): Promise<C[]> {
+  const kinds = (await lookEngine()).KINDS;
+  return [...comps].sort((a, b) => kinds.indexOf(a.kind) - kinds.indexOf(b.kind) || a.position - b.position);
+}
+
 export function createLooks(deps: Pick<Deps, 'prisma'>, options: LookOptions = {}) {
   const shipped = options.shipped ?? shippedLooks;
 
@@ -304,10 +312,7 @@ export function createLooks(deps: Pick<Deps, 'prisma'>, options: LookOptions = {
     if ((await activeRefOf(scope)) === formatRef('own', row.slug)) throw conflict('This look is in use, so it cannot be removed. Switch to another look first');
   };
 
-  const sorted = async <C extends BrandLookComposition>(comps: C[]): Promise<C[]> => {
-    const kinds = (await lookEngine()).KINDS;
-    return [...comps].sort((a, b) => kinds.indexOf(a.kind) - kinds.indexOf(b.kind) || a.position - b.position);
-  };
+  const sorted = orderCompositions;
   // The look as the engine reads it: the stored settings and the compositions' published definitions (enabled ones only for what
   // is drawn). `swap` puts a draft (or a new composition) in for one composition, to check it as it would be.
   const assemble = async (row: Pick<BrandLook, 'definition'> & { compositions: BrandLookComposition[] }, opts: { all?: boolean; swap?: { id: string; definition: unknown } } = {}): Promise<Json> => {
