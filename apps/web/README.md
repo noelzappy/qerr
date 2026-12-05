@@ -739,8 +739,8 @@ The AI composes each single post's design in the look's own composition schema; 
 - **Draft with AI** takes `design: "look" | "ai"` in its brief (`draftBriefSchema`; the sheet's Design choice: The look's designs, the
   default, or AI-designed). With `ai` the drafted batch is designed before the job ends; its result carries `aiDesign: { designed, of }`.
 - **Redesign with AI**: `POST /api/batches/:id/redesign` (admin, editor) takes `{ postIds? }` and queues `redesign-batch` (`202 { queued,
-  alreadyQueued, activityId }`); `409` when no provider is ticked for drafting, no budget is set, or the batch has no single post the look
-  draws. For each post the job copies its vault photos next to the run, has the engine probe its picture (a small thumbnail and its edge
+  alreadyQueued, activityId }`); `409` when no provider is ticked for drafting, no budget is set, the batch has no single post the look
+  draws, or the company's saved brand has no logo yet (the job checks that again before it starts). For each post the job copies its vault photos next to the run, has the engine probe its picture (a small thumbnail and its edge
   colour, `probePicture`), and asks the AI; the AI's design is checked by the engine's validator and by a trial render of the post with it
   (`renderDesignBlock` with `strictOwn`), with one repair round. A design that passes is saved through the same edit as a person's
   (`patchPost`: the batch checks, an approval taken back, the images made again); a post the AI could not design well keeps the look's
@@ -756,7 +756,7 @@ The AI composes each single post's design in the look's own composition schema; 
 - **Edit this post's design** (`/batches/:id/posts/:postId/design`, `pages/batches/PostDesignPage.tsx`) opens the post's own design in the
   design editor (layers, canvas, properties, the art layer's own pane): `GET /api/posts/:id/own-design` (the catalogue, the look's settings and
   the design to start from), `POST /api/posts/:id/own-design/check` `{ definition }` (the engine's problems), `POST /api/posts/:id/own-design/preview`
-  `{ definition }` (the real picture of this post with its words and picture, every check, and the rectangle of each element; drawn in its turn of the render queue, class `preview`, 503 when it is full) and
+  `{ definition }` (the real picture of this post with its words and picture, every check, and the rectangle of each element; drawn in its turn of the render queue, class `preview`, 503 when it is full, 409 while the saved brand has no logo, as `POST /api/posts/preview-design`) and
   `PUT /api/posts/:id/own-design` `{ definition }` (saves it; the post is drawn again; a post that had the look's design keeps it to switch back to).
 - **Rendering**: when the look in use no longer takes a post's own design, or a check of the finished page refuses it, the render job still
   makes the post's images, with the look's design, and adds a design warning naming the reason (`OWN_DESIGN_NOT_USED`). Approval rules are unchanged.

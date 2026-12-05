@@ -137,6 +137,9 @@ export function runRedesign(deps: Deps, rawPayload: unknown): Promise<{ designed
   }, (handle) => redesignNow(scope, deps, payload, handle));
 }
 
+// A company with a saved brand but no logo yet: nothing is drawn for it (its pack carries the demo logos only to stay valid).
+const LOGOS_MISSING = 'Add your logo and its mark in Settings, Brand before a design can be drawn';
+
 // The single posts of a batch the designer takes: drawn by the look (template post), not removed.
 const designable = (p: Post): boolean => p.status !== 'removed' && isObj(p.design) && p.design.template === 'post';
 
@@ -145,6 +148,8 @@ export async function redesignNow(scope: CompanyScope, deps: Deps, payload: { ba
   if (!actor || actor.disabled) throw new Error('The person who asked for the redesign no longer has access');
   const posts = (await dbFor(deps, scope).post.findMany({ where: { batchId: payload.batchId, ...(payload.postIds ? { id: { in: payload.postIds } } : {}) }, orderBy: { position: 'asc' } })).filter(designable).slice(0, 40);
   if (!posts.length) throw new Error('This batch has no single posts the look draws, so there is nothing to design (carousels keep their designs)');
+  // the trials are drawn with the brand's logos: with none uploaded, the demo pack's would stand in for them
+  if ((await brandDirFor(deps, scope)).logosMissing) throw new Error(LOGOS_MISSING);
   const { ai, config, brand } = await aiFor(scope, deps, 'draft', { runId, actorId: actor.id }, handle);
   const engine = await pipelineEngine();
   const runDir = path.join(engine.root, 'out', 'app-design', randomUUID());
@@ -261,7 +266,9 @@ export async function previewOwnDesign(scope: CompanyScope, deps: Deps, postId: 
   const problems = await ownDesignProblems(scope, deps, postId, composition);
   if (problems.length) return { rects: [], warnings: [], problems };
   const post = await loadPost(scope, deps, postId);
-  const { dir } = await brandDirFor(deps, scope);
+  const { dir, logosMissing } = await brandDirFor(deps, scope);
+  // as the post preview (design-preview.ts): never drawn with the demo pack's logos standing in for the company's
+  if (logosMissing) throw new HttpError(409, LOGOS_MISSING);
   const engine = await pipelineEngine();
   const mods = await engineMods();
   const turn = await submit({ companyId: scope.companyId, class: 'preview', supersedeKey: `own-design:${userId}:${postId}`, deadline: Date.now() + PREVIEW_WAIT_MS }, () => draw());
@@ -344,5 +351,6 @@ export async function requestRedesign(scope: CompanyScope, deps: Deps, actor: Ac
   if (!batch) throw new HttpError(404, 'Batch not found');
   const posts = batch.posts.filter(designable).filter((p) => !postIds || postIds.includes(p.id));
   if (!posts.length) throw new HttpError(409, 'This batch has no single posts the look draws, so there is nothing to design');
+  if ((await brandDirFor(deps, scope)).logosMissing) throw new HttpError(409, LOGOS_MISSING);
   return enqueueTracked(scope, deps, 'redesign-batch', { batchId, actorId: actor.id, ...(postIds ? { postIds } : {}) }, { singletonKey: `redesign-batch:${batchId}` }, { title: `Redesign with AI: ${batch.title}`, actorId: actor.id, batchId });
 }
