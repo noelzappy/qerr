@@ -76,8 +76,8 @@ The rules for the file names a post carries (the app writes them itself; they al
   for videos. It is sent as `thumbnailOffset` in the video's metadata, default `0`. Whether Buffer reads it as
   milliseconds is unverified (see [buffer-api-notes.md](buffer-api-notes.md)).
 - The URL sent to Buffer is the file's public URL: just before a send, the app copies each file under the bucket's
-  public prefix (`S3_PREFIX`) under a key made from its content hash, and checks the URL answers. A file with no public
-  copy is not sent. The hash does not depend on the URL.
+  public prefix (set in the staff panel, Storage) under a key made from its content hash, and checks the URL answers. A
+  file with no public copy is not sent. The hash does not depend on the URL.
 - The order is the order in a carousel. Whether Buffer keeps that order is unverified (see
   [buffer-api-notes.md](buffer-api-notes.md)).
 

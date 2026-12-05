@@ -22,7 +22,7 @@ import { ruleProblems } from './post-rules.js';
 import { BrandUnavailable, brandDirFor } from './brand-settings.js';
 import { attachGraphics, copyVaultFile, designProblems, photosOfDesign, withoutVaultIds } from './design-images.js';
 import { asMedia, assertInside, MEDIA_TYPES, POST_KEY_RE, type MediaEntry } from './post-model.js';
-import { dbFor, storageOf, scopeOf, type CompanyScope } from '../scope.js';
+import { dbFor, pinnedStorageOf, storageOf, scopeOf, type CompanyScope } from '../scope.js';
 
 export const DESIGN_WARNING_PREFIX = 'Design check: ';
 // The start of the design warning a post carries when its own design (the AI's, or one edited from it) could not be drawn and the look's drew it.
@@ -131,13 +131,15 @@ async function renderNow(scope: CompanyScope, deps: Deps, postId: string, handle
     });
     if (!result.ok) return await fail(scope, deps, post, result.error ?? 'The images could not be made', handle);
 
+    // One driver for every file of this render and the clean-up below (a storage save during it cannot split the set).
+    const storage = await pinnedStorageOf(deps, scope);
     const uploaded: MediaEntry[] = [];
     for (const f of result.files) {
       handle.progress({ step: 'Saving the images', done: uploaded.length, total: result.files.length });
       const body = await fs.readFile(assertInside(runDir, f.abs));
       const type = MEDIA_TYPES[path.extname(f.file).toLowerCase()] ?? { contentType: 'image/jpeg', kind: 'image' as const };
       const key = privateKey(scope, 'renders', post.batchId, post.postKey, `${f.size}-${f.file}`);
-      await storageOf(deps, scope).putObject(key, body, type.contentType);
+      await storage.putObject(key, body, type.contentType);
       uploaded.push({ rel: f.file, key, sha256: createHash('sha256').update(body).digest('hex'), size: body.length, contentType: type.contentType, kind: 'image', source: 'render', renderSize: f.size, slide: f.slide });
     }
 
@@ -160,7 +162,7 @@ async function renderNow(scope: CompanyScope, deps: Deps, postId: string, handle
         ...(wasApproved ? { status: 'draft', approvedById: null, approvedAt: null } : {}),
       },
     });
-    await Promise.all(stale.map((m) => storageOf(deps, scope).deleteObject(m.key).catch(() => undefined)));
+    await Promise.all(stale.map((m) => storage.deleteObject(m.key).catch(() => undefined)));
     if (wasApproved) await audit(scope, deps, null, 'post.unapprove', 'post', post.id, { postKey: post.postKey, reason: 'The images were made again' });
     await audit(scope, deps, null, 'post.render.done', 'post', post.id, { postKey: post.postKey, files: uploaded.length, warnings: result.warnings.length });
     handle.result({ postKey: post.postKey, files: uploaded.length, sizes: [...new Set(uploaded.map((u) => u.renderSize).filter(Boolean))], warnings: result.warnings.length });

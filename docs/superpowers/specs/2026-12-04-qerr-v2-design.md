@@ -122,7 +122,7 @@ files, as the single-brand app does today) and passes that path to the engine pe
 `companyId` with tokens and cost so plans can be built later. Budgets are per company.
 
 **Storage.** One bucket; every key is prefixed with the company id (`<companyId>/vault/...`, `<companyId>/renders/...`), and only
-files about to be posted are copied under the public prefix, as `<S3_PREFIX>/<companyId>/...`.
+files about to be posted are copied under the public prefix, as `<public prefix><companyId>/...` (the prefix a staff member sets in the staff panel, Storage).
 
 **Fair rendering.** All companies share one render queue held to `RENDER_CONCURRENCY`; jobs are taken round-robin by company so one
 company's large batch cannot hold everyone else's renders.

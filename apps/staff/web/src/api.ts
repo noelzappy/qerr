@@ -86,6 +86,62 @@ export async function setWaitlist(waitlist: boolean): Promise<boolean> {
   return (await json<{ waitlist: boolean }>(res, 'The waitlist setting was not changed')).waitlist;
 }
 
+// The deployment's storage (the Storage page). The key id and secret are never sent back: only their last four.
+export interface StorageSettings {
+  configured: boolean;
+  production: boolean;
+  notSetUp: string | null;
+  driver: 'local' | 's3' | null;
+  endpoint: string;
+  region: string;
+  bucket: string;
+  forcePathStyle: boolean;
+  publicPrefix: string;
+  publicBaseUrl: string;
+  keyIdLast4: string | null;
+  secretLast4: string | null;
+  updatedAt: string | null;
+  updatedBy: { id: string; name: string | null } | null;
+}
+
+export interface StorageSave {
+  driver: 'local' | 's3';
+  endpoint?: string;
+  region?: string;
+  bucket?: string;
+  forcePathStyle?: boolean;
+  publicPrefix: string;
+  publicBaseUrl?: string;
+  // Left out: the saved one is kept.
+  accessKeyId?: string;
+  secretAccessKey?: string;
+}
+
+export interface StorageProblem { field: string; message: string }
+
+export class StorageSaveError extends Error {
+  constructor(message: string, public problems: StorageProblem[]) {
+    super(message);
+  }
+}
+
+export async function getStorage(): Promise<StorageSettings> {
+  return json<StorageSettings>(await call('GET', '/api/storage'), 'The storage settings could not be loaded');
+}
+
+export async function saveStorage(input: StorageSave): Promise<StorageSettings> {
+  const res = await call('PUT', '/api/storage', input);
+  if (res.status === 400) {
+    const data = (await res.json().catch(() => ({}))) as { error?: string; problems?: StorageProblem[] };
+    throw new StorageSaveError(data.error ?? 'The storage settings are not valid', data.problems ?? []);
+  }
+  return json<StorageSettings>(res, 'The storage settings were not saved');
+}
+
+export async function testStorage(): Promise<{ ok: boolean; error?: string }> {
+  return json<{ ok: boolean; error?: string }>(await call('POST', '/api/storage/test', {}), 'The connection test did not run');
+}
+
 // ---- template packs ----
 
 export type PackStatus = 'listed' | 'hidden';

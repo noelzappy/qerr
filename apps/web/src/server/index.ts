@@ -1,4 +1,4 @@
-// Start-up: config, database, migration check, storage, jobs, then listen.
+// Start-up: config, database, migration check, storage (the staff panel's settings), jobs, then listen.
 import { serve } from '@hono/node-server';
 import { createAppAndDeps } from './app.js';
 import { connectLookRenderer } from './services/look-render.js';
@@ -11,7 +11,7 @@ import { createBossJobs } from './jobs/index.js';
 import { describeError, logger } from './log.js';
 import { createMailer } from './mail.js';
 import { setRenderLimits } from './services/render-limit.js';
-import { createStorage } from './storage/index.js';
+import { createPlatformStorage } from './storage/index.js';
 
 async function main() {
   const config = loadConfig();
@@ -25,8 +25,12 @@ async function main() {
   logger.info('render.limits', { concurrency: config.renderConcurrency, queueMax: config.renderQueueMax, queueMaxPerCompany: config.renderQueueMaxPerCompany });
   const jobs = createBossJobs({ databaseUrl: config.databaseUrl, renderConcurrency: config.renderConcurrency });
   const now = () => new Date();
+  // Storage is what a staff member saved in the staff panel (Storage). Read once now so the first request finds it; without it, a
+  // production server still starts and every storage call answers "Storage is not set up yet" until staff save it.
+  const storage = createPlatformStorage({ prisma, config, fetchImpl: fetch, now });
+  await storage.current().then((s) => logger.info('storage.ready', { driver: s.kind }), (err) => logger.warn('storage.not_ready', describeError(err)));
   const { app, deps } = createAppAndDeps({
-    prisma, config, fetchImpl: fetch, storage: await createStorage(config, fetch, now), jobs, mailer: createMailer(config, fetch), now,
+    prisma, config, fetchImpl: fetch, storage, jobs, mailer: createMailer(config, fetch), now,
   });
   // Before the workers start: anything still marked as running belongs to the process that just stopped.
   const orphaned = await reconcileActivity(deps).catch(() => ({ failed: 0 }));

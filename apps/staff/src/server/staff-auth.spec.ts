@@ -164,7 +164,7 @@ describe('configuration', () => {
     const secret = 'the-same-secret-for-both-apps-0123456789abcdef';
     let message = '';
     try {
-      loadConfig({ DATABASE_URL: url, STAFF_URL: STAFF_TEST_ORIGIN, STAFF_AUTH_SECRET: secret, BETTER_AUTH_SECRET: secret });
+      loadConfig({ DATABASE_URL: url, STAFF_URL: STAFF_TEST_ORIGIN, STAFF_AUTH_SECRET: secret, BETTER_AUTH_SECRET: secret, APP_ENCRYPTION_KEY: Buffer.alloc(32, 1).toString('base64') });
     } catch (e) {
       message = (e as Error).message;
     }

@@ -33,7 +33,7 @@ openssl rand -base64 32   # run once each for BETTER_AUTH_SECRET, STAFF_AUTH_SEC
 |---|---|---|
 | `POSTGRES_PASSWORD` | yes | Password of the `social` database user. Used by both containers. |
 | `BETTER_AUTH_SECRET` | yes | Session secret, 32+ random bytes. |
-| `APP_ENCRYPTION_KEY` | yes | 32 random bytes, base64. Encrypts the stored Buffer and AI keys. **Keep a copy outside the server: without it the stored keys cannot be read, and changing it breaks them.** |
+| `APP_ENCRYPTION_KEY` | yes | 32 random bytes, base64. Encrypts the stored Buffer and AI keys and the storage keys staff save. The compose file gives it to both containers. **Keep a copy outside the server: without it the stored keys cannot be read, and changing it breaks them.** |
 | `APP_URL` | yes | The public address, for example `https://qerr.example.com`. Used for invite and reset links and the origin check. The compose file refuses to start without it. |
 | `STAFF_URL` | yes | The staff app's public address, for example `https://staff.qerr.example.com`: another origin than `APP_URL` (the staff app refuses to start on the same one). The only origin the staff app trusts. |
 | `STAFF_AUTH_SECRET` | yes | The staff app's own session secret, 32+ random bytes. Never the same as `BETTER_AUTH_SECRET`: the staff app refuses to start when they are equal, which is why the compose file gives it `BETTER_AUTH_SECRET` too. |
@@ -42,14 +42,27 @@ openssl rand -base64 32   # run once each for BETTER_AUTH_SECRET, STAFF_AUTH_SEC
 | `SEED_SECRETS_B64` | seeding only | A one-off secrets seed for one company, read only by the seed command with `--secrets` (section 4a). Remove it from the environment straight after that run. `SEED_VAULT=0` leaves the vault out of the seed. |
 | `ZEPTOMAIL_API_KEY`, `MAIL_FROM`, `MAIL_FROM_NAME` | **for sign-up** | Mail. Sign-up, invites, password resets and the emails staff send when they approve or decline a company go through ZeptoMail's HTTP API, or through SMTP (next row) when there is no ZeptoMail key. The compose file gives these to the staff container too, with `APP_NAME`. `MAIL_FROM` is the sender address, for example `noreply@example.com`; `MAIL_FROM_NAME` defaults to the app's name (`APP_NAME`, default `Qerr`), never a company's. **Without mail (neither ZeptoMail nor SMTP), sign-up answers 503, so no first account can be made**; the team page then shows each invite link to copy instead of emailing it. |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` | for sign-up, instead of ZeptoMail | An SMTP server for the same mail, used when `ZEPTOMAIL_API_KEY` is unset. `SMTP_PORT` defaults to 587; `SMTP_USER` and `SMTP_PASS` are optional. Needs `MAIL_FROM` too. The compose file gives these to both containers. |
-| `STORAGE_DRIVER` | for scheduling | `local` (the default: files stay inside the container and are lost on redeploy, for trying things out only) or `s3`. A real deployment sets `s3` and the `S3_*` values. |
-| `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_PUBLIC_BASE_URL`, `S3_PREFIX` | for scheduling | S3-compatible storage (Hetzner Object Storage was the target), for example endpoint `https://fsn1.your-objectstorage.com`, region `fsn1` (the location), bucket `example-bucket`, public base URL `https://example-bucket.fsn1.your-objectstorage.com`. `S3_PREFIX` defaults to `public/`; allow public read on that prefix only (each company's media sits in `<S3_PREFIX><companyId>/`), in the bucket policy (the app never changes it). Nothing has been sent to a real bucket yet. |
 | `RENDER_CONCURRENCY` | no | How many images the app draws at the same time, 1 to 16, default 1. Each runs its own Chromium, which takes about 300 to 500 MB of memory, so raise `mem_limit` (and `shm_size`) in the compose file with it: about 1.5 GB for 1, plus 500 MB for each one more. Render jobs beyond it wait their turn in the database queue, company by company, so a burst of work slows down instead of running the server out of memory, and one company's batch does not hold another's. |
-| Staff storage and previews | for pack publishing | The compose file gives the `staff` container the same storage variables as `app` (`STORAGE_DRIVER`, `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_PUBLIC_BASE_URL`, `S3_PREFIX`), so staff and the company app share one bucket; the secret key comes only from the deployment's environment, never from the compose file, and the staff app never changes the bucket's policy or ACLs. The staff container also draws template pack previews with its own Chromium (same image, `CHROME_PATH`, `shm_size` 512m, `mem_limit` 1536m). It draws **one preview at a time**: its render lock files are its own (inside the container), `RENDER_CONCURRENCY` is not passed to it, and previews wait in a queue in the process, so it never runs more than one Chrome. Previews are drawn over the fictional demo brand, never a company's. |
+| Staff previews | for pack publishing | The staff container draws template pack previews with its own Chromium (same image, `CHROME_PATH`, `shm_size` 512m, `mem_limit` 1536m). It draws **one preview at a time**: its render lock files are its own (inside the container), `RENDER_CONCURRENCY` is not passed to it, and previews wait in a queue in the process, so it never runs more than one Chrome. Previews are drawn over the fictional demo brand, never a company's. |
 | `RENDER_QUEUE_MAX` | no | How many previews (the post editor, the layout editor and the Looks pages) may wait for a free render, 0 to 10000, default 50. One more is answered at once with "The server is busy drawing other pictures. Try again in a moment" (HTTP 503) instead of queuing. Post renders are never refused. |
 | `RENDER_QUEUE_MAX_PER_COMPANY` | no | How many of one company's previews may wait at once, 1 to 10000, default half of `RENDER_QUEUE_MAX` rounded up. Past it that company is answered "busy" at once while others can still queue. |
 
 **Private files rely on unguessable URLs.** The bucket is publicly readable, so `<companyId>/vault/` and `<companyId>/renders/` objects are not access-controlled. What protects them is the key: every new private object gets a random 43-character segment (32 random bytes, base64url) in its path, for example `<companyId>/vault/<random>/<id>/<sha>-<name>`, kept in the database and never shown to the browser; the app hands out short-lived signed URLs only. Bucket listing is denied, so an object can be reached only by someone who was given its exact URL. Anyone who obtains a URL (a log, a screenshot, a forwarded link) can read that file until it is deleted, so treat the URLs as secrets and do not put anything in the vault that must stay confidential. Every private key also starts with the company's id; a key without it (written before companies) answers as not found. Moving private files to a bucket that is not publicly readable would remove this limit; that is not set up.
+
+**Storage is set in the staff app, not here.** No variable configures it. After the first staff sign-in, open Storage in the
+staff app and enter the S3-compatible bucket (Hetzner Object Storage was the target): endpoint (for example
+`https://fsn1.your-objectstorage.com`), region (`fsn1`, the location; found from a Hetzner endpoint when left empty),
+bucket (for example `example-bucket`), public base URL (for example `https://example-bucket.fsn1.your-objectstorage.com`),
+the public prefix (for example `public/`; it must end with `/` and must not start with `packs/`, `_probe/` or a company id),
+the access key id and the secret key. Save, then "Test the connection" (it writes, reads back and deletes one file under
+`_probe/`). The key id and secret are stored encrypted with `APP_ENCRYPTION_KEY` and shown afterwards only by their last
+four characters. Both apps (company and staff) use the same row; the company app follows a save within a few seconds.
+Set it before the deployment is in use: a later change of endpoint, bucket or prefix moves no file, so every picture, render
+and template pack already stored stays in the old place and can no longer be found (copy the files across first).
+Until storage is saved, the company app answers every upload, render and send with "Storage is not set up yet. A staff
+member sets it in the staff panel, Storage." Allow public read on the public prefix only (each company's media sits in
+`<public prefix><companyId>/`), in the bucket policy: the apps never change the bucket's policy or ACLs. Nothing has been
+sent to a real bucket yet.
 
 Not normally variables: Buffer keys and AI provider keys are entered in the app's admin page and stored encrypted (or seeded once, section 4a).
 `DATABASE_URL`, `PORT` and `CHROME_PATH` are set by the compose file.
@@ -128,8 +141,9 @@ active without review.
 
 Template packs are the looks every company can browse and import from the library. Staff publish them in the staff app,
 page **Template packs**; nothing else writes one (the company app only seeds its own starter pack, whose slug
-`qerr-starter` staff cannot use; nor can a pack take the slug `imports`, a word of the company app's pack routes). Set up storage in the staff panel (**Storage**) first: publishing writes the pack's
-files and pictures there.
+`qerr-starter` staff cannot use; nor can a pack take the slug `imports`, a word of the company app's pack routes). Set up
+storage in the staff panel (**Storage**) first: publishing writes the pack's files and pictures there, and with no storage
+saved a production server refuses the upload with "Storage is not set up yet".
 
 1. **Upload** one `.json` pack file (format `qerr-pack/1`, at most 24 MB, its pictures and fonts inside it in base64) and
    press **Check**. The staff app checks it as the company app will (every look, rule and file: pictures are transparent

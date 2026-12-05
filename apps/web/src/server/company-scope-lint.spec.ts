@@ -41,7 +41,7 @@ const RAW_CALL = /\$(?:queryRaw|executeRaw)(?:Unsafe)?\b(?:<[^`(]*>)?\s*(?:`([^`
 // The bare storage (deps.storage) reads any company's keys; company code goes through storageOf(deps, scope) or scopedDeps,
 // which refuse another company's keys (storageForCompany). These files reach it directly, each this many times, and why.
 const RAW_STORAGE: Record<string, { why: string; uses: number }> = {
-  'scope.ts': { why: 'storageOf wraps it in storageForCompany', uses: 1 },
+  'scope.ts': { why: 'storageOf and pinnedStorageOf (one driver held for a whole send or render) wrap it in storageForCompany', uses: 2 },
   'routes/local-storage.ts': { why: 'the local driver serves signed links itself: it checks the key against the session\'s company, and the public route belongs to no company', uses: 4 },
   'services/packs.ts': { why: 'the template library\'s shared files: packStorage wraps it, reading and signing only keys under packs/ (never a company key, never a write)', uses: 1 },
 };

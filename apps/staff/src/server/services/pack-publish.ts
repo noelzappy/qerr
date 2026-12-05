@@ -21,6 +21,7 @@ import type { StaffDeps, StaffMember } from '../deps.js';
 import { aiImport, engineImport } from '../engine.js';
 import { HttpError } from '../middleware.js';
 import { gatePack, type CompositionGate, type GateFile, type GateRequest } from '../render.js';
+import { pinStorage } from '../storage/index.js';
 
 type Json = Record<string, unknown>;
 
@@ -171,20 +172,22 @@ export function createPackPublisher(deps: Pick<StaffDeps, 'prisma' | 'storage' |
     const top = existing ? await deps.prisma.packVersion.aggregate({ where: { packId }, _max: { version: true } }) : null;
     const version = (top?._max.version ?? 0) + 1;
 
-    // Files first: the pack's files and the sample pictures, each named by the sha256 of its bytes.
+    // Files first: the pack's files and the sample pictures, each named by the sha256 of its bytes, all to one storage (a storage
+    // save during the publish cannot split the version across two buckets).
+    const storage = await pinStorage(deps.storage);
     const files: Prisma.PackFileCreateManyVersionInput[] = [];
     for (const f of d.files) {
       const bytes = Buffer.from(f.data!, 'base64');
       if (sha256(bytes) !== f.sha256) throw new HttpError(400, 'A pack file does not match its sha256');
       const storageKey = packKey(packId, version, 'files', `${f.sha256}.${EXT[f.mediaType]}`);
-      await deps.storage.putObject(storageKey, bytes, f.mediaType);
+      await storage.putObject(storageKey, bytes, f.mediaType);
       files.push({ sha256: f.sha256, kind: f.kind, name: f.name, mediaType: f.mediaType, size: bytes.length, licence: f.licence, source: f.source, credit: f.credit, storageKey });
     }
     const previews: Array<{ lookId: string; kind: string; index: number; key: string }> = [];
     for (const g of checked.gates) {
       if (!g.preview) continue;
       const key = packKey(packId, version, 'previews', `${sha256(g.preview)}.jpg`);
-      await deps.storage.putObject(key, g.preview, 'image/jpeg');
+      await storage.putObject(key, g.preview, 'image/jpeg');
       previews.push({ lookId: g.lookId, kind: g.kind, index: g.index, key });
     }
 

@@ -23,7 +23,7 @@ import { clientsFor, loadAccountsConfig, type AccountsConfig } from './buffer-ac
 import { brandDirFor } from './brand-settings.js';
 import { createPersister, reachedBuffer, stateFromDeliveries, type DeliveryWithPostKey } from './delivery-state.js';
 import { assertInside, engineRel, mediaFor, rawBatchForEngine, targetNetworks } from './post-model.js';
-import { dbFor, isCompanyAdmin, type CompanyScope, scopeOf, storageOf } from '../scope.js';
+import { dbFor, isCompanyAdmin, pinnedStorageOf, type CompanyScope, scopeOf, storageOf } from '../scope.js';
 import { getSetting, setSetting } from './ai-config.js';
 
 // Network names as people read them, for the plan's notes.
@@ -428,6 +428,10 @@ async function sendNow(scope: CompanyScope, deps: Deps, payload: { batchId: stri
     const sendable = new Set(ctx.plan.rows.filter((r) => r.willSend).map((r) => `${r.postKey}|${r.network}`));
     handle.progress({ step: 'Preparing the images', done: 0, total: sendable.size });
 
+    // The company's storage, held to one driver for the whole send: its own private keys, and only its own public prefix for the
+    // copies Buffer fetches. A storage save during the send cannot move the copies to another bucket than the URLs Buffer is given.
+    const storage = await pinnedStorageOf(deps, scope);
+
     // Copy the files this send needs out of the private bucket into a temporary media folder laid out the way the engine expects.
     tmp = path.join(os.tmpdir(), `qerr-send-${randomUUID()}`);
     const files = new Map<string, { key: string; sha256: string }>();
@@ -439,7 +443,7 @@ async function sendNow(scope: CompanyScope, deps: Deps, payload: { batchId: stri
     }
     for (const [rel, f] of files) {
       assertCompanyKey(scope, f.key); // the plan already refuses a foreign key; this stops a copy even if it did not
-      const body = await storageOf(deps, scope).getObject(f.key);
+      const body = await storage.getObject(f.key);
       if (createHash('sha256').update(body).digest('hex') !== f.sha256) throw new Error(`A stored file changed since it was approved (${rel}). Nothing was sent`);
       const dest = assertInside(tmp, path.join(tmp, rel));
       await fs.mkdir(path.dirname(dest), { recursive: true });
@@ -450,8 +454,6 @@ async function sendNow(scope: CompanyScope, deps: Deps, payload: { batchId: stri
     const { errors, batch: valid } = engine.validateBatch(raw, { fallbackName: ctx.batch.name, root: engine.root, brandDir: (await brandDirFor(deps, scope)).dir });
     if (errors.length || !valid) throw new Error(`The approved posts are not valid: ${errors.join('; ')}`);
     const { routing } = ctx.cfg;
-    // The company's storage: its own private keys, and only its own public prefix for the copies Buffer fetches.
-    const storage = storageOf(deps, scope);
     const publicConfig = storage.publicConfig;
 
     const first = engine.resolveItems(valid, { routing, accounts: ctx.cfg.accounts });

@@ -6,7 +6,15 @@ import { requireActiveCompany, requireMember } from '../middleware.js';
 import { companyScope } from '../scope.js';
 import { assertCompanyKey, assertSafeKey, isPackKey, StorageError } from '../storage/types.js';
 
-const isLocal = (s: Deps['storage']): s is LocalStorage => s.kind === 'local';
+// Storage that is not set up (production, nothing saved) is not local either: these routes answer 404, as for an S3 deployment, so an
+// anonymous caller learns nothing about the deployment's state.
+const isLocal = (s: Deps['storage']): s is LocalStorage => {
+  try {
+    return s.kind === 'local';
+  } catch {
+    return false;
+  }
+};
 
 export function localStorageRoutes(deps: Deps): Hono<AppEnv> {
   const app = new Hono<AppEnv>();

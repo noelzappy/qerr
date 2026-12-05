@@ -2,6 +2,8 @@
 // The staff app has its own origin (STAFF_URL) and its own session secret (STAFF_AUTH_SECRET). It refuses to start when that
 // secret is the company app's (BETTER_AUTH_SECRET, read only for this comparison) or when STAFF_URL is the company app's origin.
 import { z } from 'zod';
+import { createKeyring, parseOldKeys, type Keyring } from './crypto.js';
+import { storageSecrets } from './storage/secrets.js';
 
 const optional = z.string().trim().optional().transform((v) => (v ? v : undefined));
 
@@ -29,10 +31,12 @@ const schema = z.object({
   SMTP_PORT: z.coerce.number().int().min(1).max(65535).default(587),
   SMTP_USER: optional,
   SMTP_PASS: optional,
-  // Storage, read the same way as the company app's (apps/web/src/server/config.ts): 'local' (a directory, development only) or 's3'.
-  // The S3_* values (S3_SECRET_ACCESS_KEY included) are read only from the environment and handed to the engine's loadS3Config.
-  STORAGE_DRIVER: z.enum(['local', 's3']).default('local'),
-  LOCAL_STORAGE_DIR: z.string().default('.data/storage'),
+  // The company app's encryption key, the same value (and version, and old keys) as there: the storage key id and secret a staff
+  // member saves in the Storage page are stored encrypted with it, and both apps read them back.
+  APP_ENCRYPTION_KEY: z.string({ message: 'APP_ENCRYPTION_KEY is required (the company app\'s key: base64 of 32 random bytes)' })
+    .min(1, 'APP_ENCRYPTION_KEY is required (the company app\'s key: base64 of 32 random bytes)'),
+  APP_ENCRYPTION_KEY_VERSION: z.coerce.number().int().min(1).default(1),
+  APP_ENCRYPTION_KEY_OLD: optional,
   // The Chrome the preview renderer starts; the engine finds one itself when this is not set.
   CHROME_PATH: optional,
 });
@@ -54,16 +58,19 @@ export interface StaffConfig {
   appName: string;
   zepto: { apiKey: string; from: string; fromName: string } | null;
   smtp: { host: string; port: number; user?: string; pass?: string; from: string } | null;
-  storageDriver: 'local' | 's3';
-  localStorageDir: string;
-  // The S3_* variables, passed to the engine's loadS3Config. Kept apart so secrets never sit in named fields.
-  s3Env: Record<string, string>;
+  // APP_ENCRYPTION_KEY (current and old): encrypts and decrypts the storage keys saved in the Storage page.
+  keyring: Keyring;
+  // APP_ENCRYPTION_KEY and each key of APP_ENCRYPTION_KEY_OLD exactly as written, for the log to mask; never used to encrypt.
+  encryptionKeyTexts: string[];
   chromePath?: string;
 }
 
-/** Every secret value in the config, for the log to mask (describeError's `secrets`): never written out, only compared. */
+/** Every secret value in the config, and the storage key id and secret saved in the Storage page (storage/secrets.ts, once
+ * decrypted), for the log to mask (describeError's `secrets`): never written out, only compared. */
 export function logSecretsOf(config: StaffConfig): string[] {
-  return [config.authSecret, config.zepto?.apiKey, config.smtp?.pass, config.s3Env.S3_SECRET_ACCESS_KEY, config.s3Env.S3_ACCESS_KEY_ID]
+  const keys = [...(config.keyring?.keys.values() ?? [])].flatMap((k) => [k.toString('base64'), k.toString('base64').replace(/=+$/, ''), k.toString('base64url'), k.toString('hex')]);
+  const written = (config.encryptionKeyTexts ?? []).flatMap((t) => [t, t.trim(), t.trim().replace(/=+$/, '')]);
+  return [config.authSecret, config.zepto?.apiKey, config.smtp?.pass, ...storageSecrets(), ...keys, ...written]
     .filter((s): s is string => typeof s === 'string' && s.length >= 6);
 }
 
@@ -91,8 +98,12 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     }
     if (appOrigin === staffOrigin) throw unusable(['STAFF_URL must be another origin than APP_URL: the staff app is served on an address of its own']);
   }
-  const s3Env: Record<string, string> = {};
-  for (const [k, v] of Object.entries(env)) if (k.startsWith('S3_') && v) s3Env[k] = v;
+  let keyring: Keyring;
+  try {
+    keyring = createKeyring({ version: e.APP_ENCRYPTION_KEY_VERSION, key: e.APP_ENCRYPTION_KEY }, parseOldKeys(e.APP_ENCRYPTION_KEY_OLD));
+  } catch (err) {
+    throw unusable([`APP_ENCRYPTION_KEY: ${(err as Error).message}`]);
+  }
   const appName = e.APP_NAME ?? 'Qerr';
   const mailFrom = e.MAIL_FROM ?? 'no-reply@localhost';
   const mailFromName = e.MAIL_FROM_NAME ?? appName;
@@ -110,9 +121,8 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     appUrl: e.APP_URL ? e.APP_URL.replace(/\/+$/, '') : null,
     appName,
     zepto: e.ZEPTOMAIL_API_KEY ? { apiKey: e.ZEPTOMAIL_API_KEY.trim().replace(/^Zoho-enczapikey\s+/i, ''), from: mailFrom, fromName: mailFromName } : null,
-    storageDriver: e.STORAGE_DRIVER,
-    localStorageDir: e.LOCAL_STORAGE_DIR,
-    s3Env,
+    keyring,
+    encryptionKeyTexts: [e.APP_ENCRYPTION_KEY, ...parseOldKeys(e.APP_ENCRYPTION_KEY_OLD).map((k) => k.key)],
     chromePath: e.CHROME_PATH,
     smtp: e.SMTP_HOST ? { host: e.SMTP_HOST, port: e.SMTP_PORT, user: e.SMTP_USER, pass: e.SMTP_PASS, from: mailFrom } : null,
   };

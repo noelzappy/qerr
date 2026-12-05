@@ -4,6 +4,7 @@ import { logSecretsOf } from './config.js';
 import { describeError, describeMailError, registerLogSecrets } from './log.js';
 import { accountExistsEmail, devOutboxAllowed, escapeHtml, createMailer, SMTP_LIMITS, linkEmail, verificationEmail, waitlistApprovedEmail, waitlistDeclinedEmail, waitlistReceivedEmail } from './mail.js';
 import { createTestApp, testConfig, type TestApp } from './testing.js';
+import { holdStorageSecrets } from './storage/secrets.js';
 
 const KEY = 'zepto-key-ABCDEF123456';
 const zeptoConfig = (extra: Record<string, string> = {}) => testConfig({ ZEPTOMAIL_API_KEY: KEY, MAIL_FROM: 'noreply@acmesavings.example', ...extra });
@@ -235,11 +236,13 @@ describe('logs of a failed send', () => {
     expect(d.message).toBe('550 <[address]>: rejected; key [hidden]');
   });
 
-  it('hide the mail keys, the S3 secret and the encryption key in every logged error once the app has registered them', () => {
+  it('hide the mail keys, the storage secret and the encryption key in every logged error once the app has registered them', () => {
     const config = testConfig({
       ZEPTOMAIL_API_KEY: 'zepto-key-for-the-log-test', MAIL_FROM: 'noreply@example.test',
-      SMTP_HOST: 'smtp.example.test', SMTP_PASS: 'smtp-pass-for-the-log-test', S3_SECRET_ACCESS_KEY: 's3-secret-for-the-log-test',
+      SMTP_HOST: 'smtp.example.test', SMTP_PASS: 'smtp-pass-for-the-log-test',
     });
+    // the storage secret comes from the staff panel's settings, held once decrypted (storage/settings.ts)
+    holdStorageSecrets('s3-secret-for-the-log-test');
     const key = [...config.keyring.keys.values()][0]!.toString('base64');
     const secrets = ['zepto-key-for-the-log-test', 'smtp-pass-for-the-log-test', 's3-secret-for-the-log-test', config.authSecret, key];
     const message = `failed: ${secrets.join(' | ')}`;
