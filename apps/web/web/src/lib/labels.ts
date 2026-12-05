@@ -33,6 +33,15 @@ export const SEARCH_KIND_LABEL: Record<string, string> = { brave: 'Brave Search'
 
 // Audit actions, written as what happened. Unknown ones fall back to the code with the dots and underscores softened.
 const ACTIONS: Record<string, string> = {
+  'company.create': 'Created the company',
+  'company.approve': 'Staff approved the company',
+  'company.decline': 'Staff declined the company',
+  'company.disable': 'Staff disabled the company',
+  'company.enable': 'Staff turned the company back on',
+  'member.role_change': 'Changed a role',
+  'member.remove': 'Removed someone from the company',
+  'member.leave': 'Left the company',
+  'member.reset_link': 'Made a password reset link',
   'invite.create': 'Invited someone',
   'invite.accept': 'Accepted an invitation',
   'invite.revoke': 'Withdrew an invitation',
@@ -103,6 +112,8 @@ export const actionLabel = (a: string) => ACTIONS[a] ?? a.replace(/[._]/g, ' ');
 
 // Filter choices for the audit log: a prefix matches every action beneath it.
 export const AUDIT_GROUPS: Array<{ value: string; label: string }> = [
+  { value: 'company', label: 'The company' },
+  { value: 'member', label: 'Team members' },
   { value: 'invite', label: 'Invitations' },
   { value: 'user', label: 'People and roles' },
   { value: 'buffer_account', label: 'Buffer accounts' },
@@ -120,7 +131,7 @@ export const AUDIT_GROUPS: Array<{ value: string; label: string }> = [
 ];
 
 const ENTITY_LABEL: Record<string, string> = {
-  invite: 'Invitation', user: 'Person', buffer_account: 'Buffer account', channel_route: 'Channel route', ai_provider: 'AI provider',
+  company: 'Company', invite: 'Invitation', user: 'Person', buffer_account: 'Buffer account', channel_route: 'Channel route', ai_provider: 'AI provider',
   search_setting: 'Search service', app_setting: 'Setting', research: 'Research', vault_item: 'Fact', batch: 'Batch', post: 'Post',
 };
 export const entityLabel = (e: string | null) => (e ? ENTITY_LABEL[e] ?? e.replace(/_/g, ' ') : '');
