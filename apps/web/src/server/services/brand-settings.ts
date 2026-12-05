@@ -659,12 +659,10 @@ class BrandNotValid extends Error {
   constructor(readonly problems: string[], what: string) { super(`${what}: ${problems.join('; ')}`); }
 }
 
-// `draft` makes the pack for settings that are not saved (see draftBrandDir): the saved profile's uploads with these settings, or,
-// when nothing is saved, the demo pack.
-async function materialise(scope: CompanyScope, deps: Pick<Deps, 'prisma' | 'storage'>, snap: BrandSnapshot, draft?: { settings: BrandSettings }): Promise<BrandState> {
+async function materialise(scope: CompanyScope, deps: Pick<Deps, 'prisma' | 'storage'>, snap: BrandSnapshot): Promise<BrandState> {
   const key = snapshotKey(snap);
   const refs = briefs(snap.references);
-  if (!draft && !snap.profile && !refs.length) return packState(key);
+  if (!snap.profile && !refs.length) return packState(key);
   const files: Array<{ name: string; body: Buffer }> = [];
   let brand: Json;
   let logosMissing = false;
@@ -678,7 +676,7 @@ async function materialise(scope: CompanyScope, deps: Pick<Deps, 'prisma' | 'sto
     };
   } else {
     const p = snap.profile;
-    const made = brandAndFiles(p, draft?.settings);
+    const made = brandAndFiles(p);
     brand = made.brand;
     const logos = brand.logos as Json;
     if (p.logoFullKey && p.logoMarkKey) {
@@ -698,22 +696,9 @@ async function materialise(scope: CompanyScope, deps: Pick<Deps, 'prisma' | 'sto
   if (snap.profile?.activeLookRef) brand = packWithLook(brand, await looksFor(deps).lookForPack(scope));
   brand = withoutUnreadContrast(brand);
   const problems = brandProblems(brand);
-  if (problems.length) throw new BrandNotValid(problems, draft ? 'The brand is not valid' : 'The saved brand is not valid');
+  if (problems.length) throw new BrandNotValid(problems, 'The saved brand is not valid');
   const dir = writePack(scope, brand, files, fill);
   return { dir, logosMissing, source: snap.profile ? 'database' : 'pack', key };
-}
-
-// A pack folder of the company for settings that are not saved, written the way a saved brand is (same hash-named folders under
-// state/brands/<companyId>/, reused when the same, removed after the grace period). Whoever renders with it passes `dir` as the brand
-// folder. `logosMissing` is true when a saved brand has no logos yet (nothing can be drawn).
-export async function draftBrandDir(scope: CompanyScope, deps: Deps, settings: BrandSettings): Promise<{ dir: string; logosMissing: boolean }> {
-  try {
-    const made = await materialise(scope, deps, await loadSnapshot(scope, deps), { settings });
-    return { dir: made.dir, logosMissing: made.logosMissing };
-  } catch (e) {
-    if (e instanceof BrandNotValid) throw badRequest('The brand is not valid', e.problems);
-    throw e;
-  }
 }
 
 // Refused: the company's saved brand could not be written out (or read), and the company has no earlier folder to draw with. Renders,
