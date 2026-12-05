@@ -89,10 +89,12 @@ The pages are in `web/src/pages`, the shared pieces in `web/src/components` and 
 `web/README-ui.md` for the kit and the conventions).
 
 - **Calendar (`/calendar`).** Every member reads it; owners and admins change it. "Your occasions" lists the company's calendar entries
-  (marked, own, found) by month for the next year, and "Suggested" lists the occasions of the brand's country, none marked until someone
-  marks one. Marking an occasion again after the brand's country changed makes a new entry for the new country (the old one stays);
-  the page says so. Own occasions have a first and last day, days of notice and may repeat yearly; found ones need a kind and a source
-  address. Removing an entry that a usage rule needs answers 409; the page shows the reason and offers a reload.
+  (marked, own, found) by month for the next year, then, under "Not in the next year", every entry with no date in that year (a
+  past one-off, one more than a year ahead), so each can still be changed or removed. "Suggested" lists the occasions of the brand's
+  country, none marked until someone marks one. An occasion marked before the brand's country changed stays, for the old country,
+  until it is removed; marking it again is refused (409) until then, and the page says to remove it first. Own occasions have a
+  first and last day, days of notice and may repeat yearly; found ones need a kind and a source address. Removing an entry that a
+  usage rule needs answers 409; the page shows the server's reason under "That could not be done" and offers a reload.
 - **Template usage rules.** The design editor (`/settings/looks/:slug/designs/:id`) ends with "When to use this template", the shared
   rule editor with "most in one batch". Owners and admins save it (`PATCH /api/settings/looks/:slug/compositions/:id/rule`, the whole
   rule; field problems come back as 400 `details`); editors see it as sentences. It saves apart from the design's draft and does not

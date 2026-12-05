@@ -13,7 +13,7 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { BusyButton, CheckField, ConfirmAction, EmptyBlock, ErrorBlock, FormProblem, PageHeader, RowsSkeleton, SelectField, TextAreaField, TextField, ToneBadge, Notice } from '@/components/kit';
 import {
-  canEdit, emptyForm, entryBody, formOf, groupByMonth, REMARK_NOTE, validateEntry, yourMonths,
+  canEdit, emptyForm, entryBody, formOf, groupByMonth, notInTheNextYear, REMARK_NOTE, validateEntry, yourMonths,
   type CalendarEntry, type EntryForm, type Suggestion,
 } from './calendar/calendar-model';
 
@@ -111,8 +111,17 @@ export function CalendarPage() {
   }
 
   const months = yourMonths(entries.data ?? []);
+  const undated = notInTheNextYear(entries.data ?? []);
   const sMonths = groupByMonth(suggested.data?.suggestions ?? [], (s) => s.date, (s) => s.name);
   const country = suggested.data?.country ?? null;
+
+  const entryActions = (entry: CalendarEntry) => (
+    <div className="flex items-center gap-2">
+      <ToneBadge tone="quiet">{entry.origin === 'own' ? (entry.yearly ? 'Yearly' : 'Own') : entry.origin === 'found' ? 'Found' : 'Marked'}</ToneBadge>
+      {editable && entry.origin !== 'catalogue' && <Button type="button" size="icon" variant="ghost" aria-label={`Change ${entry.name}`} onClick={() => setDialog({ origin: entry.origin as 'own' | 'found', entry })}><Pencil aria-hidden="true" /></Button>}
+      {editable && <Button type="button" size="icon" variant="ghost" aria-label={`Remove ${entry.name}`} onClick={() => setRemoving(entry)}><Trash2 aria-hidden="true" /></Button>}
+    </div>
+  );
 
   return (
     <div className="flex flex-col gap-6 pb-10">
@@ -127,7 +136,7 @@ export function CalendarPage() {
         ) : undefined}
       />
       {conflict && (
-        <Notice tone="warn" title="The rules changed underneath this." actions={<Button type="button" variant="outline" onClick={() => { setConflict(''); reload(); }}>Reload the calendar</Button>}>
+        <Notice tone="warn" title="That could not be done" actions={<Button type="button" variant="outline" onClick={() => { setConflict(''); reload(); }}>Reload the calendar</Button>}>
           {conflict.replace(/[.\s]+$/, '')}. Reload to see the calendar as it is now.
         </Notice>
       )}
@@ -136,9 +145,9 @@ export function CalendarPage() {
 
       <section className="flex flex-col gap-3" aria-labelledby="own-title">
         <h2 id="own-title" className="text-sm font-semibold">Your occasions</h2>
-        {entries.loading && !entries.data ? <RowsSkeleton shape="lines" /> : entries.error ? <ErrorBlock message={entries.error} onRetry={() => void entries.reload()} /> : months.length === 0 ? (
+        {entries.loading && !entries.data ? <RowsSkeleton shape="lines" /> : entries.error ? <ErrorBlock message={entries.error} onRetry={() => void entries.reload()} /> : months.length === 0 && undated.length === 0 ? (
           <EmptyBlock title="No occasions of your own yet">Mark a suggested occasion below, or add a date that matters to your business.</EmptyBlock>
-        ) : months.map((m) => (
+        ) : <>{months.map((m) => (
           <div key={m.key} className="flex flex-col gap-1">
             <h3 className="text-xs font-semibold uppercase text-muted-foreground">{m.label}</h3>
             <ul className="divide-y rounded-md border">
@@ -148,16 +157,28 @@ export function CalendarPage() {
                     <div className="font-medium">{d.entry.name}</div>
                     <div className="text-sm text-muted-foreground">{when(d.start, d.end)}{d.entry.country ? ` · ${countryName(d.entry.country)}` : ''}</div>
                   </div>
-                  <div className="flex items-center gap-2">
-                    <ToneBadge tone="quiet">{d.entry.origin === 'own' ? (d.entry.yearly ? 'Yearly' : 'Own') : d.entry.origin === 'found' ? 'Found' : 'Marked'}</ToneBadge>
-                    {editable && d.entry.origin !== 'catalogue' && <Button type="button" size="icon" variant="ghost" aria-label={`Change ${d.entry.name}`} onClick={() => setDialog({ origin: d.entry.origin as 'own' | 'found', entry: d.entry })}><Pencil aria-hidden="true" /></Button>}
-                    {editable && <Button type="button" size="icon" variant="ghost" aria-label={`Remove ${d.entry.name}`} onClick={() => setRemoving(d.entry)}><Trash2 aria-hidden="true" /></Button>}
-                  </div>
+                  {entryActions(d.entry)}
                 </li>
               ))}
             </ul>
           </div>
         ))}
+        {undated.length > 0 && (
+          <div className="flex flex-col gap-1">
+            <h3 className="text-xs font-semibold uppercase text-muted-foreground">Not in the next year</h3>
+            <ul className="divide-y rounded-md border">
+              {undated.map((entry) => (
+                <li key={entry.id} className="flex flex-wrap items-center justify-between gap-3 px-3 py-2">
+                  <div className="min-w-0">
+                    <div className="font-medium">{entry.name}</div>
+                    <div className="text-sm text-muted-foreground">{entry.startDate ? when(entry.startDate, entry.endDate) : 'No date in the next year'}{entry.country ? ` · ${countryName(entry.country)}` : ''}</div>
+                  </div>
+                  {entryActions(entry)}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}</>}
       </section>
 
       <section className="flex flex-col gap-3" aria-labelledby="sugg-title">
