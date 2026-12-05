@@ -1,5 +1,5 @@
-// One JSON line per event on stdout/stderr. Callers pass plain fields; nothing here is meant for secrets.
-// The single deliberate exception is the bootstrap invite link, which is logged once (see bootstrap.ts).
+// One JSON line per event on stdout/stderr. Callers pass plain fields; nothing here is meant for secrets or links that sign
+// someone in. (The development mail outbox in mail.ts prints messages with their links, on a developer's machine only.)
 export type LogFn = (event: string, fields?: Record<string, unknown>) => void;
 
 export interface Logger {
