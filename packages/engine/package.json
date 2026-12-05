@@ -13,6 +13,6 @@
     "./*": "./lib/*.ts"
   },
   "scripts": {
-    "test": "node --test --test-concurrency=1 \"test.ts\" \"test-*.ts\""
+    "test": "node --import ./testlib/network-guard.ts --test --test-concurrency=1 \"test.ts\" \"test-*.ts\""
   }
 }

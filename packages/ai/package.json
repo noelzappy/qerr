@@ -16,6 +16,6 @@
     "@qerr/engine": "*"
   },
   "scripts": {
-    "test": "node --test --test-concurrency=1 \"test-*.ts\""
+    "test": "node --import ../engine/testlib/network-guard.ts --test --test-concurrency=1 \"test-*.ts\""
   }
 }

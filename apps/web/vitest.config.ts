@@ -13,6 +13,8 @@ export default defineConfig({
   resolve: { alias: { '@': path.resolve(import.meta.dirname, 'web/src') } },
   test: {
     include: ['src/**/*.spec.ts', 'src/**/*.spec.tsx'],
+    // Before every file: no real key from the environment, and no connection outside this machine (test-network-guard.ts).
+    setupFiles: ['src/server/test-network-guard.ts'],
     environment: 'node',
     fileParallelism: false,
     testTimeout: 30_000,

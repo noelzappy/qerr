@@ -5,6 +5,8 @@ import { defineConfig } from 'vitest/config';
 export default defineConfig({
   test: {
     include: ['src/**/*.spec.ts'],
+    // Before every file: no real key from the environment, and no connection outside this machine (the company app's guard).
+    setupFiles: ['../web/src/server/test-network-guard.ts'],
     environment: 'node',
     fileParallelism: false,
     testTimeout: 30_000,
