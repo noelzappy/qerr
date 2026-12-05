@@ -5,7 +5,7 @@ import type { StaffConfig } from '../config.js';
 import { createSettingsStorage, type SettingsStorage } from './settings.js';
 
 export * from './types.js';
-export { isSettingsStorage, StorageNotConfiguredError, STORAGE_NOT_SET_UP, type SettingsStorage } from './settings.js';
+export { isSettingsStorage, pinStorage, StorageNotConfiguredError, STORAGE_NOT_SET_UP, type SettingsStorage } from './settings.js';
 
 export function createPlatformStorage(deps: { prisma: Pick<PrismaClient, 'platformStorage'>; config: StaffConfig; fetchImpl?: typeof fetch; now?: () => Date }): SettingsStorage {
   return createSettingsStorage({

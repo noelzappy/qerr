@@ -1,6 +1,6 @@
 // The deployment's storage, as a staff member set it in the staff panel (Storage): the one PlatformStorage row. `deps.storage` is a
 // SettingsStorage, a Storage like any other driver: it reads the row, decrypts the key id and secret (APP_ENCRYPTION_KEY), builds the
-// s3 or local driver (s3.ts, local.ts, unchanged) and keeps it until the row's updatedAt changes. The row is looked at again at most
+// s3 or local driver (s3.ts, local.ts, unchanged) and keeps it until the row changes. The row is looked at again at most
 // every STORAGE_RECHECK_MS, so a staff save reaches this process within a few seconds.
 //
 // No row: in development and tests a local directory (apps/web/.data/storage, public prefix "public/"); in production every call
@@ -123,8 +123,18 @@ export function createSettingsStorage(options: SettingsStorageOptions): Settings
   };
 
   async function load(): Promise<Storage> {
-    const row = await options.prisma.platformStorage.findUnique({ where: { id: PLATFORM_STORAGE_ID } });
-    const stamp = row ? row.updatedAt.toISOString() : 'none';
+    let row: Awaited<ReturnType<typeof options.prisma.platformStorage.findUnique>>;
+    try {
+      row = await options.prisma.platformStorage.findUnique({ where: { id: PLATFORM_STORAGE_ID } });
+    } catch (err) {
+      // The database did not answer the re-check: keep the driver already built rather than refuse every storage call.
+      if (!held) throw err;
+      logger.warn('storage.recheck_failed', describeError(err));
+      held.checkedAt = clock();
+      return held.driver;
+    }
+    // Every saved value, not only updatedAt: two saves in the same millisecond still differ.
+    const stamp = row ? JSON.stringify([row.updatedAt.toISOString(), row.driver, row.endpoint, row.region, row.bucket, row.forcePathStyle, row.publicPrefix, row.publicBaseUrl, row.accessKeyIdEnc, row.secretAccessKeyEnc]) : 'none';
     if (held && held.stamp === stamp) {
       held.checkedAt = clock();
       return held.driver;
@@ -204,4 +214,10 @@ export function createSettingsStorage(options: SettingsStorageOptions): Settings
 // True for the settings-backed storage (not the memory storage tests inject): the Storage page reloads it after a save.
 export function isSettingsStorage(s: Storage): s is SettingsStorage {
   return typeof (s as Partial<SettingsStorage>).reload === 'function' && typeof (s as Partial<SettingsStorage>).current === 'function';
+}
+
+// The one driver the saved settings give now. An operation that writes several objects (a pack publish) holds this for its whole
+// run, so a storage save in the middle cannot split it across two storages.
+export async function pinStorage(s: Storage): Promise<Storage> {
+  return isSettingsStorage(s) ? s.current() : s;
 }

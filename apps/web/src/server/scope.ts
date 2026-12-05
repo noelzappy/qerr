@@ -10,6 +10,7 @@ import type { Context } from 'hono';
 import { Prisma, type PrismaClient } from '@prisma/client';
 import type { AppEnv, CompanyStatus, Deps, Member, Role } from './deps.js';
 import { HttpError } from './http.js';
+import { pinStorage } from './storage/settings.js';
 import { storageForCompany, type Storage } from './storage/types.js';
 
 export type { CompanyStatus, Member, Role };
@@ -210,6 +211,13 @@ export function companyScope(c: Context<AppEnv>): CompanyScope {
 /** The storage one company's code reads and writes through: another company's key is refused as not found (storageForCompany). */
 export function storageOf(deps: Pick<Deps, 'storage'>, scope: CompanyScope): Storage {
   return storageForCompany(deps.storage, scope);
+}
+
+/** storageOf held to the one driver the staff panel's settings give now (pinStorage): a send, which reads the public prefix and then
+ * writes under it, and a render, which writes several files, use it for their whole run, so a storage save during either cannot
+ * split it across two buckets (Buffer given URLs for files that went elsewhere). */
+export async function pinnedStorageOf(deps: Pick<Deps, 'storage'>, scope: CompanyScope): Promise<Storage> {
+  return storageForCompany(await pinStorage(deps.storage), scope);
 }
 
 export type ScopedDeps = Deps & { scope: CompanyScope; db: ScopedDb };
