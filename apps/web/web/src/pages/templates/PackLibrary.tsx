@@ -72,7 +72,7 @@ function ImportRow({ imp, isAdmin, inUse, onUpdate }: { imp: ImportedLook; isAdm
         </div>
         <p className="text-[12.5px] text-muted-foreground">{from}</p>
         {imp.waiting > 0 && (
-          <p className="text-[12.5px]" role="status">
+          <p className="text-[12.5px]">
             {imp.waiting} {imp.waiting === 1 ? 'design waits' : 'designs wait'} to be published{isAdmin ? <>: <Link className="underline" to={`/templates/advanced/${imp.slug}?tab=designs`}>review {imp.waiting === 1 ? 'it' : 'them'}</Link></> : ''}.
           </p>
         )}
