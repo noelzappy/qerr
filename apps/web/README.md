@@ -206,8 +206,11 @@ The pages are in `web/src/pages`, the shared pieces in `web/src/components` and 
     the post's rule check once, shows it in the report, then takes the company's advisory lock
     (`pg_advisory_xact_lock(<class>, hashtext(companyId))`) in a transaction and checks again with the rules, calendar entries and
     uses as they are then, all read through that transaction, before it writes the approval; so two approvals cannot both take a
-    rule's last use or land inside one gap. Approve all goes one post at a time. A post edited while it was being approved is
-    refused ("This post changed while it was being approved"). No role or setting approves past a rule. A fact the rules refuse for
+    rule's last use or land inside one gap. Approve all goes one post at a time. The approval is written only if the post is still
+    the one the report and the final check read (same status and `updatedAt`); a post edited while it was being approved is
+    refused ("This post changed while it was being approved"). An edit, an upload and a file removal (`PATCH /api/posts/:id`,
+    `POST /api/posts/:id/media`, `DELETE /api/posts/:id/media/:rel`) are likewise written only over the post they read, and answer
+    409 ("This post changed while you were changing it") when an approval or another change landed in between. No role or setting approves past a rule. A fact the rules refuse for
     its window is not also listed as "only valid until". What cannot be checked is refused: an item or design with no rule row
     ("This is a fault in the app: tell an admin", logged as `rules.missing`), a page no design of the look can draw, a picture the
     design draws nowhere, and a page drawn by a design the active own look's rules do not have (logged as `rules.template_missing`).

@@ -45,6 +45,9 @@ export async function loadPost(scope: CompanyScope, deps: Pick<Deps, 'prisma'>, 
 }
 
 const sameJson = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+// An edit is written only over the post it was made on: the write is conditional on the updatedAt that was read, so an approval (or
+// another edit) that commits in between is never overwritten, and an approval never covers words its report did not check.
+export const CHANGED_MEANWHILE = 'This post changed while you were changing it. Reload it, then make your change again';
 const CLEAR_APPROVAL = { status: 'draft', approvedById: null, approvedAt: null } as const;
 
 async function dropApproval(scope: CompanyScope, deps: Deps, actor: Actor | null, post: Post, reason: string): Promise<void> {
@@ -95,7 +98,7 @@ export async function patchPost(scope: CompanyScope, deps: Deps, actor: Actor, i
   // The title is a label for the team; everything else changes what is published or where.
   const contentChanged = changedFields.some((f) => f !== 'title');
 
-  const data: Prisma.PostUncheckedUpdateInput = {};
+  const data: Prisma.PostUncheckedUpdateManyInput = {};
   if (changedFields.includes('title')) data.title = next.title;
   if (changedFields.includes('caption')) data.caption = next.caption;
   if (changedFields.includes('date')) data.date = next.date;
@@ -124,13 +127,14 @@ export async function patchPost(scope: CompanyScope, deps: Deps, actor: Actor, i
   const wasApproved = post.status === 'approved';
   if (wasApproved && contentChanged) Object.assign(data, CLEAR_APPROVAL);
 
-  const updated = await dbFor(deps, scope).post.update({ where: { id }, data });
+  const written = await dbFor(deps, scope).post.updateMany({ where: { id, updatedAt: post.updatedAt }, data });
+  if (written.count !== 1) throw new HttpError(409, CHANGED_MEANWHILE);
   if (changedFields.includes('date')) await widenBatchPeriod(scope, deps, post.batchId, [next.date]);
   await Promise.all(droppedRenders.map((m) => storageOf(deps, scope).deleteObject(m.key).catch(() => undefined)));
   await audit(scope, deps, actor, 'post.update', 'post', id, { postKey: post.postKey, fields: seriesChanged ? [...changedFields, 'series'] : changedFields });
   if (wasApproved && contentChanged) await dropApproval(scope, deps, actor, post, `Edited: ${changedFields.join(', ')}`);
   if (designChanged && next.design) await enqueueTracked(scope, deps, 'render-post', { postId: id }, { singletonKey: id }, { title: renderTitle(post.title), actorId: actor.id, batchId: post.batchId, postId: id });
-  return (await dbFor(deps, scope).post.findUnique({ where: { id } })) ?? updated;
+  return dbFor(deps, scope).post.findUniqueOrThrow({ where: { id } });
 }
 
 export type ApproveResult = { ok: true; post: Post } | { ok: false; blockers: string[] };
@@ -145,6 +149,7 @@ export async function approvePost(scope: CompanyScope, deps: Deps, actor: Actor,
 // The class of the company's approval lock: the first key of the two-key advisory lock (the second is the company), so it can never
 // be the same lock as a one-key one (pg-boss takes those). A fixed number, chosen once.
 const APPROVAL_LOCK_CLASS = 52_017_208;
+export const CHANGED_WHILE_APPROVED = 'This post changed while it was being approved. Look at it again, then approve it';
 
 // The one way a post becomes approved (approvePost and approveAll). Everything approvalReport finds is checked first; then, in one
 // transaction holding the company's approval lock, the usage rules are checked again with the uses as they are now (read through the
@@ -163,11 +168,18 @@ async function approveChecked(scope: CompanyScope, deps: Deps, actor: Actor, pos
     const current = await tx.post.findUnique({ where: { id: post.id } });
     if (current?.status === 'approved') return { ok: true, post: current };
     if (!current || current.status !== post.status || current.updatedAt.getTime() !== post.updatedAt.getTime()) {
-      return { ok: false, blockers: ['This post changed while it was being approved. Look at it again, then approve it'] };
+      return { ok: false, blockers: [CHANGED_WHILE_APPROVED] };
     }
     const rules = await finalCheck(tx);
     if (rules.problems.length) return { ok: false, blockers: rules.problems };
-    const updated = await tx.post.update({ where: { id: post.id }, data: { status: 'approved', approvedById: actor.id, approvedAt: deps.now() } });
+    // written only over the post the report and the final check judged: an edit that committed meanwhile (it holds no lock, and may
+    // land while the final check runs) leaves no row to write, and Postgres re-checks this condition after waiting on the row
+    const written = await tx.post.updateMany({
+      where: { id: post.id, status: post.status, updatedAt: post.updatedAt },
+      data: { status: 'approved', approvedById: actor.id, approvedAt: deps.now() },
+    });
+    if (written.count !== 1) return { ok: false, blockers: [CHANGED_WHILE_APPROVED] };
+    const updated = await tx.post.findUniqueOrThrow({ where: { id: post.id } });
     if (post.batch.status === 'draft') await tx.batch.update({ where: { id: post.batchId }, data: { status: 'in_review' } });
     await tx.auditLog.create({ data: auditRow(scope, actor, 'post.approve', 'post', post.id, { postKey: post.postKey, bulk: opts.bulk }) });
     return { ok: true, post: updated };
@@ -265,10 +277,17 @@ export async function uploadMedia(scope: CompanyScope, deps: Deps, actor: Actor,
   const key = privateKey(scope, 'renders', post.batchId, post.postKey, `${sha256.slice(0, 16)}-${rel}`);
   await storageOf(deps, scope).putObject(key, file.bytes, sniffed ?? type.contentType);
   const entry: MediaEntry = { rel, key, sha256, size: file.bytes.length, contentType: sniffed ?? type.contentType, kind: type.kind, source: 'upload' };
-  const updated = await dbFor(deps, scope).post.update({
-    where: { id },
+  const written = await dbFor(deps, scope).post.updateMany({
+    where: { id, updatedAt: post.updatedAt },
     data: { media: [...media, entry] as unknown as Prisma.InputJsonValue, ...(post.status === 'approved' ? CLEAR_APPROVAL : {}) },
   });
+  if (written.count !== 1) {
+    // the file is not on the post: drop it again, unless the post as it is now names the same object
+    const now = await dbFor(deps, scope).post.findUnique({ where: { id } });
+    if (!asMedia(now?.media ?? []).some((m) => m.key === key)) await storageOf(deps, scope).deleteObject(key).catch(() => undefined);
+    throw new HttpError(409, CHANGED_MEANWHILE);
+  }
+  const updated = await dbFor(deps, scope).post.findUniqueOrThrow({ where: { id } });
   await audit(scope, deps, actor, 'post.update', 'post', id, { postKey: post.postKey, fields: ['media'], added: rel, size: entry.size });
   if (post.status === 'approved') await dropApproval(scope, deps, actor, post, 'A file was added');
   return updated;
@@ -288,10 +307,12 @@ export async function removeMedia(scope: CompanyScope, deps: Deps, actor: Actor,
     cleaned[n] = list?.length ? { ...rest, media: list } : rest;
   }
   const remaining = media.filter((m) => m.rel !== rel);
-  const updated = await dbFor(deps, scope).post.update({
-    where: { id },
+  const written = await dbFor(deps, scope).post.updateMany({
+    where: { id, updatedAt: post.updatedAt },
     data: { media: remaining as unknown as Prisma.InputJsonValue, networks: joinNetworks(skip, cleaned) as Prisma.InputJsonValue, ...(post.status === 'approved' ? CLEAR_APPROVAL : {}) },
   });
+  if (written.count !== 1) throw new HttpError(409, CHANGED_MEANWHILE);
+  const updated = await dbFor(deps, scope).post.findUniqueOrThrow({ where: { id } });
   if (!remaining.some((m) => m.key === entry.key)) await storageOf(deps, scope).deleteObject(entry.key).catch(() => undefined);
   await audit(scope, deps, actor, 'post.update', 'post', id, { postKey: post.postKey, fields: ['media'], removed: rel });
   if (post.status === 'approved') await dropApproval(scope, deps, actor, post, 'A file was removed');
