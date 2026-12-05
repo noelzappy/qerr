@@ -53,13 +53,6 @@ only to Buffer, never to the networks directly, and only creates, lists and dele
 
 A newly saved brand starts on Clean. See "The post template" and "Looks as data: the schema" in [docs/design.md](docs/design.md).
 
-## Limitations
-
-Qerr has not yet been run against the real Buffer API or a real S3 bucket, apart from one read-only account check against
-Buffer. Its Buffer client is built from Buffer's public documentation and tested against a fake Buffer; its storage is
-tested against a fake bucket. [docs/buffer-api-notes.md](docs/buffer-api-notes.md) lists what Qerr relies on in Buffer's
-API, which points are unconfirmed, and how to check them before sending a real batch.
-
 ## Quick start
 
 ### Docker Compose
