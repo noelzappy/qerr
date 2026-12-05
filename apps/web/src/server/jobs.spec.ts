@@ -1,6 +1,9 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { loadAI } from './ai.js';
-import { handlers, JOB_NAMES, createBossJobs } from './jobs/index.js';
+import fs from 'node:fs';
+import path from 'node:path';
+import { appRoot } from './engine/root.js';
+import { handlers, JOB_NAMES, createBossJobs, STOP_TIMEOUT_MS } from './jobs/index.js';
 import { createTestApp, testDatabaseUrl, type TestApp } from './testing.js';
 
 let t: TestApp;
@@ -24,6 +27,19 @@ describe('fake jobs', () => {
     await t.prisma.batch.create({ data: { companyId: waiting.id, name: 'theirs', title: 'theirs', timezone: 'UTC', defaultTime: '10:00', defaultNetworks: [], status: 'scheduled', ownerId: owner.id } });
     await handlers.refreshSweep(t.deps, {});
     expect(t.jobs.enqueued).toEqual([{ name: 'refresh-delivery', payload: { companyId: t.company.id, batchId: live.id }, options: { singletonKey: live.id } }]);
+  });
+});
+
+describe('stopping', () => {
+  it('waits longer than one Buffer call for a send in hand, and the container gives it longer still', () => {
+    const client = fs.readFileSync(path.join(appRoot()!, '..', '..', 'packages', 'engine', 'lib', 'client.ts'), 'utf8');
+    const bufferTimeout = Number(/timeoutMs = (\d+)/.exec(client)![1]);
+    expect(STOP_TIMEOUT_MS).toBeGreaterThan(bufferTimeout);
+    const compose = fs.readFileSync(path.join(appRoot()!, '..', '..', 'deploy', 'docker-compose.yml'), 'utf8');
+    const app = compose.slice(compose.indexOf('\n  app:'), compose.indexOf('\n  staff:'));
+    const grace = /stop_grace_period: (\d+)s/.exec(app);
+    expect(grace, 'the app service sets stop_grace_period').not.toBeNull();
+    expect(Number(grace![1]) * 1000).toBeGreaterThan(STOP_TIMEOUT_MS);
   });
 });
 

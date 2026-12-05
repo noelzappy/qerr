@@ -51,6 +51,10 @@ export function groupOf(name: JobName, payload: unknown): { id: string } | undef
   return name === 'render-post' && typeof companyId === 'string' && companyId ? { id: companyId } : undefined;
 }
 
+// How long stopping waits for the jobs in hand: longer than one Buffer call (the engine's client gives up after 30 s), so a send that is
+// waiting for Buffer's answer stores it before the process ends. deploy/docker-compose.yml gives the container longer still to stop.
+export const STOP_TIMEOUT_MS = 45_000;
+
 // renderConcurrency: RENDER_CONCURRENCY (see workOptions).
 export function createBossJobs(options: { databaseUrl: string; schema?: string; renderConcurrency?: number }): Jobs {
   const boss = new PgBoss({ connectionString: options.databaseUrl, schema: options.schema ?? 'pgboss' });
@@ -112,7 +116,7 @@ export function createBossJobs(options: { databaseUrl: string; schema?: string; 
 
     async stop() {
       if (!started && !startPromise) return;
-      await boss.stop({ graceful: true, timeout: 10_000 });
+      await boss.stop({ graceful: true, timeout: STOP_TIMEOUT_MS });
       started = false;
       startPromise = null;
     },
