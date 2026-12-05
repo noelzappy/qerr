@@ -6,7 +6,7 @@ import { POST_JSON_SCHEMA } from './draft.ts';
 import { checkPost } from './postcheck.ts';
 import { loadPrompt } from './prompts.ts';
 import { MEDIA_KINDS, forPrompt, rank, usableItems } from './vault.ts';
-import { briefForPeriod, occasionsOfCalendar, rulesContext, usableOn } from './offering.ts';
+import { briefForPeriod, occasionsOfCalendar, offerDays, rulesContext } from './offering.ts';
 import { isDay } from './rules.ts';
 import { ROOT } from '@qerr/engine/core';
 
@@ -40,14 +40,18 @@ export async function rewrite(rt, { post, instruction, vault, channels, series, 
   // Only usable items are shown (confirmed, current, rights settled); a post that still cites one that is not is rejected by the check.
   // Usage rules on top: the other items are shown only when their rule lets this post use them on its date (for an occasion rule, in
   // a post for one of its entries); the cited ones are shown with their days, so the model can drop one its rule now refuses.
-  const daysOf = (i) => usableOn(MEDIA_KINDS.includes(i.kind) ? 'picture' : 'fact', i.id, day, chans, rc);
+  // A picture with topics is shown only when a fact the model is shown (and may cite on this date) carries one of them.
+  let citable: string[] = [];
+  const daysOf = (i) => offerDays(MEDIA_KINDS.includes(i.kind) ? 'picture' : 'fact', i.id, day, chans, rc, citable);
   const notesOf = (i) => {
     const f = rc.world.facts.get(i.id), p = rc.world.pictures.get(i.id), rule = (f ?? p)?.rule;
     return { usableOn: daysOf(i), ...(rule?.networks.length ? { networks: rule.networks } : {}), ...(f ? { mustInclude: f.mustInclude, mustAvoid: f.mustAvoid } : {}), ...(p ? { placements: p.placements, topics: p.topics } : {}) };
   };
   const cited = usableItems((post.sources ?? []).map((s) => ctx.byId.get(s)).filter(Boolean), opts);
-  const others = rank(usableItems(ctx.items.filter((i) => !(post.sources ?? []).includes(i.id)), opts), opts).filter((i) => daysOf(i).length);
-  const shown = [...cited, ...others.filter((i) => !MEDIA_KINDS.includes(i.kind)).slice(0, 50), ...others.filter((i) => MEDIA_KINDS.includes(i.kind)).slice(0, 15)];
+  const others = rank(usableItems(ctx.items.filter((i) => !(post.sources ?? []).includes(i.id)), opts), opts);
+  const otherFacts = others.filter((i) => !MEDIA_KINDS.includes(i.kind) && daysOf(i).length).slice(0, 50);
+  citable = [...cited, ...otherFacts].filter((i) => !MEDIA_KINDS.includes(i.kind)).map((i) => i.id);
+  const shown = [...cited, ...otherFacts, ...others.filter((i) => MEDIA_KINDS.includes(i.kind) && daysOf(i).length).slice(0, 15)];
   const occasions = occasionsOfCalendar(rc, day);
   ctx.occasions = occasions as any;
   // the look's designs this post may be drawn with on its date

@@ -394,6 +394,16 @@ item a `vault:<id>` ref or a graphic names; with an own design, the placements o
 draws has placement `null`, and a usage rule refuses it. A carousel is asked page by page. `postCompositionGraphics` and
 `postCompositionDevice` use the same chooser (`postComposition`).
 
+### Design usage rules
+
+A design (composition) of a company's own look has a usage rule like a vault item: when it may be used (any time, a window of days,
+or only for chosen occasions), most uses, days between uses, most in one batch and networks. It is edited under "When to use this
+template" in the design editor and does not change the design or its checks. Only an own look has these rules; the engine's
+shipped looks have none, and a copy of one is an own look. `usedComposition` names the design that draws each page, and that
+design's rule is judged for the post. A look's rule never reaches the page: it decides whether a design may be chosen, not how it
+is drawn, so no render changes. A brand graphic or cut-out a design places is held to its own item's rule (where, days, networks,
+topics) but is not counted as a use. The rules and where they are checked: "Usage rules" in [ai.md](ai.md).
+
 ### Carousels of post pages
 
 A carousel may be made of post pages, drawn by the brand's look like single posts:

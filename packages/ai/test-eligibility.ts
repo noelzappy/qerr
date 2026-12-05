@@ -330,11 +330,26 @@ test('a malformed occurrence day throws instead of widening the lead window', ()
   assert.throws(() => occasionMatches(r, { date: '2026-12-24', calendarEntryId: XMAS }, new Map([[XMAS, day({ occurrences: [{ start: '2026-12', end: null }] })]])), RangeError);
 });
 
-test('maxPerBatch: a post with no batch is refused by checkPostRules, while itemOpenOn treats it as no batch yet', () => {
+test('maxPerBatch: a post with no batch is refused by checkPostRules, and itemOpenOn and openDays refuse a context with no batch alike', () => {
   const t = template({ rule: rule('template', { maxPerBatch: 2 }) });
-  refuses(post({ templateRefs: ['t1'], batchId: null }), world({ templates: [t] }), /^template "Holiday card" may be used at most 2 times in one batch, and this post belongs to no batch, so it cannot be counted$/, 'maxPerBatch');
-  assert.equal(itemOpenOn('template', 't1', { date: '2026-12-10', networks: [], calendarEntryId: null, batchId: null }, world({ templates: [t] })), null);
+  const reason = /^template "Holiday card" may be used at most 2 times in one batch, and this post belongs to no batch, so it cannot be counted$/;
+  refuses(post({ templateRefs: ['t1'], batchId: null }), world({ templates: [t] }), reason, 'maxPerBatch');
+  const noBatch = { networks: [], calendarEntryId: null, batchId: null };
+  assert.match(itemOpenOn('template', 't1', { date: '2026-12-10', ...noBatch }, world({ templates: [t] })) ?? '', reason);
+  assert.deepEqual(openDays('template', 't1', { from: '2026-12-01', to: '2026-12-31' }, noBatch, world({ templates: [t] })), { ranges: [], occasionsOnly: [] });
+  assert.equal(itemOpenOn('template', 't1', { date: '2026-12-10', ...noBatch, batchId: 'b1' }, world({ templates: [t] })), null);
   passes(post({ templateRefs: ['t1'], batchId: null }), world({ templates: [template()] }));
+  assert.equal(itemOpenOn('template', 't1', { date: '2026-12-10', ...noBatch }, world({ templates: [template()] })), null);
+});
+
+test('placement: a picture with no placement is never open, as no one-item post can draw it', () => {
+  const nowhere = picture({ placements: [] });
+  const ctx = { networks: ['linkedin'], calendarEntryId: null, batchId: 'b1' };
+  for (const placement of ['main', 'background', 'element'] as const) refuses(post({ pictures: [{ id: 'p1', placement }] }), world({ pictures: [nowhere] }), /may not be placed anywhere/, 'placement');
+  assert.equal(itemOpenOn('picture', 'p1', { date: '2026-12-10', ...ctx }, world({ pictures: [nowhere] })), 'picture "Team at the desk" may not be placed anywhere, so no post can use it');
+  assert.deepEqual(openDays('picture', 'p1', { from: '2026-12-01', to: '2026-12-31' }, ctx, world({ pictures: [nowhere] })), { ranges: [], occasionsOnly: [] });
+  // One placement is enough: where it is drawn is the post's question.
+  assert.equal(itemOpenOn('picture', 'p1', { date: '2026-12-10', ...ctx }, world({ pictures: [picture({ placements: ['element'] })] })), null);
 });
 
 test('wording: boundaries are letters and digits by code point; an underscore, a symbol or an astral letter is handled like the plan regex', () => {

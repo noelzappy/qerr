@@ -537,7 +537,10 @@ What the model is shown, worked out again for every AI call of a draft (so the p
   sent, and `search_facts` does not find it either. A sent item carries `usableOn` when it is not open every day of the period: its
   ranges, and for an occasion rule a range per calendar entry it serves, marked `onlyFor: { calendarEntryId, name }`. It carries its
   rule's `networks` when it has some (a drafted post goes to every channel of the batch, so an item whose `networks` leave out one of
-  them has no open day and is never offered: it can be used only in a post a person writes, skipping the other networks); a fact its `mustInclude` and `mustAvoid`, a picture its `placements` and `topics`. A fact's
+  them has no open day and is never offered: it can be used only in a post a person writes, skipping the other networks); a fact its `mustInclude` and `mustAvoid`, a picture its `placements` and `topics`. A picture with
+  `topics` is offered only on the days (and for the calendar entries) on which a fact the offer itself offers (a draft's usable facts, a
+  rewrite's shown ones) and that carries one of its topics is offered too (`offerDays`: its days intersected with those facts' days),
+  since the check refuses a post with that picture and no such fact; with no such day it is not offered. A fact's
   `presentation`, `preferredKinds` and `priority: 'high'` come from the vault item. Facts marked high priority are listed first.
 - The look's variants (an own look only): one whose rule refuses every day of the period, or, with no batch (a rewrite of a post in
   none), one limited per batch, is left out of `design.kinds` (the others keep their numbers); one

@@ -689,9 +689,9 @@ Vault items keep the `status` the file gives them, with no creator and no confir
 `vault.json` vouches for the confirmed ones, and each item has an audit entry `seed.vault_import` by actor `system` (with a
 `confirmedBy` note on a confirmed item). The file is `{ note?, vault: [...], research?: { topics: [...] } }`. Field
 mapping: `kind` (`product` becomes `product_note`), `title`, `body`, `sourceUrl`, `sourceNote` to `sourceNotes`, `status`,
-`tags`; `validFrom` and `validUntil` (days, either may be left out) become the item's usage rule as a window (`when: 'window'`,
-`windowFrom`, `windowUntil`; an item with neither gets the default rule, `always`), and a figure's `validFrom` is also its
-`recordedAt`, the day its age is counted from. Every item is created with its usage rule in the same transaction; a pair of days
+`tags`; the pack file's first and last day of use (days, either may be left out) become the item's usage rule as a window
+(`when: 'window'`, `windowFrom`, `windowUntil`; an item with neither gets the default rule, `always`), and a figure's first day is
+also its `recordedAt`, the day its age is counted from. The vault item itself has no such date fields. Every item is created with its usage rule in the same transaction; a pair of days
 the rule check refuses (the last before the first) stops the import with `seed.invalid` naming the field.
 
 Build the secrets on your own machine with `scripts/make-seed-secrets.ts` (plain Node, from the repository root):

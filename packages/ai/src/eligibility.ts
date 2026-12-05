@@ -16,7 +16,7 @@
 // never matches. A picture's `topics` match a cited fact's `tags` trimmed and without regard to case ("Savings" = "savings").
 // Wording phrases match as whole words: not preceded or followed by a letter or digit (Unicode code points, not UTF-16 units);
 // "must include" keeps case and needs every network of the post to have a caption that holds it; "must avoid" ignores case.
-import { CALENDAR_KINDS, RULE_WHEN, isDay, type Placement, type UsageRule } from './rules.ts';
+import { CALENDAR_KINDS, PLACEMENTS, RULE_WHEN, isDay, type Placement, type UsageRule } from './rules.ts';
 
 export interface RuleFact { id: string; title: string; tags: string[]; rule: UsageRule; mustInclude: string[]; mustAvoid: string[] }
 export interface RulePicture { id: string; title: string; tags: string[]; placements: Placement[]; topics: string[]; rule: UsageRule }
@@ -138,9 +138,9 @@ function whenReason(name: string, rule: UsageRule, c: DayCheck, world: RuleWorld
 }
 
 // The rules of one item that depend on the post's day and circumstances (not on where a picture is drawn or what the post cites).
-// `counted`: the item's own uses limit it (maxUses, minGapDays); `designOnly`: only when and networks (a template at render);
-// `needBatch`: a template with maxPerBatch refuses a post with no batch (checkPostRules), where a day with no batch yet just skips it.
-function dayRefusals(target: ItemTarget, id: string, c: DayCheck, world: RuleWorld, opts: { counted: boolean; designOnly: boolean; needBatch?: boolean }): Found[] {
+// `counted`: the item's own uses limit it (maxUses, minGapDays); `designOnly`: only when and networks (a template at render).
+// A template with maxPerBatch refuses a post with no batch: there is no batch to count it in.
+function dayRefusals(target: ItemTarget, id: string, c: DayCheck, world: RuleWorld, opts: { counted: boolean; designOnly: boolean }): Found[] {
   const rule = ruleOf(target, id, world);
   if (!rule) return [{ rule: 'missing', reason: missingReason(target, id) }];
   const name = label(target, id, world);
@@ -175,7 +175,7 @@ function dayRefusals(target: ItemTarget, id: string, c: DayCheck, world: RuleWor
       }
     }
   }
-  if (target === 'template' && rule.maxPerBatch !== null && c.batchId === null && opts.needBatch) {
+  if (target === 'template' && rule.maxPerBatch !== null && c.batchId === null) {
     out.push({ rule: 'maxPerBatch', reason: `${name} may be used at most ${plural(rule.maxPerBatch, 'time')} in one batch, and this post belongs to no batch, so it cannot be counted` });
   }
   if (target === 'template' && rule.maxPerBatch !== null && c.batchId !== null) {
@@ -202,11 +202,16 @@ function pictureDesignRefusals(p: RulePicture, uses: PlannedPicture[], factIds: 
     }
   }
   if (p.topics.length) {
-    const topics = new Set(p.topics.map((t) => t.trim().toLowerCase()));
-    const cited = factIds.some((id) => world.facts.get(id)?.tags.some((t) => topics.has(t.trim().toLowerCase())));
+    const cited = factIds.some((id) => { const f = world.facts.get(id); return !!f && carriesTopic(f, p.topics); });
     if (!cited) out.push({ rule: 'topics', reason: `${name} is only for posts citing a fact about ${p.topics.join(' or ')}, and this post cites none` });
   }
   return out;
+}
+
+/** Whether a fact's tags hold one of a picture's topics (trimmed, case ignored): a post with that picture must cite such a fact. */
+export function carriesTopic(fact: { tags: string[] }, topics: string[]): boolean {
+  const wanted = new Set(topics.map((t) => t.trim().toLowerCase()));
+  return fact.tags.some((t) => wanted.has(t.trim().toLowerCase()));
 }
 
 function compareRefusals(a: Refusal, b: Refusal): number {
@@ -252,7 +257,7 @@ export function checkPostRules(post: PlannedPost, world: RuleWorld, opts: { only
   }
 
   for (const ref of unique(post.templateRefs)) {
-    for (const f of dayRefusals('template', ref, c, world, { counted: true, designOnly: design, needBatch: true })) out.push({ target: 'template', id: ref, ...f });
+    for (const f of dayRefusals('template', ref, c, world, { counted: true, designOnly: design })) out.push({ target: 'template', id: ref, ...f });
   }
 
   if (!design) {
@@ -268,14 +273,21 @@ export function checkPostRules(post: PlannedPost, world: RuleWorld, opts: { only
 }
 
 /** Why one item may not be used on a day in a context, or null when it may: its presence, when, networks, maxUses, minGapDays and
- * (a template) maxPerBatch. Where a picture is drawn and which facts a post cites are the post's questions, not the day's. */
+ * (a template) maxPerBatch, which refuses a context with no batch as checkPostRules refuses a post with none. Where a picture is drawn
+ * and which facts a post cites are the post's questions, not the day's, except that a picture no placement lets a post draw is never
+ * open (judged by the checker's own placement rule). Agrees with checkPostRules on a one-item post (test-rules-agreement.ts). */
 export function itemOpenOn(target: ItemTarget, id: string, day: { date: string } & RuleContext, world: RuleWorld): string | null {
   const c: DayCheck = { date: day.date, networks: day.networks, calendarEntryId: day.calendarEntryId, batchId: day.batchId, postId: null };
   utcDay(day.date);
-  const found = dayRefusals(target, id, c, world, { counted: true, designOnly: false })
+  const found = dayRefusals(target, id, c, world, { counted: true, designOnly: false });
+  const pic = target === 'picture' ? world.pictures.get(id) : undefined;
+  if (pic && PLACEMENTS.every((placement) => pictureDesignRefusals(pic, [{ id, placement }], [], world).some((f) => f.rule === 'placement'))) {
+    found.push({ rule: 'placement', reason: `picture ${q(pic.title)} may not be placed anywhere, so no post can use it` });
+  }
+  const sortedFound = found
     .map((f) => ({ target, id, ...f }))
     .sort(compareRefusals);
-  return found.length ? found[0].reason : null;
+  return sortedFound.length ? sortedFound[0].reason : null;
 }
 
 /** The days of a period on which `itemOpenOn` passes, as ranges; and, for an occasion rule judged with no calendar entry named, the
