@@ -7,10 +7,13 @@ import { FilledTag, Hint, SegmentedField, SwitchField, TagInput, TextAreaField, 
 import { KIND_LABEL, VAULT_KINDS, type VaultKind } from '@/lib/labels';
 import { cn } from '@/lib/utils';
 import { ChoiceRow } from '../batches/editor/ChoiceRow';
+import { POST_KIND_CATALOGUE } from '../batches/editor/catalogue';
 import { LICENCE_CHOICES } from '../library/util';
+import { PRIORITY_CHOICES } from '../library/rule-form';
 import { isFileKind } from '../vault-types';
 import { datesSummary, editBody, editField, editTitle, todayInput, type FactDraft, type FactForm } from './fact-form';
 
+const POST_KIND_CHOICES = POST_KIND_CATALOGUE.map((k) => ({ value: k.value, label: k.name }));
 const KIND_CHOICES = VAULT_KINDS.map((k) => ({ value: k, label: KIND_LABEL[k] }));
 
 // A titled part of the page: space above, no box.
@@ -23,7 +26,7 @@ function Section({ title, hint, children }: { title: string; hint?: ReactNode; c
   );
 }
 
-export function FactFields({ draft, onDraft, fields, autoRecordedAt, picture, today = todayInput(), autoFocusText }: {
+export function FactFields({ draft, onDraft, fields, autoRecordedAt, picture, today = todayInput(), autoFocusText, canEditRules = false }: {
   draft: FactDraft;
   onDraft: (d: FactDraft) => void;
   fields: Record<string, string>;
@@ -34,6 +37,8 @@ export function FactFields({ draft, onDraft, fields, autoRecordedAt, picture, to
   today?: string;
   // A new fact starts in the text: the title follows it.
   autoFocusText?: boolean;
+  // Owners and admins change "Must include" and "Must avoid", which refuse a post; everyone else reads them.
+  canEditRules?: boolean;
 }) {
   const f = draft.form;
   const set = <K extends Exclude<keyof FactForm, 'title' | 'body'>>(k: K, v: FactForm[K]) => onDraft(editField(draft, k, v));
@@ -54,6 +59,31 @@ export function FactFields({ draft, onDraft, fields, autoRecordedAt, picture, to
         <TextAreaField label={fileKind ? 'Description' : 'Text'} rows={fileKind ? 3 : 7} value={f.body} autoFocus={autoFocusText} onChange={(e) => onDraft(editBody(draft, e.target.value))} error={fields.body} optional={fileKind}
           hint={f.kind === 'figure' ? 'State the figure and what it measures, for example "12 million mobile money accounts in the country".' : fileKind ? 'What the picture shows, in a sentence or two. The AI reads this when choosing pictures.' : 'The fact or story, in plain words. Posts are written from this text.'} />
       </Section>
+
+      {!fileKind && (
+        <Section title="How to use it" hint="Guidance for the AI and the checks when a post cites this fact.">
+          <TextAreaField label="How to present it" optional rows={2} maxLength={500} value={f.presentation} error={fields.presentation} onChange={(e) => set('presentation', e.target.value)}
+            hint="For example: say it as a question, or always give the year." />
+          <ChoiceRow<string> multiple legend="Posts it suits best" choices={POST_KIND_CHOICES} value={f.preferredKinds} onChange={(v) => set('preferredKinds', v as string[])} hint="None chosen means any kind of post." />
+          {fields.preferredKinds && <p className="-mt-2 text-[12.5px] font-medium text-destructive" role="alert">{fields.preferredKinds}</p>}
+          <ChoiceRow<string> legend="Priority" choices={PRIORITY_CHOICES} value={f.priority} onChange={(v) => set('priority', v as 'normal' | 'high')} hint="A high priority fact is picked first when the AI drafts a batch." />
+          {fields.priority && <p className="-mt-2 text-[12.5px] font-medium text-destructive" role="alert">{fields.priority}</p>}
+          {canEditRules ? (
+            <>
+              <TagInput label="Must include" optional values={f.mustInclude} onChange={(t) => set('mustInclude', t)} error={fields.mustInclude} chipsLabel="Phrases a post must include" placeholder="a phrase" maxItems={10} maxLength={120} stripHash={false} noun="phrase"
+                hint="A post that cites this fact is refused unless its caption or image carries each phrase." />
+              <TagInput label="Must avoid" optional values={f.mustAvoid} onChange={(t) => set('mustAvoid', t)} error={fields.mustAvoid} chipsLabel="Phrases a post must avoid" placeholder="a phrase" maxItems={10} maxLength={120} stripHash={false} noun="phrase"
+                hint="A post that cites this fact is refused if it carries any of these phrases." />
+            </>
+          ) : (f.mustInclude.length > 0 || f.mustAvoid.length > 0) && (
+            <div className="flex flex-col gap-1 text-[13px]">
+              {f.mustInclude.length > 0 && <p>Must include: {f.mustInclude.join(', ')}</p>}
+              {f.mustAvoid.length > 0 && <p>Must avoid: {f.mustAvoid.join(', ')}</p>}
+              <p className="text-[12.5px] text-muted-foreground">Only an owner or admin changes these.</p>
+            </div>
+          )}
+        </Section>
+      )}
 
       <Section title="Source">
         <div className="grid items-start gap-3 md:grid-cols-2">

@@ -16,7 +16,11 @@ import { confirmDiscard, useUnsavedGuard, withoutGuard } from '@/hooks/use-unsav
 import { errorMessage, fieldErrors, formProblem } from '@/lib/errors';
 import { formatDateTime } from '@/lib/format';
 import { isFileKind, type VaultItem } from '../vault-types';
-import { startDraft, todayInput, type FactForm } from './fact-form';
+import { startDraft, todayInput, wordingPayload, type FactForm } from './fact-form';
+import { useSession } from '../../session';
+import { isCompanyAdmin } from '../../lib/company';
+import { RuleEditor } from '../library/RuleEditor';
+import { vaultTarget } from '../library/util';
 import { FactFields } from './FactFields';
 
 const MAX_FILE = 15 * 1024 * 1024;
@@ -30,8 +34,9 @@ function ItemSkeleton() {
   );
 }
 
-function toPayload(f: FactForm) {
+function toPayload(f: FactForm, stored: FactForm | null, canEditRules: boolean) {
   return {
+    ...wordingPayload(f, stored, canEditRules),
     kind: f.kind, title: f.title.trim(), body: f.body,
     sourceUrl: f.sourceUrl.trim() || null, sourceNotes: f.sourceNotes.trim() || null,
     recordedAt: f.recordedAt || null, tags: f.tags,
@@ -81,9 +86,11 @@ export function VaultItemPage() {
   const [actionError, setActionError] = useState('');
 
   // Start the form again from the stored item whenever a fresh copy arrives (opened, saved, confirmed).
-  const [seen, setSeen] = useState(item);
-  if (seen !== item) {
-    setSeen(item);
+  // (A saved rule changes the item's rule only: not its updatedAt, so what is half typed in the form stays.)
+  const itemKey = item ? `${item.id}|${item.updatedAt}|${item.status}|${item.confirmedAt}` : '';
+  const [seen, setSeen] = useState(itemKey);
+  if (seen !== itemKey) {
+    setSeen(itemKey);
     setDraft(startDraft(item, today));
     setResetKey((k) => k + 1);
     setFile(null);
@@ -99,6 +106,8 @@ export function VaultItemPage() {
   const goBack = () => confirmDiscard(dirty, () => navigate(backTo));
 
   const fileKind = isFileKind(form.kind);
+  const { me } = useSession();
+  const canEditRules = isCompanyAdmin(me?.role);
 
   async function submit(e?: FormEvent) {
     e?.preventDefault();
@@ -111,9 +120,9 @@ export function VaultItemPage() {
     try {
       if (item) {
         const changed = JSON.stringify(form) !== JSON.stringify(initial);
-        if (changed) saved = (await api.patch<{ item: VaultItem }>(`/api/vault/${item.id}`, toPayload(form))).item;
+        if (changed) saved = (await api.patch<{ item: VaultItem }>(`/api/vault/${item.id}`, toPayload(form, initial, canEditRules))).item;
       } else {
-        saved = (await api.post<{ item: VaultItem }>('/api/vault', toPayload(form))).item;
+        saved = (await api.post<{ item: VaultItem }>('/api/vault', toPayload(form, null, canEditRules))).item;
       }
       if (file && fileKind && saved) {
         const body = new FormData();
@@ -221,7 +230,7 @@ export function VaultItemPage() {
             </Notice>
           )}
 
-          <FactFields key={resetKey} draft={draft} onDraft={setDraft} fields={fields} today={today} autoRecordedAt={isNew ? today : null} autoFocusText={!item}
+          <FactFields key={resetKey} draft={draft} onDraft={setDraft} fields={fields} today={today} autoRecordedAt={isNew ? today : null} autoFocusText={!item} canEditRules={canEditRules}
             picture={fileKind ? <FileSection item={item} file={file} fileKey={fileKey} error={fields.file}
               onFile={(f) => { setFile(f); setFields((x) => ({ ...x, file: '' })); }} onClear={() => { setFile(null); setFileKey((k) => k + 1); }} /> : undefined} />
 
@@ -229,6 +238,15 @@ export function VaultItemPage() {
           {error && <Notice tone="bad">{error}</Notice>}
           {item && dirty && <div><Button type="button" variant="ghost" className="max-sm:min-h-11" disabled={busy} onClick={() => { setDraft(startDraft(item, today)); setResetKey((k) => k + 1); setFile(null); setFileKey((k) => k + 1); setFields({}); setError(''); }}>Undo changes</Button></div>}
         </form>
+
+        {item && (
+          <RuleEditor target={vaultTarget(item.kind)} rule={item.rule ?? null} canEdit={canEditRules}
+            onSave={async (body) => {
+              const next = (await api.patch<{ item: VaultItem }>(`/api/vault/${item.id}/rule`, body)).item;
+              toast.success('Saved how it may be used');
+              state.setData(next);
+            }} />
+        )}
       </div>
 
       <ConfirmAction

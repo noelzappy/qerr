@@ -151,6 +151,14 @@ The pages are in `web/src/pages`, the shared pieces in `web/src/components` and 
   the first words of the text until a title is typed, each marked as filled in (`pages/vault/fact-form.ts`); the three dates
   fold into one "Dates" line. Small choices and the list filters are segmented buttons or chips (`SegmentedField` in the kit),
   tags are chips everywhere (`TagInput`), and the batch page's Show menu gives a count beside each choice.
+- **Usage rules in the pages.** `RuleEditor` (`web/src/pages/library/RuleEditor.tsx`, form model in `rule-form.ts`) is the shared
+  "How it may be used" section: when (any time, between two days, only for an occasion from `GET /api/calendar` or a kind of
+  occasion), most uses, days between uses, networks. Owners and admins edit it and save with the rule route; everyone else reads it
+  as sentences. A server problem (400 `details`) shows next to its field. The fact page (`/vault/:id`) adds "How to use it"
+  (presentation, preferred post kinds, priority; "Must include" and "Must avoid" for owners and admins only); the picture page
+  (`/library/:id`) adds "Where it may be used" (Main picture, Behind text, Placed in a design) and topics, owner or admin only. A
+  picture tile shows small "once", "occasion only" and "background only" badges. The post page has an "Occasion" picker
+  (`calendarEntryId` on `PATCH /api/posts/:id`); rule refusals reach it as approval blockers like any other.
 - **Usage rules** (`src/server/services/rules.ts`; the contract is `packages/ai/src/rules.ts`). Every vault item and every own-look
   composition has one usage rule row (`usage_rules`): `when` (`always`, `window` with `windowFrom`/`windowUntil`, either open, or
   `occasions` with `calendarEntryIds` and/or `occasionKinds`), `maxUses`, `minGapDays`, `maxPerBatch` (compositions only) and

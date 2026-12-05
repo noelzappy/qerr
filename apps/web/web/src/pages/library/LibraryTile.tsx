@@ -8,6 +8,7 @@ import { ToneBadge } from '@/components/kit';
 import { cn } from '@/lib/utils';
 import type { VaultItem } from '../vault-types';
 import { CHECKER } from './RoleSwitch';
+import { ruleBadges } from './rule-form';
 import { needsRights } from './util';
 
 export function LibraryTile({ item, to, back, selecting = false, selected = false, onToggle }: {
@@ -21,6 +22,7 @@ export function LibraryTile({ item, to, back, selecting = false, selected = fals
 }) {
   const [broken, setBroken] = useState(false);
   const rights = needsRights(item);
+  const badges = ruleBadges(item.rule, item.placements);
   const frame = 'group flex w-full min-w-0 flex-col gap-1.5 rounded-lg text-left outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50';
   const inner = (
     <>
@@ -44,6 +46,7 @@ export function LibraryTile({ item, to, back, selecting = false, selected = fals
         {rights ? <ToneBadge tone="bad" dot className="flex-none">Rights</ToneBadge>
           : item.status === 'unconfirmed' ? <ToneBadge tone="warn" dot className="flex-none">Unconfirmed</ToneBadge> : null}
       </span>
+      {badges.length > 0 && <span className="flex min-w-0 flex-wrap gap-1" aria-label="Rules">{badges.map((b) => <ToneBadge key={b} className="px-1.5 py-0 text-[11.5px]">{b}</ToneBadge>)}</span>}
     </>
   );
   return (

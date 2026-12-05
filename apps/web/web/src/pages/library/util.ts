@@ -65,3 +65,6 @@ export const PEOPLE_CHOICES: Array<{ value: People; label: string }> = [
 ];
 export const peopleOf = (r: { peoplePresent: boolean; consentRecorded: boolean }): People => (!r.peoplePresent ? 'none' : r.consentRecorded ? 'consent' : 'no-consent');
 export const peopleFlags = (p: People) => ({ peoplePresent: p !== 'none', consentRecorded: p === 'consent' });
+
+/** The kind of rule target an item is: a photo or a screen is a picture, every other kind of item a fact. */
+export const vaultTarget = (kind: string): 'fact' | 'picture' => (kind === 'photo' || kind === 'screen' ? 'picture' : 'fact');

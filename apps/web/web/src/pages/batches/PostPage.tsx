@@ -9,7 +9,9 @@ import { useDocumentTitle, useLoad } from '../../hooks';
 import { FailureText } from '@/components/failure-text';
 import { blockerKind, errorMessage, fieldErrors, tidyBlocker } from '../../lib/errors';
 import { splitNotes } from '../../lib/post-notes';
-import { BusyButton, EmptyBlock, FilledTag, FormProblem, Hint, LoadingBlock, MoreMenu, Notice, PageHeader, TextField, ToneBadge } from '@/components/kit';
+import { BusyButton, EmptyBlock, FilledTag, FormProblem, Hint, LoadingBlock, MoreMenu, Notice, PageHeader, SelectField, TextField, ToneBadge } from '@/components/kit';
+import { occasionOptions } from './post-occasion';
+import { useCalendarEntries } from '../library/RuleEditor';
 import { NetworkToggles } from '@/components/network-toggles';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -77,6 +79,7 @@ function PostEditor({ batch, detail, setDetail, reload, deliveries }: { batch: B
     caps: currentCaptions(base),
     design: post?.design ?? null,
     series: (post?.series ?? null) as SeriesRef | null,
+    calendarEntryId: post?.calendarEntryId ?? '',
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }), [rev, post?.id, post?.updatedAt]);
 
@@ -95,6 +98,8 @@ function PostEditor({ batch, detail, setDetail, reload, deliveries }: { batch: B
   const [designAuto, setDesignAuto] = useState(false);
   const designChosen = useRef(false);
   const [series, setSeries] = useState<SeriesRef | null>(initial.series);
+  const [occasion, setOccasion] = useState(initial.calendarEntryId);
+  const calendar = useCalendarEntries(true);
   const postKinds = usePostKinds();
   useEffect(() => {
     const start = designForNewPost(postKinds.loading ? undefined : postKinds.direction) as DesignBlock | null;
@@ -116,7 +121,7 @@ function PostEditor({ batch, detail, setDetail, reload, deliveries }: { batch: B
   const dirty = !saved && (
     (titleTouched ? title : initial.title) !== initial.title || caption !== initial.caption || date !== initial.date || time !== initial.time
     || JSON.stringify(on) !== JSON.stringify(initial.on) || JSON.stringify(caps) !== JSON.stringify(initial.caps)
-    || JSON.stringify(design) !== JSON.stringify(designBase) || JSON.stringify(series) !== JSON.stringify(initial.series)
+    || JSON.stringify(design) !== JSON.stringify(designBase) || JSON.stringify(series) !== JSON.stringify(initial.series) || occasion !== initial.calendarEntryId
   );
   useUnsavedGuard(dirty);
 
@@ -154,6 +159,7 @@ function PostEditor({ batch, detail, setDetail, reload, deliveries }: { batch: B
     setCaption(next.post.caption); setDate(next.post.date); setTime(next.post.time);
     setOn(currentFlags(savedBase, batch.defaultNetworks)); setCaps(currentCaptions(savedBase)); setDesign(next.post.design ?? null);
     setSeries(next.post.series ?? null);
+    setOccasion(next.post.calendarEntryId ?? '');
     setJsonError('');
   }
   const [rewriting, setRewriting] = useState(false);
@@ -184,6 +190,7 @@ function PostEditor({ batch, detail, setDetail, reload, deliveries }: { batch: B
         if (JSON.stringify(networks) !== JSON.stringify(buildNetworks(base, initial.on, initial.caps, batch.defaultNetworks))) body.networks = networks;
         if (JSON.stringify(design) !== JSON.stringify(initial.design)) body.design = design;
         if (JSON.stringify(series) !== JSON.stringify(initial.series)) body.series = series;
+        if (occasion !== initial.calendarEntryId) body.calendarEntryId = occasion || null;
         if (!Object.keys(body).length) { toast.success('Nothing was changed'); return; }
         const next = await api.patch<PostDetail>(`/api/posts/${post.id}`, body);
         const reset = post.status === 'approved' && next.post.status !== 'approved';
@@ -191,7 +198,7 @@ function PostEditor({ batch, detail, setDetail, reload, deliveries }: { batch: B
         adopt(next);
       } else {
         const r = await api.post<{ posts: Array<{ id: string }> }>(`/api/batches/${batch.id}/posts`, {
-          posts: [{ title: effectiveTitle, caption, date, time, networks, ...(design ? { design } : {}), ...(series ? { series } : {}) }],
+          posts: [{ title: effectiveTitle, caption, date, time, networks, ...(design ? { design } : {}), ...(series ? { series } : {}), ...(occasion ? { calendarEntryId: occasion } : {}) }],
         });
         toast.success('Saved. The new post starts as Writing');
         setSaved(true);
@@ -300,6 +307,11 @@ function PostEditor({ batch, detail, setDetail, reload, deliveries }: { batch: B
               <TextField label="Date" type="date" value={date} error={fields.date} onChange={(e) => setDate(e.target.value)} />
               <TextField label="Time" type="time" value={time} error={fields.time} hint={`In ${batch.timezone}.`} onChange={(e) => setTime(e.target.value)} />
             </div>
+            <SelectField
+              label="Occasion" optional value={occasion} onValueChange={setOccasion} options={occasionOptions(calendar.entries, occasion)} error={fields.calendarEntryId}
+              hint="The day or season this post is for. Facts, pictures and templates that are only for certain occasions are checked against it."
+              placeholder={calendar.loading ? 'Loading your calendar' : 'No occasion'}
+            />
             <NetworkToggles
               value={NETWORKS.filter((n) => on[n])} error={fields.networks}
               onChange={(list) => setOn(Object.fromEntries(NETWORKS.map((n) => [n, list.includes(n)])) as Record<string, boolean>)}

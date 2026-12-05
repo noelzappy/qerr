@@ -15,6 +15,13 @@ import { FilterBar } from '../web/src/pages/vault/FilterBar';
 import { applyForAll, editRow, makeRow, NO_FOR_ALL, rowPayload, type ForAll } from '../web/src/pages/library/upload-rows';
 import { ForAllBar, UploadRow } from '../web/src/pages/library/UploadPage';
 import { PictureSuggestProvider } from '../web/src/components/suggest/PictureSuggest';
+import { RuleEditor, RuleFields } from '../web/src/pages/library/RuleEditor';
+import { toForm as ruleToForm } from '../web/src/pages/library/rule-form';
+import { payloadFor, toForm as pictureToForm } from '../web/src/pages/library/picture-form';
+import { LibraryTile } from '../web/src/pages/library/LibraryTile';
+import { occasionOptions } from '../web/src/pages/batches/post-occasion';
+import { wordingPayload, toFactForm } from '../web/src/pages/vault/fact-form';
+import type { VaultItem } from '../web/src/pages/vault-types';
 import { postFilterCounts } from '../web/src/pages/batches/post-filter';
 
 const draw = (node: React.ReactNode) => renderToString(<MemoryRouter><TooltipProvider>{node}</TooltipProvider></MemoryRouter>);
@@ -70,7 +77,7 @@ describe('the fact page fields', () => {
   it('offers the kind as radio chips, not a dropdown', () => {
     const html = fields();
     expect(html).not.toContain('role="combobox"');
-    expect(html.match(/type="radio"/g)?.length).toBe(8);
+    expect(html.match(/type="radio"/g)?.length).toBe(10); // 8 kinds and 2 priorities
     expect(html).toContain('<legend');
   });
 
@@ -222,5 +229,56 @@ describe('segmented buttons and filters', () => {
   it('count the posts each Show choice keeps on the batch page', () => {
     const p = (status: 'draft' | 'approved', renderStatus: 'ok' | 'failed', warningCount: number) => ({ status, renderStatus, warningCount }) as Parameters<typeof postFilterCounts>[0][number];
     expect(postFilterCounts([p('draft', 'failed', 0), p('draft', 'ok', 2), p('approved', 'ok', 0)])).toEqual({ '': 3, draft: 2, approved: 1, 'render-failed': 1, warnings: 1 });
+  });
+});
+
+describe('usage rules in the library', () => {
+  const rule = { when: 'always' as const, windowFrom: null, windowUntil: null, calendarEntryIds: [], occasionKinds: [], maxUses: 1, minGapDays: 30, maxPerBatch: null, networks: ['x'] };
+  const pic = { id: 'p1', kind: 'photo', role: 'photo', title: 'Jar', body: '', sourceUrl: null, licence: 'own', licenceNotes: null, peoplePresent: false, consentRecorded: false, tintable: false, tags: [], status: 'confirmed', hasFile: false,
+    placements: ['main', 'background'], topics: [], rule: { ...rule, updatedAt: '2026-12-05' } } as unknown as VaultItem;
+
+  it('shows the rule read-only to an editor and editable to an admin', () => {
+    const editor = draw(<RuleEditor target="fact" rule={rule} canEdit={false} onSave={async () => {}} entries={[]} />);
+    expect(editor).toContain('Used once, then not again.');
+    expect(editor).toContain('Only an owner or admin changes this.');
+    expect(editor).not.toContain('<input');
+    expect(editor).not.toContain('Save how it may be used');
+    const admin = draw(<RuleEditor target="fact" rule={rule} canEdit onSave={async () => {}} entries={[]} />);
+    expect(admin).toContain('Save how it may be used');
+    expect(admin).toContain('Days between uses');
+    expect(admin).toContain('Only for an occasion');
+  });
+
+  it('shows a server problem next to its field', () => {
+    const form = { ...ruleToForm(rule, 'fact'), when: 'window' as const };
+    const html = draw(<RuleFields target="fact" form={form} set={() => {}} entries={[]} fields={{ windowUntil: 'The window\'s last day is before its first day', maxUses: 'The most uses must be a whole number' }} />);
+    expect(html).toContain('The window&#x27;s last day is before its first day');
+    expect(html).toContain('The most uses must be a whole number');
+  });
+
+  it('sends only placements: [background] when "Behind text" alone is picked, and nothing for an editor', () => {
+    const f = { ...pictureToForm(pic), placements: ['background'] };
+    const p = payloadFor(f, pic, true);
+    expect(p.placements).toEqual(['background']);
+    expect('topics' in p).toBe(false);
+    expect('placements' in payloadFor(f, pic, false)).toBe(false);
+    expect('placements' in payloadFor(pictureToForm(pic), pic, true)).toBe(false);
+  });
+
+  it('sends a fact\'s must include and avoid only for an admin who changed them', () => {
+    const stored = toFactForm(null, TODAY);
+    const f = { ...stored, mustInclude: ['our name'], presentation: ' as a question ' };
+    expect(wordingPayload(f, stored, true)).toMatchObject({ presentation: 'as a question', mustInclude: ['our name'] });
+    expect('mustAvoid' in wordingPayload(f, stored, true)).toBe(false);
+    expect('mustInclude' in wordingPayload(f, stored, false)).toBe(false);
+    expect(wordingPayload({ ...f, kind: 'photo' }, stored, true)).toEqual({});
+  });
+
+  it('badges a tile and lists calendar entries for the post\'s occasion', () => {
+    const html = draw(<LibraryTile item={{ ...pic, placements: ['background'] }} to="/library/p1" back="/library" />);
+    expect(html).toContain('once');
+    expect(html).toContain('background only');
+    const options = occasionOptions([{ id: 'e1', name: 'Eid', occurrences: [{ start: '2027-03-10' }] }], 'gone');
+    expect(options.map((o) => o.label)).toEqual(['No occasion', 'Eid (10 Mar)', 'The occasion on this post']);
   });
 });
