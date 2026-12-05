@@ -311,6 +311,10 @@ export async function importEngineBatch(scope: CompanyScope, deps: Deps, actor: 
   // A post's named series, by slug (the engine checked its shape): one the brand has none of is dropped with a warning.
   const slugOf = (p: Record<string, unknown>) => { const r = asRecord(p.series); return typeof r.slug === 'string' ? r.slug : null; };
   const seriesIds = await seriesFor(deps).bySlug(scope, posts.map(slugOf).filter((x): x is string => !!x));
+  // A post's occasion (calendarEntryId) is kept only when it is one of the company's calendar entries; another company's, or one that is
+  // gone, is dropped with a warning.
+  const named = [...new Set(posts.map((p) => p.calendarEntryId).filter((x): x is string => typeof x === 'string' && CALENDAR_ENTRY_ID.safeParse(x).success))];
+  const ownEntries = new Set(named.length ? (await dbFor(deps, scope).calendarEntry.findMany({ where: { id: { in: named } }, select: { id: true } })).map((e) => e.id) : []);
 
   const staged: StagedPost[] = posts.map((p) => {
     const warnings = strings(p.warnings);
@@ -335,8 +339,11 @@ export async function importEngineBatch(scope: CompanyScope, deps: Deps, actor: 
     }
     const slug = slugOf(p), seriesId = slug ? seriesIds.get(slug) : undefined;
     if (slug && !seriesId) { const msg = `Post ${id} names the series "${slug}", which this brand does not have, so it is not linked to a series`; warnings.push(msg); importWarnings.push(msg); }
+    const entry = typeof p.calendarEntryId === 'string' && ownEntries.has(p.calendarEntryId) ? p.calendarEntryId : null;
+    if (p.calendarEntryId != null && !entry) { const msg = `Post ${id} names an occasion that is not on your calendar, so it is not linked to one`; warnings.push(msg); importWarnings.push(msg); }
     return {
       ...(seriesId ? { seriesId, seriesNumber: Number(asRecord(p.series).number) } : {}),
+      ...(entry ? { calendarEntryId: entry } : {}),
       postKey: id, title: typeof p.title === 'string' && p.title ? p.title : id, date: String(p.date),
       time: typeof p.time === 'string' ? p.time : valid.defaultTime, caption: String(p.caption),
       networks: joinNetworks(strings(p.skip), overrides),

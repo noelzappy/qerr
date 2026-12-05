@@ -203,13 +203,21 @@ The pages are in `web/src/pages`, the shared pieces in `web/src/components` and 
   the brand's, under "More". Draft with AI takes the number of posts as one tap too (5, 10, 15, 20, 30, or Custom).
   Draft with AI first asks `GET /api/batches/ai-draft` (`{ ready, missing: 'provider' | 'budget' | null, search }`) and, when drafting
   cannot run, says what is missing and where to add it instead of queuing a job that would fail; `POST /api/batches/ai-draft`
-  refuses with a 409 in the same two cases. Under the dates, "This period" shows the occasions of those dates as chips
-  (`GET /api/batches/ai-draft/occasions?from=&to=`: the AI library's calendar for the brand's country, see docs/ai.md, "Occasions";
-  no AI runs), all ticked; the person may untick any and add up to five of their own (a text of up to 80 characters each). With a search
-  key, "Look for events this month" calls `POST /api/batches/ai-draft/occasions/web` (`{ periodStart, periodEnd, known }`): one web search
-  and one AI call through the drafting provider, with the budget, the call log and the cost, answering up to six more, each with its
-  source, added unticked and marked "from the web" (409 without a search provider or a brand country; nothing is saved). The ticked
-  ones go into the brief as `occasions: [{ name, date?, end?, observed?, kind, note?, source?, origin }]`. The Team
+  refuses with a 409 in the same two cases. Under the dates, "This period" shows the occasions of those dates as chips, all from the
+  company's calendar (`GET /api/batches/ai-draft/occasions?from=&to=`, no AI runs: `{ country, covered, occasions }`, first the company's
+  marked entries that fall in the period or lead into it, `{ marked: true, entryId, origin, name, kind, note, date, end? }`, then the
+  calendar's other occasions for the brand's country, `{ marked: false, entryId: null, catalogueId, name, kind, note, date, end?, observed? }`;
+  both from `services/calendar.ts`). The marked entries come ticked and go into the brief as `calendarEntryIds` (the ones kept ticked; left
+  out, every marked entry of the period; an id that is not one of the company's entries answers 404). A suggestion is not sent: an owner or
+  admin adds it to the calendar from its chip (`POST /api/calendar/mark`), and it becomes a ticked entry. With a search key, "Look for events
+  this month" calls `POST /api/batches/ai-draft/occasions/web` (`{ periodStart, periodEnd, known }`): one web search and one AI call through
+  the drafting provider, with the budget, the call log and the cost, answering up to six more, each with its source, added unticked and
+  marked "from the web" (409 without a search provider or a brand country; nothing is saved). An owner or admin adds one to the calendar from
+  its chip (`POST /api/calendar` with `origin: 'found'` and its `sourceUrl`); one left off the calendar and ticked goes into the brief as
+  `occasions: [{ name, date, end?, kind, note?, source }]`, context only (a post cannot name it). The draft job sends the AI library the
+  company's usage rules with the calendar (`services/ai-rules.ts`: see docs/ai.md, "Usage rules"), and a drafted post keeps the calendar
+  entry it names (`calendarEntryId`) when it is one of the company's; another company's id, or a missing one, is saved as null with a
+  warning on the post. The Team
   and AI provider forms are dialogs too. The AI provider dialog fills what follows from the kind (`lib/ai-presets.ts`): Anthropic
   gets its address and a choice of model (Recommended `claude-sonnet-5-5`, Best quality `claude-opus-5-5`, Faster, cheaper
   `claude-haiku-5-5`) whose prices per million tokens come with it; OpenAI-compatible gets OpenAI's address and a model to type. The
@@ -844,7 +852,7 @@ handlers are plain functions (`src/server/jobs/handlers.ts`), so tests call them
 | `draft-batch` | `{ actorId, brief }` | Asks the AI for a batch and imports it as a draft batch owned by `actorId`, marked as an AI draft, with a render queued for each design (see AI, below). Queued by `POST /api/batches/ai-draft`. |
 | `research-run` | `{ actorId?, topics? }` | Calls the AI adapter (below). |
 | `redesign-batch` | `{ batchId, actorId, postIds? }` | The AI designer (below): composes a new design for each single post of the batch (or the ones named), keeping the words; one at a time per batch. Queued by `POST /api/batches/:id/redesign`, and run inside `draft-batch` when the brief's `design` is `ai`. |
-| `rewrite-post` | `{ postId, instruction, apply?, actorId? }` | Asks the AI to rewrite one post from its linked facts. With `apply` (what `POST /api/posts/:id/rewrite` sets) the answer is saved as an edit by `actorId` through the same checks as `PATCH /api/posts/:id`: title, caption, per-network captions, date, time, design and sources; approval is taken off and a changed design is made again. The run keeps the caption before and after. Without `apply` it only returns the answer. |
+| `rewrite-post` | `{ postId, instruction, apply?, actorId? }` | Asks the AI to rewrite one post from its linked facts, with the usage rules on the post's day (`services/ai-rules.ts`: the rules of its sources, the calendar entries of that day and the one it names, the post's batch, and the counted uses of every other post). With `apply` (what `POST /api/posts/:id/rewrite` sets) the answer is saved as an edit by `actorId` through the same checks as `PATCH /api/posts/:id`: title, caption, per-network captions, date, time, design, sources and occasion (`calendarEntryId`); approval is taken off and a changed design is made again. The run keeps the caption before and after. Without `apply` it only returns the answer. |
 
 ## Rewrite a post with AI
 

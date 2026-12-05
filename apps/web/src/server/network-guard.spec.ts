@@ -45,7 +45,7 @@ describe('an AI provider set up in a test, with the real AI library', () => {
     const api = await adminWithProvider();
     const owner = (await t.prisma.user.findFirstOrThrow()).id;
     const { posts } = await seedBatch(t, { id: owner }, { posts: [{ key: 'p1', status: 'draft', date: '2027-06-01' }] });
-    const fact = (await t.db.vaultItem.create({ data: { companyId: t.company.id, kind: 'fact', title: 'A fact', body: 'Savings grew.', status: 'confirmed' } })).id;
+    const fact = (await t.db.vaultItem.create({ data: { companyId: t.company.id, kind: 'fact', title: 'A fact', body: 'Savings grew.', status: 'confirmed', rule: { create: { minGapDays: 30 } } } })).id;
     await t.db.post.update({ where: { id: posts[0]!.id }, data: { sources: [fact] } });
     expect((await api.post(`/api/posts/${posts[0]!.id}/rewrite`, { instruction: 'Shorter' })).status).toBeLessThan(300);
     const job = t.jobs.enqueued.at(-1)!;

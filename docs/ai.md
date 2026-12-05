@@ -560,6 +560,13 @@ the post's own uses from `rules.uses` itself (by `post.id`), before the offer an
 is judged as if the post were new; the caller need not leave them out. `notes.seasonal.used` names a calendar entry only for a post
 whose `calendarEntryId` was checked against it.
 
+The web app builds `rules` in one place, `apps/web/src/server/services/ai-rules.ts`, from the services its own checks read: the rules of
+every vault item it sends and of every brand graphic or cut-out a composition may place (`rules.ts` world), the active own look's
+compositions, every calendar entry with its occurrences (`calendar.ts` days), the counted uses (`usage-history.ts` usesFor; a rewrite
+leaves the post's own out by its id) and `lookIsOwn` from the brand's active look reference (never from the pack's `origin`). A vault
+item without a rule row is not sent. A draft's `calendarEntries` are the company's marked entries that fall in or lead into the period
+(those the person kept ticked), and its `occasions` input carries only occasions found on the web that nobody added to the calendar.
+
 
 ## Where the web app enforces usage rules
 

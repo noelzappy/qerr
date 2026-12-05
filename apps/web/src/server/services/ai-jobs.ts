@@ -20,6 +20,8 @@ import { loadPost, patchPost, patchPostInput } from './posts.js';
 import { splitNetworks, joinNetworks, type NetworkOverride } from './post-model.js';
 import { seriesFor } from './series.js';
 import { redesignNow } from './ai-design.js';
+import { aiRulesFor, entriesFor, missingRuleMessage, withRules, yearsOf, type AiRules } from './ai-rules.js';
+import { CALENDAR_ENTRY_ID, CALENDAR_MAX_ENTRIES, calendarFor } from './calendar.js';
 import { dbFor, storageOf, scopeOf, type CompanyScope } from '../scope.js';
 
 const isKind = (k: string): k is (typeof VAULT_KINDS)[number] => (VAULT_KINDS as readonly string[]).includes(k);
@@ -156,20 +158,32 @@ async function rewriteNow(scope: CompanyScope, deps: Deps, payload: z.infer<type
   if (!post) throw new Error('The post was not found');
   const { ai, config, brand } = await aiFor(scope, deps, 'rewrite', {}, handle);
   const sources = post.sources.length
-    ? await dbFor(deps, scope).vaultItem.findMany({ where: { id: { in: post.sources }, deletedAt: null }, include: { rule: true } })
+    ? withRules(scope, await dbFor(deps, scope).vaultItem.findMany({ where: { id: { in: post.sources }, deletedAt: null }, include: { rule: true } }), 'rewrite')
     : [];
   // a post of a named series keeps it: the library writes its mark back from the series (the model never numbers it)
   const own = post.seriesId ? await dbFor(deps, scope).brandSeries.findFirst({ where: { id: post.seriesId }, select: { slug: true } }) : null;
   const series = own ? (await seriesFor(deps).forDrafting(scope)).filter((x) => x.slug === own.slug) : [];
+  // The usage rules on the post's day: the occasions it may name (its own, and the entries whose days or lead days take that day), and
+  // the uses of every other post (its own do not count against it).
+  const entries = await entriesFor(scope, deps, { from: post.date, to: post.date });
+  // the entry the post already names stays on offer even when its days have moved (the check then says why it no longer fits)
+  const current = post.calendarEntryId && !entries.some((e) => e.id === post.calendarEntryId) ? await calendarFor(deps).get(scope, post.calendarEntryId).catch(() => null) : null;
+  let rules: AiRules;
+  try {
+    rules = await aiRulesFor(scope, deps, { vaultIds: sources.map((i) => i.id), entries: current ? [current, ...entries] : entries, years: [Number(post.date.slice(0, 4))], batchId: post.batchId, excludePostId: post.id });
+  } catch (e) {
+    throw missingRuleMessage(scope, e) ?? e;
+  }
   let result: Record<string, unknown>;
   try {
     result = await ai.rewrite({
       brandDir: brand.dir,
-      post: { id: post.postKey, postKey: post.postKey, title: post.title, date: post.date, time: post.time, caption: post.caption, networks: splitNetworks(post.networks).overrides, design: post.design, sources: post.sources, ...(own && post.seriesNumber ? { series: { slug: own.slug, number: post.seriesNumber } } : {}) },
+      post: { id: post.postKey, postKey: post.postKey, title: post.title, date: post.date, time: post.time, caption: post.caption, networks: splitNetworks(post.networks).overrides, design: post.design, sources: post.sources, calendarEntryId: post.calendarEntryId, ...(own && post.seriesNumber ? { series: { slug: own.slug, number: post.seriesNumber } } : {}) },
       ...(series.length ? { series } : {}),
       instruction: payload.instruction,
       // Not filtered here: the library hides what is not usable and says why when the post still cites it.
       vault: sources.map((i) => vaultForAi(i, deps.now())),
+      rules,
     });
   } finally {
     await config.flush();
@@ -212,7 +226,7 @@ function rewrittenNetworks(current: unknown, fromAi: unknown, defaults: string[]
 
 // Saves the AI's version as an edit by the person who asked. A rewrite that does not pass the edit checks fails the run
 // with the reason and leaves the post as it was.
-async function applyRewrite(scope: CompanyScope, deps: Deps, payload: z.infer<typeof rewritePayload>, post: { id: string; networks: unknown; caption: string; status: string }, result: Record<string, unknown>) {
+async function applyRewrite(scope: CompanyScope, deps: Deps, payload: z.infer<typeof rewritePayload>, post: { id: string; networks: unknown; caption: string; status: string; calendarEntryId: string | null }, result: Record<string, unknown>) {
   const actor = payload.actorId ? await deps.prisma.user.findUnique({ where: { id: payload.actorId }, select: { id: true, email: true } }) : null;
   if (!actor) throw new Error('The person who asked for the rewrite could not be found');
   const input: Record<string, unknown> = {};
@@ -222,6 +236,8 @@ async function applyRewrite(scope: CompanyScope, deps: Deps, payload: z.infer<ty
   if (typeof result.time === 'string') input.time = result.time;
   if (result.design && typeof result.design === 'object' && !Array.isArray(result.design)) input.design = result.design;
   if (Array.isArray(result.sources)) input.sources = result.sources.filter(isText);
+  // the occasion the rewritten post names (the library offers only the company's calendar entries); unchanged, it is left alone
+  if ((result.calendarEntryId === null || typeof result.calendarEntryId === 'string') && result.calendarEntryId !== post.calendarEntryId) input.calendarEntryId = result.calendarEntryId;
   // Per-network captions from the AI, merged into what the post already has. Nothing changes when the AI sends nothing real.
   const before = await loadPost(scope, deps, post.id);
   const networks = rewrittenNetworks(post.networks, result.networks, before.batch.defaultNetworks);
@@ -229,7 +245,7 @@ async function applyRewrite(scope: CompanyScope, deps: Deps, payload: z.infer<ty
   const parsed = patchPostInput.parse(input);
   const after = await patchPost(scope, deps, actor, post.id, parsed);
   const view = (p: object, k: string) => { const v = (p as Record<string, unknown>)[k]; return canonical(k === 'networks' ? normalisedNetworks(v) : v ?? null); };
-  const fields = (['title', 'caption', 'date', 'time', 'networks', 'design', 'sources'] as const).filter((k) => view(before, k) !== view(after, k));
+  const fields = (['title', 'caption', 'date', 'time', 'networks', 'design', 'sources', 'calendarEntryId'] as const).filter((k) => view(before, k) !== view(after, k));
   return { fields, caption: after.caption, contentChanged: fields.some((f) => f !== 'title') };
 }
 
@@ -285,19 +301,16 @@ async function analyseNow(scope: CompanyScope, deps: Deps, payload: { referenceI
 // ---- draft ----
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
-export const MAX_OWN_OCCASIONS = 5;
+// An occasion found on the web for the period (findWebOccasions) and not added to the calendar: context for the AI, with its source.
+// The company's own and marked occasions come from its calendar (calendarEntryIds), never from here.
 const occasionSchema = z.strictObject({
   name: z.string().trim().min(1).max(80).refine((s) => !/[\r\n]/.test(s), 'One line'),
-  date: z.string().regex(DATE).optional(),
+  date: z.string().regex(DATE),
   end: z.string().regex(DATE).optional(),
-  observed: z.string().regex(DATE).optional(),
   kind: z.enum(['holiday', 'observance', 'season', 'commerce']),
   note: z.string().trim().max(300).optional(),
-  source: z.string().url().max(600).refine((u) => /^https?:\/\//i.test(u), 'A web address').optional(),
-  // where it came from: the calendar, the person ("own") or a web search ("web")
-  origin: z.enum(['calendar', 'own', 'web']).optional(),
+  source: z.string().url().max(600).refine((u) => /^https?:\/\//i.test(u), 'A web address'),
 });
-export type DraftOccasion = z.infer<typeof occasionSchema>;
 export const draftBriefSchema = z.strictObject({
   title: z.string().trim().min(1).max(200).optional(),
   periodStart: z.string().regex(DATE, 'Use a date like 2026-12-01').optional(),
@@ -310,11 +323,11 @@ export const draftBriefSchema = z.strictObject({
   // How the posts are designed: with the look's own designs (the default), or each composed by the AI (services/ai-design.ts), keeping the
   // look's design as the post's other design so a person can switch back per post.
   design: z.enum(['look', 'ai']).optional(),
-  // The occasions of the period the person kept ticked: from the calendar, their own (at most 5), or found on the web (with its
-  // source). Context for the AI, never vault facts (packages/ai occasions.ts).
-  occasions: z.array(occasionSchema).max(40)
-    .refine((list) => list.filter((o) => o.origin === 'own').length <= MAX_OWN_OCCASIONS, `Add at most ${MAX_OWN_OCCASIONS} occasions of your own`)
-    .optional(),
+  // The company's calendar entries the person kept ticked for the period (left out: every marked entry of the period). Each must be the
+  // company's (the route refuses another company's id as not found). A post may name one of them in calendarEntryId.
+  calendarEntryIds: z.array(CALENDAR_ENTRY_ID).max(CALENDAR_MAX_ENTRIES).optional(),
+  // Occasions found on the web and not added to the calendar, ticked by the person: context for the AI, never vault facts.
+  occasions: z.array(occasionSchema).max(20).optional(),
 });
 export type DraftBrief = z.infer<typeof draftBriefSchema>;
 
@@ -384,22 +397,34 @@ async function draftNow(scope: CompanyScope, deps: Deps, payload: z.infer<typeof
     spent = config;
     // Only what a person has confirmed, that is current and (photos, screens) has its rights settled is offered: the AI is
     // sent nothing else, and its library rejects a post that cites or pictures anything else (vaultListForAi).
-    const items = await dbFor(deps, scope).vaultItem.findMany({
+    // An item without a usage rule row is never offered (and logged as the fault it is).
+    const items = withRules(scope, await dbFor(deps, scope).vaultItem.findMany({
       where: { deletedAt: null, status: 'confirmed' },
       orderBy: { updatedAt: 'desc' }, take: 500, include: { rule: true },
-    });
+    }), 'draft');
     const recurring = await seriesFor(deps).forDrafting(scope);
+    const vault = vaultListForAi(items, deps.now());
+    // One occasion list: the company's marked calendar entries of the period (those the person kept ticked), which a post may name in
+    // calendarEntryId; the brief's `occasions` add only what the web found and nobody added to the calendar.
+    const entries = await entriesFor(scope, deps, period, brief.calendarEntryIds);
+    let rules: AiRules;
+    try {
+      rules = await aiRulesFor(scope, deps, { vaultIds: vault.map((v) => String(v.id)), entries, years: yearsOf(period.from, period.to) });
+    } catch (e) {
+      throw missingRuleMessage(scope, e) ?? e;
+    }
     let result: DraftBatchResult;
     try {
       await ensureScreenFraming(scope, deps, items);
       result = await ai.draftBatch({
         brandDir: brand.dir,
-        vault: vaultListForAi(items, deps.now()),
+        vault,
         period,
         count: brief.count ?? 10,
         ...(brief.channels ? { channels: brief.channels } : {}),
         ...(brief.guidance ? { guidance: brief.guidance } : {}),
-        ...(brief.occasions?.length ? { occasions: brief.occasions.map(({ origin: _o, ...o }) => o) } : {}),
+        ...(brief.occasions?.length ? { occasions: brief.occasions } : {}),
+        rules,
         // the brand's enabled named series, each with its next number (planned into the period by the drafter)
         recurring,
         timezone,
@@ -465,11 +490,21 @@ async function draftNow(scope: CompanyScope, deps: Deps, payload: z.infer<typeof
 
 // ---- occasions of a period ----
 
-// The calendar's occasions for the brand's country in the period (no AI, nothing spent).
+// "This period" in Draft with AI (no AI, nothing spent): the company's marked calendar entries that fall in or lead into the period, then
+// the calendar's other occasions for the brand's country (suggestions, not marked: an owner or admin marks one to use it). Both come
+// from the calendar service (services/calendar.ts), so this and the Calendar page can never disagree.
 export async function periodOccasions(scope: CompanyScope, deps: Deps, period: { from: string; to: string }) {
-  const country = brandInfoFor(await brandDirFor(deps, scope)).country;
-  const { occasionsFor, OCCASION_COUNTRIES } = await loadOccasions();
-  return { country, covered: !!country && OCCASION_COUNTRIES.includes(country), occasions: occasionsFor({ country, from: period.from, to: period.to }) };
+  const calendar = calendarFor(deps);
+  const [country, { OCCASION_COUNTRIES }, entries, suggestions] = await Promise.all([calendar.country(scope), loadOccasions(), entriesFor(scope, deps, period), calendar.suggestions(scope, period)]);
+  const marked = entries.map((e) => {
+    const o = e.occurrences.find((x) => (x.end ?? x.start) >= period.from && x.start <= period.to) ?? e.occurrences[0]!;
+    return { marked: true as const, entryId: e.id, origin: e.origin, name: e.name, kind: e.kind, note: e.note, date: o.start, ...(o.end ? { end: o.end } : {}) };
+  });
+  const unmarked = suggestions.filter((x) => !x.marked).map((x) => ({
+    marked: false as const, entryId: null, catalogueId: x.catalogueId, name: x.name, kind: x.kind, note: x.note ?? '', date: x.date,
+    ...(x.end ? { end: x.end } : {}), ...(x.observed ? { observed: x.observed } : {}),
+  }));
+  return { country, covered: !!country && OCCASION_COUNTRIES.includes(country), occasions: [...marked, ...unmarked] };
 }
 
 // "Look for events this month": one web search and one AI call through the drafting provider, with the budget, the call log and

@@ -21,9 +21,16 @@ export interface CreateAiOptions {
 export type AiProgress = { step: string; done?: number; total?: number };
 // Every task takes the brand folder it works for (`brandDir`, relative to the repository root); the library has no brand of its own.
 export interface BrandFolder { brandDir: string }
-// An occasion of the batch's period (packages/ai occasions.ts): from the calendar, the team's own, or found on the web (source).
+// An occasion of the batch's period (packages/ai occasions.ts): from the calendar, or found on the web (source).
 export interface Occasion { name: string; date?: string; end?: string; observed?: string; kind: 'holiday' | 'observance' | 'season' | 'commerce'; note?: string; source?: string }
-export interface DraftBatchInput extends BrandFolder { vault: unknown[]; period: unknown; count: number; channels: string[]; brand: unknown; timezone: string; recurring?: unknown[]; occasions?: Occasion[]; onProgress?: (p: AiProgress) => void }
+// The usage rules a draft or a rewrite is given (packages/ai src/offering.ts RulesInput; services/ai-rules.ts builds them). `lookIsOwn`: the
+// look in force is the company's own (its compositions carry rules); `batchId`: a rewritten post's batch, or null.
+export interface AiRulesInput {
+  facts: RuleFact[]; pictures: RulePicture[]; templates: RuleTemplate[]; calendar: CalendarDay[];
+  calendarEntries: Array<{ id: string; name: string; kind: string; note: string }>; uses: Use[]; lookIsOwn: boolean; batchId: string | null;
+}
+// `occasions`: only those found on the web and not added to the calendar; the calendar's reach the library through `rules`.
+export interface DraftBatchInput extends BrandFolder { vault: unknown[]; period: unknown; count: number; channels: string[]; brand: unknown; timezone: string; recurring?: unknown[]; occasions?: Occasion[]; rules: AiRulesInput; onProgress?: (p: AiProgress) => void }
 // A fact the model took from a web search while drafting: the app saves it as an unconfirmed vault item and points the posts
 // that cite `id` at the new item.
 export interface FoundFact { id: string; kind: string; title: string; body: string; sourceUrls: string[]; citedBy?: string[] }
@@ -52,7 +59,7 @@ export interface DesignPostInput { id: string; design: unknown; picture?: { w: n
 export interface DesignBatchInput extends BrandFolder { posts: DesignPostInput[]; check?: (id: string, composition: Record<string, unknown>) => Promise<string[]>; onProgress?: (p: AiProgress) => void }
 export interface DesignResult { id: string; composition: Record<string, unknown> | null; reasons: string[]; why?: string; tries: number }
 export interface DesignBatchResult { results: DesignResult[]; notes?: Record<string, unknown> }
-export interface RewriteInput extends BrandFolder { post: Record<string, unknown>; instruction: string; vault: unknown[]; series?: unknown[] }
+export interface RewriteInput extends BrandFolder { post: Record<string, unknown>; instruction: string; vault: unknown[]; series?: unknown[]; rules: AiRulesInput }
 
 export interface AI {
   draftBatch(input: DraftBatchInput): Promise<DraftBatchResult>;

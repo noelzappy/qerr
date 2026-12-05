@@ -68,7 +68,8 @@ export function batchesRoutes(deps: Deps): Hono<AppEnv> {
     return c.json({ ...ready, search: !!search });
   });
 
-  // The occasions of a period for "This period" in Draft with AI: the calendar's, for the brand's country. Free: no AI runs.
+  // The occasions of a period for "This period" in Draft with AI: the company's marked calendar entries (marked: true, entryId) and the
+  // calendar's other occasions for the brand's country (marked: false, catalogueId). Free: no AI runs.
   app.get('/ai-draft/occasions', async (c) => {
     const p = periodQuery.safeParse({ from: c.req.query('from'), to: c.req.query('to') });
     if (!p.success || p.data.to < p.data.from) throw new HttpError(422, 'Give the period as from and to, like 2026-12-01');
@@ -76,7 +77,8 @@ export function batchesRoutes(deps: Deps): Hono<AppEnv> {
     return c.json(await periodOccasions(companyScope(c), deps, p.data));
   });
 
-  // "Look for events this month": a web search and an AI call (budget, log and cost apply). Proposals only; nothing is saved.
+  // "Look for events this month": a web search and an AI call (budget, log and cost apply). Proposals only; nothing is saved. An owner or
+  // admin adds one to the calendar with POST /api/calendar { origin: 'found', ... }; one left unmarked may go into the draft's `occasions`.
   app.post('/ai-draft/occasions/web', async (c) => {
     const body = await readJson(c, webOccasionsInput);
     if (body.periodEnd < body.periodStart) throw new HttpError(422, 'The end must be on or after the start');
@@ -89,6 +91,9 @@ export function batchesRoutes(deps: Deps): Hono<AppEnv> {
   app.post('/ai-draft', async (c) => {
     const actor = c.get('user');
     const brief = await readJson(c, draftBriefSchema);
+    // the calendar entries a draft may plan around are the company's own: another company's id is as missing as one that never existed
+    const entryIds = [...new Set(brief.calendarEntryIds ?? [])];
+    if (entryIds.length && (await dbFor(deps, companyScope(c)).calendarEntry.count({ where: { id: { in: entryIds } } })) !== entryIds.length) throw notFound('Calendar entry not found');
     const { missing } = await aiReadiness(companyScope(c), deps, 'draft');
     if (missing === 'provider') throw new HttpError(409, 'No AI provider is set up for drafting. Ask an admin to add one in Settings, AI and search');
     if (missing === 'budget') throw new HttpError(409, 'No monthly AI budget is set, so the AI cannot run. Ask an admin to set one in Settings, AI and search');

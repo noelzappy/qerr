@@ -19,7 +19,7 @@ import { useAppInfo } from '../../app-info';
 import { ChoiceRow } from './editor/ChoiceRow';
 import { PeriodChips } from './PeriodChips';
 import { PeriodOccasions } from './PeriodOccasions';
-import { chosenOccasions, type OccasionChip } from './period-occasions';
+import { chosenForBrief, type OccasionChip } from './period-occasions';
 import { periodFor, todayIn } from './periods';
 import { useSession } from '../../session';
 import { isCompanyAdmin } from '../../lib/company';
@@ -44,7 +44,7 @@ export function AiDraftSheet({ open, onClose }: { open: boolean; onClose: () => 
   // Design: the look's own designs (the default), or each post composed by the AI (the look's design kept to switch back per post)
   const [design, setDesign] = useState<'look' | 'ai'>('look');
   const [networks, setNetworks] = useState<string[]>([...NETWORKS]);
-  // "This period": the occasions of the dates, as chips (the calendar's ticked; the person's own and web finds added)
+  // "This period": the occasions of the dates, as chips (the calendar's entries ticked, its suggestions, and web finds added)
   const [occasions, setOccasions] = useState<OccasionChip[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -81,8 +81,7 @@ export function AiDraftSheet({ open, onClose }: { open: boolean; onClose: () => 
     setBusy(true);
     setError('');
     try {
-      const chosen = chosenOccasions(occasions);
-      const r = await api.post<{ activityId: string | null }>('/api/batches/ai-draft', { periodStart, periodEnd, count: n, channels: networks, ...(title.trim() ? { title: title.trim() } : {}), ...(chosen.length ? { occasions: chosen } : {}), ...(design === 'ai' ? { design } : {}) });
+      const r = await api.post<{ activityId: string | null }>('/api/batches/ai-draft', { periodStart, periodEnd, count: n, channels: networks, ...(title.trim() ? { title: title.trim() } : {}), ...chosenForBrief(occasions), ...(design === 'ai' ? { design } : {}) });
       if (r.activityId) setRunId(r.activityId);
       else { toast.success('Drafting started. The batch appears in the list when it is ready'); withoutGuard(onClose); }
     } catch (err) {
@@ -159,7 +158,7 @@ export function AiDraftSheet({ open, onClose }: { open: boolean; onClose: () => 
         <FormProblem error={error} />
         <PeriodChips today={today} value={period} onChange={setPeriod} errors={{ from: fields.periodStart, to: fields.periodEnd }} />
         <PeriodOccasions period={period} search={readiness?.search === true && !blocked} chips={occasions} onChange={setOccasions} />
-        {fields.occasions && <p className="text-[12.5px] font-medium text-destructive" role="alert">{fields.occasions}</p>}
+        {(fields.occasions || fields.calendarEntryIds) && <p className="text-[12.5px] font-medium text-destructive" role="alert">{fields.occasions || fields.calendarEntryIds}</p>}
         <ChoiceRow<string>
           legend="Number of posts" tip="Drafting takes a few minutes."
           value={customCount ? 'custom' : count}

@@ -1,11 +1,16 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import fs from 'node:fs';
+import path from 'node:path';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CreateAiOptions } from './ai.js';
 import { brandInfoFor } from './brand.js';
-import { brandDirFor } from './services/brand-settings.js';
 import { aiImport } from './engine/root.js';
 import { handlers } from './jobs/handlers.js';
 import { runDraftBatch, runResearch, runRewrite } from './services/ai-jobs.js';
 import { monthRange, spentThisMonth } from './services/ai-config.js';
+import { pipelineEngine } from './engine/pipeline.js';
+import { forCompany } from './scope.js';
+import { brandDirFor, currentSettings, resetBrandState } from './services/brand-settings.js';
+import { setLookRenderer } from './services/looks.js';
 import { createTestApp, type TestApp } from './testing.js';
 
 // The AI library is built elsewhere; this stands in for it. Tests set `ai` to what the fake should answer.
@@ -45,6 +50,9 @@ beforeEach(async () => {
 });
 
 const KEY = 'sk-ant-SECRETAIKEY-9876';
+// Every vault item is made with its usage rule (services/rules.ts); a fact's default, and a photo's placements and default rule.
+const RULED = { rule: { create: { minGapDays: 30 } } };
+const PICTURE = { placements: ['main', 'background'], ...RULED };
 async function addProvider(tasks: string[]) {
   const admin = t.api(await t.signIn(await t.createUser('admin')));
   const res = await admin.post('/api/settings/ai/providers', { name: 'Claude', kind: 'anthropic', model: 'm', apiKey: KEY, tasks });
@@ -106,7 +114,7 @@ describe('rewrite-post and draft-batch', () => {
   async function batchWithPost() {
     const owner = await t.createUser('editor');
     const batch = await t.db.batch.create({ data: { companyId: t.company.id, name: 'dec', title: 'December', timezone: 'UTC', defaultTime: '10:00', defaultNetworks: ['x', 'instagram'], periodStart: '2026-12-01', periodEnd: '2026-12-31', ownerId: owner.id } });
-    const source = await t.db.vaultItem.create({ data: { companyId: t.company.id, kind: 'fact', title: 'Fact', body: 'b', status: 'confirmed' } });
+    const source = await t.db.vaultItem.create({ data: { companyId: t.company.id, kind: 'fact', title: 'Fact', body: 'b', status: 'confirmed' , ...RULED } });
     const post = await t.db.post.create({ data: { companyId: t.company.id, batchId: batch.id, postKey: 'p1', position: 1, title: 'T', date: '2026-12-02', time: '10:00', caption: 'Old words', sources: [source.id] } });
     return { batch, post, source };
   }
@@ -123,6 +131,170 @@ describe('rewrite-post and draft-batch', () => {
     expect((await t.prisma.auditLog.findFirstOrThrow({ where: { action: 'ai.rewrite_post' } })).entityId).toBe(post.id);
     await expect(runRewrite(t.deps, { companyId: t.company.id, postId: 'nope', instruction: 'x' })).rejects.toThrow('not found');
     await expect(runRewrite(t.deps, { companyId: t.company.id, postId: post.id, instruction: '' })).rejects.toThrow();
+  });
+});
+
+// ---- the usage rules the draft and rewrite jobs send (services/ai-rules.ts), seen by the fake library ----
+
+describe('usage rules sent to the AI', () => {
+  beforeEach(() => resetBrandState());
+  afterEach(() => setLookRenderer(null));
+  afterAll(() => resetBrandState());
+
+  const fact = (title: string, extra: Record<string, unknown> = {}) =>
+    t.db.vaultItem.create({ data: { companyId: t.company.id, kind: 'fact', title, body: `${title}.`, status: 'confirmed', ...RULED, ...extra } as never });
+  const entry = (name: string, startDate: string, companyId = t.company.id) =>
+    forCompany(t.prisma, companyId).calendarEntry.create({ data: { companyId, origin: 'own', name, kind: 'own', startDate } });
+  async function approvedPost(sources: string[], date = '2026-11-02', key = 'old') {
+    const owner = await t.createUser('editor');
+    const batch = await t.db.batch.create({ data: { companyId: t.company.id, name: `b-${key}`, title: 'B', timezone: 'UTC', defaultTime: '10:00', defaultNetworks: ['instagram'], ownerId: owner.id } });
+    return t.db.post.create({ data: { companyId: t.company.id, batchId: batch.id, postKey: key, position: 0, title: 'Old', date, time: '10:00', caption: 'c', sources, status: 'approved' } });
+  }
+  const draftInput = () => fake.calls.find((c) => c.task === 'draft')!.input;
+  const BRIEF = { count: 1, periodStart: '2026-12-01', periodEnd: '2026-12-31', channels: ['instagram'] as Array<'instagram'> };
+
+  it('draft: rules cover every item sent and the graphics a design places, count the uses, and offer the period\'s marked entries', async () => {
+    await addProvider(['draft']);
+    const editor = await t.createUser('editor');
+    const open = await fact('Open fact');
+    const usedUp = await fact('Used once', { rule: { create: { maxUses: 1, minGapDays: 0 } } });
+    const bare = await fact('No rule', { rule: undefined });
+    const graphic = await t.db.vaultItem.create({ data: { companyId: t.company.id, kind: 'photo', role: 'graphic', title: 'Swirl', body: '', status: 'confirmed', placements: ['element'], ...RULED } });
+    const used = await approvedPost([usedUp.id]);
+    const inDecember = await entry('Winter fair', '2026-12-12');
+    const leadsIn = await entry('New year sale', '2027-01-03');
+    await entry('Summer day', '2027-06-01');
+    const other = await t.makeCompany({ ownerEmail: 'owner-b@example.test', name: 'Company B' });
+    await entry('Their fair', '2026-12-12', other.id);
+    fake.draft = { batch: { posts: [] } };
+    await expect(runDraftBatch(t.deps, { companyId: t.company.id, actorId: editor.id, brief: BRIEF })).rejects.toThrow(/no posts/);
+
+    const input = draftInput();
+    const sent = input.vault.map((v: { id: string }) => v.id);
+    expect(sent).toEqual(expect.arrayContaining([open.id, usedUp.id]));
+    // an item without a rule row is never offered, and named in no rule
+    expect(sent).not.toContain(bare.id);
+    expect(input.rules.facts.map((f: { id: string }) => f.id).sort()).toEqual(sent.filter((id: string) => id !== graphic.id).sort());
+    expect(input.rules.facts.find((f: { id: string }) => f.id === usedUp.id).rule).toMatchObject({ maxUses: 1 });
+    expect(input.rules.pictures.map((p: { id: string }) => p.id)).toEqual([graphic.id]);
+    expect(input.rules.uses).toEqual([{ postId: used.id, batchId: used.batchId, date: '2026-11-02', factIds: [usedUp.id], pictureIds: [], templateRefs: [] }]);
+    // the marked entries of December (and the one whose lead days reach it), never another company's or one months away
+    expect(input.rules.calendarEntries.map((e: { name: string }) => e.name).sort()).toEqual(['New year sale', 'Winter fair']);
+    expect(input.rules.calendarEntries.find((e: { id: string }) => e.id === inDecember.id)).toEqual({ id: inDecember.id, name: 'Winter fair', kind: 'own', note: '' });
+    expect(input.rules.calendar.map((d: { name: string }) => d.name).sort()).toEqual(['New year sale', 'Summer day', 'Winter fair']);
+    expect(input.rules.calendar.find((d: { id: string }) => d.id === leadsIn.id)).toMatchObject({ occurrences: [{ start: '2027-01-03', end: null }], leadDays: 7 });
+    expect(input.rules).toMatchObject({ templates: [], lookIsOwn: false, batchId: null });
+    expect(input.occasions).toBeUndefined();
+
+    // only the entries the person kept ticked; web finds go as occasions with their source
+    fake.calls.length = 0;
+    const found = { name: 'Winter Lights', date: '2026-12-04', kind: 'observance' as const, source: 'https://visit.example/lights' };
+    await expect(runDraftBatch(t.deps, { companyId: t.company.id, actorId: editor.id, brief: { ...BRIEF, calendarEntryIds: [leadsIn.id], occasions: [found] } })).rejects.toThrow(/no posts/);
+    expect(draftInput().rules.calendarEntries.map((e: { id: string }) => e.id)).toEqual([leadsIn.id]);
+    expect(draftInput().occasions).toEqual([found]);
+  });
+
+  it('draft: the brief takes only the company\'s own calendar entries, and only web finds with a source as occasions', async () => {
+    await addProvider(['draft']);
+    const admin = t.api(await t.signIn(await t.createUser('admin')));
+    await admin.put('/api/settings/ai/budget', { monthlyBudgetUsd: 5 });
+    const api = t.api(await t.signIn(await t.createUser('editor')));
+    const ours = await entry('Winter fair', '2026-12-12');
+    const other = await t.makeCompany({ ownerEmail: 'owner-b@example.test', name: 'Company B' });
+    const theirs = await entry('Their fair', '2026-12-12', other.id);
+    const missing = '00000000-0000-4000-8000-000000000000';
+    const refused = await api.post('/api/batches/ai-draft', { ...BRIEF, calendarEntryIds: [ours.id, theirs.id] });
+    expect(refused.status).toBe(404);
+    expect(refused.body.error).toBe((await api.post('/api/batches/ai-draft', { ...BRIEF, calendarEntryIds: [missing] })).body.error);
+    // the person's own occasions are calendar entries now: an occasion without a source, or with an origin, is refused
+    expect((await api.post('/api/batches/ai-draft', { ...BRIEF, occasions: [{ name: 'Our fair', date: '2026-12-12', kind: 'observance' }] })).status).toBe(400);
+    expect((await api.post('/api/batches/ai-draft', { ...BRIEF, occasions: [{ name: 'Our fair', date: '2026-12-12', kind: 'observance', source: 'https://x.example/', origin: 'own' }] })).status).toBe(400);
+    expect(t.jobs.enqueued.some((j) => j.name === 'draft-batch')).toBe(false);
+    expect((await api.post('/api/batches/ai-draft', { ...BRIEF, calendarEntryIds: [ours.id] })).status).toBe(202);
+  });
+
+  it('draft: a post keeps its occasion when the entry is the company\'s; another company\'s or a missing one is saved as null, with a warning', async () => {
+    await addProvider(['draft']);
+    const editor = await t.createUser('editor');
+    const f = await fact('Open fact');
+    const ours = await entry('Winter fair', '2026-12-12');
+    const other = await t.makeCompany({ ownerEmail: 'owner-b@example.test', name: 'Company B' });
+    const theirs = await entry('Their fair', '2026-12-12', other.id);
+    const post = (id: string, calendarEntryId: string | null) => ({ id, date: '2026-12-12', title: id, caption: 'Words #AcmeSavings', sources: [f.id], calendarEntryId });
+    fake.draft = { batch: { name: 'x', timezone: 'UTC', defaultTime: '09:00', posts: [post('ours', ours.id), post('theirs', theirs.id), post('gone', '00000000-0000-4000-8000-000000000000'), post('none', null)] }, notes: {} };
+    const { batchId } = await runDraftBatch(t.deps, { companyId: t.company.id, actorId: editor.id, brief: BRIEF });
+    const saved = Object.fromEntries((await t.db.post.findMany({ where: { batchId } })).map((p) => [p.postKey, p]));
+    expect(saved.ours!.calendarEntryId).toBe(ours.id);
+    expect(saved.ours!.warnings).toEqual([]);
+    for (const key of ['theirs', 'gone']) {
+      expect(saved[key]!.calendarEntryId).toBeNull();
+      expect(saved[key]!.warnings).toContain(`Post ${key} names an occasion that is not on your calendar, so it is not linked to one`);
+    }
+    expect(saved.none).toMatchObject({ calendarEntryId: null, warnings: [] });
+    expect(await forCompany(t.prisma, other.id).post.count()).toBe(0);
+  });
+
+  it('rewrite: sends the post\'s batch, its occasion and the entries of its day, and leaves its own uses out (excludePostId)', async () => {
+    await addProvider(['rewrite']);
+    const source = await fact('Seed round', { rule: { create: { maxUses: 1, minGapDays: 0 } } });
+    const elsewhere = await approvedPost([source.id], '2026-10-01', 'elsewhere');
+    const onItsDay = await entry('Open day', '2026-12-02');
+    const named = await entry('Summer day', '2027-06-01');
+    const mine = await approvedPost([source.id], '2026-12-02', 'mine');
+    await t.db.post.update({ where: { id: mine.id }, data: { calendarEntryId: named.id } });
+    fake.rewrite = { caption: 'New words' };
+    await runRewrite(t.deps, { companyId: t.company.id, postId: mine.id, instruction: 'Shorter' });
+    const input = fake.calls[0]!.input;
+    expect(input.post).toMatchObject({ postKey: 'mine', calendarEntryId: named.id });
+    expect(input.rules.facts.map((x: { id: string }) => x.id)).toEqual([source.id]);
+    expect(input.rules.uses.map((u: { postId: string }) => u.postId)).toEqual([elsewhere.id]);
+    expect(input.rules.batchId).toBe(mine.batchId);
+    expect(input.rules.calendarEntries.map((e: { id: string }) => e.id).sort()).toEqual([named.id, onItsDay.id].sort());
+    expect(input.rules.lookIsOwn).toBe(false);
+  });
+
+  // The look in force decides lookIsOwn, never the pack's origin: an own look copied from a shipped one is written into the pack as
+  // `copy:shipped:<id>` too.
+  async function brandWithLogos(admin: ReturnType<TestApp['api']>) {
+    setLookRenderer({
+      preview: async (req) => ({ samples: req.kinds.map((kind) => ({ kind, ok: true, image: 'data:image/jpeg;base64,/9j/4AAQ', warnings: [] })) }),
+      previewComposition: async () => ({ image: 'data:image/jpeg;base64,/9j/4AAQ', rects: [], warnings: [] }),
+      gate: async (req) => req.targets.map(() => [{ name: 'render:sample', passed: true }]),
+    });
+    await t.db.brandProfile.create({ data: { companyId: t.company.id, settings: currentSettings(null) as object } });
+    const root = (await pipelineEngine()).root;
+    for (const [which, file] of [['full', 'logo-full.png'], ['mark', 'logo-mark.png']] as const) {
+      const form = new FormData();
+      form.set('file', new File([new Uint8Array(fs.readFileSync(path.join(root, 'brands', 'demo', 'logos', file)))], file));
+      expect((await admin.post(`/api/settings/brand/logo/${which}`, form)).status).toBe(200);
+    }
+  }
+
+  it('lookIsOwn: false for a shipped look in force, true for an own look copied from a shipped one, with its compositions as templates', async () => {
+    const admin = await addProvider(['draft']);
+    const editor = await t.createUser('editor');
+    await fact('Open fact');
+    await brandWithLogos(admin);
+    const draft = async () => {
+      fake.calls.length = 0;
+      fake.draft = { batch: { posts: [] } };
+      await expect(runDraftBatch(t.deps, { companyId: t.company.id, actorId: editor.id, brief: BRIEF })).rejects.toThrow(/no posts/);
+      return draftInput().rules;
+    };
+    expect((await admin.put('/api/settings/looks/active', { ref: 'shipped:retail' })).status).toBe(200);
+    expect(await draft()).toMatchObject({ lookIsOwn: false, templates: [] });
+
+    expect((await admin.post('/api/settings/looks/duplicate', { source: 'shipped:retail', slug: 'mine', name: 'Mine' })).status).toBe(201);
+    expect((await admin.post('/api/settings/looks/mine/publish')).status).toBe(200);
+    expect((await admin.put('/api/settings/looks/active', { ref: 'own:mine' })).status).toBe(200);
+    const comps = (await admin.get('/api/settings/looks/own:mine')).body.look.compositions as Array<{ id: string }>;
+    const own = await draft();
+    expect(own.lookIsOwn).toBe(true);
+    expect(own.templates.map((x: { ref: string }) => x.ref).sort()).toEqual(comps.map((c) => c.id).sort());
+
+    // back on the shipped look, its copy is not judged as an own look
+    expect((await admin.put('/api/settings/looks/active', { ref: 'shipped:retail' })).status).toBe(200);
+    expect(await draft()).toMatchObject({ lookIsOwn: false, templates: [] });
   });
 });
 
@@ -144,9 +316,9 @@ describe('draft-batch', () => {
     expect(res.status).toBe(201);
     expect((await admin.put('/api/settings/ai/budget', { monthlyBudgetUsd: options.budget ?? 5 })).status).toBe(200);
     const editor = await t.createUser('editor');
-    const figure = await t.db.vaultItem.create({ data: { companyId: t.company.id, kind: 'figure', title: 'Processed volume', body: 'Acme Savings has processed over € 14.8 million.', status: 'confirmed', recordedAt: new Date('2026-11-01') } });
-    const photo = await t.db.vaultItem.create({ data: { companyId: t.company.id, kind: 'photo', title: 'Market', body: 'A street market.', status: 'confirmed', licence: 'own', fileKey: 'vault/market.jpg', fileName: 'market.jpg', contentType: 'image/jpeg', size: 10 } });
-    const unconfirmed = await t.db.vaultItem.create({ data: { companyId: t.company.id, kind: 'news', title: 'A notice', body: 'A regulator notice mentions 12 new rules.', status: 'unconfirmed' } });
+    const figure = await t.db.vaultItem.create({ data: { companyId: t.company.id, kind: 'figure', title: 'Processed volume', body: 'Acme Savings has processed over € 14.8 million.', status: 'confirmed', recordedAt: new Date('2026-11-01') , ...RULED } });
+    const photo = await t.db.vaultItem.create({ data: { companyId: t.company.id, kind: 'photo', title: 'Market', body: 'A street market.', status: 'confirmed', licence: 'own', fileKey: 'vault/market.jpg', fileName: 'market.jpg', contentType: 'image/jpeg', size: 10 , ...PICTURE } });
+    const unconfirmed = await t.db.vaultItem.create({ data: { companyId: t.company.id, kind: 'news', title: 'A notice', body: 'A regulator notice mentions 12 new rules.', status: 'unconfirmed' , ...RULED } });
     return { admin, editor, figure, photo, unconfirmed };
   }
 
@@ -209,7 +381,7 @@ describe('draft-batch', () => {
 
   it('offers only usable items to the model (no unconfirmed or rights-unsettled picture, no unconfirmed fact), and refuses a post that uses one', async () => {
     const { editor, figure, photo, unconfirmed } = await setup();
-    const make = (data: Record<string, unknown>) => t.db.vaultItem.create({ data: { companyId: t.company.id, kind: 'photo', body: 'x', fileKey: 'vault/c.jpg', fileName: 'c.jpg', contentType: 'image/jpeg', size: 10, ...data } as never });
+    const make = (data: Record<string, unknown>) => t.db.vaultItem.create({ data: { companyId: t.company.id, kind: 'photo', body: 'x', fileKey: 'vault/c.jpg', fileName: 'c.jpg', contentType: 'image/jpeg', size: 10, ...PICTURE, ...data } as never });
     const draft = await make({ title: 'Calculator', status: 'unconfirmed', licence: 'licensed', licenceNotes: 'Pexels License' });
     const open = await make({ title: 'Rights open', status: 'confirmed', licence: 'rights_to_confirm' });
     const noLicence = await make({ title: 'No licence', status: 'confirmed' });
@@ -223,6 +395,25 @@ describe('draft-batch', () => {
     expect(sent).toContain(photo.id);
     for (const hidden of [draft, open, noLicence, noFile, unconfirmed]) expect(sent).not.toContain(hidden.id);
     expect(await t.prisma.batch.count()).toBe(0);
+  });
+
+  it('sends the model only the facts its usage rules leave open in the period, and keeps the post\'s occasion', async () => {
+    const { editor, figure, photo } = await setup();
+    const usedUp = await t.db.vaultItem.create({ data: { companyId: t.company.id, kind: 'fact', title: 'Seed round', body: 'Acme Savings raised a seed round.', status: 'confirmed', rule: { create: { maxUses: 1, minGapDays: 0 } } } });
+    const ended = await t.db.vaultItem.create({ data: { companyId: t.company.id, kind: 'fact', title: 'Spring offer', body: 'No fees in spring.', status: 'confirmed', rule: { create: { when: 'window', windowFrom: '2027-03-01', windowUntil: '2027-05-31', minGapDays: 30 } } } });
+    const batch = await t.db.batch.create({ data: { companyId: t.company.id, name: 'old', title: 'Old', timezone: 'UTC', defaultTime: '10:00', defaultNetworks: ['instagram'], ownerId: editor.id } });
+    await t.db.post.create({ data: { companyId: t.company.id, batchId: batch.id, postKey: 'old', position: 0, title: 'Old', date: '2026-11-02', time: '10:00', caption: 'c', sources: [usedUp.id], status: 'approved' } });
+    const fair = await t.db.calendarEntry.create({ data: { companyId: t.company.id, origin: 'own', name: 'Winter fair', kind: 'own', startDate: '2026-12-02' } });
+    const seen: any[] = [];
+    fake.fetch = async (_url, init) => { seen.push(JSON.parse(String(init?.body))); return anthropicReply({ plan: 'One post.', posts: [{ ...goodPost(figure.id, photo.id), calendarEntryId: fair.id }] }); };
+    const { batchId } = await runDraftBatch(t.deps, { companyId: t.company.id, actorId: editor.id, brief: BRIEF });
+    const sent = JSON.stringify(seen[0]);
+    expect(sent).toContain(figure.id);
+    expect(sent).toContain(fair.id);
+    expect(sent).not.toContain(usedUp.id);
+    expect(sent).not.toContain(ended.id);
+    expect((await t.prisma.post.findFirstOrThrow({ where: { batchId } })).calendarEntryId).toBe(fair.id);
+    expect(((await t.prisma.batch.findUniqueOrThrow({ where: { id: batchId } })).aiDraft as any).rules).toMatchObject({ factsNotOffered: 2 });
   });
 
   it('is requested through the API for editors, and refused when no provider can draft', async () => {
@@ -357,8 +548,8 @@ describe('activity of the AI jobs', () => {
     const admin = t.api(await t.signIn(await t.createUser('admin')));
     await admin.post('/api/settings/ai/providers', { name: 'Claude', kind: 'anthropic', model: 'claude-test-1', apiKey: KEY, tasks: ['draft'], inputPricePerMTok: 3, outputPricePerMTok: 15 });
     await admin.put('/api/settings/ai/budget', { monthlyBudgetUsd: 5 });
-    const figure = await t.db.vaultItem.create({ data: { companyId: t.company.id, kind: 'figure', title: 'Processed volume', body: 'Acme Savings has processed over € 14.8 million.', status: 'confirmed', recordedAt: new Date('2026-11-01') } });
-    const photo = await t.db.vaultItem.create({ data: { companyId: t.company.id, kind: 'photo', title: 'Market', body: 'A street market.', status: 'confirmed', licence: 'own', fileKey: 'vault/market.jpg', fileName: 'market.jpg', contentType: 'image/jpeg', size: 10 } });
+    const figure = await t.db.vaultItem.create({ data: { companyId: t.company.id, kind: 'figure', title: 'Processed volume', body: 'Acme Savings has processed over € 14.8 million.', status: 'confirmed', recordedAt: new Date('2026-11-01') , ...RULED } });
+    const photo = await t.db.vaultItem.create({ data: { companyId: t.company.id, kind: 'photo', title: 'Market', body: 'A street market.', status: 'confirmed', licence: 'own', fileKey: 'vault/market.jpg', fileName: 'market.jpg', contentType: 'image/jpeg', size: 10 , ...PICTURE } });
     fake.fetch = async () => anthropicReply({
       plan: 'p',
       posts: [{ id: '01-numbers', date: '2026-12-02', title: 'The numbers', caption: 'Trusted with real money, every day.\n\nOver € 14.8 million processed through Acme Savings.\n\n#AcmeSavings #Savings #the region', design: { template: 'post', kind: 'photo', image: `vault:${photo.id}`, headline: 'Trusted with *real money*' }, imageReason: 'A photo of real money, matching the message.', sources: [figure.id] }],
@@ -390,7 +581,7 @@ describe('activity of the AI jobs', () => {
     await admin.post('/api/settings/ai/providers', { name: 'Claude', kind: 'anthropic', model: 'm', apiKey: KEY, tasks: ['draft'] });
     await admin.put('/api/settings/ai/budget', { monthlyBudgetUsd: 0.01 });
     await t.db.aiCall.create({ data: { companyId: t.company.id, at: monthRange(t.deps.now()).start, kind: 'llm', task: 'draft', model: 'm', costUsd: 0.02 } });
-    await t.db.vaultItem.create({ data: { companyId: t.company.id, kind: 'figure', title: 'F', body: 'x', status: 'confirmed' } });
+    await t.db.vaultItem.create({ data: { companyId: t.company.id, kind: 'figure', title: 'F', body: 'x', status: 'confirmed' , ...RULED } });
     fake.fetch = async () => anthropicReply({ posts: [] });
     const editor = await t.createUser('editor');
     const res = await t.api(await t.signIn(editor)).post('/api/batches/ai-draft', { count: 1 });
@@ -428,7 +619,7 @@ describe('activity of the AI jobs', () => {
     // the draft and rewrite jobs hide them too
     await t.prisma.activityRun.deleteMany();
     const editor = await t.createUser('editor');
-    await t.db.vaultItem.create({ data: { companyId: t.company.id, kind: 'figure', title: 'F', body: 'x', status: 'confirmed' } });
+    await t.db.vaultItem.create({ data: { companyId: t.company.id, kind: 'figure', title: 'F', body: 'x', status: 'confirmed' , ...RULED } });
     fake.draft = new Error(`provider said ${KEY}`);
     await expect(handlers.draftBatch(t.deps, { companyId: t.company.id, actorId: editor.id })).rejects.toThrow();
     const batch = await t.db.batch.create({ data: { companyId: t.company.id, name: 'b', title: 'b', timezone: 'UTC', defaultTime: '09:00', defaultNetworks: [], ownerId: editor.id } });

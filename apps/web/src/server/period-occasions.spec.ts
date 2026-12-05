@@ -1,12 +1,14 @@
-// "This period" in Draft with AI: the brand's country, the calendar's occasions for a period, the chosen occasions reaching the
-// draft, "Look for events this month", and a fact the AI found on the web while drafting: saved unconfirmed, linked to its post,
-// and blocking approval until a person confirms it. The real @qerr/ai library runs against a fake fetch; nothing leaves the machine.
+// "This period" in Draft with AI: the brand's country, the period's occasions from the company's calendar (its marked entries, then the
+// calendar's unmarked suggestions), the marked entries and the ticked web finds reaching the draft (a post naming an entry keeps it),
+// "Look for events this month", and a fact the AI found on the web while drafting: saved unconfirmed, linked to its post, and blocking
+// approval until a person confirms it. The real @qerr/ai library runs against a fake fetch; nothing leaves the machine.
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CreateAiOptions } from './ai.js';
 import { aiImport } from './engine/root.js';
 import { runDraftBatch } from './services/ai-jobs.js';
 import { approvalProblems } from './services/approval.js';
 import { brandSettingsSchema } from './services/brand-settings.js';
+import { forCompany } from './scope.js';
 import { createTestApp, type TestApp } from './testing.js';
 
 const fake = vi.hoisted(() => ({ fetch: null as null | ((url: string, init?: RequestInit) => Promise<Response>) }));
@@ -34,7 +36,7 @@ async function setup({ search = false } = {}) {
   expect((await admin.put('/api/settings/ai/budget', { monthlyBudgetUsd: 5 })).status).toBe(200);
   if (search) expect((await admin.put('/api/settings/ai/search', { kind: 'brave', apiKey: SEARCH_KEY })).status).toBe(200);
   const editor = await t.createUser('editor');
-  const fact = await t.db.vaultItem.create({ data: { companyId: t.company.id, kind: 'fact', title: 'Field agents', body: 'Agents record each deposit on their phone.', status: 'confirmed' } });
+  const fact = await t.db.vaultItem.create({ data: { companyId: t.company.id, kind: 'fact', title: 'Field agents', body: 'Agents record each deposit on their phone.', status: 'confirmed', rule: { create: { minGapDays: 30 } } } });
   return { admin, editor, fact };
 }
 
@@ -64,41 +66,58 @@ describe('brand country', () => {
     expect(res.body).toMatchObject({ country: 'IE', covered: true });
     const names = res.body.occasions.map((o: { name: string }) => o.name);
     expect(names).toEqual(expect.arrayContaining(['Christmas Day', "St Stephen's Day", "New Year's Eve"]));
-    expect(res.body.occasions.find((o: { name: string }) => o.name === 'Christmas Day')).toMatchObject({ date: '2026-12-25', kind: 'holiday' });
+    // nothing is marked by default: the calendar's occasions are suggestions
+    expect(res.body.occasions.every((o: { marked: boolean; entryId: string | null }) => !o.marked && o.entryId === null)).toBe(true);
+    const xmas = res.body.occasions.find((o: { name: string }) => o.name === 'Christmas Day');
+    expect(xmas).toMatchObject({ date: '2026-12-25', kind: 'holiday', catalogueId: expect.any(String) });
+
+    // the period's marked entries come first, marked, with their entry; an entry of another month and the marked suggestion are not repeated
+    const marked = (await admin.post('/api/calendar/mark', { catalogueId: xmas.catalogueId })).body.entry;
+    const fair = (await admin.post('/api/calendar', { origin: 'own', name: 'Our winter fair', startDate: '2026-12-12', note: 'In the square.' })).body.entry;
+    expect((await admin.post('/api/calendar', { origin: 'own', name: 'Summer day', startDate: '2027-06-01' })).status).toBe(201);
+    const after = (await api.get('/api/batches/ai-draft/occasions?from=2026-12-01&to=2026-12-31')).body.occasions;
+    expect(after.filter((o: { marked: boolean }) => o.marked)).toEqual([
+      { marked: true, entryId: fair.id, origin: 'own', name: 'Our winter fair', kind: 'own', note: 'In the square.', date: '2026-12-12' },
+      { marked: true, entryId: marked.id, origin: 'catalogue', name: 'Christmas Day', kind: 'holiday', note: marked.note, date: '2026-12-25' },
+    ]);
+    expect(after.findIndex((o: { marked: boolean }) => !o.marked)).toBe(2);
+    expect(after.filter((o: { name: string }) => o.name === 'Christmas Day')).toHaveLength(1);
+    expect(after.map((o: { name: string }) => o.name)).not.toContain('Summer day');
+    expect(after.find((o: { name: string }) => o.name === "St Stephen's Day")).toMatchObject({ marked: false, entryId: null });
+    // another company's marked entries never show
+    const other = await t.makeCompany({ ownerEmail: 'owner-b@example.test', name: 'Company B' });
+    await forCompany(t.prisma, other.id).calendarEntry.create({ data: { companyId: other.id, origin: 'own', name: 'Their fair', kind: 'own', startDate: '2026-12-12' } });
+    expect((await api.get('/api/batches/ai-draft/occasions?from=2026-12-01&to=2026-12-31')).body.occasions.map((o: { name: string }) => o.name)).not.toContain('Their fair');
     expect((await api.get('/api/batches/ai-draft/occasions?from=2026-12-31&to=2026-12-01')).status).toBe(422);
     expect((await api.get('/api/batches/ai-draft/occasions?from=x&to=y')).status).toBe(422);
     // without a country only the global occasions come back
     expect((await admin.put('/api/settings/brand', { ...SETTINGS, country: null })).status).toBe(200);
     const plain = await api.get('/api/batches/ai-draft/occasions?from=2026-12-01&to=2026-12-31');
     expect(plain.body).toMatchObject({ country: null, covered: false });
-    expect(plain.body.occasions.every((o: { kind: string }) => o.kind !== 'holiday')).toBe(true);
+    expect(plain.body.occasions.filter((o: { marked: boolean }) => !o.marked).every((o: { kind: string }) => o.kind !== 'holiday')).toBe(true);
   });
 });
 
 describe('draft with the period\'s occasions', () => {
-  it('sends the chosen occasions to the AI, lets a post name one with its date, and keeps the seasonal note', async () => {
+  it('sends the period\'s marked calendar entries and the ticked web finds to the AI, and a post that names an entry keeps it', async () => {
     const { editor, fact } = await setup();
+    const fair = await t.db.calendarEntry.create({ data: { companyId: t.company.id, origin: 'own', name: 'Our winter fair', kind: 'own', startDate: '2026-12-24', note: 'In the square.' } });
     const seen: any[] = [];
-    fake.fetch = async (_url, init) => { seen.push(JSON.parse(String(init?.body))); return answer({ posts: [post([fact.id], 'Happy Christmas: Christmas Day is 25 December. Agents record each deposit on their phone.\n\n#AcmeSavings')] }); };
-    const occasions = [
-      { name: 'Christmas Day', date: '2026-12-25', kind: 'holiday' as const, note: 'A public holiday.', origin: 'calendar' as const },
-      { name: 'Our winter fair', kind: 'observance' as const, origin: 'own' as const },
-    ];
-    const result = await runDraftBatch(t.deps, { companyId: t.company.id, actorId: editor.id, brief: { ...BRIEF, occasions } });
+    fake.fetch = async (_url, init) => { seen.push(JSON.parse(String(init?.body))); return answer({ posts: [{ ...post([fact.id], 'See you at our winter fair on 24 December. Agents record each deposit on their phone.\n\n#AcmeSavings'), occasion: 'Our winter fair', calendarEntryId: fair.id }] }); };
+    const lights = { name: 'Winter Lights', date: '2026-12-04', kind: 'observance' as const, note: 'Lights across the city.', source: 'https://visit.example/lights' };
+    const result = await runDraftBatch(t.deps, { companyId: t.company.id, actorId: editor.id, brief: { ...BRIEF, occasions: [lights] } });
     const asked = JSON.parse(seen[0].messages[0].content.slice(seen[0].messages[0].content.indexOf('{')));
-    expect(asked.occasions).toEqual([{ name: 'Christmas Day', date: '2026-12-25', kind: 'holiday', note: 'A public holiday.' }, { name: 'Our winter fair', kind: 'observance' }]);
+    expect(asked.occasions).toEqual([
+      { calendarEntryId: fair.id, name: 'Our winter fair', kind: 'own', note: 'In the square.', date: '2026-12-24' },
+      { name: 'Winter Lights', date: '2026-12-04', kind: 'observance', note: 'Lights across the city.', source: 'https://visit.example/lights' },
+    ]);
+    const saved = await t.prisma.post.findFirstOrThrow({ where: { batchId: result.batchId } });
+    expect(saved.calendarEntryId).toBe(fair.id);
     const batch = await t.prisma.batch.findUniqueOrThrow({ where: { id: result.batchId } });
-    expect((batch.aiDraft as any).seasonal).toEqual({ occasions: [{ name: 'Christmas Day', date: '2026-12-25', kind: 'holiday' }, { name: 'Our winter fair', kind: 'observance' }], used: [{ postId: '01-xmas', occasion: 'Christmas Day', date: '2026-12-25' }] });
-  });
-
-  it('refuses more than five occasions of the person\'s own, and a malformed one', async () => {
-    await setup();
-    const api = t.api(await t.signIn(await t.createUser('editor')));
-    const own = Array.from({ length: 6 }, (_, i) => ({ name: `Ours ${i}`, kind: 'observance', origin: 'own' }));
-    expect((await api.post('/api/batches/ai-draft', { ...BRIEF, occasions: own })).status).toBe(400);
-    expect((await api.post('/api/batches/ai-draft', { ...BRIEF, occasions: [{ name: 'x'.repeat(81), kind: 'observance' }] })).status).toBe(400);
-    expect((await api.post('/api/batches/ai-draft', { ...BRIEF, occasions: [{ name: 'Fine', kind: 'party' }] })).status).toBe(400);
-    expect((await api.post('/api/batches/ai-draft', { ...BRIEF, occasions: own.slice(0, 5) })).status).toBe(202);
+    expect((batch.aiDraft as any).seasonal).toEqual({
+      occasions: [{ name: 'Our winter fair', date: '2026-12-24', kind: 'own', calendarEntryId: fair.id }, { name: 'Winter Lights', date: '2026-12-04', kind: 'observance', source: 'https://visit.example/lights' }],
+      used: [{ postId: '01-xmas', occasion: 'Our winter fair', date: '2026-12-24', calendarEntryId: fair.id }],
+    });
   });
 
   it('a fact found on the web while drafting is saved unconfirmed, linked to its post, flagged, and blocks approval', async () => {
@@ -114,7 +133,8 @@ describe('draft with the period\'s occasions', () => {
         posts: [post([fact.id, 'found-market'], 'The Christmas market runs for 5 weeks this year. Agents record each deposit on their phone.\n\n#AcmeSavings')],
       });
     };
-    const result = await runDraftBatch(t.deps, { companyId: t.company.id, actorId: editor.id, brief: { ...BRIEF, occasions: [{ name: 'Christmas Day', date: '2026-12-25', kind: 'holiday' }] } });
+    const xmas = await t.db.calendarEntry.create({ data: { companyId: t.company.id, origin: 'own', name: 'Christmas Day', kind: 'own', startDate: '2026-12-25' } });
+    const result = await runDraftBatch(t.deps, { companyId: t.company.id, actorId: editor.id, brief: { ...BRIEF, calendarEntryIds: [xmas.id] } });
     const found = await t.prisma.vaultItem.findFirstOrThrow({ where: { tags: { has: 'found-while-drafting' } } });
     expect(found).toMatchObject({ kind: 'event', title: 'Christmas market', status: 'unconfirmed', sourceUrl: url, confirmedById: null });
     expect(found.sourceNotes).toMatch(/Found on the web while drafting/);
