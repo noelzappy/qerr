@@ -545,6 +545,9 @@ What the model is shown, worked out again for every AI call of a draft (so the p
 - The look's variants (an own look only): one whose rule refuses every day of the period, or, with no batch (a rewrite of a post in
   none), one limited per batch, is left out of `design.kinds` (the others keep their numbers); one
   open only on some days, or only for an occasion, carries `usableOn`; a kind that lost one or has such a variant carries `nameAVariant`.
+  A variant that places vault graphics is open only on the days each graphic is too, judged as the check judges a graphic a look's
+  composition places: its own rule's when and networks, not counted (`itemOpenOn`/`openDays` with `{ counted: false, placement:
+  'element' }`), and its placements must allow an element. A graphic's `topics` are left to the post.
 - `occasions`: one list. The company's calendar entries (`rules.calendarEntries`, each with its `calendarEntryId` and its date in the
   period from `rules.calendar`), then the unmarked occasions of the `occasions` input that the calendar does not already name. A post
   names an entry with `calendarEntryId` (the post schema's `calendarEntryId: string | null`); the checked post returns it.
