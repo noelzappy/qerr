@@ -397,6 +397,76 @@ describe('a create in flight', () => {
   });
 });
 
+describe('a send claim', () => {
+  const isCreate = (init?: RequestInit) => String(init?.body ?? '').includes('createPost(');
+
+  // Starts a draft send whose third create never gets an answer (its process is busy, or gone), and returns what the test needs.
+  async function stuckSend() {
+    const w = await world();
+    let creates = 0;
+    let reached!: () => void;
+    const atThird = new Promise<void>((r) => { reached = r; });
+    let answer!: (r: Response) => void;
+    t.setFetch(async (url, init) => {
+      if (isCreate(init) && ++creates === 3) { reached(); return new Promise<Response>((r) => { answer = r; }); }
+      return buffer.get().fetch(url, init);
+    });
+    expect((await send(w.owner.api, w.batch.id, 'draft')).res.status).toBe(202);
+    const running = t.jobs.drain(t.deps);
+    await atThird;
+    const jobId = (await t.prisma.activityRun.findFirstOrThrow({ where: { kind: 'send-batch' } })).jobId!;
+    const claims = () => t.prisma.companySetting.count({ where: { key: `sendlock:${w.batch.id}` } });
+    const record = async () => (await w.owner.api.get(`/api/schedule/batches/${w.batch.id}/deliveries`)).body.lastRun;
+    const finish = async () => { answer(new Response('', { status: 502 })); await running; };
+    return { ...w, jobId, claims, record, finish };
+  }
+
+  it('whose job pg-boss still shows active is kept at start-up and refuses a new send of the batch', async () => {
+    const s = await stuckSend();
+    t.jobs.states.set(s.jobId, 'active');
+    expect(await endInterruptedSends(t.deps)).toBe(0);
+    expect(await s.claims()).toBe(1);
+    expect(await s.record()).toMatchObject({ state: 'running' });
+
+    const plan = await planOf(s.owner.api, s.batch.id, 'draft');
+    const createsBefore = buffer.get().creates().length;
+    await handlers.sendBatch(t.deps, { companyId: t.company.id, batchId: s.batch.id, mode: 'draft', actorId: s.owner.user.id, planToken: plan.token });
+    expect(buffer.get().creates()).toHaveLength(createsBefore);
+    const refused = await t.prisma.activityRun.findFirstOrThrow({ where: { kind: 'send-batch', error: ALREADY_SENDING } });
+    expect(refused.status).toBe('failed');
+    expect(await s.claims()).toBe(1);
+    expect(await s.record()).toMatchObject({ state: 'running' });
+    await s.finish();
+  });
+
+  it('whose job is no longer active is cleared by a new send, which ends the old record as interrupted and sends the rest', async () => {
+    const s = await stuckSend();
+    t.jobs.states.set(s.jobId, 'failed');
+    const plan = await planOf(s.owner.api, s.batch.id, 'draft');
+    expect(plan.willSend).toBe(5);
+    await handlers.sendBatch(t.deps, { companyId: t.company.id, batchId: s.batch.id, mode: 'draft', actorId: s.owner.user.id, planToken: plan.token });
+    const rows = await t.prisma.delivery.findMany();
+    expect(rows.filter((d) => d.status === 'created')).toHaveLength(7);
+    expect(rows.filter((d) => d.status === 'unknown')).toHaveLength(1);
+    expect(await s.claims()).toBe(0);
+    // the old send's interrupted record was replaced by the new send's own
+    expect(await s.record()).toMatchObject({ state: 'done', summary: { created: 5 } });
+    await s.finish();
+    expect(await s.claims()).toBe(0);
+  });
+
+  it('whose job pg-boss no longer has is cleared at start-up', async () => {
+    const s = await stuckSend();
+    t.jobs.states.set(s.jobId, 'active');
+    expect(await endInterruptedSends(t.deps)).toBe(0);
+    t.jobs.states.delete(s.jobId);
+    expect(await endInterruptedSends(t.deps)).toBe(1);
+    expect(await s.claims()).toBe(0);
+    expect(await s.record()).toMatchObject({ state: 'done', message: INTERRUPTED });
+    await s.finish();
+  });
+});
+
 describe('two sends of one batch', () => {
   it('never run at once: the second finds the batch claimed, sends nothing and leaves the first one\'s record alone', async () => {
     const { owner, batch } = await world();

@@ -39,8 +39,9 @@ export const RENDER_POST_COMPANIES_PER_SLOT = 8;
 
 // The queues worked per company: each job is sent in its company's pg-boss group, and this process takes at most one job of a company
 // at a time from each, while other companies' jobs run beside it (JOB_COMPANIES_AT_ONCE). So one company's long redesigns or sends
-// never hold another company's. Two sends of one batch never run at once: one job per company at a time here, and the send's own
-// claim (services/schedule.ts claimSend) refuses a second one wherever it runs.
+// never hold another company's. In this process two jobs of one company, so two sends of one batch, never run at once. Across
+// processes the send's claim (services/schedule.ts claimSend) refuses a second send of a batch for as long as the first one's job is
+// active in pg-boss (or cannot be told).
 export const PER_COMPANY: ReadonlySet<JobName> = new Set<JobName>(['send-batch', 'draft-batch', 'research-run', 'rewrite-post', 'analyse-reference', 'redesign-batch']);
 export const JOB_COMPANIES_AT_ONCE = 4;
 

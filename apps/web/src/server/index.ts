@@ -28,7 +28,8 @@ async function main() {
   // Before the workers start: anything still marked as running belongs to the process that just stopped.
   const orphaned = await reconcileActivity(deps).catch(() => ({ failed: 0 }));
   if (orphaned.failed) logger.info('activity.reconciled', orphaned);
-  // A send that was running when the process stopped is ended as interrupted (its in-flight deliveries are already `unknown`).
+  // A send whose job pg-boss shows as no longer active (the process that ran it stopped) loses its claim and is ended as interrupted
+  // (its in-flight deliveries are already `unknown`). A send another process may still be running is left alone.
   const interrupted = await endInterruptedSends(deps).catch((err) => { logger.error('send.interrupted_check_failed', describeError(err)); return 0; });
   if (interrupted) logger.warn('send.interrupted', { sends: interrupted });
   // The Looks pages' previews and render checks draw with the engine (RENDER_CONCURRENCY at a time, through the render queue).

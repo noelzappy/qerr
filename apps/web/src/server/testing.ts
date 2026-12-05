@@ -290,6 +290,7 @@ export async function createTestApp(options: { config?: Record<string, string | 
       await ensureCompany();
       mailer.sent.length = 0;
       jobs.enqueued.length = 0;
+      jobs.states.clear();
       storage.objects.clear();
       fetchCalls.length = 0;
       fixed = null;

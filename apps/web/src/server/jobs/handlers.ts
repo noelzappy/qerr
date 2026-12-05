@@ -5,7 +5,7 @@ import { runAnalyseReference, runDraftBatch, runResearch, runRewrite } from '../
 import { pruneSystemRuns, refuseRun } from '../services/activity.js';
 import { renderPost } from '../services/render.js';
 import { runRedesign } from '../services/ai-design.js';
-import { endRefusedSend, refreshDeliveries, sendBatch } from '../services/schedule.js';
+import { endInterruptedSends, endRefusedSend, refreshDeliveries, sendBatch } from '../services/schedule.js';
 import type { CompanyJobName, JobName, JobPayloads } from './types.js';
 import { dbFor, isCompanyAdmin, membershipOf, scopeOf, type CompanyScope, type Member } from '../scope.js';
 import { describeError, logger } from '../log.js';
@@ -130,6 +130,8 @@ async function refreshSweep(deps: Deps, _payload: { activityId?: string } = {}):
     const batches = await dbFor(deps, scope).batch.findMany({ where: { status: { in: ['scheduled'] } }, select: { id: true } });
     for (const b of batches) await deps.jobs.enqueue('refresh-delivery', { companyId: scope.companyId, batchId: b.id }, { singletonKey: b.id });
     await pruneSystemRuns(scope, deps).catch(() => undefined);
+    // Sends a stopped or crashed server left claimed or running end once pg-boss shows their job is no longer active.
+    await endInterruptedSends(deps, [scope.companyId]).catch((err) => logger.warn('send.settle_failed', { companyId: scope.companyId, ...describeError(err, [deps.config.authSecret]) }));
   }
 }
 

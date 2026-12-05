@@ -710,9 +710,13 @@ batch's own author): a person demoted while the send waited sends nothing live (
 longer allowed to send this batch live").
 `send-batch`, `draft-batch`, `research-run`, `rewrite-post`, `analyse-reference` and `redesign-batch` are sent in a pg-boss group
 per company: the process works four companies' jobs of each queue at once and one job of a company at a time, so one company's
-long redesigns or sends never hold another company's. Two sends of one batch never run at once: a send takes the batch's claim
-(company setting `sendlock:<batchId>`) before it reads the plan, and a second one that finds it held sends nothing. On start-up
-the app ends a send left `running` as interrupted and drops any claim of the stopped process.
+long redesigns or sends never hold another company's; in one process two sends of one batch never run at once. A send also takes
+the batch's claim (company setting `sendlock:<batchId>`, naming the send's run and so its pg-boss job) before it reads the plan, and a
+second send that finds it held sends nothing. A claim is given up only when pg-boss shows its job is no longer active (completed,
+failed, cancelled, expired or gone); a claim whose job cannot be told is kept. On start-up and on every refresh sweep, and when a
+new send meets a stale claim, the app removes that claim, ends a `running` send record whose job is no longer active as
+interrupted. After a crash pg-boss keeps the job active until
+it expires (15 minutes), so the batch stays claimed until then.
 A payload with no `companyId` is refused when it is queued and again when it runs. "One waiting job per key" is per company:
 the queue keys each job by `<companyId>:<key>`, so one company's waiting job never stands in for another's. The
 handlers are plain functions (`src/server/jobs/handlers.ts`), so tests call them directly.

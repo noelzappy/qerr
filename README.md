@@ -432,8 +432,10 @@ thing that stops a second send from creating a duplicate.
   that account has the same due time and the same text. Otherwise look in Buffer and resolve it by hand in the app.
 - **A create in flight is already `unknown`.** Before each create is sent, its delivery is stored as `unknown` ("the send
   stopped before Buffer answered"), and the request waits for that write. If the server stops before Buffer's answer is
-  stored, the row stays `unknown` and every plan refuses it; on start-up a send left running is ended as interrupted
-  ("look in Buffer and refresh the status before sending again"). A clear refusal from Buffer turns the row into `failed`
+  stored, the row stays `unknown` and every plan refuses it; once pg-boss shows the send's job is no longer active, the send is
+  ended as interrupted ("look in Buffer and refresh the status before sending again"). The status refresh never takes an
+  `unknown` row for a post it already names (the draft a promote was made from) or for a post of the other kind (draft or
+  scheduled). A clear refusal from Buffer turns the row into `failed`
   (nothing was created), or back into the draft it was being made live from.
 - **Other errors stop the run.** A `MutationError` from Buffer, an HTTP 4xx or a GraphQL error stops the whole run.
   Posts already created stay recorded, and the run says which account and channel it stopped at and what was not sent.

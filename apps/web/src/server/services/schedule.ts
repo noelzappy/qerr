@@ -220,38 +220,71 @@ export async function endRefusedSend(scope: CompanyScope, deps: Pick<Deps, 'pris
 
 export const INTERRUPTED = 'Interrupted: the server stopped while this send was running. Some posts may have reached Buffer: look in Buffer and refresh the status before sending again';
 
-// On server start, before the workers run: a send record still `running`, and a send claim, belong to the process that stopped (this
-// app runs one process). It ends as done, stopped with INTERRUPTED, with what the deliveries show since it started; a delivery left in flight is
-// already `unknown` (the engine writes that before each create), so every plan refuses it until a person has looked in Buffer.
-// The write is conditional on the record still being the one read.
-export async function endInterruptedSends(deps: Pick<Deps, 'prisma' | 'now'>): Promise<number> {
+type SettleDeps = Pick<Deps, 'prisma' | 'now' | 'jobs'>;
+
+// The pg-boss state of the job an activity run belongs to: null when it cannot be told (no run, no job id, no way to ask pg-boss, or
+// pg-boss did not answer); 'missing' when pg-boss no longer has the job.
+async function jobStateOf(scope: CompanyScope, deps: SettleDeps, activityId: string | undefined): Promise<string | null> {
+  if (!activityId || !deps.jobs.jobStates) return null;
+  const run = await dbFor(deps, scope).activityRun.findUnique({ where: { id: activityId }, select: { kind: true, jobId: true } });
+  if (!run?.jobId) return null;
+  const states = await deps.jobs.jobStates([{ kind: run.kind, jobId: run.jobId }]).catch(() => null);
+  return states ? (states.get(run.jobId) ?? 'missing') : null;
+}
+
+const claimKey = (batchId: string) => `sendlock:${batchId}`;
+interface Claim { claim: string; at: string; activityId?: string }
+
+// A claim is given up only on proof that its send no longer runs: its job is known and pg-boss says it is not active (completed,
+// failed, cancelled, expired or gone). A claim whose job cannot be told is kept, so a send that may still be running is never
+// joined by a second one, whichever process holds it.
+async function claimIsStale(scope: CompanyScope, deps: SettleDeps, claim: Claim): Promise<boolean> {
+  const state = await jobStateOf(scope, deps, claim.activityId);
+  return state !== null && state !== 'active';
+}
+
+// Settles one batch's send bookkeeping left by a send that no longer runs (the server stopped, or crashed, during it):
+//  - its claim is removed when stale (claimIsStale); while a claim may still be held, nothing else is touched;
+//  - a record still `running` whose job is not active ends as done, stopped with INTERRUPTED, with what the deliveries show since it
+//    started (a delivery left in flight is already `unknown`: the engine writes that before each create, so every plan refuses it
+//    until a person has looked in Buffer); a record whose job cannot be told (no run to ask about) is display only and ends too.
+// Every write is conditional on the row still being the one read. Answers whether a record was ended.
+async function settleSend(scope: CompanyScope, deps: SettleDeps, batchId: string): Promise<boolean> {
+  const db = dbFor(deps, scope);
+  const held = await db.companySetting.findUnique({ where: { companyId_key: { companyId: scope.companyId, key: claimKey(batchId) } } });
+  if (held) {
+    // A claim that may still be held means its send may still be running: its record is left as it is.
+    if (!await claimIsStale(scope, deps, held.value as unknown as Claim)) return false;
+    await db.companySetting.deleteMany({ where: { key: held.key, value: { equals: held.value as Prisma.InputJsonValue } } });
+  }
+  const row = await db.companySetting.findUnique({ where: { companyId_key: { companyId: scope.companyId, key: settingKey(batchId) } } });
+  const run = row?.value as unknown as RunRecord | null;
+  if (!row || !run) return false;
+  let ended: RunRecord | null = null;
+  const base = { mode: run.mode, at: run.at, ...(run.actorId ? { actorId: run.actorId } : {}), ...(run.count !== undefined ? { count: run.count } : {}), ...(run.willSend !== undefined ? { willSend: run.willSend } : {}), ...(run.activityId ? { activityId: run.activityId } : {}) };
+  if (run.state === 'running') {
+    const state = await jobStateOf(scope, deps, run.activityId);
+    if (state === 'active') return false;
+    const touched = await db.delivery.findMany({ where: { post: { batchId }, updatedAt: { gte: new Date(run.at) } }, select: { status: true } });
+    const n = (status: string) => touched.filter((d) => d.status === status).length;
+    ended = { state: 'done', ...base, message: INTERRUPTED, summary: { created: n('created'), skipped: 0, refused: 0, failed: n('failed'), unknown: n('unknown'), stopped: INTERRUPTED, notAttempted: [], byAccount: {} } };
+  }
+  if (!ended) return false;
+  const r = await db.companySetting.updateMany({ where: { key: row.key, value: { equals: row.value as Prisma.InputJsonValue } }, data: { value: JSON.parse(JSON.stringify(ended)) } });
+  return r.count > 0;
+}
+
+// On server start (before the workers run) and on every refresh sweep: settles every company's sends (settleSend). Only sends whose
+// job pg-boss shows as no longer active are touched, so a send another process is running keeps its claim and its record. After a
+// crash pg-boss keeps the job active until it expires (15 minutes for send-batch), so the batch stays claimed until then.
+export async function endInterruptedSends(deps: SettleDeps, companyIds?: string[]): Promise<number> {
   let ended = 0;
-  for (const c of await deps.prisma.company.findMany({ select: { id: true } })) {
-    const scope = scopeOf(c.id);
-    const db = dbFor(deps, scope);
-    // A claim left by the stopped process is no one's now.
-    await db.companySetting.deleteMany({ where: { key: { startsWith: 'sendlock:' } } });
-    for (const row of await db.companySetting.findMany({ where: { key: { startsWith: 'send:' } } })) {
-      const run = row.value as unknown as RunRecord | null;
-      if (!run || run.state !== 'running') continue;
-      const batchId = row.key.slice('send:'.length);
-      const since = new Date(run.at);
-      const touched = await db.delivery.findMany({ where: { post: { batchId }, updatedAt: { gte: since } }, select: { status: true } });
-      const created = touched.filter((d) => d.status === 'created').length;
-      const unknown = touched.filter((d) => d.status === 'unknown').length;
-      const failed = touched.filter((d) => d.status === 'failed').length;
-      const done: RunRecord = {
-        state: 'done', mode: run.mode, at: run.at, ...(run.actorId ? { actorId: run.actorId } : {}), ...(run.count !== undefined ? { count: run.count } : {}),
-        ...(run.willSend !== undefined ? { willSend: run.willSend } : {}), ...(run.activityId ? { activityId: run.activityId } : {}),
-        message: INTERRUPTED,
-        summary: { created, skipped: 0, refused: 0, failed, unknown, stopped: INTERRUPTED, notAttempted: [], byAccount: {} },
-      };
-      const r = await db.companySetting.updateMany({
-        where: { key: row.key, value: { equals: row.value as Prisma.InputJsonValue } },
-        data: { value: JSON.parse(JSON.stringify(done)) },
-      });
-      ended += r.count;
-    }
+  const ids = companyIds ?? (await deps.prisma.company.findMany({ select: { id: true } })).map((c) => c.id);
+  for (const id of ids) {
+    const scope = scopeOf(id);
+    const keys = await dbFor(deps, scope).companySetting.findMany({ where: { OR: [{ key: { startsWith: 'send:' } }, { key: { startsWith: 'sendlock:' } }] }, select: { key: true } });
+    const batches = new Set(keys.map((k) => k.key.slice(k.key.indexOf(':') + 1)));
+    for (const batchId of batches) if (await settleSend(scope, deps, batchId)) ended++;
   }
   return ended;
 }
@@ -280,18 +313,21 @@ export function sendBatch(deps: Deps, payload: { companyId: string; batchId: str
 const LIST_CAP = 100;
 
 export const ALREADY_SENDING = 'Another send of this batch is running, so nothing was sent by this one. Wait for it to finish, then look at the plan again';
-const claimKey = (batchId: string) => `sendlock:${batchId}`;
-
-// Takes the batch's send claim (a company setting only one row can hold), or answers null when another send holds it.
-async function claimSend(scope: CompanyScope, deps: Pick<Deps, 'prisma' | 'now'>, batchId: string): Promise<string | null> {
+// Takes the batch's send claim (a company setting only one row can hold), or answers null when a send that may still run holds it.
+// A stale claim (claimIsStale) is settled with its record first (settleSend), and the claim is tried once more.
+async function claimSend(scope: CompanyScope, deps: SettleDeps, batchId: string, activityId: string | undefined): Promise<string | null> {
   const claim = randomUUID();
-  try {
-    await dbFor(deps, scope).companySetting.create({ data: { companyId: scope.companyId, key: claimKey(batchId), value: { claim, at: deps.now().toISOString() } } });
-    return claim;
-  } catch (err) {
-    if ((err as { code?: string }).code === 'P2002') return null;
-    throw err;
+  const value: Claim = { claim, at: deps.now().toISOString(), ...(activityId ? { activityId } : {}) };
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      await dbFor(deps, scope).companySetting.create({ data: { companyId: scope.companyId, key: claimKey(batchId), value: value as unknown as Prisma.InputJsonValue } });
+      return claim;
+    } catch (err) {
+      if ((err as { code?: string }).code !== 'P2002') throw err;
+      if (attempt === 0) await settleSend(scope, deps, batchId);
+    }
   }
+  return null;
 }
 
 async function releaseSend(scope: CompanyScope, deps: Pick<Deps, 'prisma'>, batchId: string, claim: string): Promise<void> {
@@ -304,7 +340,7 @@ async function sendNow(scope: CompanyScope, deps: Deps, payload: { batchId: stri
   const record = (run: RunRecord) => writeRun(scope, deps, batchId, { ...run, ...(payload.activityId ? { activityId: payload.activityId } : {}) });
   // Two sends of one batch never run at once: the claim is taken before the plan is read, so a second send reads the plan only once
   // the first has stored what it sent. A send that finds the batch claimed does nothing and leaves the batch's record alone.
-  const claim = await claimSend(scope, deps, batchId);
+  const claim = await claimSend(scope, deps, batchId, payload.activityId);
   if (!claim) {
     handle.fail(ALREADY_SENDING);
     return;
