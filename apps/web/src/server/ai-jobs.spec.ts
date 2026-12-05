@@ -209,8 +209,12 @@ describe('usage rules sent to the AI', () => {
     // the person's own occasions are calendar entries now: an occasion without a source, or with an origin, is refused
     expect((await api.post('/api/batches/ai-draft', { ...BRIEF, occasions: [{ name: 'Our fair', date: '2026-12-12', kind: 'observance' }] })).status).toBe(400);
     expect((await api.post('/api/batches/ai-draft', { ...BRIEF, occasions: [{ name: 'Our fair', date: '2026-12-12', kind: 'observance', source: 'https://x.example/', origin: 'own' }] })).status).toBe(400);
+    // a web find's name is one line of at most 80 characters, and its kind one of the calendar's
+    const find = { name: 'Winter Lights', date: '2026-12-04', kind: 'observance', source: 'https://visit.example/lights' };
+    expect((await api.post('/api/batches/ai-draft', { ...BRIEF, occasions: [{ ...find, name: 'x'.repeat(81) }] })).status).toBe(400);
+    expect((await api.post('/api/batches/ai-draft', { ...BRIEF, occasions: [{ ...find, kind: 'party' }] })).status).toBe(400);
     expect(t.jobs.enqueued.some((j) => j.name === 'draft-batch')).toBe(false);
-    expect((await api.post('/api/batches/ai-draft', { ...BRIEF, calendarEntryIds: [ours.id] })).status).toBe(202);
+    expect((await api.post('/api/batches/ai-draft', { ...BRIEF, calendarEntryIds: [ours.id], occasions: [{ ...find, name: 'x'.repeat(80) }] })).status).toBe(202);
   });
 
   it('draft: a post keeps its occasion when the entry is the company\'s; another company\'s or a missing one is saved as null, with a warning', async () => {
