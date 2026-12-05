@@ -493,7 +493,10 @@ npm run test:staff       # vitest in apps/staff; the same Postgres (it builds th
 npm run typecheck        # the engine, the AI library, the web app and the staff app
 ```
 
-`npm test` needs no keys and no network: Buffer, the AI providers and the bucket are faked. The render tests need Google
+`npm test` needs no keys and no network: Buffer, the AI providers and the bucket are faked. It also cannot reach them: the engine and AI
+runs load `packages/engine/testlib/network-guard.ts`, and the web and staff runs `apps/web/src/server/test-network-guard.ts`,
+which remove key, mail, storage, seed and proxy variables from the environment and refuse any fetch, connection or name lookup
+that is not to this machine (`network is blocked in tests`). The render tests need Google
 Chrome or Chromium (`CHROME_PATH`) and are skipped with a message without it; the web app's tests need Postgres 16 on
 `127.0.0.1:55440` (a throwaway `docker run -d -e POSTGRES_PASSWORD=postgres -p 127.0.0.1:55440:5432 postgres:16` will do).
 
