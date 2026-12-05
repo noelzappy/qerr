@@ -761,4 +761,32 @@ describe('the brand pack', () => {
     const engine = await engineImport<{ validateBrand(b: unknown): string[] }>('design/brand');
     expect(engine.validateBrand(activeBrand())).toEqual([]);
   });
+
+  it('is written again when the active own look or one of its compositions changes, though the brand profile did not', async () => {
+    const api = await admin();
+    await saveBrand();
+    expect((await api.post(`${BASE}/duplicate`, { source: 'shipped:clean', slug: 'house', name: 'House' })).status).toBe(201);
+    expect((await api.post(`${BASE}/house/publish`)).status).toBe(200);
+    expect((await api.put(`${BASE}/active`, { ref: 'own:house' })).status).toBe(200);
+    const first = await brandDirFor(t.deps, t.scope);
+    expect(activeBrand().looks[0].name).toBe('House');
+    const profileAt = (await t.db.brandProfile.findFirstOrThrow()).updatedAt;
+
+    // the look row changes
+    const row = await t.db.brandLook.findFirstOrThrow({ where: { slug: 'house' } });
+    await t.db.brandLook.update({ where: { id: row.id }, data: { name: 'House renamed', definition: { ...(row.definition as object), name: 'House renamed' } } });
+    const second = await brandDirFor(t.deps, t.scope);
+    expect(second.dir).not.toBe(first.dir);
+    expect(activeBrand().looks[0].name).toBe('House renamed');
+
+    // one of its compositions is removed
+    const before = activeBrand().looks[0].compositions;
+    const count = Object.values(before as Record<string, unknown[]>).flat().length;
+    const one = await t.db.brandLookComposition.findFirstOrThrow({ orderBy: { position: 'desc' } });
+    await t.db.brandLookComposition.delete({ where: { id: one.id } });
+    const third = await brandDirFor(t.deps, t.scope);
+    expect(third.dir).not.toBe(second.dir);
+    expect(Object.values(activeBrand().looks[0].compositions as Record<string, unknown[]>).flat().length).toBe(count - 1);
+    expect((await t.db.brandProfile.findFirstOrThrow()).updatedAt).toEqual(profileAt);
+  });
 });

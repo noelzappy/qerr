@@ -531,14 +531,21 @@ export function applyProposal(s: BrandSettings, p: StyleProposal): BrandSettings
 export interface BrandSnapshot {
   profile: BrandProfile | null;
   references: DesignReference[];
+  // How many look and composition rows the company has and when the latest changed: the active look is written into the pack, so an
+  // edit, a publish or a removal there must write a new folder too.
+  looks: string;
 }
 
 export async function loadSnapshot(scope: CompanyScope, deps: Pick<Deps, 'prisma'>): Promise<BrandSnapshot> {
-  const [profile, references] = await Promise.all([
-    dbFor(deps, scope).brandProfile.findUnique({ where: { companyId: scope.companyId } }),
-    dbFor(deps, scope).designReference.findMany({ where: { enabled: true, status: 'ready', brief: { not: null } }, orderBy: { createdAt: 'asc' }, take: 24 }),
+  const db = dbFor(deps, scope);
+  const [profile, references, looks, compositions] = await Promise.all([
+    db.brandProfile.findUnique({ where: { companyId: scope.companyId } }),
+    db.designReference.findMany({ where: { enabled: true, status: 'ready', brief: { not: null } }, orderBy: { createdAt: 'asc' }, take: 24 }),
+    db.brandLook.aggregate({ _count: { _all: true }, _max: { updatedAt: true } }),
+    db.brandLookComposition.aggregate({ _count: { _all: true }, _max: { updatedAt: true } }),
   ]);
-  return { profile, references };
+  const stamp = (a: { _count: { _all: number }; _max: { updatedAt: Date | null } }) => `${a._count._all}@${a._max.updatedAt?.toISOString() ?? '-'}`;
+  return { profile, references, looks: `${stamp(looks)}/${stamp(compositions)}` };
 }
 
 const briefs = (refs: DesignReference[]) => refs.map((r) => (r.brief ?? '').trim()).filter(Boolean).map((s) => s.slice(0, 2000));
@@ -602,7 +609,7 @@ const pending = new Map<string, Promise<BrandState>>();
 // How long an older folder of a company stays after a newer one is written, so a render that started on it never loses it.
 export const BRAND_FOLDER_GRACE_MS = 3600_000;
 
-const snapshotKey = (s: BrandSnapshot) => JSON.stringify([s.profile?.updatedAt?.toISOString() ?? null, s.references.map((r) => [r.id, r.updatedAt.toISOString()])]);
+const snapshotKey = (s: BrandSnapshot) => JSON.stringify([s.profile?.updatedAt?.toISOString() ?? null, s.references.map((r) => [r.id, r.updatedAt.toISOString()]), s.looks]);
 
 const rel = (abs: string) => path.relative(core.ROOT, abs).split(path.sep).join('/');
 
