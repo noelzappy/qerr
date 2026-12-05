@@ -53,8 +53,8 @@ function usePostPreview(postId: string, draft: Json | null): DesignPreviewState 
     const ctrl = new AbortController();
     const timer = setTimeout(() => {
       api.post<{ image?: string; rects: ElementRect[]; warnings: string[]; problems: Problem[]; superseded?: boolean }>(`/api/posts/${encodeURIComponent(postId)}/own-design/preview`, { definition: d }, ctrl.signal)
-        // superseded: a newer preview of this post (another tab) took this one's place; its answer is the one to show.
-        .then((a) => a.superseded ? undefined : setState({ status: a.image ? 'ready' : 'error', image: a.image ?? '', rects: a.rects ?? [], warnings: a.warnings ?? [], problems: a.problems ?? [], fresh: !!a.image, error: a.image ? '' : (a.problems?.[0]?.message ?? 'The picture could not be made') }))
+        // superseded: a newer preview of this post from this person (another tab) took this one's place in the server's queue.
+        .then((a) => a.superseded ? setState((cur) => ({ ...cur, status: 'error', fresh: false, error: 'A newer preview of this post, open in another tab, took the place of this one. Change the design to draw it again.' })) : setState({ status: a.image ? 'ready' : 'error', image: a.image ?? '', rects: a.rects ?? [], warnings: a.warnings ?? [], problems: a.problems ?? [], fresh: !!a.image, error: a.image ? '' : (a.problems?.[0]?.message ?? 'The picture could not be made') }))
         .catch((e) => { if (!isAbort(e)) setState((cur) => ({ ...cur, status: 'error', fresh: false, error: errorMessage(e, 'The picture could not be made.') })); });
     }, 600);
     return () => { clearTimeout(timer); ctrl.abort(); };

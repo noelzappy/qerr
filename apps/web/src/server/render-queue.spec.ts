@@ -13,7 +13,7 @@ const tick = () => new Promise<void>((r) => setTimeout(r, 5));
 const plain = () => createRenderQueue({ run: (fn) => fn() });
 
 describe('the render queue', () => {
-  it('runs posts before previews before gate jobs, first come first served within a class', async () => {
+  it('within one company, runs previews before gate jobs before posts, first come first served within a class', async () => {
     const q = plain(), log: string[] = [];
     const first = job(log, 'first'), g1 = job(log, 'g1'), p1 = job(log, 'p1'), b1 = job(log, 'b1'), p2 = job(log, 'p2'), b2 = job(log, 'b2');
     const results = [
@@ -24,26 +24,26 @@ describe('the render queue', () => {
       q.submit({ companyId: 'b', class: 'preview' }, p2.run),
       q.submit({ companyId: 'b', class: 'post' }, b2.run),
     ];
-    // Everything arrived in one tick, so the order is by class and arrival: the posts first, then previews, then the gate.
-    for (const j of [b1, b2, p1, first, p2, g1]) { await tick(); j.release(); }
+    // Everything arrived in one tick, so the order is by class and arrival: the previews first, then the gate, then the posts.
+    for (const j of [first, p1, p2, g1, b1, b2]) { await tick(); j.release(); }
     expect((await Promise.all(results)).map((r) => r.status)).toEqual(Array(6).fill('done'));
-    expect(log).toEqual(['b1', 'b2', 'first', 'p1', 'p2', 'g1']);
+    expect(log).toEqual(['first', 'p1', 'p2', 'g1', 'b1', 'b2']);
   });
 
-  it('puts a post that arrives while a gate job is waiting ahead of it, and never stops one that is running', async () => {
+  it('puts a preview that arrives while a post of its company is waiting ahead of it, and never stops one that is running', async () => {
     const q = plain(), log: string[] = [];
-    const running = job(log, 'running'), gate = job(log, 'gate'), post = job(log, 'post');
-    const r1 = q.submit({ companyId: 'b', class: 'gate' }, running.run);
+    const running = job(log, 'running'), post = job(log, 'post'), preview = job(log, 'preview');
+    const r1 = q.submit({ companyId: 'b', class: 'post' }, running.run);
     await tick();
-    const r2 = q.submit({ companyId: 'b', class: 'gate' }, gate.run);
-    const r3 = q.submit({ companyId: 'b', class: 'post' }, post.run);
+    const r2 = q.submit({ companyId: 'b', class: 'post' }, post.run);
+    const r3 = q.submit({ companyId: 'b', class: 'preview' }, preview.run);
     await tick();
     expect(log).toEqual(['running']);
     running.release(); await tick();
-    expect(log).toEqual(['running', 'post']);
-    post.release(); await tick(); gate.release();
+    expect(log).toEqual(['running', 'preview']);
+    preview.release(); await tick(); post.release();
     expect((await Promise.all([r1, r2, r3])).map((r) => r.status)).toEqual(['done', 'done', 'done']);
-    expect(log).toEqual(['running', 'post', 'gate']);
+    expect(log).toEqual(['running', 'preview', 'post']);
   });
 
   it('replaces a waiting job with a newer one of the same company and key: the older is superseded and never runs', async () => {
@@ -129,11 +129,11 @@ describe('the render queue', () => {
     const g = job(log, 'gate'), p = job(log, 'preview'), b = job(log, 'post');
     const results = [q.submit({ companyId: 'b', class: 'gate' }, g.run), q.submit({ companyId: 'b', class: 'preview' }, p.run), q.submit({ companyId: 'b', class: 'post' }, b.run)];
     await tick();
-    expect(log).toEqual(['post', 'preview']);
-    b.release();
+    expect(log).toEqual(['preview', 'gate']);
+    p.release();
     await tick();
-    expect(log).toEqual(['post', 'preview', 'gate']);
-    p.release(); g.release();
+    expect(log).toEqual(['preview', 'gate', 'post']);
+    g.release(); b.release();
     expect((await Promise.all(results)).map((r) => r.status)).toEqual(['done', 'done', 'done']);
   });
 
@@ -185,9 +185,34 @@ describe('the render queue', () => {
       expect(await drain(q, [['A', 'a3', 'post'], ['B', 'b1', 'post'], ['C', 'c1', 'post']])).toEqual(['b1', 'c1', 'a3']);
     });
 
-    it('still takes the best class first: a preview from B waits behind the posts of A', async () => {
+    it('takes companies in turn before classes: a preview from B goes after one post of A, not after all of them', async () => {
       const q = mk();
-      expect(await drain(q, [['A', 'a1', 'post'], ['A', 'a2', 'post'], ['B', 'b-prev', 'preview'], ['A', 'a3', 'post']])).toEqual(['a1', 'a2', 'a3', 'b-prev']);
+      expect(await drain(q, [['A', 'a1', 'post'], ['A', 'a2', 'post'], ['B', 'b-prev', 'preview'], ['A', 'a3', 'post']])).toEqual(['a1', 'b-prev', 'a2', 'a3']);
+    });
+
+    it("draws a company's own preview ahead of its own waiting posts", async () => {
+      const q = mk();
+      expect(await drain(q, [['A', 'a1', 'post'], ['A', 'a2', 'post'], ['A', 'a-prev', 'preview'], ['A', 'a-gate', 'gate']])).toEqual(['a-prev', 'a-gate', 'a1', 'a2']);
+    });
+
+    it('with two companies backlogged with posts, draws a preview of either, or of a third, within one round of turns', async () => {
+      const q = mk(), log: string[] = [];
+      const running = job(log, 'a1');
+      const r0 = q.submit({ companyId: 'A', class: 'post' }, running.run);
+      await tick();
+      // A's and C's posts keep coming (the job runner refills them); B and A each ask for a preview.
+      const all: Array<Promise<unknown>> = [];
+      const add = (co: string, name: string, cls: 'post' | 'preview') => all.push(q.submit({ companyId: co, class: cls }, async () => { log.push(name); await tick(); return name; }));
+      for (let n = 2; n <= 6; n++) add('A', `a${n}`, 'post');
+      for (let n = 1; n <= 5; n++) add('C', `c${n}`, 'post');
+      add('B', 'b-prev', 'preview');
+      add('A', 'a-prev', 'preview');
+      running.release();
+      await Promise.all([r0, ...all]);
+      // After a1: C's turn, B's turn (its preview), then A's turn takes A's own preview before its posts.
+      expect(log.slice(0, 4)).toEqual(['a1', 'c1', 'b-prev', 'a-prev']);
+      // A and C still alternate after that.
+      expect(log.slice(4)).toEqual(['c2', 'a2', 'c3', 'a3', 'c4', 'a4', 'c5', 'a5', 'a6']);
     });
 
     it('keeps first come first served within one company', async () => {
@@ -262,9 +287,9 @@ describe('the render queue', () => {
       const ro = q.submit({ companyId: 'B', class: 'preview' }, other.run);
       expect(await q.submit({ companyId: 'A', class: 'preview' }, async () => 'x')).toEqual({ status: 'busy' });
       expect(q.pending()).toBe(5);
-      for (const j of [run, ...posts, other, prev]) { await tick(); j.release(); }
+      for (const j of [run, other, prev, ...posts]) { await tick(); j.release(); }
       expect((await Promise.all([r0, ...rp, rv, ro])).map((r) => r.status)).toEqual(Array(6).fill('done'));
-      expect(log).toEqual(['run', 'post1', 'post2', 'post3', 'other', 'prev']);
+      expect(log).toEqual(['run', 'other', 'prev', 'post1', 'post2', 'post3']);
     });
 
     it('with RENDER_QUEUE_MAX at 0, refuses every preview and still draws every post', async () => {
@@ -276,6 +301,19 @@ describe('the render queue', () => {
       expect(await q.submit({ companyId: 'B', class: 'preview' }, async () => 'x')).toEqual({ status: 'busy' });
       run.release(); await tick(); post.release();
       expect((await Promise.all([r0, r1])).map((r) => r.status)).toEqual(['done', 'done']);
+    });
+
+    it('with RENDER_QUEUE_MAX at 0, draws a preview when a slot is free and nothing waits, and refuses one that would have to wait', async () => {
+      const q = mk({ queueMax: 0, perCompany: 1 }), log: string[] = [];
+      const first = job(log, 'first');
+      const r1 = q.submit({ companyId: 'B', class: 'preview' }, first.run);
+      expect(await q.submit({ companyId: 'B', class: 'preview' }, async () => 'x')).toEqual({ status: 'busy' });
+      await tick();
+      expect(log).toEqual(['first']);
+      first.release();
+      expect(await r1).toEqual({ status: 'done', value: 'first' });
+      await tick();
+      expect(await q.submit({ companyId: 'C', class: 'gate' }, async () => 'free')).toEqual({ status: 'done', value: 'free' });
     });
 
     it('defaults the per-company cap to half the global one, rounded up', async () => {

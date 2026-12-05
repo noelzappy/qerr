@@ -187,6 +187,53 @@ describe('render-post jobs taken from the database (pg-boss)', () => {
   }, 120_000);
 });
 
+describe('previews while two companies have batches (pg-boss)', () => {
+  it("draws a preview of a third company, and one of a backlogged company, within one round of turns", async () => {
+    const c = await t.makeCompany({ status: 'active' });
+    const b = await t.makeCompany({ status: 'active' });
+    const as = await postsOf(t.company.id, Array.from({ length: 5 }, (_, i) => `a${i + 1}`));
+    const cs = await postsOf(c.id, Array.from({ length: 5 }, (_, i) => `c${i + 1}`));
+    const order: string[] = [];
+    const companyOf = (name: string) => (name.startsWith('a') ? 'A' : name.startsWith('c') ? 'C' : name);
+    let previewsAsked = -1;
+    // Previews are told apart by their headline; posts by their key.
+    engine.renderDesignBlock = fakeDrawer(order, async () => {
+      // A post takes longer than the job runner's 2 s poll, as a real one does, so it takes the company's next job at once when one ends.
+      if (order.length !== 1) return new Promise((r) => setTimeout(r, 2100));
+      // The first post is drawing: wait until the other company's post is held in this process too.
+      await waitFor(() => pendingRenders() >= 1, 15_000);
+    });
+    const jobs = createBossJobs({ databaseUrl: testDatabaseUrl(), schema: 'pgboss_render_fair_test', renderConcurrency: 1 });
+    try {
+      for (let i = 0; i < 5; i++) {
+        await jobs.enqueue('render-post', { companyId: t.company.id, postId: as[i]!.id }, { singletonKey: as[i]!.id });
+        await jobs.enqueue('render-post', { companyId: c.id, postId: cs[i]!.id }, { singletonKey: cs[i]!.id });
+      }
+      await jobs.start(t.deps);
+      await waitFor(() => order.length >= 1 && pendingRenders() >= 1, 20_000);
+      // Both batches are backlogged; B (no batch) and A (its own batch waiting) ask for a preview.
+      previewsAsked = order.length;
+      const previews = [
+        previewDesign({ companyId: b.id }, t.deps, DESIGN, { userId: 'someone-of-b', render: fakeDrawer(order) as never }),
+        previewDesign(t.scope, t.deps, DESIGN, { userId: 'someone-of-a', render: async (o) => fakeDrawer(order)({ ...o, postId: 'A-preview' }) }),
+      ];
+      const done = await Promise.all(previews);
+      expect(done.map((d) => d.ok)).toEqual([true, true]);
+      await waitFor(async () => (await t.prisma.post.count({ where: { renderStatus: 'ok' } })) === 10, 60_000);
+    } finally {
+      await jobs.stop();
+    }
+    // Between the moment the previews were asked for and each preview's drawing, no company had more than one turn.
+    for (const name of ['preview', 'A-preview']) {
+      const at = order.indexOf(name);
+      expect(at, `${name} drawn`).toBeGreaterThan(previewsAsked - 1);
+      const between = order.slice(previewsAsked, at).map(companyOf);
+      expect(between.length, `${name} after ${between.join(', ')}`).toBe(new Set(between).size);
+    }
+    expect(await t.prisma.post.count({ where: { renderStatus: 'ok' } })).toBe(10);
+  }, 120_000);
+});
+
 describe('the preview routes', () => {
   it("answers 404 to a member of B asking for a preview of A's post, and draws nothing", async () => {
     const [post] = await postsOf(t.company.id, ['p1']);
