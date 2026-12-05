@@ -384,13 +384,17 @@ name the occasion it is for (`Post.calendarEntryId`). An entry is `catalogue` (a
 country, stored by its `catalogueId`, such as `christmas`, and the `country` it was marked for; its dates are worked out each year with
 `occurrencesOf`, so a later change of the brand's country does not move it), `own` (a day or a range of the company's, optionally `yearly`:
 it then recurs every year from its first, the same length, 29 February on 28 February in other years) or `found` (an occasion found on the
-web, with its `sourceUrl`). The catalogue is suggested, never marked by default. Every member reads the calendar; owners and admins change
+web, with its `sourceUrl`, its kind one of the catalogue's `OCCASION_KINDS`). The catalogue is suggested, never marked by default; an
+occasion counts as marked only for the country it was marked for, and marking it again after the brand's country changed is refused (409)
+until the old entry is removed. Names, notes and source addresses refuse control characters. Every member reads the calendar; owners and admins change
 it, each change audited (`calendar.mark`, `calendar.create`, `calendar.update`, `calendar.delete`). Names are at most 80 characters, notes
 300 (`OCCASION_LIMITS`), `leadDays` 0 to 60 (`RULE_LIMITS`), an entry at most 366 days long, a calendar at most 500 entries, a range asked
 for at most 400 days. Another company's entry id answers 404. Removing an entry takes it out of every usage rule that names it in the
 same transaction, each rule checked again by `validateUsageRule` and audited as `rule.update` with its before and after; while a rule
 would be left with no occasion at all (`occasions` with no entry and no kind) the removal is refused (409, naming the facts, pictures and
-templates). Posts that named it lose the link. `calendarFor(deps).days(scope, ids?, years?)` is the eligibility checker's input: each entry
+templates). Each rule is rewritten only if it is still what the removal read (its `updatedAt`, `when`, entries and kinds): a rule saved in
+the meantime makes the removal answer 409 and change nothing, so it never stores an emptied rule or loses that save. Posts that named it
+lose the link. An empty `PATCH` changes nothing and writes no audit row. `calendarFor(deps).days(scope, ids?, years?)` is the eligibility checker's input: each entry
 with its occurrences in the year before, the year and the year after each year asked for (this year by default), so a lead window across
 New Year is never missed.
 

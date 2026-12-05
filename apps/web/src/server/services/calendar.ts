@@ -68,14 +68,17 @@ function inYear(day: string, year: number): string {
 }
 
 // ---- input (the limits are the AI library's own: OCCASION_LIMITS for names and notes, RULE_LIMITS for the lead days) ----
+// Control characters (a line break, a tab, NUL: Postgres refuses NUL in text) have no place in a name, a note or an address.
+const noControl = (s: string): boolean => !/[\u0000-\u001f\u007f]/.test(s);
 const day = z.string().refine(isRealDay, 'Write the day as YYYY-MM-DD, a real date');
 async function schemas() {
-  const [{ OCCASION_LIMITS, MAX_OCCASION_DAYS }, { RULE_LIMITS }] = await Promise.all([loadOccasions(), loadRules()]);
-  const name = z.string().trim().min(1).max(OCCASION_LIMITS.name).refine((s) => !/[\r\n\t]/.test(s), 'A name is one line');
-  const note = z.string().trim().max(OCCASION_LIMITS.note);
+  const [{ OCCASION_LIMITS, OCCASION_KINDS, MAX_OCCASION_DAYS }, { RULE_LIMITS }] = await Promise.all([loadOccasions(), loadRules()]);
+  const name = z.string().trim().min(1).max(OCCASION_LIMITS.name).refine(noControl, 'A name is one line of text, without control characters');
+  const note = z.string().trim().max(OCCASION_LIMITS.note).refine(noControl, 'A note is one line of text, without control characters');
   const leadDays = z.number().int().min(0).max(RULE_LIMITS.leadDays);
-  const sourceUrl = z.string().trim().max(OCCASION_LIMITS.source).regex(/^https?:\/\/\S+$/i, 'The source must be a web address (http or https)');
-  const foundKind = z.enum(['holiday', 'observance', 'season', 'commerce']);
+  const sourceUrl = z.string().trim().max(OCCASION_LIMITS.source).refine(noControl, 'A web address has no control characters').regex(/^https?:\/\/\S+$/i, 'The source must be a web address (http or https)');
+  // the catalogue's kinds of occasion (a found occasion is never 'own')
+  const foundKind = z.enum(OCCASION_KINDS as [string, ...string[]]);
   const own = z.strictObject({ origin: z.literal('own'), name, startDate: day, endDate: day.nullable().optional(), yearly: z.boolean().default(false), leadDays: leadDays.default(7), note: note.default('') });
   const found = z.strictObject({ origin: z.literal('found'), name, kind: foundKind, startDate: day, endDate: day.nullable().optional(), leadDays: leadDays.default(7), note: note.default(''), sourceUrl });
   return {
@@ -102,6 +105,12 @@ function checkDays(startDate: string | null, endDate: string | null): void {
   if (endDate !== null && spanDays(startDate, endDate) + 1 > CALENDAR_MAX_SPAN_DAYS) throw badRequest(`An occasion lasts at most ${CALENDAR_MAX_SPAN_DAYS} days`, [{ path: 'endDate', message: `An occasion lasts at most ${CALENDAR_MAX_SPAN_DAYS} days` }]);
 }
 
+// A list column holding exactly this list. The columns may be NULL in the database (a row written without them), which Prisma reads
+// as []: an empty list matches NULL as well.
+const sameList = (field: 'calendarEntryIds' | 'occasionKinds', list: string[]): Prisma.UsageRuleWhereInput => (list.length
+  ? { [field]: { equals: list } }
+  : { OR: [{ [field]: { equals: [] } }, { [field]: { equals: null } }] });
+
 // The rule fields validateUsageRule reads, from a stored row.
 const RULE_FIELDS = ['when', 'windowFrom', 'windowUntil', 'calendarEntryIds', 'occasionKinds', 'maxUses', 'minGapDays', 'maxPerBatch', 'networks'] as const;
 const ruleFields = (r: Record<string, unknown>) => Object.fromEntries(RULE_FIELDS.map((k) => [k, r[k]]));
@@ -113,13 +122,25 @@ export function calendarFor(deps: CalendarDeps) {
     return brandInfoFor(await brandDirFor(deps, scope)).country ?? null;
   }
 
-  // An entry's occurrences in the given years (a one-off entry has its one, whatever the years).
-  async function occurrences(row: CalendarEntry, years: number[]): Promise<CalendarOccurrence[]> {
+  // The calendar's occasions of one country and year, worked out once per call (a Map made by the caller) whatever the entries.
+  type YearMemo = Map<string, CalendarOccasion[]>;
+  async function catalogueYear(memo: YearMemo, country: string | null, year: number): Promise<CalendarOccasion[]> {
+    const key = `${country ?? ''}:${year}`;
+    let got = memo.get(key);
+    if (!got) {
+      const { occasionsFor } = await loadOccasions();
+      memo.set(key, (got = occasionsFor({ country, from: `${year}-01-01`, to: `${year}-12-31` }).filter((x) => x.date.startsWith(`${year}-`))));
+    }
+    return got;
+  }
+
+  // An entry's occurrences in the given years (a one-off entry has its one, whatever the years). A catalogue entry's are the same as
+  // occurrencesOf(catalogueId, country, year) gives, read from the memo.
+  async function occurrences(row: CalendarEntry, years: number[], memo: YearMemo = new Map()): Promise<CalendarOccurrence[]> {
     const out: CalendarOccurrence[] = [];
     if (row.origin === 'catalogue') {
-      const { occurrencesOf } = await loadOccasions();
       for (const y of years) {
-        for (const x of occurrencesOf(row.catalogueId ?? '', row.country, y)) {
+        for (const x of (await catalogueYear(memo, row.country, y)).filter((o) => o.catalogueId === row.catalogueId)) {
           // a holiday on a weekend keeps its day off: the occasion runs to that day
           const last = [x.end, x.observed].filter((v): v is string => typeof v === 'string').sort().pop() ?? null;
           out.push({ start: x.date, end: last && last > x.date ? last : null });
@@ -150,12 +171,12 @@ export function calendarFor(deps: CalendarDeps) {
   const touches = (o: CalendarOccurrence, range: CalendarRange) => (o.end ?? o.start) >= range.from && o.start <= range.to;
   const defaultRange = (): CalendarRange => { const from = today(deps); return { from, to: dayOf(dayNumber(from) + 365) }; };
 
-  async function view(row: CalendarEntry, range: CalendarRange): Promise<CalendarEntryView> {
+  async function view(row: CalendarEntry, range: CalendarRange, memo: YearMemo = new Map()): Promise<CalendarEntryView> {
     return {
       id: row.id, origin: row.origin as CalendarEntryView['origin'], catalogueId: row.catalogueId, country: row.country, name: row.name, kind: row.kind,
       startDate: row.startDate, endDate: row.endDate, yearly: row.yearly, leadDays: row.leadDays, note: row.note, sourceUrl: row.sourceUrl,
       createdAt: row.createdAt.toISOString(), updatedAt: row.updatedAt.toISOString(),
-      occurrences: (await occurrences(row, yearsOf(range))).filter((o) => touches(o, range)),
+      occurrences: (await occurrences(row, yearsOf(range), memo)).filter((o) => touches(o, range)),
     };
   }
 
@@ -178,27 +199,37 @@ export function calendarFor(deps: CalendarDeps) {
   async function list(scope: CompanyScope, range?: CalendarRange): Promise<CalendarEntryView[]> {
     const r = range ?? defaultRange();
     const rows = await db(scope).calendarEntry.findMany({ orderBy: [{ createdAt: 'asc' }], take: CALENDAR_MAX_ENTRIES });
-    const views = await Promise.all(rows.map((row) => view(row, r)));
+    const memo: YearMemo = new Map();
+    const views: CalendarEntryView[] = [];
+    for (const row of rows) views.push(await view(row, r, memo));
     const first = (v: CalendarEntryView) => v.occurrences[0]?.start ?? '9999-12-31';
     return views.sort((a, b) => first(a).localeCompare(first(b)) || a.name.localeCompare(b.name));
   }
 
   // The calendar's occasions in the range for the brand's country, each saying whether the company has marked it. Nothing is marked
-  // by default.
+  // by default. An entry counts as marking an occasion only for the country it was marked for: after the brand's country changes,
+  // the new country's occasion of the same id (whose kind or dates may differ) is not shown as marked.
   async function suggestions(scope: CompanyScope, range: CalendarRange): Promise<SuggestedOccasion[]> {
     const { occasionsFor } = await loadOccasions();
-    const found = occasionsFor({ country: await countryOf(scope), from: range.from, to: range.to });
+    const country = await countryOf(scope);
+    const found = occasionsFor({ country, from: range.from, to: range.to });
     const ids = [...new Set(found.map((o) => o.catalogueId))];
-    const marked = ids.length ? await db(scope).calendarEntry.findMany({ where: { catalogueId: { in: ids } }, select: { id: true, catalogueId: true } }) : [];
+    const marked = ids.length ? await db(scope).calendarEntry.findMany({ where: { catalogueId: { in: ids }, country }, select: { id: true, catalogueId: true } }) : [];
     const byCatalogue = new Map(marked.map((m) => [m.catalogueId, m.id]));
     return found.map((o) => ({ ...o, marked: byCatalogue.has(o.catalogueId), entryId: byCatalogue.get(o.catalogueId) ?? null }));
   }
 
+  const sameCountry = (row: CalendarEntry, country: string | null) => (row.country ?? null) === country;
+  // One entry per catalogue id: an occasion marked for another country (before the brand's country changed) is removed first.
+  const refuseOtherCountry = (row: CalendarEntry): never => {
+    throw conflict(`"${row.name}" is already on the calendar, marked for ${row.country ?? 'no country'}. Remove it first to mark it for the brand's country`);
+  };
+
   // Marks an occasion of the calendar for the brand's country. Marking one already marked changes nothing and returns it.
   async function mark(scope: CompanyScope, actor: Actor, catalogueId: string): Promise<{ entry: CalendarEntryView; created: boolean }> {
-    const existing = await db(scope).calendarEntry.findFirst({ where: { catalogueId } });
-    if (existing) return { entry: await view(existing, defaultRange()), created: false };
     const country = await countryOf(scope);
+    const existing = await db(scope).calendarEntry.findFirst({ where: { catalogueId } });
+    if (existing) return { entry: await view(existing, defaultRange()), created: sameCountry(existing, country) ? false : refuseOtherCountry(existing) };
     const { catalogueEntry } = await loadOccasions();
     const entry = catalogueEntry(catalogueId, country);
     if (!entry) throw badRequest(country ? `This is not an occasion of the calendar for ${country}` : 'This is not an occasion of the calendar. Set the brand\'s country in Settings, Brand and look for its holidays');
@@ -215,7 +246,7 @@ export function calendarFor(deps: CalendarDeps) {
       if ((err as { code?: string }).code !== 'P2002') throw err;
       const again = await db(scope).calendarEntry.findFirst({ where: { catalogueId } });
       if (!again) throw err;
-      return { entry: await view(again, defaultRange()), created: false };
+      return { entry: await view(again, defaultRange()), created: sameCountry(again, country) ? false : refuseOtherCountry(again) };
     }
     return { entry: await view(row, defaultRange()), created: true };
   }
@@ -252,6 +283,8 @@ export function calendarFor(deps: CalendarDeps) {
   async function update(scope: CompanyScope, actor: Actor, id: string, patch: CalendarPatch): Promise<CalendarEntryView> {
     const row = await needRow(scope, id);
     const fields = (Object.keys(patch) as (keyof CalendarPatch)[]).filter((k) => patch[k] !== undefined);
+    // nothing to change: no write and no audit
+    if (!fields.length) return view(row, defaultRange());
     const refused = fields.filter((k) => !EDITABLE[row.origin]?.includes(k));
     if (refused.length) {
       const why = row.origin === 'catalogue' ? 'An occasion of the calendar keeps its name, kind and dates; only its lead days and note change' : `This occasion has no setting ${refused.join(', ')} to change`;
@@ -296,7 +329,14 @@ export function calendarFor(deps: CalendarDeps) {
       for (const x of left) {
         const checked = rules.validateUsageRule({ ...ruleFields(x.r), calendarEntryIds: x.ids }, x.target);
         if (!checked.rule) throw new HttpError(409, `The usage rule of ${x.target} "${x.name}" would not be valid without "${row.name}". Change it first`, checked.problems);
-        await tx.usageRule.update({ where: { id: x.r.id }, data: { calendarEntryIds: checked.rule.calendarEntryIds, updatedById: actor.id } });
+        // Written only if the rule is still what was read: a rule saved since (other ids, other kinds, another "when") would make this
+        // write lose that change, or leave "occasions" with nothing. The update's WHERE is checked again once a concurrent writer
+        // commits (Postgres re-reads the row under its lock), so a change landing between the read and the write is never overwritten.
+        const written = await tx.usageRule.updateMany({
+          where: { id: x.r.id, updatedAt: x.r.updatedAt, when: x.r.when, AND: [sameList('calendarEntryIds', x.r.calendarEntryIds), sameList('occasionKinds', x.r.occasionKinds)] },
+          data: { calendarEntryIds: checked.rule.calendarEntryIds, updatedById: actor.id },
+        });
+        if (written.count !== 1) throw conflict(`The usage rule of ${x.target} "${x.name}" changed while "${row.name}" was being removed. Nothing was removed; try again`);
         await tx.auditLog.create({ data: auditRow(scope, actor, 'rule.update', 'rule', x.r.id, {
           target: x.target, targetId: x.r.vaultItemId ?? x.r.compositionId, because: 'calendar.delete', fields: ['calendarEntryIds'],
           before: { calendarEntryIds: x.r.calendarEntryIds }, after: { calendarEntryIds: checked.rule.calendarEntryIds },
@@ -319,7 +359,8 @@ export function calendarFor(deps: CalendarDeps) {
     if (wanted && !wanted.length) return new Map();
     const rows = await db(scope).calendarEntry.findMany({ ...(wanted ? { where: { id: { in: wanted } } } : {}), orderBy: { createdAt: 'asc' }, take: CALENDAR_MAX_ENTRIES });
     const out = new Map<string, CalendarDay>();
-    for (const row of rows) out.set(row.id, { id: row.id, name: row.name, kind: row.kind, occurrences: await occurrences(row, expanded), leadDays: row.leadDays });
+    const memo: YearMemo = new Map();
+    for (const row of rows) out.set(row.id, { id: row.id, name: row.name, kind: row.kind, occurrences: await occurrences(row, expanded, memo), leadDays: row.leadDays });
     return out;
   }
 

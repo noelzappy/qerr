@@ -27,6 +27,19 @@ async function admin(country: string | null = 'GB') {
 const audits = async (action: string) => t.db.auditLog.findMany({ where: { action }, orderBy: { at: 'asc' } });
 const own = { origin: 'own', name: 'Open day', startDate: '2026-01-03', yearly: true, leadDays: 7, note: 'Doors open at ten.' };
 
+// The app's deps with a client whose first read of `model` runs `meanwhile` on another connection (outside the request's
+// transaction), after the read and before the code that read it writes: a change landing between the two.
+function interleaved(model: 'usageRule' | 'calendarEntry', op: 'findMany' | 'findFirst', meanwhile: () => Promise<unknown>) {
+  let pending = true;
+  const hook = async ({ args, query }: { args: unknown; query: (a: unknown) => Promise<unknown> }) => {
+    const got = await query(args);
+    if (pending) { pending = false; await meanwhile(); }
+    return got;
+  };
+  const prisma = t.prisma.$extends({ query: { [model]: { [op]: hook } } as never });
+  return { ...t.deps, prisma: prisma as unknown as typeof t.prisma };
+}
+
 describe('the company calendar', () => {
   it('suggests the catalogue for the brand\'s country, none of it marked by default', async () => {
     const { api } = await admin('GB');
@@ -223,5 +236,75 @@ describe('the company calendar', () => {
     const api = t.api(await t.asMember(w, waiting));
     expect((await api.get(C)).status).toBe(403);
     expect((await api.post(C, own)).status).toBe(403);
+  });
+
+  it('never overwrites a rule changed between reading it and rewriting it', async () => {
+    const { user } = await admin();
+    const api = t.api(await t.signIn(user));
+    const xmas = (await api.post(`${C}/mark`, { catalogueId: 'christmas' })).body.entry;
+    const other = (await api.post(C, own)).body.entry;
+    const fact = await t.db.vaultItem.create({ data: { companyId: t.company.id, kind: 'fact', title: 'Seed round', body: 'We raised.', status: 'confirmed', rule: { create: { when: 'occasions', calendarEntryIds: [xmas.id], occasionKinds: ['holiday'], minGapDays: 30 } } } });
+    const ruleOf = () => t.db.usageRule.findFirstOrThrow({ where: { vaultItemId: fact.id } });
+    const actor = { id: user.id, email: user.email };
+
+    // A: the read sees a kind, so removing Christmas would leave the rule valid; meanwhile a save drops the kind (valid: Christmas
+    // is still named). Rewriting from the read would store "occasions" with no entry and no kind.
+    const dropKind = interleaved('usageRule', 'findMany', () => t.db.usageRule.updateMany({ where: { vaultItemId: fact.id }, data: { occasionKinds: [] } }));
+    await expect(calendarFor(dropKind).remove(t.scope, actor, xmas.id)).rejects.toMatchObject({ status: 409 });
+    expect(await ruleOf()).toMatchObject({ when: 'occasions', calendarEntryIds: [xmas.id], occasionKinds: [] });
+    expect(await t.db.calendarEntry.findFirst({ where: { id: xmas.id } })).not.toBeNull();
+
+    // B: meanwhile a save adds another entry; rewriting from the read would lose it
+    const addOne = interleaved('usageRule', 'findMany', () => t.db.usageRule.updateMany({ where: { vaultItemId: fact.id }, data: { calendarEntryIds: [xmas.id, other.id], occasionKinds: ['holiday'] } }));
+    await expect(calendarFor(addOne).remove(t.scope, actor, xmas.id)).rejects.toMatchObject({ status: 409 });
+    expect((await ruleOf()).calendarEntryIds).toEqual([xmas.id, other.id]);
+    expect(await audits('rule.update')).toHaveLength(0);
+    expect(await audits('calendar.delete')).toHaveLength(0);
+
+    // tried again with nothing in between, it goes through and keeps the other entry
+    await calendarFor(t.deps).remove(t.scope, actor, xmas.id);
+    expect((await ruleOf()).calendarEntryIds).toEqual([other.id]);
+    expect((await audits('rule.update'))[0]!.detail).toMatchObject({ before: { calendarEntryIds: [xmas.id, other.id] }, after: { calendarEntryIds: [other.id] } });
+  });
+
+  it('marking the same occasion twice at once keeps one entry and one audit', async () => {
+    const { user, api } = await admin();
+    const both = await Promise.all([api.post(`${C}/mark`, { catalogueId: 'christmas' }), api.post(`${C}/mark`, { catalogueId: 'christmas' })]);
+    expect(both.map((r) => r.status).sort()).toEqual([200, 201]);
+    expect(both[0]!.body.entry.id).toBe(both[1]!.body.entry.id);
+    // the other request's entry lands after this one found none: its own create meets the unique key, and it returns that entry
+    const actor = { id: user.id, email: user.email };
+    const racing = interleaved('calendarEntry', 'findFirst', () => calendarFor(t.deps).mark(t.scope, actor, 'boxing-day'));
+    const late = await calendarFor(racing).mark(t.scope, actor, 'boxing-day');
+    expect(late.created).toBe(false);
+    expect(await t.db.calendarEntry.count({ where: { catalogueId: 'boxing-day' } })).toBe(1);
+    expect(late.entry.id).toBe((await t.db.calendarEntry.findFirstOrThrow({ where: { catalogueId: 'boxing-day' } })).id);
+    expect(await audits('calendar.mark')).toHaveLength(2);
+  });
+
+  it('counts an occasion as marked only for the country it was marked for', async () => {
+    const { api } = await admin('GB');
+    const xmas = (await api.post(`${C}/mark`, { catalogueId: 'christmas' })).body.entry;
+    expect((await api.put('/api/settings/brand', { ...SETTINGS, country: 'IE' })).status).toBe(200);
+    const sugg = await api.get(`${C}/suggestions?from=2026-12-01&to=2026-12-31`);
+    expect(sugg.body.suggestions.find((s: { catalogueId: string }) => s.catalogueId === 'christmas')).toMatchObject({ marked: false, entryId: null });
+    const again = await api.post(`${C}/mark`, { catalogueId: 'christmas' });
+    expect(again.status).toBe(409);
+    expect(again.body.error).toMatch(/marked for GB/);
+    expect((await api.get(`${C}/${xmas.id}`)).body.entry.country).toBe('GB');
+  });
+
+  it('refuses control characters, and treats an empty change as no change', async () => {
+    const { api } = await admin();
+    for (const body of [
+      { ...own, name: 'Open\u0000day' },
+      { ...own, note: 'Bell\u0007' },
+      { origin: 'found', name: 'Fair', kind: 'observance', startDate: '2026-12-04', sourceUrl: 'https://example.org/a\u0000b' },
+    ]) expect((await api.post(C, body)).status, JSON.stringify(body)).toBe(400);
+    const entry = (await api.post(C, own)).body.entry;
+    const same = await api.patch(`${C}/${entry.id}`, {});
+    expect(same.status).toBe(200);
+    expect(same.body.entry).toMatchObject({ id: entry.id, name: 'Open day', updatedAt: entry.updatedAt });
+    expect(await audits('calendar.update')).toHaveLength(0);
   });
 });

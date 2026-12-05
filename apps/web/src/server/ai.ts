@@ -84,12 +84,13 @@ interface OccasionsModule {
   occurrencesOf(catalogueId: string, country: string | null, year: number): CalendarOccasion[];
   catalogueEntry(catalogueId: string, country: string | null): CatalogueEntry | null;
   OCCASION_COUNTRIES: string[];
+  OCCASION_KINDS: readonly string[];
   OCCASION_LIMITS: { max: number; name: number; note: number; source: number };
   MAX_OCCASION_DAYS: number;
 }
 export async function loadOccasions(): Promise<OccasionsModule> {
-  const { occasionsFor, occurrencesOf, catalogueEntry, OCCASION_COUNTRIES, OCCASION_LIMITS, MAX_OCCASION_DAYS } = await aiImport<OccasionsModule>();
-  return { occasionsFor, occurrencesOf, catalogueEntry, OCCASION_COUNTRIES, OCCASION_LIMITS, MAX_OCCASION_DAYS };
+  const { occasionsFor, occurrencesOf, catalogueEntry, OCCASION_COUNTRIES, OCCASION_KINDS, OCCASION_LIMITS, MAX_OCCASION_DAYS } = await aiImport<OccasionsModule>();
+  return { occasionsFor, occurrencesOf, catalogueEntry, OCCASION_COUNTRIES, OCCASION_KINDS, OCCASION_LIMITS, MAX_OCCASION_DAYS };
 }
 
 // The usage-rule contract (packages/ai src/rules.ts; no AI and no network, so it is never faked): every rule and every fact's
