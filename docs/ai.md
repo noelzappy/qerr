@@ -557,7 +557,9 @@ post of a draft is added to the world's uses (batch `this-draft`), so later post
 `maxPerBatch` against it. `notes.rules` says how many facts and pictures, and which designs, the rules kept out of the first offer.
 `rewrite` offers only items open on the post's date and keeps the post's `calendarEntryId` unless the answer names another. It drops
 the post's own uses from `rules.uses` itself (by `post.id`), before the offer and the check alike, so an item the post already cites
-is judged as if the post were new; the caller need not leave them out. `notes.seasonal.used` names a calendar entry only for a post
+is judged as if the post were new. That match is on `post.id` and the uses' `postId`, so it works only when the caller sends the same
+id in both. The web app sends the post's `postKey` as `post.id` and its uses carry the database id, so the app leaves the post's own uses
+out itself (`usesFor`'s `excludePostId`, in `ai-jobs.ts`). `notes.seasonal.used` names a calendar entry only for a post
 whose `calendarEntryId` was checked against it.
 
 The web app builds `rules` in one place, `apps/web/src/server/services/ai-rules.ts`, from the services its own checks read: the rules of
