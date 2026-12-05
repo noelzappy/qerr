@@ -23,7 +23,7 @@ import { brandInfoFor } from '../brand.js';
 import type { Deps } from '../deps.js';
 import { HttpError, badRequest, conflict, notFound } from '../http.js';
 import { loadOccasions, loadRules, type CalendarDay, type CalendarOccasion, type RuleTarget } from '../ai.js';
-import { dbFor, type CompanyScope } from '../scope.js';
+import { dbFor, type CompanyScope, type ScopedDb } from '../scope.js';
 import { brandDirFor } from './brand-settings.js';
 
 export type CalendarDeps = Pick<Deps, 'prisma' | 'storage' | 'now'>;
@@ -357,14 +357,14 @@ export function calendarFor(deps: CalendarDeps) {
 
   // The checker's input: the company's entries (or the ones named; ids that are not the company's are left out, so a check that
   // names one fails closed), each with its occurrences in the year before, the year and the year after each year asked for (this
-  // year by default).
-  async function days(scope: CompanyScope, ids?: string[], years?: number[]): Promise<Map<string, CalendarDay>> {
+  // year by default). `through`: read through it (the approval's transaction, after the company's lock); else the company's client.
+  async function days(scope: CompanyScope, ids?: string[], years?: number[], through?: Pick<ScopedDb, 'calendarEntry'>): Promise<Map<string, CalendarDay>> {
     const asked = years?.length ? [...new Set(years)] : [Number(today(deps).slice(0, 4))];
     if (asked.length > MAX_YEARS || asked.some((y) => !Number.isInteger(y) || y < 1900 || y > 2200)) throw badRequest(`Ask for at most ${MAX_YEARS} whole years between 1900 and 2200`);
     const expanded = [...new Set(asked.flatMap((y) => [y - 1, y, y + 1]))].sort((a, b) => a - b);
     const wanted = ids ? [...new Set(ids)].filter((x) => UUID.test(x)) : null;
     if (wanted && !wanted.length) return new Map();
-    const rows = await db(scope).calendarEntry.findMany({ ...(wanted ? { where: { id: { in: wanted } } } : {}), orderBy: { createdAt: 'asc' }, take: CALENDAR_MAX_ENTRIES });
+    const rows = await (through ?? db(scope)).calendarEntry.findMany({ ...(wanted ? { where: { id: { in: wanted } } } : {}), orderBy: { createdAt: 'asc' }, take: CALENDAR_MAX_ENTRIES });
     const out = new Map<string, CalendarDay>();
     const memo: YearMemo = new Map();
     for (const row of rows) out.set(row.id, { id: row.id, name: row.name, kind: row.kind, occurrences: await occurrences(row, expanded, memo), leadDays: row.leadDays });

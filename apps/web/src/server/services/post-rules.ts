@@ -16,7 +16,7 @@
 // composition that has no rule, and an item or composition without a rule row are refused, never passed.
 import type { Deps } from '../deps.js';
 import { loadEligibility, type PlannedPicture, type PlannedPost, type Refusal, type RuleWorld } from '../ai.js';
-import { pipelineEngine } from '../engine/pipeline.js';
+import { pipelineEngine, type DesignRuleUses } from '../engine/pipeline.js';
 import { logger } from '../log.js';
 import { itemsForPosts, type PostWithBatch } from './approval.js';
 import { brandDirFor } from './brand-settings.js';
@@ -24,12 +24,16 @@ import { calendarFor } from './calendar.js';
 import { nodePlace, photosOfDesign, withoutVaultIds } from './design-images.js';
 import { splitNetworks } from './post-model.js';
 import { MissingRuleError, PICTURE_KINDS, rulesFor } from './rules.js';
-import { lookInForce, templateOf, usesFor, type LookInForce, type PostReader } from './usage-history.js';
-import { dbFor, type CompanyScope } from '../scope.js';
+import { lookInForce, templateOf, usesFor, type LookInForce } from './usage-history.js';
+import { dbFor, type CompanyScope, type ScopedDb } from '../scope.js';
 
 const UUID = /^[0-9a-f-]{36}$/i;
 
 export type RuleDeps = Pick<Deps, 'prisma' | 'storage' | 'now'>;
+
+/** What the check after the lock reads through: the approval's transaction (posts.ts approveChecked), the company-scoped client of
+ * that transaction, so every read of rules, calendar entries and uses runs on the connection that holds the lock. */
+export type RuleReader = Pick<ScopedDb, 'post' | 'vaultItem' | 'brandLook' | 'calendarEntry'>;
 
 /** Plain sentences, one per broken rule, as approval and the send plan show them. */
 export const ruleLine = (r: Refusal): string => `Usage rule: ${r.reason}`;
@@ -38,6 +42,24 @@ export const MISSING_RULE = 'Usage rule: an item or design of this post has no u
 // A post whose rules cannot be worked out (its networks or its design): the reasons, refused like a broken rule.
 class NotCheckable extends Error {
   constructor(public problems: string[]) { super(problems.join('; ')); this.name = 'NotCheckable'; }
+}
+
+const pageName = (page: number | null) => (page === null ? 'This post' : `Page ${page + 1} of this post`);
+
+/** The templates (own-look compositions) that draw a design's pages, and the reasons it cannot be checked: a page no composition of the
+ * look can draw, and, on an own look, a page drawn by a composition the look's rules do not have (`missing`: the brand folder and the
+ * database disagree, a fault the caller logs). A shipped look has no templates. */
+export function pageTemplates(look: Pick<LookInForce, 'own' | 'templates'>, pages: DesignRuleUses['pages']): { refs: string[]; problems: string[]; missing: Array<{ page: number | null; kind: string; variant: number; name: string }> } {
+  const refs: string[] = [], problems: string[] = [], missing: Array<{ page: number | null; kind: string; variant: number; name: string }> = [];
+  for (const p of pages) {
+    if (!p.composition) { problems.push(`${pageName(p.page)} cannot be drawn by any design of the look, so its usage rules cannot be checked. Change its words, its picture or its design`); continue; }
+    if (!look.own) continue;
+    const t = templateOf(look.templates, p.composition);
+    if (t) { refs.push(t.ref); continue; }
+    missing.push({ page: p.page, kind: p.composition.kind, variant: p.composition.variant, name: p.composition.name });
+    problems.push(`${pageName(p.page)} is drawn by the design "${p.composition.name}", which has no usage rule, so it cannot be checked. This is a fault in the app: tell an admin`);
+  }
+  return { refs, problems, missing };
 }
 
 interface Prepared { planned: PlannedPost; look: LookInForce; brandDir: string }
@@ -64,14 +86,11 @@ async function prepare(scope: CompanyScope, deps: RuleDeps, post: PostWithBatch,
   if (post.design) {
     const engine = await pipelineEngine();
     const uses = engine.designRuleUses(withoutVaultIds(post.design), { root: engine.root, brandDir });
-    const pageName = (page: number | null) => (page === null ? 'This post' : `Page ${page + 1} of this post`);
+    const drawn = pageTemplates(look, uses.pages);
+    problems.push(...drawn.problems);
+    templateRefs.push(...drawn.refs);
+    for (const m of drawn.missing) logger.error('rules.template_missing', { companyId: scope.companyId, postId: post.id, kind: m.kind, variant: m.variant, name: m.name });
     for (const p of uses.pages) {
-      if (!p.composition) { problems.push(`${pageName(p.page)} cannot be drawn by any design of the look, so its usage rules cannot be checked. Change its words, its picture or its design`); continue; }
-      if (look.own) {
-        const t = templateOf(look.templates, p.composition);
-        if (t) templateRefs.push(t.ref);
-        else problems.push(`${pageName(p.page)} is drawn by the design "${p.composition.name}", which has no usage rule, so it cannot be checked. This is a fault in the app: tell an admin`);
-      }
       for (const u of p.pictures) if (u.field.startsWith('graphic:') && u.vaultId) pictures.push({ id: u.vaultId, placement: u.placement, fromTemplate: true });
     }
     for (const photo of await photosOfDesign(scope, deps, post.design)) {
@@ -106,15 +125,15 @@ export async function plannedPostOf(scope: CompanyScope, deps: RuleDeps, post: P
   return (await prepare(scope, deps, post)).planned;
 }
 
-// The rules, calendar entries and counted uses the checker reads for one planned post. `db`: read the uses through it (the approval's
-// transaction, after the company's lock).
-async function worldFor(scope: CompanyScope, deps: RuleDeps, p: Prepared, db?: PostReader, design = false): Promise<RuleWorld> {
+// The rules, calendar entries and counted uses the checker reads for one planned post. `db`: read all of them through it (the
+// approval's transaction, after the company's lock); else the company's client.
+async function worldFor(scope: CompanyScope, deps: RuleDeps, p: Prepared, db?: RuleReader, design = false): Promise<RuleWorld> {
   const { planned, look } = p;
   const counted = [...new Set(planned.pictures.filter((x) => !x.fromTemplate).map((x) => x.id))];
-  const targets = await rulesFor(deps).world(scope, { factIds: planned.factIds, pictureIds: [...new Set(planned.pictures.map((x) => x.id))], lookRef: look.lookRef });
+  const targets = await rulesFor(deps).world(scope, { factIds: planned.factIds, pictureIds: [...new Set(planned.pictures.map((x) => x.id))], lookRef: look.lookRef }, db);
   const rules = [...targets.facts.values(), ...targets.pictures.values(), ...targets.templates.values()].map((t) => t.rule);
   const entryIds = [...new Set([...(planned.calendarEntryId ? [planned.calendarEntryId] : []), ...rules.flatMap((r) => r.calendarEntryIds)])];
-  const calendar = entryIds.length ? await calendarFor(deps).days(scope, entryIds, [Number(planned.date.slice(0, 4))]) : new Map();
+  const calendar = entryIds.length ? await calendarFor(deps).days(scope, entryIds, [Number(planned.date.slice(0, 4))], db) : new Map();
   // a design-only check counts nothing
   const uses = design ? [] : await usesFor(scope, deps, { factIds: planned.factIds, pictureIds: counted, templateRefs: planned.templateRefs, excludePostId: planned.id ?? undefined }, { db, brandDir: p.brandDir, look });
   return { ...targets, calendar, uses };
@@ -136,9 +155,10 @@ function failed(scope: CompanyScope, post: PostWithBatch, e: unknown): RuleCheck
   throw e;
 }
 
-/** A check to run later, once (posts.ts runs it inside the approval's transaction, after the company's lock): every read that a
- * concurrent approval can change (the counted uses) goes through `db`. */
-export async function prepareRuleCheck(scope: CompanyScope, deps: RuleDeps, post: PostWithBatch): Promise<(db?: PostReader) => Promise<RuleCheck>> {
+/** The check of one post, its input worked out once: call it with no argument for the report, and with the approval's transaction
+ * after the company's lock (posts.ts), where every read (rules, calendar entries, counted uses) goes through `db`. */
+export type PreparedRuleCheck = (db?: RuleReader) => Promise<RuleCheck>;
+export async function prepareRuleCheck(scope: CompanyScope, deps: RuleDeps, post: PostWithBatch): Promise<PreparedRuleCheck> {
   let p: Prepared;
   try { p = await prepare(scope, deps, post); } catch (e) { const r = failed(scope, post, e); return async () => r; }
   const { checkPostRules } = await loadEligibility();

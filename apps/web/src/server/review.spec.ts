@@ -224,7 +224,7 @@ describe('what stops an approval', () => {
 
   it('treats a design image with the file name of exactly one vault photo as that photo', async () => {
     const editor = await t.signedIn('editor');
-    await t.db.vaultItem.create({ data: { companyId: t.company.id, kind: 'photo', title: 'Cocoa', body: '', status: 'confirmed', fileKey: 'vault/c.jpg', fileName: 'cocoa-pods.jpg', contentType: 'image/jpeg', size: 1, licence: 'rights_to_confirm', createdById: editor.user.id } });
+    await t.db.vaultItem.create({ data: { companyId: t.company.id, kind: 'photo', title: 'Cocoa', body: '', status: 'confirmed', fileKey: 'vault/c.jpg', fileName: 'cocoa-pods.jpg', contentType: 'image/jpeg', size: 1, licence: 'rights_to_confirm', createdById: editor.user.id, placements: ['main', 'background'], rule: { create: { minGapDays: 30 } } } });
     const { posts } = await seedBatch(t, editor.user, { defaultNetworks: NETS, posts: [{ key: 'a', design: { template: 'post', kind: 'photo', headline: 'Hello *x*', image: 'design/assets/photos/cocoa-pods.jpg' } }] });
     expect((await approveBlockers(editor.api, posts[0]!.id)).join('\n')).toContain('rights to confirm');
   });

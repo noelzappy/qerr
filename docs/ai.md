@@ -529,7 +529,8 @@ look's design it falls back to), every caption and image text, and its `calendar
 (`usage-history.ts`): approved, or with a delivery that reached Buffer or got no clear answer, never another company's.
 
 - **Approval** (every role, single and approve all): each refusal is a blocker, `Usage rule: <reason>`. The check runs again under the
-  company's advisory lock, inside the transaction that writes the approval, so two approvals cannot both take a rule's last use.
+  company's advisory lock, inside the transaction that writes the approval and reading the rules, calendar entries and uses
+  through it, so two approvals cannot both take a rule's last use.
 - **Before every send** (draft and live plans): a rule broken now is `Approval no longer holds: Usage rule: …`, and nothing is sent.
 - **Render**: only the rules the design decides (`only: 'design'`), before anything is drawn; counts and gaps wait for approval.
 
