@@ -1196,6 +1196,13 @@ and `routes/packs.ts` (`/api/packs`, see `apps/web/README.md`), and the own-look
   puts the new version's designs into drafts (what is drawn changes only through publish and the gate); otherwise, or when a look in
   use would change its settings, the new version becomes a new own look beside it.
 - **Trying** a pack look draws it with the company's own brand through the look preview renderer and stores nothing.
+- **The Templates page** (`apps/web/web/src/pages/templates/`) is where people meet all this, in their own words: a **template** is one
+  design of a kind of post, the **template set** is the look in use, and a **pack** is a set of ready-made looks. "In use" shows the
+  look in use to every role (`GET /api/looks/in-use`: names, origins, designs and their rules, never a definition) with a sample of each
+  switched-on design; "Library" lists the packs, the starter pack included, and the company's imports. Only owners and admins try,
+  import, update, tweak or change a rule. An update is taken only through its confirm dialog, which says, for an edited look, that the
+  new version comes in as a new look beside it; after an update in place the page lists the designs still waiting to be published,
+  since "update available" clears at once.
 - **Pack files in every render path** (`services/pack-files.ts`). A look validates with the files of the pack version it came from
   (`BrandLook.packVersionId`; a look sent whole is checked with the version of the company's own look of that id) wherever the app
   validates or gates a look, so an imported look that draws a pack file is never marked as needing attention. The files reach the engine

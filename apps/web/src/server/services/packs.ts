@@ -249,7 +249,7 @@ export function packsFor(deps: Pick<Deps, 'prisma' | 'storage'>, opts: { looks?:
     const byPack = await newerVersions(mine.map((m) => ({ packId: m.packId, version: m.version, lookId: m.packLookId })));
     return mine.map((m) => {
       const newer = newestFor(byPack, { packId: m.packId, version: m.version, lookId: m.packLookId });
-      return { slug: m.slug, name: m.name, status: m.status, pack: { slug: m.pack.slug, name: m.pack.name }, version: m.version, lookId: m.packLookId, edited: m.edited, updateAvailable: !!newer, latestVersion: newer?.version ?? null };
+      return { slug: m.slug, name: m.name, status: m.status, pack: { slug: m.pack.slug, name: m.pack.name }, version: m.version, lookId: m.packLookId, edited: m.edited, waiting: m.waiting, updateAvailable: !!newer, latestVersion: newer?.version ?? null };
     });
   }
 

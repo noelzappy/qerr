@@ -1,14 +1,17 @@
-// Templates: the looks that draw the company's posts. "In use" and "Library" are filled by the library task; owners and
-// admins also get the Advanced link to the look editor (/templates/advanced).
+// Templates: the looks that draw the company's posts. "In use" (templates/InUse.tsx) is the look in use with its designs and their rules;
+// "Library" (templates/PackLibrary.tsx) is the template packs and the company's imported looks. Every role reads both; owners and admins
+// also change them (the server refuses editors) and get the Advanced link to the look editor (/templates/advanced).
 import { Link } from 'react-router-dom';
 import { SlidersHorizontal } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { EmptyBlock, PageHeader } from '@/components/kit';
+import { PageHeader } from '@/components/kit';
 import { useDocumentTitle } from '../hooks';
 import { isCompanyAdmin } from '../lib/company';
 import { useSession } from '../session';
 import { ADVANCED_PATH } from '../shell/nav';
 import { TabStrip, useTab } from '../shell/TabStrip';
+import { InUse } from './templates/InUse';
+import { PackLibrary } from './templates/PackLibrary';
 
 const TABS = [{ id: 'in-use', label: 'In use' }, { id: 'library', label: 'Library' }] as const;
 
@@ -22,13 +25,12 @@ export function Templates() {
   useDocumentTitle('Templates');
   const { me } = useSession();
   const tab = useTab(TABS);
+  const isAdmin = isCompanyAdmin(me?.role);
   return (
     <>
-      <PageHeader title="Templates" actions={<AdvancedLink isAdmin={isCompanyAdmin(me?.role)} />} />
+      <PageHeader title="Templates" actions={<AdvancedLink isAdmin={isAdmin} />} />
       <TabStrip label="Templates" tabs={TABS} current={tab} />
-      {tab === 'library'
-        ? <EmptyBlock title="The template library is coming">Ready-made templates will be listed here.</EmptyBlock>
-        : <EmptyBlock title="Nothing to show here yet">The templates your posts use will be listed here.</EmptyBlock>}
+      {tab === 'library' ? <PackLibrary isAdmin={isAdmin} /> : <InUse isAdmin={isAdmin} />}
     </>
   );
 }

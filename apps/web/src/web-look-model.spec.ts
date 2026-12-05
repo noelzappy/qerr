@@ -218,6 +218,20 @@ describe('new looks and adding designs', () => {
     expect(originText('own:gone', () => null)).toBe('');
   });
 
+  it('says which pack and version an imported look came from, and that a drafted look came from the website', () => {
+    const names: Record<string, string> = { 'pack:qerr-starter': 'Starter', 'pack:test-pack': 'Test pack', 'shipped:clean': 'Clean' };
+    const nameOf = (r: string) => names[r] ?? null;
+    expect(originText('pack:qerr-starter@3', nameOf)).toBe('From the Starter pack, version 3');
+    // a pack whose name already ends in "pack" is not called "the Test pack pack"
+    expect(originText('pack:test-pack@1', nameOf)).toBe('From the Test pack, version 1');
+    // a pack the page has not loaded is named by its slug
+    expect(originText('pack:autumn@2', nameOf)).toBe('From the autumn pack, version 2');
+    expect(originText('ai-draft:shipped:clean', nameOf)).toBe('Drafted from your website, starting from Clean');
+    expect(originText('ai-draft:pack:test-pack@1', nameOf)).toBe('Drafted from your website, starting from Test pack');
+    expect(originText('ai-draft:gone', nameOf)).toBe('Drafted from your website');
+    expect(originText('shipped', nameOf)).toBe('One of Qerr\'s own looks');
+  });
+
   it('derives a look\'s address from its name the way the server does', () => {
     expect(slugOfName('Spring campaign')).toBe('spring-campaign');
     expect(slugOfName('  Clean (yours)! ')).toBe('clean-yours');

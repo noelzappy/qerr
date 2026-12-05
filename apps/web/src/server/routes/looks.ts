@@ -28,8 +28,9 @@
 //   GET    /fonts/:family/:file              a shipped font file (allow-listed by the engine's font library), for the typeface cards
 //   DELETE /:slug                            remove a look (refused while active)
 //
-// And for the post editor and the AI, any signed-in person: GET /api/looks/brief (lookBriefsRoute below), and for the post editor's Design
-// choice GET /api/looks/designs/:kind (a picture of each design of a kind of the active look).
+// And for the post editor and the AI, any signed-in person: GET /api/looks/brief (lookBriefsRoute below), for the post editor's Design
+// choice GET /api/looks/designs/:kind (a picture of each design of a kind of the active look), and for the Templates page's "In use" tab
+// GET /api/looks/in-use (the active look's name, origin and designs with their rules, no definitions).
 // Every change to what the brand draws writes the company's brand folder again (brandDirFor).
 import fs from 'node:fs';
 import path from 'node:path';
@@ -86,6 +87,9 @@ export function looksBriefRoute(deps: Deps): Hono<AppEnv> {
     await brandDirFor(deps, companyScope(c));
     return c.json({ look: await looksFor(deps).lookBriefs(companyScope(c)) });
   });
+  // The look in use for the Templates page's "In use" tab, for every role: its name, origin (and pack), status and designs (kind, name,
+  // enabled, hasDraft, rule), no definitions: { look } or { look: null }. Its samples come from /designs/:kind below.
+  app.get('/in-use', async (c) => c.json({ look: await looksFor(deps).inUse(companyScope(c)) }));
   // A picture of each design of one kind of the active look (sample copy), for the post editor's Design choice: { ref, designs: [{ index, ok,
   // image?, error? }] }, { ref: null, designs: [] } with no look, 501 without a renderer (the editor then names the designs).
   app.get('/designs/:kind', async (c) => {
