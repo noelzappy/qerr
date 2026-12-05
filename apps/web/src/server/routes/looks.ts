@@ -97,7 +97,7 @@ export function looksBriefRoute(deps: Deps): Hono<AppEnv> {
     await brandDirFor(deps, companyScope(c));
     const active = await looksFor(deps).activeLook(companyScope(c));
     if (!active) return c.json({ ref: null, designs: [] });
-    const answer = await r.designSamples({ scope: companyScope(c), look: active.look, kind, userId: c.get('user').id });
+    const answer = await r.designSamples({ scope: companyScope(c), look: active.look, kind, userId: c.get('user').id, packVersionId: active.packVersionId });
     if (answer.superseded) return c.json({ ref: active.ref, designs: [], superseded: true });
     return c.json({
       ref: active.ref,
@@ -138,7 +138,7 @@ export function lookRoutes(deps: Deps): Hono<AppEnv> {
 
   app.post('/validate', async (c) => {
     const { definition: d } = await readJson(c, definitionBody);
-    return c.json({ problems: await looks.problems(d) });
+    return c.json({ problems: await looks.problems(companyScope(c), d) });
   });
 
   app.post('/preview', async (c) => {
@@ -149,7 +149,7 @@ export function lookRoutes(deps: Deps): Hono<AppEnv> {
     const eng = await lookEngine();
     const bad = (body.kinds ?? []).find((k) => !eng.KINDS.includes(k));
     if (bad) throw badRequest(`Unknown kind of post: ${bad.slice(0, 20)}`);
-    const answer = await r.preview({ scope: companyScope(c), look: target.look, kinds: body.kinds ?? eng.KINDS, userId: c.get('user').id });
+    const answer = await r.preview({ scope: companyScope(c), look: target.look, kinds: body.kinds ?? eng.KINDS, userId: c.get('user').id, packVersionId: target.packVersionId });
     return c.json({ hash: target.hash, samples: answer.samples, ...(answer.superseded ? { superseded: true } : {}) });
   });
 
@@ -164,7 +164,7 @@ export function lookRoutes(deps: Deps): Hono<AppEnv> {
     const target = await looks.compositionPreviewTarget(companyScope(c), body);
     // an unfinished draft is not drawn: the editor shows what is wrong and keeps its sketch
     if (target.problems.length) return c.json({ hash: '', rects: [], warnings: [], problems: target.problems });
-    const answer = await r.previewComposition({ scope: companyScope(c), look: target.look, kind: body.kind, index: target.index, scenario: body.scenario, withRects: body.withRects, userId: c.get('user').id });
+    const answer = await r.previewComposition({ scope: companyScope(c), look: target.look, kind: body.kind, index: target.index, scenario: body.scenario, withRects: body.withRects, userId: c.get('user').id, packVersionId: target.packVersionId });
     // a newer request from the same person for this look replaced this one while it waited: the editor keeps what it has
     if (answer.superseded) return c.json({ hash: target.hash, rects: [], warnings: [], problems: [], superseded: true });
     return c.json({

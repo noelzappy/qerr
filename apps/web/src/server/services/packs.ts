@@ -199,7 +199,8 @@ export function packsFor(deps: Pick<Deps, 'prisma' | 'storage'>, opts: { looks?:
   }
 
   // A pack look drawn with the company's own brand by the look preview renderer (one picture per kind asked for, or per kind it has). Nothing
-  // is stored. The caller checks there is a renderer (501 otherwise).
+  // is stored. The pack files it names are read from storage through readPackFile (sha256 and bytes checked) and copied into the render run
+  // only (pack-files.ts). The caller checks there is a renderer (501 otherwise).
   async function tryLook(scope: CompanyScope, userId: string, slug: string, version: number, input: { lookId: string; kinds?: string[] }): Promise<{ samples: PreviewSample[]; superseded?: boolean }> {
     const renderer = lookRenderer();
     if (!renderer) throw new HttpError(500, 'No renderer');
@@ -212,7 +213,7 @@ export function packsFor(deps: Pick<Deps, 'prisma' | 'storage'>, opts: { looks?:
     const kinds = input.kinds ?? eng.KINDS.filter((k) => own.includes(k));
     const bad = kinds.find((k) => !eng.KINDS.includes(k));
     if (bad) throw new HttpError(400, `Unknown kind of post: ${bad.slice(0, 20)}`);
-    return renderer.preview({ scope, look, kinds, userId });
+    return renderer.preview({ scope, look, kinds, userId, packVersionId: v.id });
   }
 
   // Imports one look of a listed version as a draft of the company's own (services/looks.ts importLook), after the whole version is checked.
