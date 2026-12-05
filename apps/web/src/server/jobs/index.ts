@@ -14,7 +14,13 @@ interface QueueSetting {
   retryLimit: number;
   expireInSeconds: number;
   localConcurrency: number;
+  // pg-boss fails a job whose worker has not beaten for this long (its worker beats on its own while the handler runs), so a send
+  // whose process died is no longer `active` within minutes, not at its expiry.
+  heartbeatSeconds?: number;
 }
+
+// How long a send-batch job may run before pg-boss expires it: 4 hours.
+export const SEND_EXPIRE_SECONDS = 4 * 3600;
 
 // send-batch never retries on its own: an uncertain create must be looked at by a person, not repeated.
 const SETTINGS: Record<JobName, QueueSetting> = {
@@ -24,7 +30,9 @@ const SETTINGS: Record<JobName, QueueSetting> = {
   'draft-batch': { policy: 'short', retryLimit: 0, expireInSeconds: 1800, localConcurrency: 1 },
   'research-run': { policy: 'short', retryLimit: 0, expireInSeconds: 1800, localConcurrency: 1 },
   'rewrite-post': { policy: 'standard', retryLimit: 0, expireInSeconds: 600, localConcurrency: 1 },
-  'send-batch': { policy: 'short', retryLimit: 0, expireInSeconds: 900, localConcurrency: 1 },
+  // Expires long after any send can end (Buffer's request budget, 140 per account per 15 minutes, can make a large batch take an
+  // hour or more); a send that runs past it keeps its claim by its heartbeat (services/schedule.ts).
+  'send-batch': { policy: 'short', retryLimit: 0, expireInSeconds: SEND_EXPIRE_SECONDS, localConcurrency: 1, heartbeatSeconds: 120 },
   'analyse-reference': { policy: 'short', retryLimit: 0, expireInSeconds: 600, localConcurrency: 1 },
   'redesign-batch': { policy: 'short', retryLimit: 0, expireInSeconds: 3600, localConcurrency: 1 },
 };
@@ -80,7 +88,9 @@ export function createBossJobs(options: { databaseUrl: string; schema?: string; 
       await boss.start();
       for (const name of JOB_NAMES) {
         const s = SETTINGS[name];
-        await boss.createQueue(name, { policy: s.policy, retryLimit: s.retryLimit, expireInSeconds: s.expireInSeconds });
+        await boss.createQueue(name, { policy: s.policy, retryLimit: s.retryLimit, expireInSeconds: s.expireInSeconds, ...(s.heartbeatSeconds ? { heartbeatSeconds: s.heartbeatSeconds } : {}) });
+        // A queue made by an earlier version keeps its old settings: these are applied every start.
+        await boss.updateQueue(name, { retryLimit: s.retryLimit, expireInSeconds: s.expireInSeconds, heartbeatSeconds: s.heartbeatSeconds ?? null });
       }
       started = true;
     })();
@@ -118,7 +128,8 @@ export function createBossJobs(options: { databaseUrl: string; schema?: string; 
       await ensureStarted();
       const states = new Map<string, string>();
       for (const j of jobs) {
-        const found = await boss.getJobById(j.kind, j.jobId).catch(() => null);
+        // An error is thrown, never read as "gone": a caller that cannot tell keeps what it guards (a send's claim).
+        const found = await boss.getJobById(j.kind, j.jobId);
         if (found) states.set(j.jobId, found.state);
       }
       return states;

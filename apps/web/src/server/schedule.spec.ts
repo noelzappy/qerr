@@ -2,7 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { handlers } from './jobs/index.js';
 import { CHANNELS, createFakeBuffer, KEYS, seedBatch, seedBufferAccounts } from './testing-batches.js';
 import { dbFor } from './scope.js';
-import { ALREADY_SENDING, endInterruptedSends, endRefusedSend, INTERRUPTED } from './services/schedule.js';
+import { ALREADY_SENDING, endInterruptedSends, endRefusedSend, INTERRUPTED, STALE_BEAT_MS } from './services/schedule.js';
 import { createTestApp, type TestApp } from './testing.js';
 
 let t: TestApp;
@@ -30,6 +30,13 @@ async function world(options: { posts?: Parameters<typeof seedBatch>[2] extends 
     posts: options.posts ?? [{ key: 'p1', status: 'approved', date: '2027-06-01' }, { key: 'p2', status: 'approved', date: '2027-06-02' }, { key: 'p3', date: '2027-06-03' }],
   });
   return { owner, accounts, ...seeded };
+}
+
+// Makes a batch's send claim look as if its send last beat `ms` ago (a send that stopped beating when its process went away).
+async function ageClaim(batchId: string, ms: number) {
+  const row = await t.prisma.companySetting.findUniqueOrThrow({ where: { companyId_key: { companyId: t.company.id, key: `sendlock:${batchId}` } } });
+  const when = new Date(Date.now() - ms).toISOString();
+  await t.prisma.companySetting.update({ where: { companyId_key: { companyId: t.company.id, key: row.key } }, data: { value: { ...(row.value as object), at: when, beat: when } } });
 }
 
 const planOf = async (api: Api, batchId: string, mode: 'draft' | 'live') => (await api.get(`/api/schedule/batches/${batchId}/plan?mode=${mode}`)).body.plan;
@@ -379,6 +386,9 @@ describe('a create in flight', () => {
     expect((await owner.api.get(`/api/schedule/batches/${batch.id}/deliveries`)).body.lastRun).toMatchObject({ state: 'running' });
 
     expect(await t.prisma.companySetting.count({ where: { key: `sendlock:${batch.id}` } })).toBe(1);
+    // pg-boss no longer has the job, but the send beat a moment ago: kept until its heartbeat is old.
+    expect(await endInterruptedSends(t.deps)).toBe(0);
+    await ageClaim(batch.id, STALE_BEAT_MS + 60_000);
     expect(await endInterruptedSends(t.deps)).toBe(1);
     expect(await t.prisma.companySetting.count({ where: { key: `sendlock:${batch.id}` } })).toBe(0);
     const last = (await owner.api.get(`/api/schedule/batches/${batch.id}/deliveries`)).body.lastRun;
@@ -442,6 +452,7 @@ describe('a send claim', () => {
   it('whose job is no longer active is cleared by a new send, which ends the old record as interrupted and sends the rest', async () => {
     const s = await stuckSend();
     t.jobs.states.set(s.jobId, 'failed');
+    await ageClaim(s.batch.id, STALE_BEAT_MS + 60_000);
     const plan = await planOf(s.owner.api, s.batch.id, 'draft');
     expect(plan.willSend).toBe(5);
     await handlers.sendBatch(t.deps, { companyId: t.company.id, batchId: s.batch.id, mode: 'draft', actorId: s.owner.user.id, planToken: plan.token });
@@ -455,11 +466,41 @@ describe('a send claim', () => {
     expect(await s.claims()).toBe(0);
   });
 
+  it('whose job has expired but whose send still beats is kept, at start-up and on a new send', async () => {
+    const s = await stuckSend();
+    t.jobs.states.set(s.jobId, 'failed');
+    await ageClaim(s.batch.id, 60_000);
+    expect(await endInterruptedSends(t.deps)).toBe(0);
+    const plan = await planOf(s.owner.api, s.batch.id, 'draft');
+    const before = buffer.get().creates().length;
+    await handlers.sendBatch(t.deps, { companyId: t.company.id, batchId: s.batch.id, mode: 'draft', actorId: s.owner.user.id, planToken: plan.token });
+    expect(buffer.get().creates()).toHaveLength(before);
+    expect(await s.claims()).toBe(1);
+    expect(await s.record()).toMatchObject({ state: 'running' });
+    await s.finish();
+  });
+
+  it('is kept when pg-boss answers with an error, even with an old heartbeat', async () => {
+    const s = await stuckSend();
+    const jobStates = t.jobs.jobStates;
+    t.jobs.jobStates = async () => { throw new Error('connection reset'); };
+    try {
+      await ageClaim(s.batch.id, STALE_BEAT_MS + 60_000);
+      expect(await endInterruptedSends(t.deps)).toBe(0);
+      expect(await s.claims()).toBe(1);
+      expect(await s.record()).toMatchObject({ state: 'running' });
+    } finally {
+      t.jobs.jobStates = jobStates;
+    }
+    await s.finish();
+  });
+
   it('whose job pg-boss no longer has is cleared at start-up', async () => {
     const s = await stuckSend();
     t.jobs.states.set(s.jobId, 'active');
     expect(await endInterruptedSends(t.deps)).toBe(0);
     t.jobs.states.delete(s.jobId);
+    await ageClaim(s.batch.id, STALE_BEAT_MS + 60_000);
     expect(await endInterruptedSends(t.deps)).toBe(1);
     expect(await s.claims()).toBe(0);
     expect(await s.record()).toMatchObject({ state: 'done', message: INTERRUPTED });
