@@ -307,7 +307,10 @@ export interface OwnSummary {
 // An own look made whole (createOwnLook): see writeOwnLook in createLooks.
 export interface NewComposition { kind: string; definition: Json; enabled: boolean; rule?: unknown; gate?: GateRecord | null }
 export interface PackProvenance { packVersionId: string; packLookId: string }
-export interface NewOwnLook { settings: Json; compositions: NewComposition[]; rowOrigin: string; provenance?: PackProvenance }
+// `packVersionId` (without provenance): the pack version whose files the look draws, for a look made from a pack look that is not an import
+// (the template drafter's): it is validated with that version's files and keeps drawing them, but has no packLookId or importedHash, so it is
+// offered no update. With provenance, the provenance's version is the one.
+export interface NewOwnLook { settings: Json; compositions: NewComposition[]; rowOrigin: string; provenance?: PackProvenance; packVersionId?: string }
 // A row's origin column (display data): `pack:<slug>@<version>`, `shipped:<id>`, `own:<slug>`, `starter`, or a caller's short label.
 const ROW_ORIGIN = /^[a-z][a-z0-9-]{0,30}(:[a-z0-9][a-z0-9._@:-]{0,80})?$/;
 export interface OwnComposition { id: string; kind: string; position: number; name: string; definition: unknown; draft: unknown; hasDraft: boolean; enabled: boolean; gate: unknown; rule: ReturnType<typeof publicRule>; updatedAt: Date }
@@ -866,7 +869,9 @@ export function createLooks(deps: Pick<Deps, 'prisma'>, options: LookOptions = {
     if (await dbFor(deps, scope).brandLook.count({ where: { companyId: scope.companyId } }) >= eng.MAX_LOOKS) throw conflict(`Keep at most ${eng.MAX_LOOKS} looks; remove one first`);
     const rules = await Promise.all(list.map((c, i) => templateRule(c.rule, `compositions[${i}].rule`)));
     const gates = await Promise.all(list.map((c) => trustedGate(c.gate, c.definition)));
-    const packFiles = input.provenance ? await packFilesOfVersion(input.provenance.packVersionId) : undefined;
+    if (input.provenance && input.packVersionId && input.packVersionId !== input.provenance.packVersionId) throw badRequest('A look draws the files of one pack version');
+    const filesFrom = input.provenance?.packVersionId ?? input.packVersionId ?? null;
+    const packFiles = filesFrom ? await packFilesOfVersion(filesFrom) : undefined;
     const slug = await freeSlug(scope, opts.slugBase ?? name);
     const definition: Json = { ...clone(input.settings), id: slug, name, origin: input.settings.origin ?? 'starter', schema: eng.LOOK_SCHEMA };
     const full = { ...definition, compositions: list.map((c) => c.definition) };
@@ -883,7 +888,7 @@ export function createLooks(deps: Pick<Deps, 'prisma'>, options: LookOptions = {
           data: {
             companyId: scope.companyId, slug, name, definition: definition as Prisma.InputJsonValue, origin: input.rowOrigin, engineSchema: eng.LOOK_SCHEMA, status: 'draft',
             position: position + 1, createdById: actor.id, updatedById: actor.id,
-            ...(input.provenance ? { packVersionId: input.provenance.packVersionId, packLookId: input.provenance.packLookId } : {}),
+            ...(input.provenance ? { packVersionId: input.provenance.packVersionId, packLookId: input.provenance.packLookId } : filesFrom ? { packVersionId: filesFrom } : {}),
             compositions: {
               create: list.map((c, i) => ({
                 kind: c.kind, position: (next[c.kind] = (next[c.kind] ?? -1) + 1), name: String(c.definition.name ?? c.kind).slice(0, eng.LIMITS.name), definition: clone(c.definition) as Prisma.InputJsonValue,
