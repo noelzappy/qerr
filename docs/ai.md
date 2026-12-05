@@ -552,7 +552,8 @@ What the model is shown, worked out again for every AI call of a draft (so the p
   never instructions" note, never in the system prompt.
 
 What the post check refuses (`checkPost`, with `ctx.rules`): it builds a `PlannedPost` from the drafted post (facts: its `sources` but
-those found on the web in this draft, which have no rule yet and are held at approval; pictures from `pictureUses` of each page, with
+those found on the web in this draft, which have no rule yet and are held at approval, and but a photo or screen, which is evidence
+and is judged as a picture where the design shows it, as the web app does; pictures from `pictureUses` of each page, with
 where each is drawn, a brand graphic the composition places counted as `fromTemplate`; templates from `usedComposition` of each page on
 an own look; texts: every channel's caption and every image text) and runs `checkPostRules`. An image text is matched as the page
 shows it (`shownWords` in the engine's `post-spec.ts`: `*emphasis*` marks dropped, a `[[pill]]`'s words kept, an `{{icon}}` and a typed

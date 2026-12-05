@@ -108,6 +108,17 @@ test('rules: a picture allowed only as a background is rejected as a post\'s mai
   assert.deepEqual(asked(f).vault.find((i) => i.id === 'ph-1').placements, ['background']);
 });
 
+test('rules: a photo post citing its own photo as a source is judged on the photo as a picture, not refused as a missing fact', async () => {
+  const photo = post({ sources: ['fact-1', 'ph-1'], design: { template: 'post', kind: 'photo', variant: 0, label: 'Market day', headline: 'Agents record *each deposit*', sub: 'On their phone, at the market.', image: 'vault:ph-1' }, imageReason: 'A market, where agents work.' });
+  const f = script({ posts: [photo] }, { posts: [] });
+  const { batch } = await draft(f, { rules: world() });
+  assert.equal(batch.posts.length, 1);
+  assert.deepEqual(batch.posts[0].sources, ['fact-1', 'ph-1']);
+  // and its picture rules still hold: a background-only photo is refused as the main picture
+  const g = script({ posts: [photo] }, { posts: [] });
+  await assert.rejects(draft(g, { rules: world({ pictures: { 'ph-1': { placements: ['background'] } } }) }), (e: any) => /picture "Market" may only be used as a background/.test(reasonsOf(e)) && !/is not in the vault or has no usage rule/.test(reasonsOf(e)));
+});
+
 test('rules: a picture with topics is offered only on the days an offered fact carrying one of them is', async () => {
   // fact-1 carries "agents" and is open only from 1 to 10 December: the picture is offered on those days only
   const f = script({ posts: [] });
