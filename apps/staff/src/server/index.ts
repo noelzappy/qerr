@@ -6,7 +6,7 @@ import { loadConfig, logSecretsOf } from './config.js';
 import { assertMigrated, createPrisma } from './db.js';
 import { describeError, logger } from './log.js';
 import { createMailer } from './mail.js';
-import { createStorage } from './storage/index.js';
+import { createPlatformStorage } from './storage/index.js';
 
 let secrets: string[] = [];
 
@@ -15,7 +15,10 @@ async function main() {
   secrets = logSecretsOf(config);
   const prisma = createPrisma(config.databaseUrl);
   await assertMigrated(prisma);
-  const { app } = createStaffApp({ prisma, config, mailer: createMailer(config), storage: await createStorage(config), now: () => new Date() });
+  // The storage saved in the Storage page. Without it a production server still starts, so staff can sign in and set it.
+  const storage = createPlatformStorage({ prisma, config });
+  await storage.current().then((s) => logger.info('storage.ready', { driver: s.kind }), (err) => logger.warn('storage.not_ready', describeError(err, logSecretsOf(config))));
+  const { app } = createStaffApp({ prisma, config, mailer: createMailer(config), storage, now: () => new Date() });
   const server = serve({ fetch: app.fetch, port: config.port }, (info) => logger.info('server.listening', { port: info.port }));
   const stop = async () => {
     logger.info('server.stopping');

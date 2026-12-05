@@ -14,6 +14,8 @@ import { loadConfig, type StaffConfig } from './config.js';
 import { createPrisma } from './db.js';
 import { createFakeMailer } from './mail.js';
 import { createMemoryStorage } from './storage/memory.js';
+import type { Storage } from './storage/types.js';
+import type { PrismaClient } from '@prisma/client';
 
 export const STAFF_TEST_URL = 'http://localhost:3001';
 export const STAFF_TEST_ORIGIN = STAFF_TEST_URL;
@@ -27,6 +29,8 @@ export function staffTestConfig(databaseUrl: string, overrides: Record<string, s
     STAFF_AUTH_SECRET: 'staff-test-secret-staff-test-secret-0987654321',
     // The company app's test secret (apps/web testing.ts), given so the equal-secret check runs as it does in a deployment.
     BETTER_AUTH_SECRET: 'test-secret-test-secret-test-secret-123456',
+    // The company app's test key (apps/web testing.ts: 32 bytes of 0x01..), so each app reads what the other encrypted.
+    APP_ENCRYPTION_KEY: Buffer.from(Array.from({ length: 32 }, (_, i) => i + 1)).toString('base64'),
     APP_URL: 'http://localhost:3000',
     RATE_LIMIT: 'off',
     ...overrides,
@@ -46,14 +50,15 @@ export interface TestStaff {
   password: string;
 }
 
-export async function createStaffTestApp(options: { databaseUrl: string; config?: Record<string, string | undefined>; mailEnabled?: boolean }) {
+// `storage`: what deps.storage is (default an in-memory storage); a spec of the Storage page passes the settings-backed one.
+export async function createStaffTestApp(options: { databaseUrl: string; config?: Record<string, string | undefined>; mailEnabled?: boolean; storage?: (prisma: PrismaClient, config: StaffConfig) => Storage }) {
   const config = staffTestConfig(options.databaseUrl, options.config);
   const prisma = createPrisma(config.databaseUrl);
   // Records what would have been sent (mailer.sent); mailer.fail makes every send throw.
   const mailer = createFakeMailer(options.mailEnabled ?? true);
   // An in-memory storage (storage.objects holds what was written); no disk, no network.
   const storage = createMemoryStorage();
-  const { app, deps } = createStaffApp({ prisma, config, mailer, storage, now: () => new Date() });
+  const { app, deps } = createStaffApp({ prisma, config, mailer, storage: options.storage ? options.storage(prisma, config) : storage, now: () => new Date() });
   const creator = createStaffCreator(prisma);
   let counter = 0;
 
