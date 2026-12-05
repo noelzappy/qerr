@@ -8,14 +8,17 @@
 //
 // What counts as a use (rules.ts, owner's ruling 2026-12-05): a post uses every fact it cites, every vault picture it chooses
 // itself, and its templates (a carousel draws each page with its own composition; one post is one use of each). A graphic placed by
-// the template's own definition (`fromTemplate`) is held to its picture's rules except `maxUses` and `minGapDays`, and the caller
-// does not list it in `Use.pictureIds`. A post counts once whatever its networks. `world.uses` are the counted uses (approved, sent
+// a look composition's own definition (`fromTemplate`) is held to its picture's rules except `maxUses` and `minGapDays`, and the
+// caller does not list it in `Use.pictureIds`. A graphic a post's own design places (design.composition) is not the template's: it
+// is a use like a picture the post chose (owner's ruling, final review), never `fromTemplate`. A post counts once whatever its networks. `world.uses` are the counted uses (approved, sent
 // or in Buffer); a use whose `postId` is the checked post's own id is ignored.
 //
 // Kinds and words: a `when` outside RULE_WHEN refuses; an occasion kind outside CALENDAR_KINDS, on a rule or on a calendar entry,
 // never matches. A picture's `topics` match a cited fact's `tags` trimmed and without regard to case ("Savings" = "savings").
-// Wording phrases match as whole words: not preceded or followed by a letter or digit (Unicode code points, not UTF-16 units);
-// "must include" keeps case and needs every network of the post to have a caption that holds it; "must avoid" ignores case.
+// Wording phrases match as whole words: not preceded or followed by a letter or digit (Unicode code points, not UTF-16 units), in
+// the image text as the page shows it (its inline marks taken out); "must include" keeps case and needs every network of the post
+// to have a caption that holds it; "must avoid" ignores case.
+import { shownWords } from '@qerr/engine/design/post-spec';
 import { CALENDAR_KINDS, PLACEMENTS, RULE_WHEN, isDay, type Placement, type UsageRule } from './rules.ts';
 
 export interface RuleFact { id: string; title: string; tags: string[]; rule: UsageRule; mustInclude: string[]; mustAvoid: string[] }
@@ -272,16 +275,26 @@ export function checkPostRules(post: PlannedPost, world: RuleWorld, opts: { only
   return sorted(out);
 }
 
+/** How an item is judged by itemOpenOn and openDays. `counted: false` leaves out maxUses and minGapDays, as the check does for a
+ * graphic a look's own composition places (`fromTemplate`); `placement`: the picture is drawn there (a graphic a composition places:
+ * 'element'), so it is open only where its placements allow that one, judged by the checker's own placement rule. */
+export interface OpenOptions { counted?: boolean; placement?: Placement }
+
 /** Why one item may not be used on a day in a context, or null when it may: its presence, when, networks, maxUses, minGapDays and
  * (a template) maxPerBatch, which refuses a context with no batch as checkPostRules refuses a post with none. Where a picture is drawn
  * and which facts a post cites are the post's questions, not the day's, except that a picture no placement lets a post draw is never
- * open (judged by the checker's own placement rule). Agrees with checkPostRules on a one-item post (test-rules-agreement.ts). */
-export function itemOpenOn(target: ItemTarget, id: string, day: { date: string } & RuleContext, world: RuleWorld): string | null {
+ * open (judged by the checker's own placement rule), nor, with `opts.placement`, one that may not be drawn there. Agrees with
+ * checkPostRules on a one-item post (test-rules-agreement.ts). */
+export function itemOpenOn(target: ItemTarget, id: string, day: { date: string } & RuleContext, world: RuleWorld, opts: OpenOptions = {}): string | null {
   const c: DayCheck = { date: day.date, networks: day.networks, calendarEntryId: day.calendarEntryId, batchId: day.batchId, postId: null };
   utcDay(day.date);
-  const found = dayRefusals(target, id, c, world, { counted: true, designOnly: false });
+  const found = dayRefusals(target, id, c, world, { counted: opts.counted ?? true, designOnly: false });
   const pic = target === 'picture' ? world.pictures.get(id) : undefined;
-  if (pic && PLACEMENTS.every((placement) => pictureDesignRefusals(pic, [{ id, placement }], [], world).some((f) => f.rule === 'placement'))) {
+  const placedAt = (placement: Placement) => pictureDesignRefusals(pic as RulePicture, [{ id, placement }], [], world).find((f) => f.rule === 'placement');
+  if (pic && opts.placement !== undefined) {
+    const refused = placedAt(opts.placement);
+    if (refused) found.push(refused);
+  } else if (pic && PLACEMENTS.every((placement) => placedAt(placement))) {
     found.push({ rule: 'placement', reason: `picture ${q(pic.title)} may not be placed anywhere, so no post can use it` });
   }
   const sortedFound = found
@@ -292,13 +305,13 @@ export function itemOpenOn(target: ItemTarget, id: string, day: { date: string }
 
 /** The days of a period on which `itemOpenOn` passes, as ranges; and, for an occasion rule judged with no calendar entry named, the
  * entries (ids, sorted) it could serve on some day of the period. Derived day by day from itemOpenOn, never re-implemented. */
-export function openDays(target: ItemTarget, id: string, period: { from: string; to: string }, context: RuleContext, world: RuleWorld): { ranges: { from: string; to: string }[]; occasionsOnly: string[] } {
+export function openDays(target: ItemTarget, id: string, period: { from: string; to: string }, context: RuleContext, world: RuleWorld, opts: OpenOptions = {}): { ranges: { from: string; to: string }[]; occasionsOnly: string[] } {
   const length = dayDiff(period.from, period.to) + 1;
   if (length > MAX_PERIOD_DAYS) throw new RangeError(`a period is at most ${MAX_PERIOD_DAYS} days`);
   const days = Array.from({ length: Math.max(0, length) }, (_, i) => addDays(period.from, i));
   const ranges: { from: string; to: string }[] = [];
   for (const date of days) {
-    if (itemOpenOn(target, id, { date, ...context }, world) !== null) continue;
+    if (itemOpenOn(target, id, { date, ...context }, world, opts) !== null) continue;
     const last = ranges[ranges.length - 1];
     if (last && addDays(last.to, 1) === date) last.to = date;
     else ranges.push({ from: date, to: date });
@@ -308,7 +321,7 @@ export function openDays(target: ItemTarget, id: string, period: { from: string;
   if (rule && rule.when === 'occasions' && context.calendarEntryId === null) {
     for (const entryId of [...world.calendar.keys()].sort()) {
       const c = { ...context, calendarEntryId: entryId };
-      if (days.some((date) => itemOpenOn(target, id, { date, ...c }, world) === null)) occasionsOnly.push(entryId);
+      if (days.some((date) => itemOpenOn(target, id, { date, ...c }, world, opts) === null)) occasionsOnly.push(entryId);
     }
   }
   return { ranges, occasionsOnly };
@@ -331,9 +344,12 @@ function hasPhrase(text: string, phrase: string, ignoreCase: boolean): boolean {
 }
 
 /** Each cited fact's wording rules: every "must include" phrase word for word (case kept; straight and curly apostrophes alike) in
- * every caption (texts with a network), and no "must avoid" phrase, in any case, as whole words in any text (captions and image). */
-export function wordingProblems(texts: PlannedPost['texts'], facts: RuleFact[]): Refusal[] {
+ * every caption (texts with a network), and no "must avoid" phrase, in any case, as whole words in any text (captions and image).
+ * An image text (network null) is matched on the words the page shows (the engine's `shownWords`: its inline marks taken out), so
+ * `*Guaranteed* returns`, `Risk [[free]]` and a typed `\n` between two words are the phrase they read as. */
+export function wordingProblems(given: PlannedPost['texts'], facts: RuleFact[]): Refusal[] {
   const out: Refusal[] = [];
+  const texts = given.map((t) => (t.network === null ? { ...t, text: shownWords(t.text) } : t));
   const captions = texts.filter((t) => t.network !== null);
   for (const f of facts) {
     const name = `fact ${q(f.title)}`;

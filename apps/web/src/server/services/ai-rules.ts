@@ -58,7 +58,8 @@ export async function aiRulesFor(scope: CompanyScope, deps: AiRulesDeps, opts: {
 }): Promise<AiRules> {
   const db = dbFor(deps, scope);
   const look = await lookInForce(scope, deps);
-  // Brand graphics and cut-outs a composition places itself: judged with the post (part of the template, not counted), so their rules go too.
+  // Brand graphics and cut-outs a composition places itself: judged with the post, so their rules go too, and their counted uses (a
+  // look's composition placing one is part of its template and not counted; a post's own design placing one is).
   const graphics = withRules(scope, await db.vaultItem.findMany({
     where: { deletedAt: null, kind: 'photo', role: { in: [...GRAPHIC_ROLES] } }, select: { id: true, rule: { select: { id: true } } }, take: 500,
   }), 'ai-rules');
@@ -69,7 +70,7 @@ export async function aiRulesFor(scope: CompanyScope, deps: AiRulesDeps, opts: {
   const calendar = await calendarFor(deps).days(scope, undefined, opts.years);
   const brandDir = (await brandDirFor(deps, scope)).dir;
   const uses = await usesFor(scope, deps, {
-    factIds: [...targets.facts.keys()], pictureIds: pictureIds.filter((id) => targets.pictures.has(id)), templateRefs: [...targets.templates.keys()],
+    factIds: [...targets.facts.keys()], pictureIds: [...new Set([...pictureIds, ...graphics.map((g) => g.id)])].filter((id) => targets.pictures.has(id)), templateRefs: [...targets.templates.keys()],
     ...(opts.excludePostId ? { excludePostId: opts.excludePostId } : {}),
   }, { brandDir, look });
   return {

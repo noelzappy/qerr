@@ -4,8 +4,9 @@
 // A post counts when it is approved, or when it has a delivery that reached Buffer or whose answer is unknown (delivery-state.ts
 // reachedBuffer), whatever its status: a removed post still in Buffer still counts. A post counts once, whatever its networks, as a use
 // of every fact it cites (sources), every vault picture it chooses itself (its picture, portrait and row of pictures: photosOfDesigns)
-// and each composition of the active own look that draws it (one per carousel page, counted once). A brand graphic a composition
-// places is part of the template and is not counted (owner's ruling, eligibility.ts). Only this company's posts are read.
+// and each composition of the active own look that draws it (one per carousel page, counted once). A brand graphic a look's own
+// composition places is part of the template and is not counted (owner's ruling, eligibility.ts); one a post's own design places
+// (design.composition, the engine's `from: 'own'`) is counted like a picture the post chose. Only this company's posts are read.
 import { Prisma } from '@prisma/client';
 import type { Deps } from '../deps.js';
 import type { RuleTemplate, Use } from '../ai.js';
@@ -53,7 +54,8 @@ export interface UsageContext {
  * date. Only posts that count are read (approved, or a delivery in Buffer or unknown), and of them only those that can use what is
  * asked: posts citing one of the facts (sources), and, when pictures or templates are asked about, posts that have a design. Only the
  * fields the count needs are read. Pictures are matched with askedPicturesOfDesigns (ids and file names only), and the templates that
- * draw each design with one reading of the brand's look for the whole list (designRuleUsesMany). */
+ * draw each design and the brand graphics its own design places with one reading of the brand's look for the whole list
+ * (designRuleUsesMany). */
 export async function usesFor(
   scope: CompanyScope, deps: Pick<Deps, 'prisma' | 'storage'>,
   opts: { factIds: string[]; pictureIds: string[]; templateRefs: string[]; excludePostId?: string },
@@ -77,20 +79,31 @@ export async function usesFor(
 
   const shown = pictures.size ? await askedPicturesOfDesigns(db, posts.map((p) => p.design), [...pictures]) : posts.map(() => []);
   let drawnBy: string[][] = posts.map(() => []);
-  if (templates.size) {
+  let placedOwn: string[][] = posts.map(() => []);
+  if (templates.size || pictures.size) {
+    // one reading of the brand's look for the whole list: the templates that draw each design, and the brand graphics its own design
+    // places (a graphic the look's own composition places is not counted)
     const engine = await pipelineEngine();
     const brandDir = ctx.brandDir ?? (await brandDirFor(deps, scope)).dir;
-    const look = ctx.look ?? (await lookInForce(scope, deps));
+    const look = templates.size ? ctx.look ?? (await lookInForce(scope, deps)) : null;
     const designed = posts.map((p) => (p.design ? withoutVaultIds(p.design) : null));
     const read = engine.designRuleUsesMany(designed.filter((d) => d !== null), { root: engine.root, brandDir });
+    const readOf: Array<(typeof read)[number] | null> = [];
     let k = 0;
-    drawnBy = designed.map((d) => {
-      if (d === null) return [];
-      const refs = read[k++]!.pages
-        .map((p) => (p.composition ? templateOf(look.templates, p.composition)?.ref : undefined))
-        .filter((r): r is string => !!r && templates.has(r));
-      return [...new Set(refs)];
-    });
+    for (const d of designed) readOf.push(d === null ? null : read[k++]!);
+    if (look) {
+      drawnBy = readOf.map((r) => {
+        const refs = (r?.pages ?? [])
+          .map((p) => (p.composition ? templateOf(look.templates, p.composition)?.ref : undefined))
+          .filter((ref): ref is string => !!ref && templates.has(ref));
+        return [...new Set(refs)];
+      });
+    }
+    if (pictures.size) {
+      placedOwn = readOf.map((r) => [...new Set((r?.pages ?? []).flatMap((p) => p.pictures)
+        .filter((u) => u.field.startsWith('graphic:') && u.from === 'own' && !!u.vaultId && pictures.has(u.vaultId))
+        .map((u) => u.vaultId!))]);
+    }
   }
 
   const out: Use[] = [];
@@ -98,7 +111,7 @@ export async function usesFor(
     const use: Use = {
       postId: p.id, batchId: p.batchId, date: p.date,
       factIds: [...new Set(p.sources)].filter((id) => facts.has(id)),
-      pictureIds: shown[i]!,
+      pictureIds: [...new Set([...shown[i]!, ...placedOwn[i]!])],
       templateRefs: drawnBy[i]!,
     };
     if (use.factIds.length || use.pictureIds.length || use.templateRefs.length) out.push(use);

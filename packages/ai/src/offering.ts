@@ -8,9 +8,10 @@
 // (dropping it would loosen a count).
 import { AIError } from './errors.ts';
 import { PLACEMENTS, RULE_LIMITS, isDay, validateUsageRule, type RuleTarget } from './rules.ts';
-import { carriesTopic, openDays, type CalendarDay, type PlannedPicture, type PlannedPost, type RuleFact, type RulePicture, type RuleTemplate, type RuleWorld, type Use } from './eligibility.ts';
+import { carriesTopic, openDays, type CalendarDay, type OpenOptions, type PlannedPicture, type PlannedPost, type RuleFact, type RulePicture, type RuleTemplate, type RuleWorld, type Use } from './eligibility.ts';
 import { OCCASION_LIMITS } from './occasions.ts';
 import { lookOfBrand, pictureUses, usedComposition } from '@qerr/engine/design/directions/index';
+import { lookCompositionGraphics } from '@qerr/engine/design/look';
 import { normaliseDesign } from '@qerr/engine/design/spec';
 
 /** A calendar entry the model may plan a post around and name in `calendarEntryId`. */
@@ -112,13 +113,13 @@ export function rulesContext(raw: unknown, { brand, batchId, excludePostId = nul
 
 /** The days of the period an item may be used on, in a post to `networks` of the context's batch: the plain ranges, then for an
  * occasion rule the ranges it is open for each calendar entry it can serve. Empty: the item is not offered. */
-export function usableOn(target: RuleTarget, id: string, period: { from: string; to: string }, networks: string[], rc: RulesContext): UsableRange[] {
+export function usableOn(target: RuleTarget, id: string, period: { from: string; to: string }, networks: string[], rc: RulesContext, opts: OpenOptions = {}): UsableRange[] {
   const context = { networks, calendarEntryId: null, batchId: rc.batchId };
-  const { ranges, occasionsOnly } = openDays(target, id, period, context, rc.world);
+  const { ranges, occasionsOnly } = openDays(target, id, period, context, rc.world, opts);
   const out: UsableRange[] = ranges.map((x) => ({ ...x }));
   for (const entryId of occasionsOnly) {
     const name = rc.world.calendar.get(entryId)?.name ?? entryId;
-    for (const x of openDays(target, id, period, { ...context, calendarEntryId: entryId }, rc.world).ranges) out.push({ ...x, onlyFor: { calendarEntryId: entryId, name } });
+    for (const x of openDays(target, id, period, { ...context, calendarEntryId: entryId }, rc.world, opts).ranges) out.push({ ...x, onlyFor: { calendarEntryId: entryId, name } });
   }
   return out;
 }
@@ -166,7 +167,9 @@ export const wholePeriod = (list: UsableRange[], period: { from: string; to: str
 
 /** The look's brief for the period: a variant of an own-look composition whose rule refuses every day is left out (the others keep their
  * numbers, which is how a post names them), one open only on some days carries `usableOn`, and a kind that lost a variant asks the post
- * to name one of those listed. A kind with no variant left is left out. */
+ * to name one of those listed. A kind with no variant left is left out. A variant that places vault graphics is open only on the days
+ * each of them is too, judged as the check judges a graphic a look's composition places: its day rules (when, networks) without
+ * counting (maxUses, minGapDays), drawn as an element. A graphic's topics are left to the post (the check asks for a fact carrying one). */
 export function briefForPeriod(brief: Record<string, any>, period: { from: string; to: string }, networks: string[], rc: RulesContext): { brief: Record<string, any>; closed: string[] } {
   if (!rc.ownLook) return { brief, closed: [] };
   const kinds: Record<string, any> = {}, closed: string[] = [];
@@ -174,7 +177,11 @@ export function briefForPeriod(brief: Record<string, any>, period: { from: strin
     const variants = [];
     for (const v of k.variants ?? []) {
       // with no batch, a design limited per batch cannot be counted: openDays refuses it, as the check does
-      const open = usableOn('template', rc.templateRef(kind, v.variant), period, networks, rc);
+      let open = usableOn('template', rc.templateRef(kind, v.variant), period, networks, rc);
+      for (const ref of lookCompositionGraphics(rc.ownLook, kind, v.variant)?.refs ?? []) {
+        if (!open.length) break;
+        open = intersectRanges(open, usableOn('picture', ref, period, networks, rc, { counted: false, placement: 'element' }), period);
+      }
       if (!open.length) { closed.push(`${kind} ${v.name ?? v.variant}`); continue; }
       variants.push(wholePeriod(open, period) ? v : { ...v, usableOn: open });
     }
@@ -200,7 +207,9 @@ export function plannedPost({ id, date, calendarEntryId, factIds, design, captio
     for (const u of rc.look ? pictureUses(rc.look, page) : []) {
       const graphic = u.field.startsWith('graphic:');
       const vid = graphic ? u.vaultId : idOfRef(u.ref);
-      if (vid) pictures.push({ id: vid, placement: u.placement, ...(graphic ? { fromTemplate: true } : {}) });
+      // a graphic the look's own composition places is part of its template (checked, not counted); one the post's own design places
+      // is counted like a picture the post chose (the engine says which, `from`)
+      if (vid) pictures.push({ id: vid, placement: u.placement, ...(graphic && u.from === 'look' ? { fromTemplate: true } : {}) });
     }
     if (rc.ownLook) {
       const used = usedComposition(rc.ownLook, page);
@@ -213,7 +222,7 @@ export function plannedPost({ id, date, calendarEntryId, factIds, design, captio
   };
 }
 
-/** The use an accepted post makes, for the later posts of the same draft. Pictures a composition places itself are not counted. */
+/** The use an accepted post makes, for the later posts of the same draft. Graphics a look's composition places itself are not counted. */
 export const useOf = (p: PlannedPost, postId: string): Use => ({
   postId, batchId: p.batchId ?? DRAFT_BATCH_ID, date: p.date, factIds: [...new Set(p.factIds)],
   pictureIds: [...new Set(p.pictures.filter((x) => !x.fromTemplate).map((x) => x.id))], templateRefs: [...new Set(p.templateRefs)],

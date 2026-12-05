@@ -232,6 +232,23 @@ test('wording: mustAvoid matches whole words in any case, in captions and the im
   assert.equal(wordingProblems(t('We’re the best bank', 'x'), [fact({ mustAvoid: ['we\'re the best'] })]).length, 1);
 });
 
+test('wording: mustAvoid is matched on the words the image shows, whatever inline mark splits the phrase', () => {
+  const f = fact({ mustAvoid: ['guaranteed returns', 'risk free'] });
+  const image = (text: string) => wordingProblems([{ where: 'the image text', network: null, text }], [f]).map((x) => x.reason);
+  const has = (phrase: string) => [`fact "Seed round" must not be written with "${phrase}", and the image text has it`];
+  assert.deepEqual(image('Guaranteed returns'), has('guaranteed returns'));
+  // *emphasis*, a [[pill]], an {{icon}} between the words, and a typed \n line break
+  assert.deepEqual(image('*Guaranteed* returns'), has('guaranteed returns'));
+  assert.deepEqual(image('Guaranteed *returns* for all'), has('guaranteed returns'));
+  assert.deepEqual(image('Risk [[free]]'), has('risk free'));
+  assert.deepEqual(image('Risk {{star}} free'), has('risk free'));
+  assert.deepEqual(image('Guaranteed\\nreturns'), has('guaranteed returns'));
+  // the marks never join two words into one: "Risk{{star}}free" shows two words
+  assert.deepEqual(image('Risk{{star}}free'), has('risk free'));
+  // through checkPostRules too
+  refuses(post({ factIds: ['f1'], texts: [{ where: 'the image text', network: null, text: 'No *risk*\\nfree' }] }), world({ facts: [f] }), /must not be written with "risk free"/, 'mustAvoid');
+});
+
 test('opts.only = design returns only placement, topic and template when/network refusals', () => {
   const w = world({
     facts: [fact({ rule: rule('fact', { when: 'window', windowFrom: '2027-01-01', windowUntil: null, maxUses: 1 }), mustInclude: ['Seed'] })],
@@ -394,4 +411,24 @@ test('wording: a network the post goes to with no caption fails a mustInclude', 
   passes(post({ factIds: ['f1'], networks: ['linkedin'], texts }), world({ facts: [f] }));
   // Without a mustInclude, a missing caption is not a wording question.
   passes(post({ factIds: ['f1'], networks: ['linkedin', 'facebook'], texts }), world({ facts: [fact()] }));
+});
+
+test('itemOpenOn and openDays judge a graphic a look\'s design places as the check does: not counted, drawn as an element', () => {
+  const g = picture({ id: 'g1', title: 'Sticker', placements: ['element'], rule: rule('picture', { maxUses: 1, minGapDays: 30, networks: ['linkedin'] }) });
+  const w = world({ pictures: [g], uses: [use({ pictureIds: ['g1'], date: '2026-12-01' })] });
+  const day = { date: '2026-12-05', networks: ['linkedin'], calendarEntryId: null, batchId: 'b1' };
+  // counted (a picture the post chose): its one use is spent
+  assert.match(itemOpenOn('picture', 'g1', day, w) ?? '', /may be used at most 1 time/);
+  // not counted (placed by the look's own design): open, as the check passes such a post
+  assert.equal(itemOpenOn('picture', 'g1', day, w, { counted: false, placement: 'element' }), null);
+  const placed = { ...post({ date: '2026-12-05', networks: ['linkedin'] }), pictures: [{ id: 'g1', placement: 'element' as const, fromTemplate: true }] };
+  assert.deepEqual(checkPostRules(placed, w), []);
+  // its day rules still hold: another network refuses it
+  assert.match(itemOpenOn('picture', 'g1', { ...day, networks: ['x'] }, w, { counted: false, placement: 'element' }) ?? '', /may be posted only to linkedin/);
+  // drawn where its placements do not allow: refused with the checker's own reason, on every day
+  const mainOnly = world({ pictures: [{ ...g, placements: ['main'] }] });
+  assert.match(itemOpenOn('picture', 'g1', day, mainOnly, { counted: false, placement: 'element' }) ?? '', /may only be used as the post's main picture, not as an element of the design/);
+  assert.equal(itemOpenOn('picture', 'g1', day, mainOnly), null, 'without a placement, any it allows will do');
+  assert.deepEqual(openDays('picture', 'g1', { from: '2026-12-01', to: '2026-12-31' }, day, mainOnly, { counted: false, placement: 'element' }).ranges, []);
+  assert.deepEqual(openDays('picture', 'g1', { from: '2026-12-01', to: '2026-12-31' }, day, w, { counted: false }).ranges, [{ from: '2026-12-01', to: '2026-12-31' }]);
 });

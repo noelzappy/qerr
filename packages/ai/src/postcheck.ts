@@ -472,7 +472,9 @@ export function checkPost(raw: RawPost, ctx: PostCheckContext): PostCheckResult 
   // usage rules: when, how often and on which networks each fact, picture and own-look design may be used, and each cited fact's wording
   const finalDate = seriesDate ?? date;
   const planned = plannedPost({
-    id, date: finalDate, calendarEntryId, factIds: sources.filter((s) => !ctx.webFound?.has(s)), design,
+    // a photo or screen cited as a source is evidence, not a fact: it is judged as a picture where the design shows it (as the web app's
+    // post-rules.ts does); every other source is a fact, and one the world does not hold is refused as missing
+    id, date: finalDate, calendarEntryId, factIds: sources.filter((s) => !ctx.webFound?.has(s) && !MEDIA_KINDS.includes(ctx.byId.get(s)?.kind as string)), design,
     captions: ctx.channels.map((n) => ({ network: n, text: networkCaptions[n] ?? caption })), imageTexts: imageFields,
     idOfRef: (ref) => (ref.startsWith('vault:') ? ref.slice(6) : ctx.byFile.get(ref)?.id ?? null),
   }, ctx.channels, ctx.rules as RulesContext);

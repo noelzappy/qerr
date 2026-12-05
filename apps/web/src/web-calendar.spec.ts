@@ -1,6 +1,6 @@
 // The Calendar page's pure rules: months, who may write, and the own and found entry forms.
 import { describe, expect, it } from 'vitest';
-import { canEdit, datedOccurrences, yourMonths, emptyForm, entryBody, groupByMonth, monthLabel, validateEntry, type CalendarEntry } from '../web/src/pages/calendar/calendar-model';
+import { canEdit, datedOccurrences, notInTheNextYear, REMARK_NOTE, yourMonths, emptyForm, entryBody, groupByMonth, monthLabel, validateEntry, type CalendarEntry } from '../web/src/pages/calendar/calendar-model';
 import { MAIN } from '../web/src/shell/nav';
 
 describe('suggestions by month', () => {
@@ -23,6 +23,18 @@ describe('your occasions', () => {
     const marked = { id: 'm1', origin: 'catalogue', country: 'GB', name: 'Easter', occurrences: [{ start: '2027-03-28', end: null }] } as unknown as CalendarEntry;
     const own = { id: 'o1', origin: 'own', country: null, name: 'Open day', occurrences: [{ start: '2027-03-01', end: null }] } as unknown as CalendarEntry;
     expect(yourMonths([marked, own])[0]!.items.map((d) => d.entry.id)).toEqual(['o1', 'm1']);
+  });
+  it('lists an entry with no date in the next year (a past own entry, a marked one) apart, so it can be removed', () => {
+    const past = { id: 'p1', origin: 'own', country: null, name: 'Old launch', startDate: '2025-04-01', occurrences: [] } as unknown as CalendarEntry;
+    const marked = { id: 'm2', origin: 'catalogue', country: 'GB', name: 'Bank holiday', startDate: null, occurrences: [] } as unknown as CalendarEntry;
+    const dated = { id: 'o1', origin: 'own', country: null, name: 'Open day', occurrences: [{ start: '2027-03-01', end: null }] } as unknown as CalendarEntry;
+    expect(yourMonths([past, marked, dated]).flatMap((m) => m.items.map((d) => d.entry.id))).toEqual(['o1']);
+    expect(notInTheNextYear([past, marked, dated]).map((e) => e.id)).toEqual(['m2', 'p1']);
+  });
+  it('says what the server does when the country changed: remove the old entry, then mark again', () => {
+    expect(REMARK_NOTE).toMatch(/stays until you remove it/);
+    expect(REMARK_NOTE).toMatch(/remove it, then mark it again/i);
+    expect(REMARK_NOTE).not.toMatch(/makes a new entry/);
   });
 });
 

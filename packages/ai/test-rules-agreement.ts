@@ -5,7 +5,9 @@
 // a picture with topics is posted with a cited fact that carries one of them and whose own rule is open. Each world is judged in three
 // contexts. Then the same for what the AI is actually offered (offering.ts): `offerDays` for facts and pictures (a picture with topics
 // passes only with one of the offered facts, under its own random rule, carrying a topic), `briefForPeriod` for an own look's designs (and a shipped
-// look, whose designs carry no rules), in a draft (one new batch) and a rewrite (its own uses left out, offer and check alike).
+// look, whose designs carry no rules), in a draft (one new batch) and a rewrite (its own uses left out, offer and check alike). The own
+// look's statement design places a vault graphic under its own random rule: the offer narrows that design by the graphic's day rules
+// (not counted, drawn as an element), as the check judges a graphic the look's composition places.
 // The generator is a seeded pseudo-random one written here (fixed seeds, no dependency). On a failure the test prints the seed and the
 // smallest world it could shrink the disagreement to.
 import '../engine/testlib/network-guard.ts'; // first: guards a focused run too
@@ -14,7 +16,7 @@ import test from 'node:test';
 import fs from 'node:fs';
 import path from 'node:path';
 import { ROOT } from '@qerr/engine/core';
-import { usedComposition } from '@qerr/engine/design/directions/index';
+import { lookOfBrand, usedComposition } from '@qerr/engine/design/directions/index';
 import {
   checkPostRules, itemOpenOn, openDays,
   type CalendarDay, type PlannedPost, type RuleContext, type RuleFact, type RulePicture, type RuleTemplate, type RuleWorld, type Use,
@@ -35,6 +37,8 @@ const ENTRY_IDS = ['0b3f0f5e-8a43-4c34-9a44-5c3f1d2b7e10', '1c4e1f6a-9b54-4d45-8
 const NOT_IN_CALENDAR = '9f9f9f9f-9f9f-4f9f-8f9f-9f9f9f9f9f9f';
 const MISSING: Record<Target, string> = { fact: 'fact-missing', picture: 'picture-missing', template: 'template-missing' };
 const CARRIER = 'carrier-fact';
+// A vault graphic (its id a uuid, as a look's graphic element names one) that the own look's statement design places.
+const GRAPHIC = '5e2f6a1c-3b4d-4e8f-9a0b-1c2d3e4f5a6b';
 
 // mulberry32: a small, well-mixed 32-bit generator.
 function rng(seed: number) {
@@ -95,6 +99,10 @@ function genWorld(seed: number): { raw: Raw; ctx: RuleContext } {
     id: `p${i + 1}`, title: `Picture ${i + 1}`, tags: [], placements: (r.chance(0.05) ? [] : nonEmpty(r, PLACEMENTS)) as Placement[],
     topics: r.chance(0.3) ? [r.pick(TOPICS).toUpperCase()] : [], rule: genRule(r, 'picture', ids),
   }));
+  // the graphic the own look places, from a generator of its own so the other records stay as they were: any rule, any placements
+  // (it is drawn as an element), no topics (those are the post's question)
+  const g = rng(seed * 31 + 7);
+  if (g.chance(0.85)) pictures.push({ id: GRAPHIC, title: 'Sticker', tags: [], placements: (g.chance(0.15) ? [] : nonEmpty(g, PLACEMENTS)) as Placement[], topics: [], rule: genRule(g, 'picture', ids) });
   const variants = [['statement', 0], ['statement', 1], ['figure', 0], ['figure', 2]] as const;
   const templates: RuleTemplate[] = r.some(variants, 0.6).map(([kind, variant]) => ({ ref: `t-${kind}-${variant}`, name: `${kind} ${variant}`, kind, variant, rule: genRule(r, 'template', ids) }));
   const items = { factIds: facts.map((f) => f.id), pictureIds: pictures.map((p) => p.id), templateRefs: templates.map((t) => t.ref) };
@@ -234,14 +242,24 @@ function modeOf(seed: number): Mode {
     ? { kind: 'draft', lookIsOwn: r.chance(0.7), batchId: DRAFT_BATCH_ID, postId: '01-new', offeredFacts }
     : { kind: 'rewrite', lookIsOwn: r.chance(0.7), batchId: r.chance(0.3) ? null : r.pick(BATCHES), postId: `old-${r.int(0, 3)}`, offeredFacts };
 }
-const contextOf = (raw: Raw, m: Mode, exclude: boolean): RulesContext => rulesContext(
-  { ...raw, calendarEntries: ENTRIES(raw), lookIsOwn: m.lookIsOwn, ...(m.kind === 'rewrite' ? { batchId: m.batchId } : {}) },
-  { brand: BRAND, batchId: m.kind === 'draft' ? DRAFT_BATCH_ID : 'given', excludePostId: exclude && m.kind === 'rewrite' ? m.postId : null },
-);
+// The brand's look with GRAPHIC placed in the design the statement post is drawn with (an own look only: a shipped one names no vault item).
+const GRAPHIC_LOOK = (() => {
+  const look = structuredClone(lookOfBrand(BRAND));
+  const used = usedComposition(look, STATEMENT) as { kind: string; variant: number };
+  look.compositions.filter((c: any) => c.kind === used.kind)[used.variant].elements.push({ type: 'graphic', ref: GRAPHIC, at: 'bottom-right', size: 's', z: 2 });
+  return look;
+})();
+const contextOf = (raw: Raw, m: Mode, exclude: boolean): RulesContext => {
+  const rc = rulesContext(
+    { ...raw, calendarEntries: ENTRIES(raw), lookIsOwn: m.lookIsOwn, ...(m.kind === 'rewrite' ? { batchId: m.batchId } : {}) },
+    { brand: BRAND, batchId: m.kind === 'draft' ? DRAFT_BATCH_ID : 'given', excludePostId: exclude && m.kind === 'rewrite' ? m.postId : null },
+  );
+  return m.lookIsOwn ? { ...rc, look: GRAPHIC_LOOK, ownLook: GRAPHIC_LOOK } : rc;
+};
 
 // Every disagreement between the offer and the check for one world, in one mode; the first is enough to fail. No always-open carrier
 // here: a picture with topics passes only with one of the offered facts, under that fact's own random rule, carrying a topic.
-const narrowed = { pictures: 0, offeredWithTopics: 0 };
+const narrowed = { pictures: 0, offeredWithTopics: 0, byGraphic: 0, withGraphic: 0 };
 function offerDisagreement(raw: Raw, m: Mode, networks: string[]): Record<string, unknown> | null {
   const rc = contextOf(raw, m, true);
   const whole = m.kind === 'rewrite' ? contextOf(raw, m, false) : rc; // the world with the post's own uses still in it
@@ -290,10 +308,14 @@ function offerDisagreement(raw: Raw, m: Mode, networks: string[]): Record<string
     }
     for (const [kind, k] of Object.entries(BRIEF.kinds)) for (const { variant } of k.variants) {
       const v = (brief.kinds[kind]?.variants ?? []).find((x: any) => x.variant === variant);
+      // the graphics the design places, as the check's own post builder (plannedPost, through the engine's pictureUses) reads them
+      const placed = used && kind === used.kind && variant === used.variant ? drawn.pictures.filter((x) => x.fromTemplate) : [];
       for (const entry of entries) {
         const offered = !!v && (!v.usableOn || offeredOn(v.usableOn, date, entry));
-        const passed = check(onePost('template', rc.templateRef(kind, variant), rc.world, { postId: m.postId, date, networks, calendarEntryId: entry, batchId: rc.batchId }));
-        if (passed === null || offered !== passed) return { target: 'template', kind, variant, date, entry, offered, passed, mode: m, networks };
+        const alone = onePost('template', rc.templateRef(kind, variant), rc.world, { postId: m.postId, date, networks, calendarEntryId: entry, batchId: rc.batchId });
+        const passed = check({ ...alone, pictures: placed });
+        if (passed === null || offered !== passed) return { target: 'template', kind, variant, date, entry, offered, passed, placed, mode: m, networks };
+        if (placed.length) { narrowed.withGraphic++; if (!passed && check(alone)) narrowed.byGraphic++; }
       }
     }
     // the post the check builds from a drawn design names the composition it is drawn with, and is judged as the offer judged it
@@ -322,6 +344,8 @@ test(`the AI's offer (offerDays, briefForPeriod) and the post check agree in dra
   assert.ok(Object.values(seen).every((n) => n >= 10), JSON.stringify(seen));
   // topic pictures are both offered and narrowed often enough to matter
   assert.ok(narrowed.pictures > 500 && narrowed.offeredWithTopics > 500, JSON.stringify(narrowed));
+  // the graphic the own look's design places is judged often, and closes the design on days its template rule alone would allow
+  assert.ok(narrowed.withGraphic > 1000 && narrowed.byGraphic > 200, JSON.stringify(narrowed));
 });
 
 test('the generator is deterministic: one seed gives one world', () => {

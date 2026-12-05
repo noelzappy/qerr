@@ -15,7 +15,10 @@ export type Placement = (typeof PLACEMENTS)[number];
 // graphic the composition places); ref: the picture as written (a file path or "vault:<id>" for the post's own, the vault id for a graphic);
 // vaultId: the vault item's id when the ref names one, else null; placement: where it is drawn, or null when no element of the design draws
 // it (a usage rule then refuses it).
-export interface PictureUse { field: string; ref: string; vaultId: string | null; placement: Placement | null }
+// `from` (on a brand graphic, field graphic:<id>, through pictureUsesOf): which composition places it. 'look': one of the look's own
+// compositions (part of its template: checked, not counted); 'own': a post's own design (counted like a picture the post chose).
+export type GraphicSource = 'look' | 'own';
+export interface PictureUse { field: string; ref: string; vaultId: string | null; placement: Placement | null; from?: GraphicSource }
 
 type Has = (field: string) => boolean;
 interface SpecPicture { field: string; ref: string; source: 'image' | 'avatar' | 'gallery' }
@@ -109,6 +112,8 @@ export function elementBox(el: Record<string, any>, parent: Box | null, top: boo
   }
   return b;
 }
+// the picture shapes that cover the whole of their box (no shape is a plain rectangle)
+const FILLS_ITS_BOX: readonly unknown[] = [undefined, 'rect', 'rounded'];
 const fills = (b: Box) => b.x <= 0 && b.y <= 0 && b.x + b.w >= PAGE.w && b.y + b.h >= PAGE.h;
 
 // Whether a top-level place fills the whole page: "fill the page", or pixels, anchors (any pair per axis), the grid or margins that reach every
@@ -172,9 +177,10 @@ export function elementPlacements(el: Record<string, any>, parent: Parent, top: 
   if (d === 'by-place') {
     const turned = parent.turned || isTurned(el);
     const b = parent.box && !turned ? elementBox(el, parent.box, top, look) : null;
-    // a picture in a paper mount or a framed print stops short of its box: over the whole page it reads as a near-full main picture or a
-    // framed background, so it is both
-    if (b) return !fills(b) ? ['main'] : el.shape === 'card' || el.shape === 'print' ? ['main', 'background'] : ['background'];
+    // over the whole page, only a plain or rounded rectangle fills its box and is a background. A picture in a paper mount or a framed
+    // print stops short of the box, and one cut to a circle, oval, pill or arch leaves much of it empty: each reads as a large main
+    // picture or a framed background, so it is both (owner's rulings, 2026-12-05); so is a shape not known here
+    if (b) return !fills(b) ? ['main'] : FILLS_ITS_BOX.includes(el.shape) ? ['background'] : ['main', 'background'];
     const m = sizeBound(el, parent, top, look);
     // turned at some angle, a box that holds the whole page is at least as wide, either way, as the page's narrower side (every strip that
     // holds a rectangle is), and its diagonal at least the page's
@@ -216,13 +222,21 @@ export function compositionPictureUses(comp: unknown, spec: unknown, has: Has, l
   return out;
 }
 
-// The pictures a post uses across the compositions that may draw it (a post's own design and the look's design it falls back to): every
-// placement any of them draws a picture in, then every picture of the post none of them draws, with placement null. In the post's order
-// (image, avatar, gallery), the graphics after them.
-export function pictureUsesOf(comps: unknown[], spec: unknown, has: Has, look?: unknown): PictureUse[] {
+// The pictures a post uses across the compositions that may draw it (a post's own design, from 'own', and the look's design it falls back
+// to, from 'look'): every placement any of them draws a picture in, then every picture of the post none of them draws, with placement
+// null. In the post's order (image, avatar, gallery), the graphics after them. Each graphic carries `from`, the composition that places
+// it; one placed by both is 'own' (it is counted: the post's own design names it, whatever its fallback does).
+export function pictureUsesOf(comps: Array<{ data: unknown; from: GraphicSource }>, spec: unknown, has: Has, look?: unknown): PictureUse[] {
   if (!isObj(spec)) return [];
   const pics = specPictures(spec), drawn: PictureUse[] = [];
-  for (const comp of comps) for (const u of compositionPictureUses(comp, spec, has, look)) if (!drawn.some((o) => sameUse(o, u))) drawn.push(u);
+  for (const { data, from } of comps) {
+    for (const found of compositionPictureUses(data, spec, has, look)) {
+      const u = found.field.startsWith('graphic:') ? { ...found, from } : found;
+      const had = drawn.find((o) => sameUse(o, u));
+      if (!had) drawn.push(u);
+      else if (u.from === 'own') had.from = 'own';
+    }
+  }
   const out: PictureUse[] = [];
   for (const p of pics) {
     const mine = drawn.filter((u) => u.field === p.field);

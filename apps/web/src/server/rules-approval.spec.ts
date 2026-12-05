@@ -12,9 +12,11 @@ import { brandDirFor, currentSettings, resetBrandState } from './services/brand-
 import { setLookRenderer } from './services/looks.js';
 import { photosOfDesign, withoutVaultIds } from './services/design-images.js';
 import { MISSING_RULE, pageTemplates, prepareRuleCheck } from './services/post-rules.js';
+import { CHANGED_MEANWHILE, CHANGED_WHILE_APPROVED } from './services/posts.js';
 import { lookInForce, templateOf, usesFor } from './services/usage-history.js';
+import { aiRulesFor } from './services/ai-rules.js';
 import { createVaultItemFromSystem } from './services/vault.js';
-import { seedBatch, seedBufferAccounts } from './testing-batches.js';
+import { jpegBytes, seedBatch, seedBufferAccounts } from './testing-batches.js';
 import { createTestApp, type TestApp } from './testing.js';
 
 let t: TestApp;
@@ -243,6 +245,87 @@ describe('two approvals racing for the last use', () => {
   });
 });
 
+// Holds the post's row on a connection of its own while `request` runs: once the request's write waits on the row, `change` is made
+// and committed, as an edit or an approval by someone else landing between the request's read and its write would be. The waiting
+// write then sees the changed row.
+async function landsMeanwhile<R>(postId: string, request: () => Promise<R>, change: (tx: Parameters<Parameters<TestApp['prisma']['$transaction']>[0]>[0]) => Promise<unknown>): Promise<R> {
+  let locked!: () => void;
+  const isLocked = new Promise<void>((r) => { locked = r; });
+  let release!: () => void;
+  const held = new Promise<void>((r) => { release = r; });
+  const holder = t.prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM posts WHERE id = ${postId} FOR UPDATE`;
+    locked();
+    await held;
+    await change(tx);
+  }, { timeout: 30_000 });
+  await isLocked;
+  const pending = request();
+  for (let waited = 0; ; waited += 25) {
+    const [row] = await t.prisma.$queryRaw<Array<{ n: number }>>`SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`;
+    if (row!.n > 0) break;
+    if (waited > 15_000) throw new Error('the request never waited on the post');
+    await new Promise((r) => setTimeout(r, 25));
+  }
+  release();
+  await holder;
+  return pending;
+}
+
+describe('an edit and an approval never overwrite each other', () => {
+  it('changed while being approved: an edit that lands after the final check read the post leaves it not approved, with the edit', async () => {
+    const { admin, editor } = await people();
+    const f = await fact(admin.api, 'Collectors are licensed');
+    const { posts } = await seed(editor.user, [{ key: 'a', sources: [f.id], date: '2027-06-01', caption: 'Checked words #AcmeSavings' }]);
+    const id = posts[0]!.id;
+    const res = await landsMeanwhile(id, () => editor.api.post(`/api/posts/${id}/approve`), (tx) => tx.post.update({ where: { id }, data: { caption: 'Words nobody checked #AcmeSavings' } }));
+    expect(res.status, JSON.stringify(res.body)).toBe(409);
+    expect(res.body.blockers).toEqual([CHANGED_WHILE_APPROVED]);
+    expect(await t.db.post.findUniqueOrThrow({ where: { id } })).toMatchObject({ status: 'draft', approvedAt: null, caption: 'Words nobody checked #AcmeSavings' });
+    expect(await t.prisma.auditLog.count({ where: { action: 'post.approve' } })).toBe(0);
+  });
+
+  it('an edit read before an approval committed is refused (409) and leaves the approved post as it was approved', async () => {
+    const { editor } = await people();
+    const { posts } = await seed(editor.user, [{ key: 'a', caption: 'Approved words #AcmeSavings' }]);
+    const id = posts[0]!.id;
+    const res = await landsMeanwhile(id, () => editor.api.patch(`/api/posts/${id}`, { caption: 'Late words #AcmeSavings' }), (tx) => tx.post.update({ where: { id }, data: { status: 'approved', approvedById: editor.user.id, approvedAt: new Date() } }));
+    expect(res.status, JSON.stringify(res.body)).toBe(409);
+    expect(res.body.error).toBe(CHANGED_MEANWHILE);
+    expect(await t.db.post.findUniqueOrThrow({ where: { id } })).toMatchObject({ status: 'approved', caption: 'Approved words #AcmeSavings' });
+    // read again, the same edit goes through and takes the approval back
+    const again = await editor.api.patch(`/api/posts/${id}`, { caption: 'Late words #AcmeSavings' });
+    expect(again.status, JSON.stringify(again.body)).toBe(200);
+    expect(again.body.post).toMatchObject({ status: 'draft', caption: 'Late words #AcmeSavings' });
+  });
+
+  it('a file uploaded onto a post that changed meanwhile is refused (409), and its stored object dropped again', async () => {
+    const { editor } = await people();
+    const { posts } = await seed(editor.user, [{ key: 'a', images: [] }]);
+    const id = posts[0]!.id;
+    const f = new FormData();
+    f.set('file', new File([new Uint8Array(jpegBytes('late'))], 'late.jpg', { type: 'image/jpeg' }));
+    const res = await landsMeanwhile(id, () => editor.api.post(`/api/posts/${id}/media`, f), (tx) => tx.post.update({ where: { id }, data: { status: 'approved', approvedById: editor.user.id, approvedAt: new Date() } }));
+    expect(res.status, JSON.stringify(res.body)).toBe(409);
+    expect(res.body.error).toBe(CHANGED_MEANWHILE);
+    expect(await t.db.post.findUniqueOrThrow({ where: { id } })).toMatchObject({ status: 'approved', media: [] });
+    expect([...t.storage.objects.keys()]).toEqual([]);
+  });
+
+  it('a file removed from a post that changed meanwhile is refused (409), and the file stays', async () => {
+    const { editor } = await people();
+    const { posts } = await seed(editor.user, [{ key: 'a' }]);
+    const id = posts[0]!.id;
+    const res = await landsMeanwhile(id, () => editor.api.delete(`/api/posts/${id}/media/image-1.jpg`), (tx) => tx.post.update({ where: { id }, data: { status: 'approved', approvedById: editor.user.id, approvedAt: new Date() } }));
+    expect(res.status, JSON.stringify(res.body)).toBe(409);
+    expect(res.body.error).toBe(CHANGED_MEANWHILE);
+    const after = await t.db.post.findUniqueOrThrow({ where: { id } });
+    expect(after.status).toBe('approved');
+    expect((after.media as Array<{ rel: string }>).map((m) => m.rel)).toEqual(['image-1.jpg']);
+    expect([...t.storage.objects.keys()]).toHaveLength(1);
+  });
+});
+
 describe("a post's occasion", () => {
   it('PATCH takes one of the company\'s entries (and drops an approval), refuses another company\'s or a missing one as not found', async () => {
     const { editor } = await people();
@@ -350,6 +433,27 @@ describe('fail closed: what cannot be checked is refused', () => {
     expect(r.status, JSON.stringify(r.body)).toBe(200);
     const again = await editor.api.post(`/api/posts/${posts[0]!.id}/approve`);
     expect(JSON.stringify(again.body)).not.toContain('Usage rule: picture');
+  });
+});
+
+describe('a brand graphic a post\'s own design places', () => {
+  it('is a use like a picture the post chose: counted, and refused once its rule\'s uses are spent (the look\'s own design placing it is not)', async () => {
+    const { admin, editor } = await people();
+    const comps = await activeOwnLook(admin.api) as Array<{ id: string; kind: string; name: string; definition: { elements: unknown[] } }>;
+    const stack = comps.find((c) => c.kind === 'statement' && c.name === 'Stack')!;
+    const sticker = await t.db.vaultItem.create({ data: { companyId: t.company.id, kind: 'photo', role: 'graphic', title: 'Sticker', body: '', status: 'confirmed', placements: ['element'], rule: { create: { maxUses: 1, minGapDays: 0 } } } });
+    const graphic = { type: 'graphic', ref: sticker.id, at: 'bottom-right', size: 's', z: 2 };
+    const ownDesign = { ...STATEMENT, composition: { ...stack.definition, elements: [...stack.definition.elements, graphic] } };
+    const { posts } = await seed(editor.user, [
+      { key: 'a', design: ownDesign, images: [], date: '2027-06-01', status: 'approved' },
+      { key: 'b', design: ownDesign, images: [], date: '2027-09-01' },
+      { key: 'c', design: STATEMENT, images: [], date: '2027-10-01', status: 'approved' },
+    ]);
+    // the approved post whose own design places it counts; one drawn with the look's design alone does not
+    expect((await usesFor(t.scope, t.deps, { factIds: [], pictureIds: [sticker.id], templateRefs: [] })).map((u) => [u.postId, u.pictureIds])).toEqual([[posts[0]!.id, [sticker.id]]]);
+    expect((await aiRulesFor(t.scope, t.deps, { vaultIds: [], entries: [], years: [2027] })).uses.filter((u) => u.pictureIds.includes(sticker.id)).map((u) => u.postId)).toEqual([posts[0]!.id]);
+    // so a second post placing it through its own design is refused for the spent use
+    expect(await blockersOf(editor.api, posts[1]!.id)).toContain('Usage rule: picture "Sticker" may be used at most 1 time and is already used 1 time (posts on 2027-06-01)');
   });
 });
 

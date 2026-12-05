@@ -43,6 +43,10 @@ export const datedOccurrences = (entries: readonly CalendarEntry[]): Dated[] => 
 
 // "Your occasions": every entry of the company by month, marked ones (of any country) included, so each can be removed.
 export const yourMonths = (entries: readonly CalendarEntry[]): MonthGroup<Dated>[] => groupByMonth(datedOccurrences(entries), (d) => d.start, (d) => d.entry.name);
+// The entries with no date in the window the page loads (a one-off in the past or more than a year ahead, a marked occasion that does
+// not fall in it): listed apart, by name, so each can still be changed or removed.
+export const notInTheNextYear = (entries: readonly CalendarEntry[]): CalendarEntry[] =>
+  entries.filter((e) => e.occurrences.length === 0).sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
 
 // ---- the own and found entry forms ----
 export interface EntryForm { name: string; startDate: string; endDate: string; yearly: boolean; leadDays: string; note: string; kind: string; sourceUrl: string }
@@ -81,5 +85,6 @@ export function entryBody(f: EntryForm, origin: 'own' | 'found'): Record<string,
   return origin === 'own' ? { origin, ...common, yearly: f.yearly } : { origin, ...common, kind: f.kind, sourceUrl: f.sourceUrl.trim() };
 }
 
-// What to tell a person who marks again for another country: it is a new entry, the old one stays.
-export const REMARK_NOTE = 'Occasions are marked for the country of your brand. If you change the country and mark an occasion again, that makes a new entry for the new country; the earlier entry stays until you remove it.';
+// What to tell a person whose brand's country changed: the server refuses to mark an occasion again while its entry for the old
+// country is on the calendar (409), so the old entry is removed first.
+export const REMARK_NOTE = 'Occasions are marked for the country of your brand. If you change the country, an occasion marked for the old country stays until you remove it; remove it, then mark it again for the new country.';

@@ -89,10 +89,12 @@ The pages are in `web/src/pages`, the shared pieces in `web/src/components` and 
 `web/README-ui.md` for the kit and the conventions).
 
 - **Calendar (`/calendar`).** Every member reads it; owners and admins change it. "Your occasions" lists the company's calendar entries
-  (marked, own, found) by month for the next year, and "Suggested" lists the occasions of the brand's country, none marked until someone
-  marks one. Marking an occasion again after the brand's country changed makes a new entry for the new country (the old one stays);
-  the page says so. Own occasions have a first and last day, days of notice and may repeat yearly; found ones need a kind and a source
-  address. Removing an entry that a usage rule needs answers 409; the page shows the reason and offers a reload.
+  (marked, own, found) by month for the next year, then, under "Not in the next year", every entry with no date in that year (a
+  past one-off, one more than a year ahead), so each can still be changed or removed. "Suggested" lists the occasions of the brand's
+  country, none marked until someone marks one. An occasion marked before the brand's country changed stays, for the old country,
+  until it is removed; marking it again is refused (409) until then, and the page says to remove it first. Own occasions have a
+  first and last day, days of notice and may repeat yearly; found ones need a kind and a source address. Removing an entry that a
+  usage rule needs answers 409; the page shows the server's reason under "That could not be done" and offers a reload.
 - **Template usage rules.** The design editor (`/settings/looks/:slug/designs/:id`) ends with "When to use this template", the shared
   rule editor with "most in one batch". Owners and admins save it (`PATCH /api/settings/looks/:slug/compositions/:id/rule`, the whole
   rule; field problems come back as 400 `details`); editors see it as sentences. It saves apart from the design's draft and does not
@@ -163,7 +165,9 @@ The pages are in `web/src/pages`, the shared pieces in `web/src/components` and 
 - **Usage rules in the pages.** `RuleEditor` (`web/src/pages/library/RuleEditor.tsx`, form model in `rule-form.ts`) is the shared
   "How it may be used" section: when (any time, between two days, only for an occasion from `GET /api/calendar` or a kind of
   occasion), most uses, days between uses, networks. Owners and admins edit it and save with the rule route; everyone else reads it
-  as sentences. A server problem (400 `details`) shows next to its field. The fact page (`/vault/:id`) adds "How to use it"
+  as sentences. A server problem (400 `details`) shows next to its field. An edited rule has its own unsaved-changes guard (the
+  page's guard sees only the page's form), and when the stored rule changes underneath an edited form the edits are kept and a
+  notice ("This rule changed since you opened it") offers to reload it. The fact page (`/vault/:id`) adds "How to use it"
   (presentation, preferred post kinds, priority; "Must include" and "Must avoid" for owners and admins only); the picture page
   (`/library/:id`) adds "Where it may be used" (Main picture, Behind text, Placed in a design) and topics, owner or admin only. A
   picture tile shows small "once", "occasion only" and "background only" badges. The post page has an "Occasion" picker
@@ -192,13 +196,15 @@ The pages are in `web/src/pages`, the shared pieces in `web/src/components` and 
   checker's input (`packages/ai/src/eligibility.ts`): the networks it really goes to (after skips), every one of its sources (a fact the AI found on the web is judged too: unconfirmed, it
   is refused for that as well; once confirmed, by its rule like any other; a photo or screen cited
   as a source is judged only where its design shows it), each vault picture its design shows in each placement the engine names, the
-  brand graphics the drawing design places (checked, not counted), the active own look's design that draws each page (for a post's
-  own design, the look's design it falls back to), every caption and every text of the image, and its occasion (`calendarEntryId`).
+  brand graphics the drawing design places (checked; counted only when the post's own design places one), the active own look's design that draws each page (for a post's
+  own design, the look's design it falls back to), every caption and every text of the image (as the page shows it, its inline
+  marks taken out), and its occasion (`calendarEntryId`).
   Uses are counted from the posts every time, never stored: a post approved, or with a delivery in Buffer or whose answer was unknown
   (even once removed), counts once as a use of each of its facts, chosen pictures and designs; another company's posts never count.
   A past post's designs are worked out with today's look, like everything derived: a design it was drawn with that the look no longer
-  has does not count. A brand graphic a design places is checked (where it is drawn, its days and networks) but never counted, so a
-  graphic's count, gap and per-batch limit refuse nothing. The count reads only the posts that count and can use what is asked (those
+  has does not count. A brand graphic a look's own design places is part of that template: it is checked (where it is drawn, its
+  days and networks) but never counted. One a post's own design (`design.composition`) places is counted like a picture the post
+  chose, so its count and gap hold. The count reads only the posts that count and can use what is asked (those
   citing the facts, and those with a design when pictures or designs are asked), their ids, dates, sources and designs only, and reads
   the brand's look once per count.
   - **Approval** (`POST /api/posts/:id/approve`, `POST /api/posts/batches/:batchId/approve-all`, every role): each broken rule is a
@@ -206,8 +212,11 @@ The pages are in `web/src/pages`, the shared pieces in `web/src/components` and 
     the post's rule check once, shows it in the report, then takes the company's advisory lock
     (`pg_advisory_xact_lock(<class>, hashtext(companyId))`) in a transaction and checks again with the rules, calendar entries and
     uses as they are then, all read through that transaction, before it writes the approval; so two approvals cannot both take a
-    rule's last use or land inside one gap. Approve all goes one post at a time. A post edited while it was being approved is
-    refused ("This post changed while it was being approved"). No role or setting approves past a rule. A fact the rules refuse for
+    rule's last use or land inside one gap. Approve all goes one post at a time. The approval is written only if the post is still
+    the one the report and the final check read (same status and `updatedAt`); a post edited while it was being approved is
+    refused ("This post changed while it was being approved"). An edit, an upload and a file removal (`PATCH /api/posts/:id`,
+    `POST /api/posts/:id/media`, `DELETE /api/posts/:id/media/:rel`) are likewise written only over the post they read, and answer
+    409 ("This post changed while you were changing it") when an approval or another change landed in between. No role or setting approves past a rule. A fact the rules refuse for
     its window is not also listed as "only valid until". What cannot be checked is refused: an item or design with no rule row
     ("This is a fault in the app: tell an admin", logged as `rules.missing`), a page no design of the look can draw, a picture the
     design draws nowhere, and a page drawn by a design the active own look's rules do not have (logged as `rules.template_missing`).

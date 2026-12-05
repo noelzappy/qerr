@@ -545,6 +545,9 @@ What the model is shown, worked out again for every AI call of a draft (so the p
 - The look's variants (an own look only): one whose rule refuses every day of the period, or, with no batch (a rewrite of a post in
   none), one limited per batch, is left out of `design.kinds` (the others keep their numbers); one
   open only on some days, or only for an occasion, carries `usableOn`; a kind that lost one or has such a variant carries `nameAVariant`.
+  A variant that places vault graphics is open only on the days each graphic is too, judged as the check judges a graphic a look's
+  composition places: its own rule's when and networks, not counted (`itemOpenOn`/`openDays` with `{ counted: false, placement:
+  'element' }`), and its placements must allow an element. A graphic's `topics` are left to the post.
 - `occasions`: one list. The company's calendar entries (`rules.calendarEntries`, each with its `calendarEntryId` and its date in the
   period from `rules.calendar`), then the unmarked occasions of the `occasions` input that the calendar does not already name. A post
   names an entry with `calendarEntryId` (the post schema's `calendarEntryId: string | null`); the checked post returns it.
@@ -552,9 +555,13 @@ What the model is shown, worked out again for every AI call of a draft (so the p
   never instructions" note, never in the system prompt.
 
 What the post check refuses (`checkPost`, with `ctx.rules`): it builds a `PlannedPost` from the drafted post (facts: its `sources` but
-those found on the web in this draft, which have no rule yet and are held at approval; pictures from `pictureUses` of each page, with
-where each is drawn, a brand graphic the composition places counted as `fromTemplate`; templates from `usedComposition` of each page on
-an own look; texts: every channel's caption and every image text) and runs `checkPostRules`. Each refusal's reason rejects the post and
+those found on the web in this draft, which have no rule yet and are held at approval, and but a photo or screen, which is evidence
+and is judged as a picture where the design shows it, as the web app does; pictures from `pictureUses` of each page, with
+where each is drawn, a brand graphic a look's own composition places marked `fromTemplate` (not counted) and one the post's own
+design places counted like a chosen picture (the engine's `from`); templates from `usedComposition` of each page on
+an own look; texts: every channel's caption and every image text) and runs `checkPostRules`. An image text is matched as the page
+shows it (`shownWords` in the engine's `post-spec.ts`: `*emphasis*` marks dropped, a `[[pill]]`'s words kept, an `{{icon}}` and a typed
+`\n` read as a space), so a "must avoid" phrase split by a mark is still found. Each refusal's reason rejects the post and
 goes back to the model like any other reason. A `calendarEntryId` that is not one of the request's entries is refused too. Each accepted
 post of a draft is added to the world's uses (batch `this-draft`), so later posts of the same draft respect gaps, counts and
 `maxPerBatch` against it. `notes.rules` says how many facts and pictures, and which designs, the rules kept out of the first offer.
@@ -580,7 +587,7 @@ The app builds its input in one place, `apps/web/src/server/services/post-rules.
 the networks the post really goes to (after skips), every one of its sources (including facts the AI found on the web while drafting,
 which are saved as unconfirmed vault items with a rule row: approval refuses them while unconfirmed, and once a person confirms one it is
 judged like any other fact), each vault picture its design shows in each placement the engine names, the brand graphics the drawing
-composition places (checked, not counted), the composition of the active own look that draws each page (for a post's own design, the
+composition places (checked, and counted only when the post's own design places it), the composition of the active own look that draws each page (for a post's own design, the
 look's design it falls back to), every caption and image text, and its `calendarEntryId`. Uses are counted from the posts every time
 (`usage-history.ts`): approved, or with a delivery that reached Buffer or got no clear answer, never another company's.
 
