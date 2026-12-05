@@ -625,7 +625,7 @@ New Year is never missed.
 | `PATCH /api/calendar/:id` | owners and admins: a catalogue entry's `leadDays` and `note`; an own entry's `name`, `startDate`, `endDate`, `yearly`, `leadDays`, `note`; a found entry's `name`, `kind`, `startDate`, `endDate`, `leadDays`, `note`, `sourceUrl` |
 | `DELETE /api/calendar/:id` | owners and admins: removes it and takes it out of the rules that name it (409 when a rule would be left with no occasion) |
 
-**The design editor** (`/templates/advanced/:slug/designs/:id`, `apps/web/web/src/pages/templates/advanced/`; see `web/README-ui.md`) edits one composition
+**The design editor** (`/templates/advanced/:slug/designs/:id`, `apps/web/web/src/pages/settings/looks/`, a folder that keeps its old name; see `web/README-ui.md`) edits one composition
 visually: the layers and a library of pieces, a canvas, and the settings of the selected piece, with the JSON under Advanced. Every control edits the
 composition through `design-model.ts` (pure; `src/web-design-editor.spec.ts` loads, edits and checks every composition of every shipped look). It checks the
 draft as it is edited with the `validate` route, draws it with `preview-design` and falls back to a sketch drawn in the browser while that answers 501, saves

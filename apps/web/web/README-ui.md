@@ -117,7 +117,7 @@ the same anatomy in both: header (title and description), a body that scrolls, a
 - **Small choices are segments, not dropdowns.** Two to four options are `SegmentedField` (`components/kit/segmented-field.tsx`,
   the props of `SelectField`; real radio buttons, so one tab stop and the arrow keys). A list known only at run time (a catalogue's
   values) uses `ChoiceField`, which draws segments when the options fit (`fitsSegments`) and a dropdown otherwise. Brand colours are
-  chosen as swatches (`RolePicker` in `pages/templates/advanced/design-controls.tsx`, one tab stop, arrow keys). No native `<select>`.
+  chosen as swatches (`RolePicker` in `pages/settings/looks/design-controls.tsx`, one tab stop, arrow keys). No native `<select>`.
 - **A value filled in for you is marked** with `AutoTag` (`components/kit/auto-tag.tsx`, "Auto" or a short reason such as "From the
   model") beside its label, stays editable, and is never written over once a person has typed their own.
 - **Exact values sit behind "Fine-tune"** (`components/kit/fine-tune.tsx`): closed, with a one-line summary, opened by itself when a
@@ -234,7 +234,7 @@ The post editor and Brand and look use it, as do the other forms.
   popover with the picker, the hex code and "Reset to automatic" (`brand/role-grid.tsx`). Font names are set in their own face where the
   server already serves the files: the look's Typeface choice (`looks/settings/font-choice.tsx`) and, in the Google Fonts list, the
   families the engine's font library ships and the font in use.
-- **Looks** (`pages/templates/advanced/`): `/templates/advanced` (tabs Looks and Inspiration at `/templates/advanced/inspiration`; the design references
+- **Looks** (`pages/settings/looks/`, a folder that keeps its old name): `/templates/advanced` (tabs Looks and Inspiration at `/templates/advanced/inspiration`; the design references
   moved there from their own menu entry, `/settings/references` redirects), `/templates/advanced/:slug` and `/templates/advanced/:slug/designs/:id`
   (the design editor, below). The settings menu reads You, Brand (Brand and look, Looks), Organisation (Team,
   Channels, AI and search), Records.
@@ -261,7 +261,7 @@ The post editor and Brand and look use it, as do the other forms.
   there). Font weights are not asked for: `weights.ts` works out what the type settings and designs need and writes it whenever a
   choice or a dial changes; the manual list is in Typeface's Fine-tune.
   The typeface cards load their real family: `settings/load-fonts.ts` registers the family's woff2 files (listed with each family by `GET /api/settings/looks`, served by `GET /api/settings/looks/fonts/:family/:file`) with the browser's FontFace API under the alias `Look <family>`, once per family, and shows the sample in it; where FontFace is missing nothing happens. The sample and design-preview hooks ignore an answer marked `superseded` (the server replaced that request by a newer one from the same person). A server problem on a value opens its group's Fine-tune and exact values.
-- **The design editor** (`pages/templates/advanced/DesignEditor.tsx`, at `/templates/advanced/:slug/designs/:id`, Edit on the Designs tab) builds a look's
+- **The design editor** (`pages/settings/looks/DesignEditor.tsx`, at `/templates/advanced/:slug/designs/:id`, Edit on the Designs tab) builds a look's
   design (one composition) entirely from the panel. The composition JSON is the state; `design-model.ts` (pure, specced in
   `src/web-design-editor.spec.ts` over every composition of both shipped looks) reads and writes it by the engine catalogue's descriptors and never clamps:
   a value out of range is refused with a sentence. Three panes (tabs Layers, Canvas, Properties under `lg`): **Layers** (`DesignLayers.tsx`: the
