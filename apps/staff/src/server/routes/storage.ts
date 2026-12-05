@@ -16,7 +16,7 @@ import { engineImport } from '../engine.js';
 import { describeError, logger } from '../log.js';
 import { HttpError } from '../middleware.js';
 import { isSettingsStorage, STORAGE_NOT_SET_UP } from '../storage/index.js';
-import { PLATFORM_STORAGE_ID, s3EnvOf } from '../storage/settings.js';
+import { PLATFORM_STORAGE_ID, s3EnvOf, StorageNotConfiguredError } from '../storage/settings.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const BUCKET = /^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/;
@@ -210,7 +210,8 @@ export function storageRoutes(deps: StaffDeps): Hono<StaffEnv> {
       // A failed read of the saved row is reported as such: the test never probes the storage held before the last save.
       const storage = isSettingsStorage(deps.storage)
         ? await deps.storage.reload().catch((err: unknown) => {
-          if (err instanceof HttpError) throw err;
+          // Storage not set up, a local directory in production or settings that cannot be used: its own words, said as they are.
+          if (err instanceof StorageNotConfiguredError || err instanceof HttpError) throw err;
           logger.warn('platform.storage_test_read_failed', { requestId: c.get('requestId'), ...describeError(err, logSecretsOf(deps.config)) });
           throw new HttpError(503, 'Could not read the saved storage settings. Try the test again.');
         })

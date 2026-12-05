@@ -217,6 +217,16 @@ describe('the Storage page\'s routes', () => {
     expect(bucket.calls.length).toBe(before);
   });
 
+  it('a connection test with saved settings that cannot be used says so, with the storage error\'s own words', async () => {
+    await api().put('/api/storage', S3);
+    const before = bucket.calls.length;
+    // a secret this deployment's APP_ENCRYPTION_KEY cannot decrypt (as after a key change)
+    await s.prisma.platformStorage.update({ where: { id: PLATFORM_STORAGE_ID }, data: { secretAccessKeyEnc: 'v1:AAAAAAAAAAAAAAAA:AAAAAAAAAAAAAAAAAAAAAA==:AAAA' } });
+    const res = await api().post('/api/storage/test');
+    expect(res.body).toEqual({ ok: false, error: 'The storage settings cannot be used. A staff member checks them in the staff panel, Storage.' });
+    expect(bucket.calls.length).toBe(before);
+  });
+
   it('reports a failed connection test with the keys masked', async () => {
     await api().put('/api/storage', S3);
     bucket.fetchImpl = (async () => { throw new Error(`connection refused for ${KEY_ID} ${SECRET}`); }) as typeof fetch;
