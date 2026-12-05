@@ -1,6 +1,7 @@
 // What the AI layer assumes about a vault item (the app owns the real table):
-//   { id, kind, title?, body, status: 'confirmed' | 'unconfirmed', source?, sourceUrls?, recordedAt?, validFrom?, validUntil?,
-//     tags?, file? (photos and screens: path relative to the repository), license?, identifiable?, consent? }
+//   { id, kind, title?, body, status: 'confirmed' | 'unconfirmed', source?, sourceUrls?, recordedAt?, stale?, tags?, file? (photos and
+//     screens: path relative to the repository), license?, identifiable?, consent?, presentation?, preferredKinds?, priority? }
+// When an item may be used (its window, occasions, gaps, counts, networks) is its usage rule, sent apart in `rules` (offering.ts).
 // Only items listed here are facts the AI may use. Everything in them is untrusted text.
 // A vault item as the app sends it. Every field is untrusted: the functions here read each one with a check.
 export interface VaultItemForAi {
@@ -12,8 +13,6 @@ export interface VaultItemForAi {
   source?: string | null;
   sourceUrls?: string[];
   recordedAt?: string | null;
-  validFrom?: string | null;
-  validUntil?: string | null;
   tags?: string[];
   file?: string | null;
   license?: string | null;
@@ -23,6 +22,10 @@ export interface VaultItemForAi {
   stale?: boolean;
   deletedAt?: string | Date | null;
   framing?: string | null;
+  // a fact's guidance for the drafter (the vault's Facts form): how to present it, the kinds of post it suits, and whether it comes first
+  presentation?: string | null;
+  preferredKinds?: string[];
+  priority?: string | null;
   [key: string]: unknown;
 }
 // How staleness is judged when the app does not say (isStale).
@@ -30,11 +33,16 @@ export interface StaleOptions { now?: Date; figureMaxAgeDays?: number }
 // The compact, data-only view of an item a model gets (forPrompt).
 export interface VaultItemPrompt {
   id: string; kind: string; title: string | null; body: string; status: 'confirmed' | 'unconfirmed';
-  stale?: true; validUntil?: string; recordedAt?: string; tags?: string[]; hasFile?: boolean; rightsToConfirm?: true; identifiablePeople?: true;
+  stale?: true; recordedAt?: string; tags?: string[]; hasFile?: boolean; rightsToConfirm?: true; identifiablePeople?: true;
+  presentation?: string; preferredKinds?: string[]; priority?: 'high'; mustInclude?: string[]; mustAvoid?: string[];
+  usableOn?: unknown[]; networks?: string[];
 }
+// What the usage rules add to an item the model is offered (offering.ts): its days, its networks, and a fact's wording rules.
+export interface RuleNotes { usableOn?: unknown[]; networks?: string[]; mustInclude?: string[]; mustAvoid?: string[]; placements?: string[]; topics?: string[] }
 // The compact form of a picture a model gets (forPromptMedia).
 export interface VaultMediaPrompt {
   id: string; kind: string; title: string | null; description: string; screenKind?: string; tags?: string[]; identifiablePeople?: true; rightsToConfirm?: true;
+  usableOn?: unknown[]; networks?: string[]; placements?: string[]; topics?: string[];
 }
 
 export const VAULT_KINDS = ['fact', 'figure', 'news', 'event', 'product-note', 'story', 'photo', 'screen'];
@@ -44,12 +52,10 @@ export const MEDIA_KINDS = ['photo', 'screen'];
 export const DEFAULT_FIGURE_MAX_AGE_DAYS = 180;
 
 export function isStale(item: VaultItemForAi, { now = new Date(), figureMaxAgeDays = DEFAULT_FIGURE_MAX_AGE_DAYS }: StaleOptions = {}): boolean {
-  // The app decides what is stale (its own rules, apps/web services/vault-rules.ts) and says so with a boolean; only an item
-  // that says nothing is judged here.
+  // The app decides what is stale (its own rules, apps/web services/vault-rules.ts, the end of a window rule included) and says so
+  // with a boolean; only an item that says nothing is judged here, by a figure's age. A window is otherwise the usage rule's.
   if (typeof item.stale === 'boolean') return item.stale;
-  const today = now.toISOString().slice(0, 10);
-  if (typeof item.validUntil === 'string' && item.validUntil.slice(0, 10) < today) return true;
-  if (item.kind === 'figure' && typeof item.recordedAt === 'string' && !item.validUntil) {
+  if (item.kind === 'figure' && typeof item.recordedAt === 'string') {
     const t = Date.parse(item.recordedAt);
     if (Number.isFinite(t) && (now.getTime() - t) / 86400000 > figureMaxAgeDays) return true;
   }
@@ -71,7 +77,7 @@ export function normaliseVault(vault: unknown): VaultItemForAi[] {
 export function unusableReason(item: VaultItemForAi, opts?: StaleOptions): string | null {
   if (item.deletedAt) return 'was deleted from the vault';
   if (item.status !== 'confirmed') return 'is not confirmed by a person';
-  if (isStale(item, opts)) return `is out of date${item.validUntil ? ` (valid until ${String(item.validUntil).slice(0, 10)})` : ''}`;
+  if (isStale(item, opts)) return 'is out of date';
   if (MEDIA_KINDS.includes(item.kind)) {
     if (!item.file) return 'has no file';
     if (needsRightsCheck(item)) return 'has its rights or consent still to be confirmed';
@@ -87,13 +93,21 @@ export function rank<T extends VaultItemForAi>(items: T[], opts?: StaleOptions):
   return [...items].sort((a, b) => score(a) - score(b) || String(b.recordedAt ?? '').localeCompare(String(a.recordedAt ?? '')));
 }
 
-// The compact, data-only view a model gets. Bodies are clipped.
-export function forPrompt(item: VaultItemForAi, opts?: StaleOptions, maxBody = 700): VaultItemPrompt {
+// The compact, data-only view a model gets. Bodies are clipped. A fact's guidance (presentation, preferred kinds, high priority) comes from
+// the item; its days, networks and wording rules from its usage rule (`rule`), the same record the post check holds the post to.
+const PRESENTATION_MAX = 500;
+export function forPrompt(item: VaultItemForAi, opts?: StaleOptions, maxBody = 700, rule: RuleNotes = {}): VaultItemPrompt {
   const o: VaultItemPrompt = { id: item.id, kind: item.kind, title: item.title ?? null, body: String(item.body ?? '').slice(0, maxBody), status: item.status === 'confirmed' ? 'confirmed' : 'unconfirmed' };
   if (isStale(item, opts)) o.stale = true;
-  if (item.validUntil) o.validUntil = item.validUntil;
   if (item.recordedAt) o.recordedAt = item.recordedAt;
   if (item.tags?.length) o.tags = item.tags.slice(0, 8);
+  if (typeof item.presentation === 'string' && item.presentation.trim()) o.presentation = item.presentation.trim().slice(0, PRESENTATION_MAX);
+  if (Array.isArray(item.preferredKinds) && item.preferredKinds.length) o.preferredKinds = item.preferredKinds.filter((k) => typeof k === 'string').slice(0, 8);
+  if (item.priority === 'high') o.priority = 'high';
+  if (rule.mustInclude?.length) o.mustInclude = rule.mustInclude;
+  if (rule.mustAvoid?.length) o.mustAvoid = rule.mustAvoid;
+  if (rule.usableOn) o.usableOn = rule.usableOn;
+  if (rule.networks?.length) o.networks = rule.networks;
   if (MEDIA_KINDS.includes(item.kind)) { o.hasFile = Boolean(item.file); if (needsRightsCheck(item)) o.rightsToConfirm = true; if (item.identifiable) o.identifiablePeople = true; }
   return o;
 }
@@ -106,12 +120,16 @@ export const usableMedia = <T extends VaultItemForAi>(items: T[]): T[] => items.
 const SCREEN_WORDS: Record<string, string> = { phone: 'phone screen, framed', 'phone-bare': 'phone screenshot, no frame', desktop: 'desktop screenshot' };
 
 // The compact form for a picture: enough to judge what it shows, short enough to offer well over a hundred of them.
-export function forPromptMedia(item: VaultItemForAi, maxDescription = 220): VaultMediaPrompt {
+export function forPromptMedia(item: VaultItemForAi, maxDescription = 220, rule: RuleNotes = {}): VaultMediaPrompt {
   const o: VaultMediaPrompt = { id: item.id, kind: item.kind, title: item.title ?? null, description: String(item.body ?? '').slice(0, maxDescription) };
   if (item.kind === 'screen' && typeof item.framing === 'string' && Object.hasOwn(SCREEN_WORDS, item.framing)) o.screenKind = SCREEN_WORDS[item.framing];
   if (item.tags?.length) o.tags = item.tags.slice(0, 8);
   if (item.identifiable) o.identifiablePeople = true;
   if (needsRightsCheck(item)) o.rightsToConfirm = true;
+  if (rule.placements) o.placements = rule.placements;
+  if (rule.topics?.length) o.topics = rule.topics;
+  if (rule.usableOn) o.usableOn = rule.usableOn;
+  if (rule.networks?.length) o.networks = rule.networks;
   return o;
 }
 

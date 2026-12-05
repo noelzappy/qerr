@@ -15,6 +15,8 @@ import { standAloneProblems } from './standalone.ts';
 import { occasionNumberKeys } from './occasions.ts';
 import type { NamedOccasion, OccasionPeriod } from './occasions.ts';
 import { WEB_FACT_WARNING } from './draft-tools.ts';
+import { checkPostRules, type PlannedPost } from './eligibility.ts';
+import { plannedPost, type RulesContext } from './offering.ts';
 
 // A design block as the model wrote it: untrusted JSON, read field by field with checks (any, deliberately: every read is guarded).
 export type DesignBlock = Record<string, any>;
@@ -48,16 +50,18 @@ export interface PostCheckContext {
   seriesSlots?: SeriesSlot[];
   seriesList?: KnownSeries[];
   occasions?: NamedOccasion[];
+  // the usage rules (offering.ts rulesContext): a post that breaks one is rejected with the checker's reason; without them every post is
+  rules?: RulesContext;
   [key: string]: unknown;
 }
 // A post that passed: what the batch holds.
 export interface CheckedPost {
   id: string; date: string; series?: SeriesRef; time?: string; title: string; caption: string; networks?: Record<string, { caption: string }>;
-  design: DesignBlock; sources: string[]; photoIds: string[]; warnings: string[]; [key: string]: unknown;
+  design: DesignBlock; sources: string[]; photoIds: string[]; warnings: string[]; calendarEntryId: string | null; [key: string]: unknown;
 }
 // checkPost's answer: ok with the post, or not ok with the reasons; repairs say what was changed either way.
 export type PostCheckResult =
-  | { ok: true; post: CheckedPost; reasons: string[]; repairs: string[]; imageReason?: string; imageSuggestion?: string }
+  | { ok: true; post: CheckedPost; reasons: string[]; repairs: string[]; imageReason?: string; imageSuggestion?: string; planned: PlannedPost }
   | { ok: false; post: null; reasons: string[]; repairs: string[]; imageSuggestion?: unknown };
 
 const ID_OK = /^[A-Za-z0-9._-]+$/;
@@ -351,6 +355,14 @@ export function checkPost(raw: RawPost, ctx: PostCheckContext): PostCheckResult 
   if (raw.time !== undefined && !(typeof raw.time === 'string' && TIME_OK.test(raw.time))) reasons.push(`time "${raw.time}" must look like 09:00`);
   if (typeof raw.caption !== 'string' || !raw.caption.trim()) reasons.push('caption is missing');
   if (typeof raw.title !== 'string' || !raw.title.trim()) reasons.push('title is missing');
+  // the calendar entry the post is planned around: one of the request's occasions that has a calendarEntryId, or none
+  let calendarEntryId: string | null = null;
+  if (raw.calendarEntryId !== undefined && raw.calendarEntryId !== null) {
+    const e = typeof raw.calendarEntryId === 'string' ? ctx.rules?.entries.get(raw.calendarEntryId.trim().toLowerCase()) ?? ctx.rules?.entries.get(raw.calendarEntryId.trim()) : undefined;
+    if (e) calendarEntryId = e.id;
+    else reasons.push(`calendarEntryId ${JSON.stringify(String(raw.calendarEntryId).slice(0, 60))} is not the calendarEntryId of one of the request's occasions; use one of those, or null`);
+  }
+  if (!ctx.rules) reasons.push('no usage rules were given, so no post can be checked against them');
 
   // sources
   const sources = Array.isArray(raw.sources) ? [...new Set<string>(raw.sources.filter((s: unknown) => typeof s === 'string'))] : [];
@@ -457,6 +469,16 @@ export function checkPost(raw: RawPost, ctx: PostCheckContext): PostCheckResult 
     if (networkCaptions[n] !== undefined) networks[n] = { caption: networkCaptions[n] };
   }
 
+  // usage rules: when, how often and on which networks each fact, picture and own-look design may be used, and each cited fact's wording
+  const finalDate = seriesDate ?? date;
+  const planned = plannedPost({
+    id, date: finalDate, calendarEntryId, factIds: sources.filter((s) => !ctx.webFound?.has(s)), design,
+    captions: ctx.channels.map((n) => ({ network: n, text: networkCaptions[n] ?? caption })), imageTexts: imageFields,
+    idOfRef: (ref) => (ref.startsWith('vault:') ? ref.slice(6) : ctx.byFile.get(ref)?.id ?? null),
+  }, ctx.channels, ctx.rules as RulesContext);
+  const refused = checkPostRules(planned, (ctx.rules as RulesContext).world);
+  if (refused.length) return { ok: false, reasons: [...new Set(refused.map((r) => `${label}: ${r.reason}`))], repairs, post: null, imageSuggestion: raw.imageSuggestion };
+
   // style and source warnings (never block)
   for (const w of lintText(imageFields, 'feed', ctx.brand)) if (/long for|mentions another currency/.test(w)) warnings.push(w);
   // Another currency than the brand's in a caption (the image text is covered by lintText above). A fact the post cites may
@@ -472,6 +494,6 @@ export function checkPost(raw: RawPost, ctx: PostCheckContext): PostCheckResult 
   if (us.length) warnings.push(`possible US spelling (the house style is UK): ${us.join(', ')}`);
   for (const w of Array.isArray(raw.warnings) ? raw.warnings : []) if (typeof w === 'string' && w.trim()) warnings.push(w.trim().slice(0, 200));
 
-  const post: CheckedPost = { id, date: seriesDate ?? date, ...(series ? { series } : {}), ...(raw.time ? { time: raw.time } : {}), title: raw.title.trim(), caption, ...(Object.keys(networks).length ? { networks } : {}), design, sources, photoIds, warnings: [...new Set(warnings)] };
-  return { ok: true, post, reasons: [], repairs, ...(imageReason && photoIds.length ? { imageReason } : {}), imageSuggestion: typeof raw.imageSuggestion === 'string' ? raw.imageSuggestion.slice(0, 300) : undefined };
+  const post: CheckedPost = { id, date: finalDate, ...(series ? { series } : {}), ...(raw.time ? { time: raw.time } : {}), title: raw.title.trim(), caption, ...(Object.keys(networks).length ? { networks } : {}), design, sources, photoIds, warnings: [...new Set(warnings)], calendarEntryId };
+  return { ok: true, post, reasons: [], repairs, planned, ...(imageReason && photoIds.length ? { imageReason } : {}), imageSuggestion: typeof raw.imageSuggestion === 'string' ? raw.imageSuggestion.slice(0, 300) : undefined };
 }

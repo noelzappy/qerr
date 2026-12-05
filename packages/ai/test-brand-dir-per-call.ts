@@ -7,6 +7,7 @@ import path from 'node:path';
 import { ROOT } from '@qerr/engine/core';
 import { createAI } from './src/index.ts';
 import { loadPrompt } from './src/prompts.ts';
+import { openWorld } from './testlib/rules.ts';
 
 const KEY = `sk-ant-FAKE-${'0'.repeat(16)}`;
 const anthropic = { id: 'a', kind: 'anthropic', model: 'claude-sonnet-5-5', apiKey: KEY, tasks: ['draft', 'research', 'rewrite'] };
@@ -19,7 +20,7 @@ function fakeFetch() {
 }
 const NOW = () => new Date('2026-11-20T10:00:00Z');
 const VAULT = [{ id: 'fact-1', kind: 'fact', title: 'Round-ups', body: 'Every card payment is rounded up and the change goes to savings.', status: 'confirmed' }];
-const draftInput = (over = {}) => ({ vault: VAULT, period: '2026-12', count: 1, channels: ['instagram'], ...over });
+const draftInput = (over = {}) => ({ vault: VAULT, rules: openWorld(VAULT), period: '2026-12', count: 1, channels: ['instagram'], ...over });
 
 // Runs fn with BRAND_DIR pointing at the demo pack, so a library that still read it would answer with the demo brand.
 async function withDemoInEnv(fn) {
@@ -70,7 +71,7 @@ test('every task refuses to run without a brand folder, before any call is made'
   const calls = {
     draftBatch: () => ai.draftBatch(draftInput()),
     research: () => ai.research({ topics: ['savings'], vault: VAULT }),
-    rewrite: () => ai.rewrite({ post: { id: 'p1', date: '2026-12-01', caption: 'Hello' }, instruction: 'Shorter', vault: VAULT }),
+    rewrite: () => ai.rewrite({ post: { id: 'p1', date: '2026-12-01', caption: 'Hello' }, instruction: 'Shorter', vault: VAULT, rules: openWorld(VAULT) }),
     analyseReference: () => ai.analyseReference({ image }),
     suggestBrandFromSite: () => ai.suggestBrandFromSite({ website: 'https://example.com' }),
     describePicture: () => ai.describePicture({ image }),
