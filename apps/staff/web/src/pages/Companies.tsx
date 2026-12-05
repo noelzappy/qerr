@@ -1,7 +1,27 @@
 // The companies: the waiting ones first (approve or decline), then every company (disable or re-enable), and the waitlist switch.
-// Staff see only what the owner entered at sign-up. Every change asks for confirmation first and is audited on the server.
-import { useCallback, useEffect, useState } from 'react';
+// Staff see only what the owner entered at sign-up. Every change asks for confirmation first, in the page, and is audited on the
+// server. A waiting company is listed once, in the waiting table.
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { changeCompany, getWaitlist, listCompanies, setWaitlist, type ActionResult, type CompanyAction, type CompanyItem } from '../api';
+import { companyConfirmation, otherCompanies, waitlistConfirmation, type Confirmation } from '../companies-view';
+
+// What is waiting for a yes: a change to a company, or the waitlist switch.
+type Pending = { confirmation: Confirmation; run: () => Promise<void> };
+
+// The in-page confirmation: the question, a button that does it and one that does not. Focus starts on "Cancel".
+function Confirm({ pending, onCancel, onConfirm }: { pending: Pending; onCancel: () => void; onConfirm: () => void }) {
+  const cancel = useRef<HTMLButtonElement>(null);
+  useEffect(() => { cancel.current?.focus(); }, [pending]);
+  return (
+    <div className="confirm" role="alertdialog" aria-labelledby="confirm-question" onKeyDown={(e) => { if (e.key === 'Escape') onCancel(); }}>
+      <p id="confirm-question">{pending.confirmation.question}</p>
+      <div className="row">
+        <button type="button" className={pending.confirmation.danger ? 'danger' : undefined} onClick={onConfirm}>{pending.confirmation.confirmLabel}</button>
+        <button type="button" ref={cancel} className="secondary" onClick={onCancel}>Cancel</button>
+      </div>
+    </div>
+  );
+}
 
 const ACTIONS: Record<CompanyItem['status'], CompanyAction[]> = {
   waiting: ['approve', 'decline'],
@@ -11,13 +31,6 @@ const ACTIONS: Record<CompanyItem['status'], CompanyAction[]> = {
 };
 
 const LABEL: Record<CompanyAction, string> = { approve: 'Approve', decline: 'Decline', disable: 'Disable', enable: 'Re-enable' };
-
-const CONFIRM: Record<CompanyAction, (name: string) => string> = {
-  approve: (n) => `Approve ${n}? Its owners are emailed and the company can start at once.`,
-  decline: (n) => `Decline ${n}? Its owners are emailed. This cannot be undone here.`,
-  disable: (n) => `Disable ${n}? Its people can no longer use it and its jobs stop. Posts already in Buffer stay there.`,
-  enable: (n) => `Re-enable ${n}? Its people can use it again.`,
-};
 
 const DONE: Record<CompanyAction, string> = { approve: 'approved', decline: 'declined', disable: 'disabled', enable: 're-enabled' };
 
@@ -41,6 +54,7 @@ export function Companies() {
   const [busy, setBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [pending, setPending] = useState<Pending | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -54,8 +68,8 @@ export function Companies() {
   }, []);
   useEffect(() => { void load(); }, [load]);
 
-  const act = async (company: CompanyItem, action: CompanyAction) => {
-    if (!window.confirm(CONFIRM[action](company.name))) return;
+  const act = (company: CompanyItem, action: CompanyAction) => setPending({ confirmation: companyConfirmation(action, company.name), run: () => doAct(company, action) });
+  const doAct = async (company: CompanyItem, action: CompanyAction) => {
     setBusy(company.id);
     setError(null);
     setNotice(null);
@@ -70,13 +84,12 @@ export function Companies() {
     }
   };
 
-  const toggleWaitlist = async () => {
+  const toggleWaitlist = () => {
     if (waitlistOn === null) return;
     const next = !waitlistOn;
-    const question = next
-      ? 'Turn the waitlist on? New companies will wait until staff approve them.'
-      : 'Turn the waitlist off? New companies will start active at once, without review.';
-    if (!window.confirm(question)) return;
+    setPending({ confirmation: waitlistConfirmation(next), run: () => doToggle(next) });
+  };
+  const doToggle = async (next: boolean) => {
     setBusy('waitlist');
     setError(null);
     try {
@@ -107,7 +120,7 @@ export function Companies() {
             <td><span className={`status status-${c.status}`}>{c.status}</span></td>
             <td className="actions">
               {ACTIONS[c.status].map((a) => (
-                <button key={a} type="button" className={a === 'approve' || a === 'enable' ? undefined : 'secondary'} disabled={busy !== null} onClick={() => void act(c, a)}>
+                <button key={a} type="button" className={a === 'approve' || a === 'enable' ? undefined : 'secondary'} disabled={busy !== null || pending !== null} onClick={() => act(c, a)}>
                   {LABEL[a]}
                 </button>
               ))}
@@ -123,6 +136,7 @@ export function Companies() {
       <h1>Companies</h1>
       {notice && <p role="status" className="notice">{notice}</p>}
       {error && <p role="alert" className="error">{error}</p>}
+      {pending && <Confirm pending={pending} onCancel={() => setPending(null)} onConfirm={() => { const p = pending; setPending(null); void p.run(); }} />}
 
       <section>
         <h2>Waiting for approval</h2>
@@ -130,8 +144,8 @@ export function Companies() {
       </section>
 
       <section>
-        <h2>All companies</h2>
-        {all === null ? <p className="muted">Loading…</p> : all.length === 0 ? <p className="muted">No companies yet.</p> : table(all)}
+        <h2>All other companies</h2>
+        {all === null ? <p className="muted">Loading…</p> : otherCompanies(all).length === 0 ? <p className="muted">No other companies yet.</p> : table(otherCompanies(all))}
       </section>
 
       <section>
@@ -139,7 +153,7 @@ export function Companies() {
         {waitlistOn === null ? <p className="muted">Loading…</p> : (
           <p className="row">
             <span>{waitlistOn ? 'On: new companies wait until staff approve them.' : 'Off: new companies start active at once.'}</span>
-            <button type="button" className="secondary" disabled={busy !== null} onClick={() => void toggleWaitlist()}>
+            <button type="button" className="secondary" disabled={busy !== null || pending !== null} onClick={toggleWaitlist}>
               {waitlistOn ? 'Turn off' : 'Turn on'}
             </button>
           </p>
