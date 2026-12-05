@@ -197,7 +197,8 @@ The pages are in `web/src/pages`, the shared pieces in `web/src/components` and 
   is refused for that as well; once confirmed, by its rule like any other; a photo or screen cited
   as a source is judged only where its design shows it), each vault picture its design shows in each placement the engine names, the
   brand graphics the drawing design places (checked, not counted), the active own look's design that draws each page (for a post's
-  own design, the look's design it falls back to), every caption and every text of the image, and its occasion (`calendarEntryId`).
+  own design, the look's design it falls back to), every caption and every text of the image (as the page shows it, its inline
+  marks taken out), and its occasion (`calendarEntryId`).
   Uses are counted from the posts every time, never stored: a post approved, or with a delivery in Buffer or whose answer was unknown
   (even once removed), counts once as a use of each of its facts, chosen pictures and designs; another company's posts never count.
   A past post's designs are worked out with today's look, like everything derived: a design it was drawn with that the look no longer

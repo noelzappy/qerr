@@ -16,7 +16,7 @@ import { loadBrand } from './lib/design/brand.ts';
 import { DesignError } from './lib/design/errors.ts';
 import { SIZES } from './lib/design/sizes.ts';
 import { ICONS, ICON_NAMES, PATH_DATA } from './lib/design/icons.ts';
-import { INFO_KEYS, INLINE, markProblems, postProblems, seenText, withoutMarks } from './lib/design/post-spec.ts';
+import { INFO_KEYS, INLINE, markProblems, postProblems, seenText, shownWords, withoutMarks } from './lib/design/post-spec.ts';
 import { lookBrief, lookCatalogue, validateLook } from './lib/design/look.ts';
 import { COLOUR_NAMES, emphasisParts } from './lib/design/directions/kit.ts';
 import { postKinds, renderPostWithLook } from './lib/design/directions/index.ts';
@@ -64,6 +64,12 @@ test('headline marks: pills of one to three plain words and icons of the fixed s
   // what is seen: brackets do not count, an icon counts as two characters
   assert.equal([...seenText('[[on us]] {{star}}')].length, 'on us '.length + 2);
   assert.equal(withoutMarks('{{star}} Two [[new]] blends'), ' Two new blends');
+  // the words a reader sees, for phrase matching: emphasis dropped, pill words kept, an icon and a line break (typed or real) a space
+  assert.equal(shownWords('*Guaranteed* returns'), 'Guaranteed returns');
+  assert.equal(shownWords('Risk [[free]]'), 'Risk free');
+  assert.equal(shownWords('Risk{{star}}free'), 'Risk free');
+  assert.equal(shownWords('Guaranteed\\nreturns'), 'Guaranteed returns');
+  assert.equal(shownWords('Guaranteed\nreturns'), 'Guaranteed returns');
   assert.deepEqual(emphasisParts('{{star}} [[Fresh]] beans *every* day'), { pre: 'Fresh beans', phrase: 'every', post: 'day' });
 });
 

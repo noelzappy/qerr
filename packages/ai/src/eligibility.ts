@@ -14,8 +14,10 @@
 //
 // Kinds and words: a `when` outside RULE_WHEN refuses; an occasion kind outside CALENDAR_KINDS, on a rule or on a calendar entry,
 // never matches. A picture's `topics` match a cited fact's `tags` trimmed and without regard to case ("Savings" = "savings").
-// Wording phrases match as whole words: not preceded or followed by a letter or digit (Unicode code points, not UTF-16 units);
-// "must include" keeps case and needs every network of the post to have a caption that holds it; "must avoid" ignores case.
+// Wording phrases match as whole words: not preceded or followed by a letter or digit (Unicode code points, not UTF-16 units), in
+// the image text as the page shows it (its inline marks taken out); "must include" keeps case and needs every network of the post
+// to have a caption that holds it; "must avoid" ignores case.
+import { shownWords } from '@qerr/engine/design/post-spec';
 import { CALENDAR_KINDS, PLACEMENTS, RULE_WHEN, isDay, type Placement, type UsageRule } from './rules.ts';
 
 export interface RuleFact { id: string; title: string; tags: string[]; rule: UsageRule; mustInclude: string[]; mustAvoid: string[] }
@@ -331,9 +333,12 @@ function hasPhrase(text: string, phrase: string, ignoreCase: boolean): boolean {
 }
 
 /** Each cited fact's wording rules: every "must include" phrase word for word (case kept; straight and curly apostrophes alike) in
- * every caption (texts with a network), and no "must avoid" phrase, in any case, as whole words in any text (captions and image). */
-export function wordingProblems(texts: PlannedPost['texts'], facts: RuleFact[]): Refusal[] {
+ * every caption (texts with a network), and no "must avoid" phrase, in any case, as whole words in any text (captions and image).
+ * An image text (network null) is matched on the words the page shows (the engine's `shownWords`: its inline marks taken out), so
+ * `*Guaranteed* returns`, `Risk [[free]]` and a typed `\n` between two words are the phrase they read as. */
+export function wordingProblems(given: PlannedPost['texts'], facts: RuleFact[]): Refusal[] {
   const out: Refusal[] = [];
+  const texts = given.map((t) => (t.network === null ? { ...t, text: shownWords(t.text) } : t));
   const captions = texts.filter((t) => t.network !== null);
   for (const f of facts) {
     const name = `fact ${q(f.title)}`;

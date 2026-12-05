@@ -232,6 +232,23 @@ test('wording: mustAvoid matches whole words in any case, in captions and the im
   assert.equal(wordingProblems(t('We’re the best bank', 'x'), [fact({ mustAvoid: ['we\'re the best'] })]).length, 1);
 });
 
+test('wording: mustAvoid is matched on the words the image shows, whatever inline mark splits the phrase', () => {
+  const f = fact({ mustAvoid: ['guaranteed returns', 'risk free'] });
+  const image = (text: string) => wordingProblems([{ where: 'the image text', network: null, text }], [f]).map((x) => x.reason);
+  const has = (phrase: string) => [`fact "Seed round" must not be written with "${phrase}", and the image text has it`];
+  assert.deepEqual(image('Guaranteed returns'), has('guaranteed returns'));
+  // *emphasis*, a [[pill]], an {{icon}} between the words, and a typed \n line break
+  assert.deepEqual(image('*Guaranteed* returns'), has('guaranteed returns'));
+  assert.deepEqual(image('Guaranteed *returns* for all'), has('guaranteed returns'));
+  assert.deepEqual(image('Risk [[free]]'), has('risk free'));
+  assert.deepEqual(image('Risk {{star}} free'), has('risk free'));
+  assert.deepEqual(image('Guaranteed\\nreturns'), has('guaranteed returns'));
+  // the marks never join two words into one: "Risk{{star}}free" shows two words
+  assert.deepEqual(image('Risk{{star}}free'), has('risk free'));
+  // through checkPostRules too
+  refuses(post({ factIds: ['f1'], texts: [{ where: 'the image text', network: null, text: 'No *risk*\\nfree' }] }), world({ facts: [f] }), /must not be written with "risk free"/, 'mustAvoid');
+});
+
 test('opts.only = design returns only placement, topic and template when/network refusals', () => {
   const w = world({
     facts: [fact({ rule: rule('fact', { when: 'window', windowFrom: '2027-01-01', windowUntil: null, maxUses: 1 }), mustInclude: ['Seed'] })],

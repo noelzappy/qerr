@@ -554,7 +554,9 @@ What the model is shown, worked out again for every AI call of a draft (so the p
 What the post check refuses (`checkPost`, with `ctx.rules`): it builds a `PlannedPost` from the drafted post (facts: its `sources` but
 those found on the web in this draft, which have no rule yet and are held at approval; pictures from `pictureUses` of each page, with
 where each is drawn, a brand graphic the composition places counted as `fromTemplate`; templates from `usedComposition` of each page on
-an own look; texts: every channel's caption and every image text) and runs `checkPostRules`. Each refusal's reason rejects the post and
+an own look; texts: every channel's caption and every image text) and runs `checkPostRules`. An image text is matched as the page
+shows it (`shownWords` in the engine's `post-spec.ts`: `*emphasis*` marks dropped, a `[[pill]]`'s words kept, an `{{icon}}` and a typed
+`\n` read as a space), so a "must avoid" phrase split by a mark is still found. Each refusal's reason rejects the post and
 goes back to the model like any other reason. A `calendarEntryId` that is not one of the request's entries is refused too. Each accepted
 post of a draft is added to the world's uses (batch `this-draft`), so later posts of the same draft respect gaps, counts and
 `maxPerBatch` against it. `notes.rules` says how many facts and pictures, and which designs, the rules kept out of the first offer.

@@ -85,6 +85,10 @@ const STRAY = /\[\[|\]\]|\{\{|\}\}/;
 export const withoutMarks = (v: unknown) => String(v).replace(iconMarks(), '').replace(pillMarks(), '$1').replace(/ {2,}/g, ' ');
 // (an emoji counts as two characters, like an icon)
 export const seenText = (v: unknown) => emojiAsTwo(String(v)).replace(iconMarks(), '■■').replace(pillMarks(), '$1').replace(/\*/g, '').replace(/\\n|\n/g, '');
+// The words a text shows a reader, for matching a phrase against what the page draws: *emphasis* marks dropped, a [[pill]]'s words
+// kept, and an {{icon}} and a line break (typed \n or a real one) read as a space between words. The one place this is worked out:
+// a usage rule's wording check (packages/ai eligibility.ts) matches image texts through it.
+export const shownWords = (v: unknown) => String(v).replace(iconMarks(), ' ').replace(pillMarks(), '$1').replace(/\*/g, '').replace(/\\n|\n/g, ' ');
 
 // The problems of the inline marks of one text of a post (sentences without a place; empty when fine).
 export function markProblems(text: unknown, field: string) {
