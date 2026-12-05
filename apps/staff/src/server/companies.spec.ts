@@ -230,6 +230,13 @@ describe('approve and decline email every owner', () => {
     expect(out).not.toContain(email.split('@')[0]!.toLowerCase());
   });
 
+  it('describeMailError masks a 200k-character message with no address quickly', () => {
+    const started = performance.now();
+    const d = describeMailError(new Error('a'.repeat(200_000)), ['some-secret-value']);
+    expect(performance.now() - started).toBeLessThan(200);
+    expect(d.message).toBe('a'.repeat(300));
+  });
+
   it('describeMailError replaces an address before the message is cut, and the secrets it is given in any case', () => {
     const long = describeMailError(new Error(`${'x'.repeat(290)} <Some.Person@Example.Test> rejected`));
     expect(long.message.length).toBeLessThanOrEqual(300);

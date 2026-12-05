@@ -12,7 +12,8 @@ export const logger = { info: write(process.stdout, 'info'), warn: write(process
 // the given secrets in any letter case and replaces every email address, all before the message is cut, so no part of one is left.
 export function describeError(err: unknown, secrets: string[] = [], options: { mail?: boolean } = {}): { name: string; code?: string; message: string } {
   const e = err as { name?: string; code?: unknown; message?: unknown };
-  let message = String(e?.message ?? err ?? '');
+  // Cut long text first (only the first 300 characters are kept anyway): the masking below must never be slow on a huge message.
+  let message = String(e?.message ?? err ?? '').slice(0, 4000);
   for (const s of [...secrets].sort((a, b) => b.length - a.length)) if (s && s.length >= 6) message = message.split(s).join('[hidden]');
   if (options.mail) {
     for (const s of secrets) if (s && s.length >= 6) message = message.replace(new RegExp(escapeRegExp(s), 'gi'), '[hidden]');
