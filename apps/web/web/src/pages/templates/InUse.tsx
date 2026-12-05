@@ -6,7 +6,7 @@
 //   Check and publish             the look's publish (the gate) after a change made it a draft again
 //   Edit rule                     Stage 2's TemplateRule (PATCH /api/settings/looks/:slug/compositions/:id/rule)
 // Editors read all of it and change nothing; the server refuses each of these routes to them.
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Check, Copy, Loader2, SlidersHorizontal, Sparkles } from 'lucide-react';
 import { toast } from 'sonner';
@@ -31,33 +31,47 @@ import { SimpleTweaks } from './SimpleTweaks';
 import { designsByKind } from './simple-tweaks';
 import { pictureIndex, templatesApi, type DesignPicture, type InUseDesign, type InUseLook } from './templates-api';
 
-// The pictures of one kind: drawing, drawn, or not available on this server.
+// The pictures of one kind: drawing, drawn, not drawn (it can be asked for again), or not available on this server.
 export interface KindPictures { status: 'loading' | 'ready' | 'unavailable' | 'error'; pictures: DesignPicture[] }
 
 type Problem = { path: string; message: string };
 
-// A picture of each switched-on design of each kind of the look in use. `version` changes when the look does (a tweak, a publish), so the
-// pictures are asked for again.
-function usePictures(look: InUseLook | null, version: string): Record<string, KindPictures> {
+// A kind's answer as its pictures. A request replaced by a newer one (the same person's other tab), a kind none of whose pictures could be
+// drawn (a busy queue, a time-out) and a failed request are each `error`, which the tab offers to ask again; a server without a renderer
+// (501) is `unavailable`.
+export function kindPictures(answer: { designs: DesignPicture[]; superseded?: boolean } | null, error?: unknown): KindPictures {
+  if (!answer) return { status: error instanceof ApiError && error.status === 501 ? 'unavailable' : 'error', pictures: [] };
+  if (answer.superseded) return { status: 'error', pictures: [] };
+  if (answer.designs.length > 0 && answer.designs.every((d) => !d.ok)) return { status: 'error', pictures: answer.designs };
+  return { status: 'ready', pictures: answer.designs };
+}
+
+// A picture of each switched-on design of each kind of the look in use, and `retry` to ask for one kind's again. `version` changes when the
+// look does (a tweak, a publish), so the pictures are asked for again.
+function usePictures(look: InUseLook | null, version: string): { pictures: Record<string, KindPictures>; retry: (kind: string) => void } {
   const [state, setState] = useState<Record<string, KindPictures>>({});
   const kinds = useMemo(() => [...new Set((look?.compositions ?? []).filter((c) => c.enabled).map((c) => c.kind))], [look]);
   const key = look ? `${look.ref}|${version}|${kinds.join(',')}` : '';
+  // Each kind's latest request: an answer counts only while its request is still the latest for its kind and the look has not changed.
+  const latest = useRef<{ key: string; asked: Record<string, number> }>({ key: '', asked: {} });
+  const ask = useCallback((kind: string) => {
+    const at = latest.current, n = (at.asked[kind] ?? 0) + 1;
+    at.asked[kind] = n;
+    const current = () => latest.current === at && at.asked[kind] === n;
+    setState((s) => ({ ...s, [kind]: { status: 'loading', pictures: [] } }));
+    templatesApi.designs(kind).then((a) => {
+      if (current()) setState((s) => ({ ...s, [kind]: kindPictures(a) }));
+    }).catch((e) => {
+      if (current()) setState((s) => ({ ...s, [kind]: kindPictures(null, e) }));
+    });
+  }, []);
   useEffect(() => {
-    if (!look) { setState({}); return; }
-    let live = true;
-    setState(Object.fromEntries(kinds.map((k) => [k, { status: 'loading', pictures: [] }])));
-    for (const kind of kinds) {
-      templatesApi.designs(kind).then((a) => {
-        if (!live || a.superseded) return;
-        setState((s) => ({ ...s, [kind]: { status: 'ready', pictures: a.designs } }));
-      }).catch((e) => {
-        if (!live) return;
-        setState((s) => ({ ...s, [kind]: { status: e instanceof ApiError && e.status === 501 ? 'unavailable' : 'error', pictures: [] } }));
-      });
-    }
-    return () => { live = false; };
+    latest.current = { key, asked: {} };
+    setState({});
+    if (!look) return;
+    for (const kind of kinds) ask(kind);
   }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
-  return state;
+  return { pictures: state, retry: ask };
 }
 
 function DesignCard({ design, all, look, pictures, entries, isAdmin, onEditRule }: {
@@ -109,11 +123,12 @@ export interface InUseViewProps {
   onDraftAgain?: () => void;
   onPublish?: () => void;
   onEditRule?: (d: InUseDesign) => void;
+  onRetry?: (kind: string) => void; // ask again for a kind's samples
   children?: React.ReactNode;
 }
 
 // The tab as drawn from what was loaded (no requests of its own), so it can be tested for each role.
-export function InUseView({ look, isAdmin, pictures, kinds, entries = [], busy = '', error = '', problems = [], onTweak, tweaking, onCopy, onDraftAgain, onPublish, onEditRule, children }: InUseViewProps) {
+export function InUseView({ look, isAdmin, pictures, kinds, entries = [], busy = '', error = '', problems = [], onTweak, tweaking, onCopy, onDraftAgain, onPublish, onEditRule, onRetry, children }: InUseViewProps) {
   if (!look) {
     return <EmptyBlock title="No look is in use">Posts are drawn with the brand pack&apos;s own look. {isAdmin ? 'Pick one in the Library tab, or under Advanced.' : 'An owner or admin picks one.'}</EmptyBlock>;
   }
@@ -181,7 +196,12 @@ export function InUseView({ look, isAdmin, pictures, kinds, entries = [], busy =
               <h3 id={`kind-${g.kind}`} className="text-[14px] font-semibold">{kindName(g.kind)}</h3>
               <span className="text-[12.5px] text-muted-foreground">{g.designs.length} {g.designs.length === 1 ? 'design' : 'designs'}</span>
               {status === 'unavailable' && <span className="text-[12px] text-muted-foreground">Samples appear here once previews are switched on</span>}
-              {status === 'error' && <span className="text-[12px] text-muted-foreground">The samples could not be drawn</span>}
+              {status === 'error' && (
+                <span className="inline-flex flex-wrap items-baseline gap-x-2 text-[12px] text-muted-foreground">
+                  The samples could not be drawn.
+                  {onRetry && <Button type="button" size="sm" variant="link" className="h-auto p-0 text-[12px] max-sm:min-h-11" onClick={() => onRetry(g.kind)}>Try again</Button>}
+                </span>
+              )}
             </div>
             <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
               {g.designs.map((d) => (
@@ -243,7 +263,7 @@ export function InUse({ isAdmin }: { isAdmin: boolean }) {
   const loaded = useLoad(() => templatesApi.inUse(), []);
   const look = loaded.data ?? null;
   const [version, setVersion] = useState('');
-  const pictures = usePictures(look, version);
+  const { pictures, retry } = usePictures(look, version);
   const needsEntries = !!look?.compositions.some((c) => (c.rule?.calendarEntryIds.length ?? 0) > 0);
   const { entries } = useCalendarEntries(needsEntries);
   const appInfo = useAppInfo();
@@ -293,7 +313,7 @@ export function InUse({ isAdmin }: { isAdmin: boolean }) {
 
   return (
     <>
-      <InUseView look={look} isAdmin={isAdmin} pictures={pictures} entries={entries} busy={busy} error={error} problems={problems}
+      <InUseView look={look} isAdmin={isAdmin} pictures={pictures} onRetry={retry} entries={entries} busy={busy} error={error} problems={problems}
         tweaking={tweaking} onTweak={() => setTweaking(!tweaking)} onCopy={() => void makeCopy()} onDraftAgain={() => void draftAgain()} onPublish={() => void publish()} onEditRule={setRuleOf}>
         {isAdmin && tweaking && look?.source === 'own' && look.slug && (
           <section aria-label="Tweak the look in use" className="rounded-lg border p-3 sm:p-4">

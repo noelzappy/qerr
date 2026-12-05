@@ -25,7 +25,8 @@ vi.mock('../web/src/session', async (importOriginal) => ({
 }));
 
 const { Templates } = await import('../web/src/pages/Templates');
-const { InUseView } = await import('../web/src/pages/templates/InUse');
+const { InUseView, kindPictures } = await import('../web/src/pages/templates/InUse');
+const { ApiError } = await import('../web/src/api');
 const { LibraryView } = await import('../web/src/pages/templates/PackLibrary');
 const { confirmUpdate, lookPreviews, pictureIndex, templatesApi, updateMessage, waitingDesigns } = await import('../web/src/pages/templates/templates-api');
 type InUseLook = import('../web/src/pages/templates/templates-api').InUseLook;
@@ -163,6 +164,25 @@ describe('an update', () => {
 });
 
 describe('pictures', () => {
+  it('turns a kind\'s answer into its pictures, and a replaced, failed or refused request into one that can be asked again', () => {
+    const ok = { index: 0, ok: true, image: 'data:image/png;base64,AA' }, bad = { index: 1, ok: false, error: 'busy' };
+    expect(kindPictures({ designs: [ok, bad] })).toEqual({ status: 'ready', pictures: [ok, bad] });
+    // replaced by a newer request (another tab): not left drawing for good
+    expect(kindPictures({ designs: [], superseded: true }).status).toBe('error');
+    // every picture of the kind failed (a busy queue, a time-out)
+    expect(kindPictures({ designs: [bad, { ...bad, index: 0 }] })).toMatchObject({ status: 'error' });
+    expect(kindPictures(null, new ApiError(501, 'off'))).toEqual({ status: 'unavailable', pictures: [] });
+    expect(kindPictures(null, new Error('network'))).toEqual({ status: 'error', pictures: [] });
+  });
+
+  it('says a kind\'s samples could not be drawn and offers to try again', () => {
+    const html = text(renderToString(<MemoryRouter>
+      <InUseView look={look} isAdmin={false} pictures={{ statement: { status: 'error', pictures: [] }, quote: { status: 'ready', pictures: [] } }} onRetry={noop} />
+    </MemoryRouter>));
+    expect(html).toContain('The samples could not be drawn');
+    expect(html.match(/>Try again</g)).toHaveLength(1);
+  });
+
   it('numbers a design\'s picture among the switched-on designs of its kind, and gives a switched-off design none', () => {
     const designs = [...look.compositions, { ...look.compositions[0]!, id: 'c4', position: 2, enabled: false }, { ...look.compositions[0]!, id: 'c5', position: 3 }];
     expect(designs.map((d) => pictureIndex(designs, d))).toEqual([0, 1, null, null, 2]);

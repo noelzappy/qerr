@@ -534,7 +534,8 @@ below to them, and the page shows them no control for it).
 
 - **In use** (`InUse.tsx`): the look in use from `GET /api/looks/in-use`: its name, where it came from (`originText`: "From the Starter
   pack, version 2", "Based on Clean" for a copy, "Drafted from your website, starting from Clean"), and per kind of post each design with a sample picture
-  (`GET /api/looks/designs/:kind`), whether it is switched off or has a draft waiting, and its "when to use it" rule as sentences. Owners
+  (`GET /api/looks/designs/:kind`; a kind whose request was replaced by a newer one, failed, or drew no picture says so and offers
+  **Try again**), whether it is switched off or has a draft waiting, and its "when to use it" rule as sentences. Owners
   and admins also get: **Tweak** (`SimpleTweaks`, as in the setup: the brand's colours by role, colour logic, typeface, designs on or off)
   for an own look; **Make a copy to tweak** for a shipped look (`POST /api/settings/looks/duplicate`, then the copy's samples, tweaks and
   "Use it": publish, then `PUT .../active`); **Draft again from the website** (`POST /api/templates/draft`, then the setup's templates step
