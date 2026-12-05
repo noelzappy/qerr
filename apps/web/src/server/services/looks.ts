@@ -23,13 +23,14 @@
 import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
-import { Prisma, type BrandLook, type BrandLookComposition } from '@prisma/client';
+import { Prisma, type BrandLook, type BrandLookComposition, type UsageRule } from '@prisma/client';
 import { audit, type AuditActor } from '../audit.js';
 import type { Deps } from '../deps.js';
 import { engineImport } from '../engine/root.js';
 import { badRequest, conflict, notFound } from '../http.js';
 import { logger } from '../log.js';
 import { dbFor, type CompanyScope } from '../scope.js';
+import { newCompositionRule, publicRule } from './rules.js';
 
 export type Json = Record<string, unknown>;
 const isObj = (v: unknown): v is Json => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -251,13 +252,16 @@ const refuse = (what: string, problems: string[]) => badRequest(what, problemDet
 
 export interface LookOptions { runGate?: RunGate; shipped?: () => Promise<readonly Json[]> }
 type Actor = AuditActor & { id: string };
-type Row = BrandLook & { compositions: BrandLookComposition[] };
+// Each composition comes with its usage rule (services/rules.ts): it is made with it, copied with it, and shown with it.
+type Comp = BrandLookComposition & { rule: UsageRule | null };
+type Row = BrandLook & { compositions: Comp[] };
+const WITH_COMPOSITIONS = { compositions: { include: { rule: true } } } as const;
 export interface OwnSummary {
   ref: string; source: 'own'; id: string; slug: string; name: string; description: string; origin: string; engineSchema: number; status: string;
   gate: { passed: boolean; at: unknown; stale: boolean } | null; position: number; kinds: Record<string, number>; compositionCount: number;
   needsAttention: boolean; problems?: string[]; createdAt: Date; updatedAt: Date;
 }
-export interface OwnComposition { id: string; kind: string; position: number; name: string; definition: unknown; draft: unknown; hasDraft: boolean; enabled: boolean; gate: unknown; updatedAt: Date }
+export interface OwnComposition { id: string; kind: string; position: number; name: string; definition: unknown; draft: unknown; hasDraft: boolean; enabled: boolean; gate: unknown; rule: ReturnType<typeof publicRule>; updatedAt: Date }
 export interface OwnDetail { definition: unknown; gateRecord: unknown; compositions: OwnComposition[] }
 
 // Whether a design can bring its typefaces with it: no. A composition names the look's font roles (display, text, label, mono) and palette
@@ -274,7 +278,7 @@ export function createLooks(deps: Pick<Deps, 'prisma'>, options: LookOptions = {
 
   // The rows of one own look of this brand, by slug; null when this brand has none (another brand's slug is invisible).
   const findRow = (scope: CompanyScope, slug: string): Promise<Row | null> =>
-    dbFor(deps, scope).brandLook.findFirst({ where: { companyId: scope.companyId, slug }, include: { compositions: true } });
+    dbFor(deps, scope).brandLook.findFirst({ where: { companyId: scope.companyId, slug }, include: WITH_COMPOSITIONS });
   const needRow = async (scope: CompanyScope, slug: string): Promise<Row> => {
     const r = SLUG.test(slug) ? await findRow(scope, slug) : null;
     if (!r) throw notFound('Look not found');
@@ -300,7 +304,7 @@ export function createLooks(deps: Pick<Deps, 'prisma'>, options: LookOptions = {
     if ((await activeRefOf(scope)) === formatRef('own', row.slug)) throw conflict('This look is in use, so it cannot be removed. Switch to another look first');
   };
 
-  const sorted = async (comps: BrandLookComposition[]) => {
+  const sorted = async <C extends BrandLookComposition>(comps: C[]): Promise<C[]> => {
     const kinds = (await lookEngine()).KINDS;
     return [...comps].sort((a, b) => kinds.indexOf(a.kind) - kinds.indexOf(b.kind) || a.position - b.position);
   };
@@ -319,9 +323,9 @@ export function createLooks(deps: Pick<Deps, 'prisma'>, options: LookOptions = {
   // Changes that touch what is drawn make a look a draft again and its gate stale.
   const stale = { status: 'draft', gate: Prisma.DbNull, } as const;
 
-  const compositionView = (c: BrandLookComposition) => ({
+  const compositionView = (c: Comp): OwnComposition => ({
     id: c.id, kind: c.kind, position: c.position, name: c.name, definition: c.definition, draft: c.draft, hasDraft: c.draft !== null, enabled: c.enabled,
-    gate: c.gate, updatedAt: c.updatedAt,
+    gate: c.gate, rule: publicRule(c.rule), updatedAt: c.updatedAt,
   });
   const gateSummary = async (row: Row, drawn: Json | null) => {
     const g = isObj(row.gate) ? row.gate : null;
@@ -441,7 +445,7 @@ export function createLooks(deps: Pick<Deps, 'prisma'>, options: LookOptions = {
 
   async function listLooks(scope: CompanyScope) {
     const eng = await lookEngine();
-    const rows = await dbFor(deps, scope).brandLook.findMany({ where: { companyId: scope.companyId }, include: { compositions: true }, orderBy: [{ position: 'asc' }, { createdAt: 'asc' }], take: 100 });
+    const rows = await dbFor(deps, scope).brandLook.findMany({ where: { companyId: scope.companyId }, include: WITH_COMPOSITIONS, orderBy: [{ position: 'asc' }, { createdAt: 'asc' }], take: 100 });
     return {
       activeRef: await activeRefOf(scope),
       shipped: (await shipped()).map((l) => shippedView(l, eng)),
@@ -499,7 +503,8 @@ export function createLooks(deps: Pick<Deps, 'prisma'>, options: LookOptions = {
     const eng = await lookEngine();
     const p = parseRef(sourceRef);
     if (!p) throw badRequest('That is not a look reference (shipped:<id> or own:<slug>)');
-    let settings: Json, comps: Array<{ kind: string; name: string; definition: Json; enabled: boolean }>;
+    // a copy of an own look copies each composition's usage rule; a shipped look's compositions start with the template default
+    let settings: Json, comps: Array<{ kind: string; name: string; definition: Json; enabled: boolean; rule?: UsageRule | null }>;
     if (p.source === 'shipped') {
       const l = await shippedById(p.id);
       if (!l) throw notFound('Look not found');
@@ -509,7 +514,7 @@ export function createLooks(deps: Pick<Deps, 'prisma'>, options: LookOptions = {
     } else {
       const src = await needRow(scope, p.id);
       settings = clone(isObj(src.definition) ? src.definition : {});
-      comps = (await sorted(src.compositions)).map((c) => ({ kind: c.kind, name: c.name, definition: clone(c.definition as Json), enabled: c.enabled }));
+      comps = (await sorted(src.compositions)).map((c) => ({ kind: c.kind, name: c.name, definition: clone(c.definition as Json), enabled: c.enabled, rule: c.rule }));
     }
     if (await dbFor(deps, scope).brandLook.count({ where: { companyId: scope.companyId } }) >= eng.MAX_LOOKS) throw conflict(`Keep at most ${eng.MAX_LOOKS} looks; remove one first`);
     if (comps.length > eng.LIMITS.compositions) throw conflict(`A look has at most ${eng.LIMITS.compositions} compositions`);
@@ -522,14 +527,15 @@ export function createLooks(deps: Pick<Deps, 'prisma'>, options: LookOptions = {
     await checked(full, 'The copy is not valid');
     const position = (await dbFor(deps, scope).brandLook.aggregate({ where: { companyId: scope.companyId }, _max: { position: true } }))._max.position ?? -1;
     const next: Record<string, number> = {};
+    const rules = await Promise.all(comps.map((c) => newCompositionRule(c.rule)));
     try {
       const row = await dbFor(deps, scope).brandLook.create({
         data: {
           companyId: scope.companyId, slug, name, definition: definition as Prisma.InputJsonValue, origin: sourceRef, engineSchema: eng.LOOK_SCHEMA, status: 'draft',
           position: position + 1, createdById: actor.id, updatedById: actor.id,
-          compositions: { create: comps.map((c) => ({ kind: c.kind, position: (next[c.kind] = (next[c.kind] ?? -1) + 1), name: c.name, definition: c.definition as Prisma.InputJsonValue, enabled: c.enabled })) },
+          compositions: { create: comps.map((c, i) => ({ kind: c.kind, position: (next[c.kind] = (next[c.kind] ?? -1) + 1), name: c.name, definition: c.definition as Prisma.InputJsonValue, enabled: c.enabled, rule: rules[i]! })) },
         },
-        include: { compositions: true },
+        include: WITH_COMPOSITIONS,
       });
       await audit(scope, deps, actor, 'look.duplicate', 'look', row.id, { look: slug, origin: sourceRef });
       return ownView(row, true);
@@ -552,7 +558,7 @@ export function createLooks(deps: Pick<Deps, 'prisma'>, options: LookOptions = {
     if (JSON.stringify(full).length > eng.LIMITS.definitionBytes) throw badRequest(`The look is larger than ${eng.LIMITS.definitionBytes / 1024} KB`);
     await checked(full);
     const updated = await dbFor(deps, scope).brandLook.update({
-      where: { id: row.id }, include: { compositions: true },
+      where: { id: row.id }, include: WITH_COMPOSITIONS,
       data: { name: String(definition.name), definition: definition as Prisma.InputJsonValue, engineSchema: eng.LOOK_SCHEMA, updatedById: actor.id, ...stale },
     });
     await audit(scope, deps, actor, 'look.update', 'look', row.id, { look: slug });
@@ -671,7 +677,7 @@ export function createLooks(deps: Pick<Deps, 'prisma'>, options: LookOptions = {
     const drawn = await assemble(row);
     const gate = await gateOf(scope, { ...drawn, compositions: [...(drawn.compositions as Json[]), definition] }, { kind, definition }, actor.id);
     const position = Math.max(-1, ...sameKind.map((c) => c.position)) + 1;
-    const created = await dbFor(deps, scope).brandLookComposition.create({ data: { lookId: row.id, companyId: scope.companyId, kind, position, name: String(definition.name), definition: definition as Prisma.InputJsonValue, enabled: gate.passed, gate: gate as unknown as Prisma.InputJsonValue } });
+    const created = await dbFor(deps, scope).brandLookComposition.create({ data: { lookId: row.id, companyId: scope.companyId, kind, position, name: String(definition.name), definition: definition as Prisma.InputJsonValue, enabled: gate.passed, gate: gate as unknown as Prisma.InputJsonValue, rule: await newCompositionRule() } });
     await dbFor(deps, scope).brandLook.update({ where: { id: row.id }, data: { ...stale, updatedById: actor.id } });
     await audit(scope, deps, actor, what.action, 'look', row.id, { look: row.slug, composition: created.id, passed: gate.passed, ...what.detail });
     return { look: await ownView((await findRow(scope, row.slug))!, true), added: addedOf(created.id, gate) };
@@ -707,14 +713,15 @@ export function createLooks(deps: Pick<Deps, 'prisma'>, options: LookOptions = {
     await checked({ ...definition, compositions }, 'The blank look is not valid');
     const position = (await dbFor(deps, scope).brandLook.aggregate({ where: { companyId: scope.companyId }, _max: { position: true } }))._max.position ?? -1;
     const next: Record<string, number> = {};
+    const rule = await newCompositionRule();
     try {
       const row = await dbFor(deps, scope).brandLook.create({
         data: {
           companyId: scope.companyId, slug, name, definition: definition as Prisma.InputJsonValue, origin: 'starter', engineSchema: eng.LOOK_SCHEMA, status: 'draft',
           position: position + 1, createdById: actor.id, updatedById: actor.id,
-          compositions: { create: compositions.map((c) => ({ kind: String(c.kind), position: (next[String(c.kind)] = (next[String(c.kind)] ?? -1) + 1), name: String(c.name), definition: c as Prisma.InputJsonValue, enabled: true })) },
+          compositions: { create: compositions.map((c) => ({ kind: String(c.kind), position: (next[String(c.kind)] = (next[String(c.kind)] ?? -1) + 1), name: String(c.name), definition: c as Prisma.InputJsonValue, enabled: true, rule })) },
         },
-        include: { compositions: true },
+        include: WITH_COMPOSITIONS,
       });
       await audit(scope, deps, actor, 'look.create_blank', 'look', row.id, { look: slug });
       return ownView(row, true);
@@ -819,7 +826,7 @@ export function createLooks(deps: Pick<Deps, 'prisma'>, options: LookOptions = {
         compId = replaced.id;
       } else {
         const position = Math.max(-1, ...row.compositions.filter((c) => c.kind === input.kind).map((c) => c.position)) + 1;
-        compId = (await dbFor(deps, scope).brandLookComposition.create({ data: { lookId: row.id, companyId: scope.companyId, kind: input.kind, position, name: String(definition.name), definition: definition as Prisma.InputJsonValue, enabled: true, gate: gate as unknown as Prisma.InputJsonValue } })).id;
+        compId = (await dbFor(deps, scope).brandLookComposition.create({ data: { lookId: row.id, companyId: scope.companyId, kind: input.kind, position, name: String(definition.name), definition: definition as Prisma.InputJsonValue, enabled: true, gate: gate as unknown as Prisma.InputJsonValue, rule: await newCompositionRule() } })).id;
       }
       await dbFor(deps, scope).brandLook.update({ where: { id: row.id }, data: { ...stale, updatedById: actor.id } });
     } catch (e) {

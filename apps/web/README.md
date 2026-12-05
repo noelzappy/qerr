@@ -151,6 +151,26 @@ The pages are in `web/src/pages`, the shared pieces in `web/src/components` and 
   the first words of the text until a title is typed, each marked as filled in (`pages/vault/fact-form.ts`); the three dates
   fold into one "Dates" line. Small choices and the list filters are segmented buttons or chips (`SegmentedField` in the kit),
   tags are chips everywhere (`TagInput`), and the batch page's Show menu gives a count beside each choice.
+- **Usage rules** (`src/server/services/rules.ts`; the contract is `packages/ai/src/rules.ts`). Every vault item and every own-look
+  composition has one usage rule row (`usage_rules`): `when` (`always`, `window` with `windowFrom`/`windowUntil`, either open, or
+  `occasions` with `calendarEntryIds` and/or `occasionKinds`), `maxUses`, `minGapDays`, `maxPerBatch` (compositions only) and
+  `networks`. It is created with its target in the same write, by every path: `POST /api/vault` (and so every upload), research
+  (`createVaultItemFromSystem`), the seed, and in `services/looks.ts` a look's copy, a blank look, a design copied or added in and
+  "Add to my look". Defaults: a fact or picture `always` with a 30-day gap; a composition `always` with no gap. A copy of an own
+  look copies its compositions' rules; a shipped look's start with the default. A soft-deleted item keeps its rule. A vault item
+  reads with its `rule` (null when the row is missing, which every check refuses), and a look's compositions with theirs.
+  `PATCH /api/vault/:id/rule` and `PATCH /api/settings/looks/:slug/compositions/:id/rule` change a rule: owner or admin (an editor
+  gets 403), keys left out keep their stored value, the whole rule passes `validateUsageRule` (400 with `details: [{ path,
+  message }]`), and every calendar entry it names must be the company's own, locked `FOR SHARE` while the rule is written (another
+  company's or a missing one is 404, "not one of your calendar entries"). Each change is audited `rule.update` with `changed`,
+  `before` and `after`. A rule change does not touch approved posts; the checks before every send refuse a post that no longer
+  passes. A vault item's other rule fields are fields of `POST /api/vault` and `PATCH /api/vault/:id`: a fact's `presentation`
+  (at most 500 characters), `preferredKinds` and `priority` (`normal` | `high`) follow the vault's edit roles; its `mustInclude` and
+  `mustAvoid`, and a picture's `placements` (`main`, `background`, `element`; a photo starts `main, background`, a cut-out or graphic
+  `element`, a screen `main`) and `topics`, are owner or admin only (403). A picture whose kind or role changes takes the new
+  role's default placements; an editor may do that only while the placements are still the old role's default. Fact fields on a
+  photo or screen, or picture fields on a fact, are a 422. These changes are audited `vault.update` with `changed`, `before` and
+  `after`, and, like any edit of the item, take the approval off posts that cite it.
 - **Dialogs.** New batch and Draft with AI open as centred dialogs (`/batches/new`, `/batches/ai-draft` still open them). Both
   take the period as one tap (Next week, next month, the month after, or Custom with two dates; next month first). New batch
   names the batch from the dates ("December 2026", "Week of 30 November") until someone types a title, and keeps the time zone,
@@ -352,6 +372,7 @@ try changes without touching posts.
 | `PUT` / `DELETE /api/settings/looks/:slug/compositions/:id/draft` | save (the whole look must validate with it) or discard a draft |
 | `POST /api/settings/looks/:slug/compositions/:id/publish` | the draft becomes the composition, once the gate passes (validation and the render checks above; `runGate` replaces them in tests) |
 | `PATCH` / `DELETE /api/settings/looks/:slug/compositions/:id` | `{ enabled?, position? }` (position among its kind); remove (never the last of its kind) |
+| `PATCH /api/settings/looks/:slug/compositions/:id/rule` | the composition's usage rule (see Usage rules above); answers `{ look }` |
 | `POST /api/settings/looks/:slug/publish` | the look is `ready`: it validates and every enabled composition has a passing gate record for its current definition (the checks are run now for any that has none, in one Chrome run; a failure names the design and the reason) |
 | `DELETE /api/settings/looks/:slug` | refused while active (the only change that is) |
 | `GET /api/looks/brief` | any signed-in person: `{ look }`, the active look's kinds, variants, fields and budgets (`lookBrief`), or `{ look: null }` |

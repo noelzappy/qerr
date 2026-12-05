@@ -40,8 +40,9 @@ Everything the AI may use. Each item has:
 - **Body:** the text, or the file for photos and screens.
 - **Source:** where it came from (a link, a person, a document) and when it was recorded.
 - **Status:** `confirmed` or `unconfirmed`. Only people confirm. Items the AI finds start unconfirmed.
-- **Valid from / until:** figures carry the date they were true. A figure past its "until" date, or older than
-  a set age, is flagged as stale and is not used without a warning.
+- **Usage rule:** when the item may be used (always, a window of days, or on occasions from the calendar), how often, how
+  far apart and on which networks; an owner or admin edits it. An item past the last day of its window, or a figure older
+  than a set age (counted from the day it was recorded), is flagged as stale and is not used without a warning.
 - **For photos and screens:** licence or permission (own, licensed stock with credit, rights to confirm),
   whether identifiable people appear, and whether their consent is recorded. A photo with "rights to confirm"
   can be used in a draft but blocks approval of that post until resolved.
