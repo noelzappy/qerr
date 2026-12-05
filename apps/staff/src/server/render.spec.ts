@@ -1,8 +1,11 @@
 // The staff preview renderer: one shipped look composition, drawn by the engine's renderer over brands/demo in Chrome. Needs Chrome
 // (the container image has it). Nothing is written under brands/.
 import { execFileSync } from 'node:child_process';
+import crypto from 'node:crypto';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { renderLookPreview, shippedLook } from './render.js';
+import { gatePack, renderLookPreview, shippedLook } from './render.js';
 
 const PNG_MAGIC = '89504e470d0a1a0a';
 const statusOfBrands = () => execFileSync('git', ['status', '--porcelain', '--', 'brands'], { encoding: 'utf8' });
@@ -26,5 +29,38 @@ describe('the staff preview renderer', () => {
 
   it('refuses a look the engine does not ship', async () => {
     await expect(shippedLook('nope')).rejects.toThrow(/no shipped look/);
+  });
+});
+
+// A pack look as staff upload it: a copy of the engine's clean look with one composition, so a real gate run stays short.
+async function oneDesignLook(extra: Record<string, unknown>[] = []) {
+  const look = structuredClone(await shippedLook('clean')) as Record<string, any>; // any: a look is data
+  const comp = (look.compositions as Array<Record<string, any>>).find((c) => c.kind === 'statement')!;
+  comp.elements = [...comp.elements, ...extra];
+  return { ...look, origin: 'copy:shipped:clean', compositions: [comp] };
+}
+
+describe('the staff gate of a pack (gatePack)', () => {
+  it('draws a composition with sample, stress and minimal copy over the demo brand, and keeps the sample picture', async () => {
+    const before = statusOfBrands();
+    const [g, ...rest] = await gatePack({ looks: [await oneDesignLook()], files: [] });
+    expect(rest).toEqual([]);
+    expect(g).toMatchObject({ lookId: 'clean', kind: 'statement', index: 0, passed: true });
+    expect(g!.checks.map((c) => [c.name, c.passed])).toEqual([['render:sample', true], ['render:stress', true], ['render:minimal', true]]);
+    expect(g!.preview!.subarray(0, 3).toString('hex')).toBe('ffd8ff');
+    expect(statusOfBrands()).toBe(before);
+  }, 120_000);
+
+  it('refuses every composition, before Chrome starts, when a pack file does not match its sha256 or its type', async () => {
+    const png = await import(pathToFileURL(path.resolve(import.meta.dirname, '../../../../packages/engine/testlib/png.ts')).href);
+    const bytes: Buffer = png.pngBytes(2, 2, () => [10, 20, 30, 0], { alpha: true });
+    const sha = crypto.createHash('sha256').update(bytes).digest('hex');
+    const look = await oneDesignLook();
+    for (const file of [{ sha256: '0'.repeat(64), mediaType: 'image/png' }, { sha256: sha, mediaType: 'image/webp' }]) {
+      const gates = await gatePack({ looks: [look], files: [{ ...file, kind: 'picture', bytes }], chromePath: '/nonexistent/chrome' });
+      expect(gates).toHaveLength(1);
+      expect(gates[0]!.passed).toBe(false);
+      expect(gates[0]!.checks[0]!.message).toMatch(/does not match its sha256 or its type/);
+    }
   });
 });

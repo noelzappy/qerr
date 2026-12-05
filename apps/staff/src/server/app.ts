@@ -9,11 +9,12 @@ import { describeError, logger } from './log.js';
 import { HttpError, noStore, originCheck, requestBodyLimit, requestId, requireStaff, securityHeaders, staffSessionGuard, trustedClientIp } from './middleware.js';
 import { createLimits, refundAll, reserveAll, type RateLimiter } from './rate-limit.js';
 import { companyRoutes } from './routes/companies.js';
+import { packRoutes } from './routes/packs.js';
 import { platformRoutes } from './routes/platform.js';
 import { spaHandler } from './static.js';
 
 export function buildStaffDeps(input: StaffAppDeps): StaffDeps {
-  return { ...input, auth: createStaffAuth({ prisma: input.prisma, config: input.config }), limits: input.limits ?? createLimits(input.now) };
+  return { ...input, auth: createStaffAuth({ prisma: input.prisma, config: input.config }), limits: input.limits ?? createLimits(input.now), packGateCache: new Map() };
 }
 
 export function createStaffApp(input: StaffAppDeps, options: { webDir?: string } = {}): { app: Hono<StaffEnv>; deps: StaffDeps } {
@@ -75,6 +76,7 @@ export function createStaffApp(input: StaffAppDeps, options: { webDir?: string }
   app.get('/api/me', (c) => c.json({ staff: c.get('staff') }));
   app.route('/api/companies', companyRoutes(deps));
   app.route('/api/platform', platformRoutes(deps));
+  app.route('/api/packs', packRoutes(deps));
 
   app.all('/api/*', (c) => c.json({ error: 'Not found' }, 404));
   app.use('*', spaHandler(options.webDir));
