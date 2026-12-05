@@ -240,16 +240,18 @@ interface Claim { claim: string; at: string; beat?: string; activityId?: string 
 
 // A running send beats its claim every HEARTBEAT_MS and after each post. A claim whose job pg-boss shows as no longer active is stale
 // only once its heartbeat is older than STALE_BEAT_MS (a send can outlive its job's expiry, and a pg-boss answer can be late). A claim
-// whose job cannot be told (pg-boss errors included) is kept.
+// whose job cannot be told at all is stale only once its heartbeat is older than ABANDONED_BEAT_MS: no send that runs goes that long
+// without a beat.
 export const HEARTBEAT_MS = 30_000;
 export const STALE_BEAT_MS = 5 * 60_000;
+export const ABANDONED_BEAT_MS = 60 * 60_000;
 
 async function claimIsStale(scope: CompanyScope, deps: SettleDeps, claim: Claim): Promise<boolean> {
   const state = await jobStateOf(scope, deps, claim.activityId);
   if (state === 'active') return false;
   const last = Date.parse(claim.beat ?? claim.at);
   const age = Number.isFinite(last) ? deps.now().getTime() - last : Infinity;
-  return state !== null && age > STALE_BEAT_MS;
+  return state === null ? age > ABANDONED_BEAT_MS : age > STALE_BEAT_MS;
 }
 
 // Settles one batch's send bookkeeping left by a send that no longer runs (the server stopped, or crashed, during it):

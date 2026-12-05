@@ -2,7 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { handlers } from './jobs/index.js';
 import { CHANNELS, createFakeBuffer, KEYS, seedBatch, seedBufferAccounts } from './testing-batches.js';
 import { dbFor } from './scope.js';
-import { ALREADY_SENDING, endInterruptedSends, endRefusedSend, INTERRUPTED, STALE_BEAT_MS } from './services/schedule.js';
+import { ABANDONED_BEAT_MS, ALREADY_SENDING, endInterruptedSends, endRefusedSend, INTERRUPTED, STALE_BEAT_MS } from './services/schedule.js';
 import { createTestApp, type TestApp } from './testing.js';
 
 let t: TestApp;
@@ -493,6 +493,18 @@ describe('a send claim', () => {
       t.jobs.jobStates = jobStates;
     }
     await s.finish();
+  });
+
+  it('whose job cannot be told is given up only after a long silence', async () => {
+    const { batch } = await world();
+    const key = `sendlock:${batch.id}`;
+    const claimed = (ms: number) => ({ claim: 'c', at: new Date(Date.now() - ms).toISOString() });
+    await t.db.companySetting.create({ data: { companyId: t.company.id, key, value: claimed(ABANDONED_BEAT_MS - 60_000) } });
+    await endInterruptedSends(t.deps);
+    expect(await t.prisma.companySetting.count({ where: { key } })).toBe(1);
+    await t.prisma.companySetting.updateMany({ where: { key }, data: { value: claimed(ABANDONED_BEAT_MS + 60_000) } });
+    await endInterruptedSends(t.deps);
+    expect(await t.prisma.companySetting.count({ where: { key } })).toBe(0);
   });
 
   it('whose job pg-boss no longer has is cleared at start-up', async () => {
