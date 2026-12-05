@@ -6,6 +6,7 @@
 // copy of the shipped looks and is not offered here.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Loader2, RotateCcw, Sparkles, X } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
 import { api, ApiError, isAbort } from '../../api';
 import { useLoad } from '../../hooks';
@@ -135,7 +136,7 @@ function OwnLook({ slug, name, report, kinds, onUsed, onPickAnother }: {
                 <div className="min-w-0 flex-1">
                   <span className="font-medium">{kindName(r.kind)}</span>
                   <span className="text-muted-foreground"> · {r.ai ? 'designed by the AI' : 'the look\'s own design'}</span>
-                  {!r.ai && r.reasons.length > 0 && <p className="text-[12.5px] text-muted-foreground [overflow-wrap:anywhere]">Why: {r.reasons.slice(0, 2).join('; ')}</p>}
+                  {!r.ai && r.reasons.length > 0 && <p className="line-clamp-2 text-[12.5px] text-muted-foreground [overflow-wrap:anywhere]" title={r.reasons.join('\n')}>Why: {r.reasons.slice(0, 2).join('; ')}</p>}
                 </div>
               </li>
             ))}
@@ -354,6 +355,10 @@ export function StepTemplates({ status, reload, next }: StepProps) {
       </StepHeader>
       {status.steps.templates.ownActive && !runId && !own && mode !== 'pick' && (
         <Notice tone="good">A look of your own is in use. Continue, or draft a new set.</Notice>
+      )}
+      {!status.steps.brand.logo && (mode === 'pick' || own || result) && (
+        // the samples are drawn with a placeholder logo until the brand has its own (the renderer says so only on an opened sample)
+        <Notice tone="info">The samples show a placeholder logo until you add yours on the <Link to="/setup/brand" className="underline">brand step</Link>. Posts are made only once it is there.</Notice>
       )}
       {body}
       <FormProblem error={error} />

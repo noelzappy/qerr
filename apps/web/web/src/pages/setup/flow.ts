@@ -265,7 +265,9 @@ export function draftFailure(error: string | null): { message: string; reasons: 
 
 // The report of a drafted set, per kind of post: whether the AI's design was kept or the look's own one, and why.
 export function kindRows(r: TemplateDraftResult): Array<{ kind: string; ai: boolean; reasons: string[] }> {
-  return r.kinds.filter((k) => k.index === 0).map((k) => ({ kind: k.kind, ai: k.source === 'ai', reasons: k.reasons }));
+  // "after the repair, <same reason>" says only that the repair did not help: shown once
+  const reasonsOf = (list: string[]) => [...new Set(list.map((x) => x.replace(/^after the repair, /, '')))];
+  return r.kinds.filter((k) => k.index === 0).map((k) => ({ kind: k.kind, ai: k.source === 'ai', reasons: reasonsOf(k.reasons) }));
 }
 
 // The drafting run of this tab, so a reload shows it again (this person and company only; see scopedStore).

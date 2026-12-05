@@ -276,6 +276,10 @@ describe('the templates step', () => {
     ] } as unknown as TemplateDraftResult;
     expect(kindRows(r)).toEqual([{ kind: 'statement', ai: true, reasons: [] }, { kind: 'figure', ai: false, reasons: ['the check of the whole set: contrast'] }]);
   });
+  it('shows a reason the repair did not change once', () => {
+    const r = { kinds: [{ kind: 'quote', index: 0, source: 'original', tries: 2, reasons: ['validation: ground must be one of paper, dark', 'after the repair, validation: ground must be one of paper, dark', 'after the repair, render: too empty'] }] } as unknown as TemplateDraftResult;
+    expect(kindRows(r)[0]!.reasons).toEqual(['validation: ground must be one of paper, dark', 'render: too empty']);
+  });
   it('keeps the drafting run of this tab for this person and company only', () => {
     const tab = memory();
     const inA = scopedStore(tab, { id: 'u', active: { id: 'a' } });
