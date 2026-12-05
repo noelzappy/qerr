@@ -394,7 +394,7 @@ same transaction, each rule checked again by `validateUsageRule` and audited as 
 would be left with no occasion at all (`occasions` with no entry and no kind) the removal is refused (409, naming the facts, pictures and
 templates). Each rule is rewritten only if it is still what the removal read (its `updatedAt`, `when`, entries and kinds): a rule saved in
 the meantime makes the removal answer 409 and change nothing, so it never stores an emptied rule or loses that save. Posts that named it
-lose the link. An empty `PATCH` changes nothing and writes no audit row. `calendarFor(deps).days(scope, ids?, years?)` is the eligibility checker's input: each entry
+lose the link. The removal first locks the entry (`FOR UPDATE`), so a rule save naming it (which holds it `FOR SHARE`) either finishes first or waits and then finds it gone. An empty `PATCH` changes nothing and writes no audit row. `calendarFor(deps).days(scope, ids?, years?)` is the eligibility checker's input: each entry
 with its occurrences in the year before, the year and the year after each year asked for (this year by default), so a lead window across
 New Year is never missed.
 

@@ -311,7 +311,12 @@ export function calendarFor(deps: CalendarDeps) {
   async function remove(scope: CompanyScope, actor: Actor, id: string): Promise<void> {
     const rules = await loadRules();
     await db(scope).$transaction(async (tx) => {
-      const row = UUID.test(id) ? await tx.calendarEntry.findFirst({ where: { id } }) : null;
+      if (!UUID.test(id)) throw notFound('Calendar entry not found');
+      // First, lock the entry (the company's only). A rule save naming it holds it FOR SHARE in its own transaction (services of
+      // Task 5): a save under way makes this wait and then read the rule it committed; a save that comes after waits for this and
+      // then finds the entry gone (404). Only then are the rules read, rewritten and the entry deleted.
+      await tx.$queryRaw`SELECT id FROM calendar_entries WHERE id = ${id} AND "companyId" = ${scope.companyId} FOR UPDATE`;
+      const row = await tx.calendarEntry.findFirst({ where: { id } });
       if (!row) throw notFound('Calendar entry not found');
       const named = await tx.usageRule.findMany({
         where: { calendarEntryIds: { has: row.id } },

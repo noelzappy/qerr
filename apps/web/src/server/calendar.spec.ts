@@ -312,4 +312,33 @@ describe('the company calendar', () => {
     expect(same.body.entry).toMatchObject({ id: entry.id, name: 'Open day', updatedAt: entry.updatedAt });
     expect(await audits('calendar.update')).toHaveLength(0);
   });
+
+  it('removing an entry locks it before reading the rules that name it', async () => {
+    const { user, api } = await admin();
+    const entry = (await api.post(C, own)).body.entry;
+    // another transaction (a rule save) holds the entry FOR SHARE
+    let release!: () => void;
+    let locked!: () => void;
+    const held = new Promise<void>((r) => { release = r; });
+    const taken = new Promise<void>((r) => { locked = r; });
+    const holder = t.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM calendar_entries WHERE id = ${entry.id} FOR SHARE`;
+      locked();
+      await held;
+    }, { timeout: 20_000 });
+    await taken;
+    let readRules = false;
+    let done = false;
+    const watched = interleaved('usageRule', 'findMany', async () => { readRules = true; });
+    const removing = calendarFor(watched).remove(t.scope, { id: user.id, email: user.email }, entry.id).then(() => { done = true; });
+    await new Promise((r) => setTimeout(r, 400));
+    // waiting on the lock, before it has read a single rule
+    expect(done).toBe(false);
+    expect(readRules).toBe(false);
+    release();
+    await holder;
+    await removing;
+    expect(done && readRules).toBe(true);
+    expect(await t.db.calendarEntry.findFirst({ where: { id: entry.id } })).toBeNull();
+  });
 });
