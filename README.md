@@ -154,6 +154,9 @@ export STORAGE_DRIVER=local
 npm run build && npm run migrate && npm start      # or `npm run dev` with `npm run dev:web` for Vite
 ```
 
+The app refuses to start on a database built by the migrations of a version from before companies (the baseline,
+`0001_baseline`, was rewritten in place, so `npm run migrate` would apply nothing to it). Start from an empty database.
+
 Accounts belong to companies: a person is an owner, admin or editor of each company they are in, and works in one company at a time. People join by signing up (`/signup`: name and email), confirming their email by choosing a password from the link sent to them, signing in, and creating a company (`/companies/new`), which they own. A new company waits on the waitlist (`/waiting`) until Qerr staff approve it, unless the platform's `waitlist` setting is off; teammates join by invitation. Sign-up needs email (ZeptoMail or SMTP) to be set up.
 Signed in as an owner or admin of a company whose brand was never saved, you land on the guided setup (`/setup`), one screen per step; the logo, channels and AI steps can be left for later:
 

@@ -23,7 +23,7 @@ const EXEMPT = new Set(['scope.ts', 'testing.ts', 'testing-batches.ts']);
 // no more than these.
 const RAW_SQL: Record<string, { why: string; statements: string[] }> = {
   'app.ts': { why: 'the health check reads no table', statements: ['SELECT 1'] },
-  'db.ts': { why: 'the start-up check reads the migrations table, which belongs to no company', statements: ['SELECT count(*) AS pending FROM "_prisma_migrations"'] },
+  'db.ts': { why: 'the start-up check reads the migrations table, which belongs to no company', statements: ['SELECT migration_name, checksum, finished_at, rolled_back_at FROM "_prisma_migrations"'] },
   'services/graphics.ts': {
     why: 'counts where a picture is used; every table is filtered on "companyId" (checked below)',
     statements: ['SELECT count(*) AS n FROM posts WHERE "companyId" =', 'SELECT (SELECT count(*) FROM brand_looks WHERE "companyId" ='],

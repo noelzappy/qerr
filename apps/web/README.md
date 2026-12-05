@@ -44,6 +44,10 @@ npm run migrate
 npm start                                              # or `npm run dev` (reload) with `npm run dev:web` for Vite
 ```
 
+Start from an empty database. The server refuses to start on one built by the migrations of a version from before
+companies: the baseline (`0001_baseline`) was rewritten in place, so `npm run migrate` applies nothing to such a database
+and its recorded checksum no longer matches.
+
 There is no `.env` loader: the variables must be in the process environment. Do not put real keys in a file in the
 repository. The server listens on `PORT` (default 3000) and answers `GET /healthz` with 200 and `{"ok":true}` once the
 database is reachable. Accounts belong to companies: a person is an owner, admin or editor of each company they are in, and works in one company at a time. People join by signing up (`/signup`: name and email), confirming their email by choosing a password from the link sent to them, signing in, and creating a company (`/companies/new`), which they own. A new company waits on the waitlist (`/waiting`) until Qerr staff approve it, unless the platform's `waitlist` setting is off; teammates join by invitation. Sign-up needs email (ZeptoMail or SMTP) to be set up.
