@@ -10,7 +10,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import type { Batch, Delivery, Post, Prisma } from '@prisma/client';
+import { Prisma, type Batch, type Delivery, type Post } from '@prisma/client';
 import { audit, type AuditActor } from '../audit.js';
 import type { Deps, Role } from '../deps.js';
 import { assertCompanyKey, publicPrefixFor } from '../storage/types.js';
@@ -579,6 +579,13 @@ async function refreshCore(scope: CompanyScope, deps: Deps, payload: { batchId: 
     }
   }
 
+  // Every Buffer id a delivery of this company already holds (any batch): a guess from text and time never takes one of them.
+  const heldIds = new Set<string>();
+  for (const d of await dbFor(deps, scope).delivery.findMany({ where: { OR: [{ bufferId: { not: null } }, { previous: { not: Prisma.DbNull } }] }, select: { bufferId: true, previous: true } })) {
+    if (d.bufferId) heldIds.add(d.bufferId);
+    if (Array.isArray(d.previous)) for (const p of d.previous as Array<{ bufferId?: unknown }>) if (typeof p?.bufferId === 'string') heldIds.add(p.bufferId);
+  }
+
   let unknown = 0;
   const accountsToCheck = cfg.accounts.filter((a) => watching.some((d) => d.account === a.name));
   let accountsDone = 0;
@@ -607,7 +614,7 @@ async function refreshCore(scope: CompanyScope, deps: Deps, payload: { batchId: 
       for (const d of mine) await note(d, `Could not reach Buffer for "${account.name}": ${engine.maskSecrets(String((e as Error).message), secrets).slice(0, 200)}`);
       continue;
     }
-    const { remote } = await engine.runStatus({ accounts: [{ name: account.name, client, orgId }], accountOf: () => account.name, state, saveState: () => {}, log: (m: string) => lines.push(String(m)) });
+    const { remote } = await engine.runStatus({ accounts: [{ name: account.name, client, orgId }], accountOf: () => account.name, state, saveState: () => {}, log: (m: string) => lines.push(String(m)), heldIds });
     const listingFailed = lines.some((l) => l.startsWith('Could not list'));
     for (const d of mine) {
       if (listingFailed) {

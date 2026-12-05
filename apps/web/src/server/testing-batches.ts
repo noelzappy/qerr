@@ -111,7 +111,7 @@ export function createFakeBuffer(t: Pick<TestApp, 'storage'>) {
     if (body.query.includes('posts(input')) {
       requests.push({ kind: 'list', account, authorization: authorization ?? undefined, url: u });
       const status = /status: \[(\w+)\]/.exec(body.query)?.[1];
-      const edges = [...posts.values()].filter((p) => p.account === account && p.status === status && !state.hidden.has(p.id)).map((p) => ({ node: { id: p.id, text: p.text, dueAt: p.dueAt } }));
+      const edges = [...posts.values()].filter((p) => p.account === account && p.status === status && !state.hidden.has(p.id)).map((p) => ({ node: { id: p.id, text: p.text, dueAt: p.dueAt, channelId: p.channelId } }));
       return json({ data: { posts: { edges } } });
     }
     requests.push({ kind: 'other', account, url: u });

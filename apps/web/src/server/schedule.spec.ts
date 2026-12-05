@@ -642,6 +642,29 @@ describe('an unclear answer from Buffer', () => {
     expect(still.statusNote).toContain('Look in Buffer by hand');
   });
 
+  it('never resolves an unknown delivery to a Buffer post another delivery of the company already holds, even in another batch', async () => {
+    const { owner, batch } = await world({ posts: [{ key: 'only', status: 'approved' }] });
+    buffer.get().state.createsPostOnFailure = true;
+    buffer.get().state.failCreate = (req) => (req.input!.channelId === CHANNELS.linkedin ? 'network' : null);
+    await sendAndRun(owner.api, batch.id, 'draft');
+    const unknown = await t.prisma.delivery.findFirstOrThrow({ where: { network: 'linkedin' } });
+    expect(unknown.status).toBe('unknown');
+    const listed = [...buffer.get().posts.values()].find((p) => p.channelId === CHANNELS.linkedin)!;
+    expect(listed).toBeTruthy();
+
+    // A delivery in another batch already stands for that Buffer post: the text and time guess must not take it as well.
+    const other = await seedBatch(t, owner.user, { name: 'other', posts: [{ key: 'q1', status: 'approved', date: '2027-07-01' }] });
+    await t.prisma.delivery.create({ data: {
+      companyId: t.company.id, postId: other.posts[0]!.id, network: 'linkedin', account: unknown.account, channelId: unknown.channelId,
+      bufferId: listed.id, mode: 'draft', status: 'created', bufferStatus: 'draft', hash: 'other', dueAt: new Date('2027-07-01T09:00:00Z'),
+    } });
+    expect((await owner.api.post(`/api/schedule/batches/${batch.id}/refresh`)).status).toBe(202);
+    await t.jobs.drain(t.deps);
+    const still = await t.prisma.delivery.findUniqueOrThrow({ where: { id: unknown.id } });
+    expect(still).toMatchObject({ status: 'unknown', bufferId: null, bufferStatus: 'unknown' });
+    expect(still.statusNote).toContain('Look in Buffer by hand');
+  });
+
   it('is resolved by an admin only: marked sent with a checked id, or marked absent so it can go again', async () => {
     const { owner, batch } = await world({ posts: [{ key: 'only', status: 'approved' }] });
     buffer.get().state.failCreate = (req) => (req.input!.channelId === CHANNELS.linkedin || req.input!.channelId === CHANNELS.x ? 'network' : null);

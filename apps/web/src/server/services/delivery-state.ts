@@ -17,6 +17,7 @@ const LIVE_STATUSES = new Set(['created', 'unknown']);
 function recordOf(d: Delivery): EngineRecord {
   const rec: EngineRecord = {
     account: d.account,
+    channelId: d.channelId,
     mode: d.mode as 'draft' | 'live',
     dueAt: d.dueAt.toISOString(),
     hash: d.hash,

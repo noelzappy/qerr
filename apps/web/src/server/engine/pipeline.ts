@@ -38,6 +38,7 @@ export interface EngineRow {
 
 export interface EngineRecord {
   account?: string;
+  channelId?: string;
   mode: 'draft' | 'live';
   dueAt: string;
   hash: string;
@@ -111,7 +112,7 @@ export interface PipelineEngine {
   resolveItems(batch: EngineBatch, options: Record<string, unknown>): EngineItem[];
   planRows(items: EngineItem[], state: EngineState, options: { live: boolean }): EngineRow[];
   runPush(options: Record<string, unknown>): Promise<PushSummary>;
-  runStatus(options: Record<string, unknown>): Promise<{ remote: Array<{ id: string; listedAs: string; dueAt?: string; text?: string }>; rows: unknown[][] }>;
+  runStatus(options: Record<string, unknown>): Promise<{ remote: Array<{ id: string; listedAs: string; dueAt?: string; text?: string; channelId?: string }>; rows: unknown[][] }>;
   resolveOrg(client: Gql, configuredId: string): Promise<string>;
   createClient(options: { apiKey: string; fetchImpl?: typeof fetch }): Gql;
   planUploads(options: { batch: EngineBatch; items: EngineItem[]; prefix: string; publicBaseUrl: string }): UploadPlanEntry[];

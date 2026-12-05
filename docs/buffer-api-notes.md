@@ -33,11 +33,18 @@ query { account { organizations { id name } } }
 query { channels(input: { organizationId: "<id>" }) { id name displayName service isQueuePaused } }
 
 query { posts(input: { organizationId: "<id>", sort: [{ field: dueAt, direction: asc }], filter: { status: [scheduled] } }) {
-  edges { node { id text dueAt } } } }
+  edges { node { id text dueAt channelId } } } }
 ```
 
 The account check in Settings runs the first two. The posts query is run twice by a status refresh, with
 `status: [scheduled]` and `status: [draft]`. It reads the first page only.
+
+**Unconfirmed:** that a listed post carries `channelId`. The app reads `channelId` from a single `post(input: { id })`
+when an admin attaches an id by hand; it has not been seen on the posts listing against real Buffer. A status refresh
+resolves an `unknown` delivery from its text and time only when the listed post's `channelId` equals the delivery's own
+channel, the post is of the kind it was sent as, and no other delivery of the company holds that Buffer id. If Buffer
+does not return `channelId` there (or rejects the field), no such guess is made: the row stays `unknown` (or the listing
+fails and nothing changes) and a person looks in Buffer.
 
 ### The mutation
 

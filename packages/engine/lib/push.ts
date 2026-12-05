@@ -84,7 +84,7 @@ export async function runPush({ rows, clients, state, saveState, live, fetchImpl
 
     const { query, variables } = buildRequest(item, { draft: !live });
     const previous = getRecord(state, item);
-    const base = { account: item.account, mode, dueAt: item.dueAt, hash: item.hash, at: new Date(now()).toISOString() };
+    const base = { account: item.account, channelId: item.channelId, mode, dueAt: item.dueAt, hash: item.hash, at: new Date(now()).toISOString() };
     const history = previous?.bufferId ? [...(previous.previous ?? []), { bufferId: previous.bufferId, mode: previous.mode, hash: previous.hash, ...(previous.account ? { account: previous.account } : {}) }] : previous?.previous;
     const withHistory = (rec) => (history ? { ...rec, previous: history } : rec);
     // Before Buffer is asked, the record says "unknown": a run that stops while the create is in flight (the process ends, the
@@ -144,13 +144,15 @@ export async function resolveOrg(client, configuredId) {
   throw new Error(orgs.length ? `Several organizations found; set the account's organization id to one of: ${orgs.map((o) => `${o.id} (${o.name})`).join(', ')}` : 'No organizations found for this key.');
 }
 
-const postsQuery = (orgId, status) => `query { posts(input: { organizationId: ${JSON.stringify(orgId)}, sort: [{ field: dueAt, direction: asc }], filter: { status: [${status}] } }) { edges { node { id text dueAt } } } }`;
+const postsQuery = (orgId, status) => `query { posts(input: { organizationId: ${JSON.stringify(orgId)}, sort: [{ field: dueAt, direction: asc }], filter: { status: [${status}] } }) { edges { node { id text dueAt channelId } } } }`;
 const norm = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
 
 // Lists what Buffer holds, per account, and reconciles it with the state. Unknown records are resolved only on an
-// unambiguous match inside the account they belong to, of the kind they were sent as, and never to a post the record already names. accounts: [{ name, client, orgId }]; accountOf(network) names the
-// account for a record that carries no `account`.
-export async function runStatus({ accounts, accountOf = (_network?: string) => null, state, saveState, log }) {
+// unambiguous match inside the account they belong to, on the channel they were sent to, of the kind they were sent as, never to
+// a post the record already names and never to one another record (or the caller's heldIds) holds. accounts: [{ name, client,
+// orgId }]; accountOf(network) names the account for a record that carries no `account`. A record or a listed post without a
+// channel id is never guessed.
+export async function runStatus({ accounts, accountOf = (_network?: string) => null, state, saveState, log, heldIds = new Set<string>() }: { accounts: any[]; accountOf?: (network?: string) => string | null; state: any; saveState: () => unknown; log: (line: string) => void; heldIds?: Set<string> }) {
   const list = accounts;
   const remote = new Map();
   const failed = new Set();
@@ -172,6 +174,14 @@ export async function runStatus({ accounts, accountOf = (_network?: string) => n
 
   const rows = [];
   let changed = false;
+  // Every Buffer id a record already holds: a guess never takes one, so two rows can never stand for one Buffer post.
+  const held = new Set<string>(heldIds);
+  for (const byNetwork of Object.values(state.posts) as any[]) {
+    for (const rec of Object.values(byNetwork) as any[]) {
+      if (rec.bufferId) held.add(rec.bufferId);
+      for (const p of rec.previous ?? []) if (p.bufferId) held.add(p.bufferId);
+    }
+  }
   for (const [postId, byNetwork] of Object.entries(state.posts)) {
     for (const [network, rec] of Object.entries(byNetwork)) {
       const name = rec.account ?? accountOf(network);
@@ -182,11 +192,15 @@ export async function runStatus({ accounts, accountOf = (_network?: string) => n
         // already knew: the draft an interrupted promote was made from has the same text and time, and must not stand for the live post.
         const known = new Set([rec.bufferId, ...(rec.previous ?? []).map((p) => p.bufferId)].filter(Boolean));
         const kind = rec.mode === 'live' ? 'scheduled' : 'draft';
-        const guesses = mine.filter((p) => p.listedAs === kind && !known.has(p.id) && p.dueAt === rec.dueAt && rec.text && norm(p.text) === norm(rec.text));
+        // It must also be on the record's own channel (two networks of one account can carry the same text and time), and never
+        // a post another record holds.
+        const guesses = mine.filter((p) => p.listedAs === kind && !known.has(p.id) && !held.has(p.id) && rec.channelId && p.channelId === rec.channelId
+          && p.dueAt === rec.dueAt && rec.text && norm(p.text) === norm(rec.text));
         if (guesses.length === 1) {
           hit = guesses[0];
           Object.assign(rec, { status: 'created', bufferId: hit.id, resolvedBy: 'status', account: name });
           delete rec.error;
+          held.add(hit.id);
           changed = true;
         }
       }
