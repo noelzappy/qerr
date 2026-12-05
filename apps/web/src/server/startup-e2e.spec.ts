@@ -273,8 +273,18 @@ describe.skipIf(!chromeAvailable)('a new company, from approval to its first app
     for (const model of ['brandLook', 'vaultItem', 'calendarEntry', 'batch', 'post', 'aiCall', 'activityRun'] as const) {
       expect(await (forCompany(t.prisma, b.id)[model] as unknown as { count(): Promise<number> }).count(), model).toBe(0);
     }
-    // B's brand folder, once written, holds nothing of A's
+    // B saves a brand of its own: its folder is its own (under state/brands/<B>/), never A's, and neither holds the other's brand or look
+    const bSettings = (await bApi.get('/api/settings/brand')).body.settings as Json;
+    expect((await bApi.put('/api/settings/brand', { ...bSettings, name: 'Globex Garden', website: 'globex.example', timezone: 'Europe/London' })).status).toBe(200);
+    const aDir = (await brandDirFor(t.deps, scope)).dir;
     const bDir = (await brandDirFor(t.deps, { companyId: b.id })).dir;
-    expect(fs.readFileSync(path.join(root, bDir, 'brand.json'), 'utf8')).not.toContain('Kettle and Co');
+    expect(bDir.startsWith(path.join(STATE_BRANDS_DIR, b.id))).toBe(true);
+    expect(aDir.startsWith(path.join(STATE_BRANDS_DIR, a.id))).toBe(true);
+    const aBrand = fs.readFileSync(path.join(root, aDir, 'brand.json'), 'utf8');
+    const bBrand = fs.readFileSync(path.join(root, bDir, 'brand.json'), 'utf8');
+    expect(bBrand).toContain('Globex Garden');
+    expect(bBrand).not.toContain('Kettle and Co');
+    expect(bBrand).not.toContain(drafted.name);
+    expect(aBrand).not.toContain('Globex Garden');
   }, 900_000);
 });
