@@ -703,6 +703,35 @@ describe('an unclear answer from Buffer', () => {
     expect(still.statusNote).toContain('Look in Buffer by hand');
   });
 
+  it('when Buffer refuses the channel field on its listing, still checks the posts it knows by id and guesses nothing', async () => {
+    const { owner, batch } = await world({ posts: [{ key: 'only', status: 'approved' }] });
+    buffer.get().state.createsPostOnFailure = true;
+    buffer.get().state.failCreate = (req) => (req.input!.channelId === CHANNELS.linkedin ? 'network' : null);
+    await sendAndRun(owner.api, batch.id, 'draft');
+    const unknown = await t.prisma.delivery.findFirstOrThrow({ where: { network: 'linkedin' } });
+    expect(unknown.status).toBe('unknown');
+    const known = await t.prisma.delivery.findMany({ where: { status: 'created' } });
+    expect(known.length).toBeGreaterThan(0);
+    // One known post was published or deleted: it leaves the lists.
+    buffer.get().state.hidden.add(known[0]!.bufferId!);
+
+    buffer.get().state.listingRefusesChannel = true;
+    expect((await owner.api.post(`/api/schedule/batches/${batch.id}/refresh`)).status).toBe(202);
+    await t.jobs.drain(t.deps);
+    const after = await t.prisma.delivery.findMany({ where: { id: { in: known.map((d) => d.id) } } });
+    for (const d of after) {
+      expect(d.statusNote ?? '').not.toMatch(/Could not list/);
+      expect(d.lastCheckedAt).toBeTruthy();
+    }
+    expect(after.find((d) => d.id === known[0]!.id)).toMatchObject({ bufferStatus: 'unknown' });
+    expect(after.find((d) => d.id === known[0]!.id)!.statusNote).toContain('Not in Buffer');
+    for (const d of after.filter((x) => x.id !== known[0]!.id)) expect(d).toMatchObject({ status: 'created', bufferStatus: 'draft' });
+    // The unclear one is on Buffer with its text and time, but without a channel the listing cannot say where: it stays unknown.
+    const still = await t.prisma.delivery.findUniqueOrThrow({ where: { id: unknown.id } });
+    expect(still).toMatchObject({ status: 'unknown', bufferId: null, bufferStatus: 'unknown' });
+    expect(still.statusNote).toContain('Look in Buffer by hand');
+  });
+
   it('is resolved by an admin only: marked sent with a checked id, or marked absent so it can go again', async () => {
     const { owner, batch } = await world({ posts: [{ key: 'only', status: 'approved' }] });
     buffer.get().state.failCreate = (req) => (req.input!.channelId === CHANNELS.linkedin || req.input!.channelId === CHANNELS.x ? 'network' : null);

@@ -42,9 +42,13 @@ The account check in Settings runs the first two. The posts query is run twice b
 **Unconfirmed:** that a listed post carries `channelId`. The app reads `channelId` from a single `post(input: { id })`
 when an admin attaches an id by hand; it has not been seen on the posts listing against real Buffer. A status refresh
 resolves an `unknown` delivery from its text and time only when the listed post's `channelId` equals the delivery's own
-channel, the post is of the kind it was sent as, and no other delivery of the company holds that Buffer id. If Buffer
-does not return `channelId` there (or rejects the field), no such guess is made: the row stays `unknown` (or the listing
-fails and nothing changes) and a person looks in Buffer.
+channel, the post is of the kind it was sent as, and no other delivery of the company holds that Buffer id.
+
+Fallback: if Buffer answers the listing with a GraphQL error (as it would for a field its `Post` type does not have), the
+same status is listed once more without `channelId` (`node { id text dueAt }`), and the log says so. Posts known by their
+Buffer id are then still checked as before; posts from that listing carry no channel, so no `unknown` delivery is matched
+by text and time (it stays `unknown`, and a person looks in Buffer). Any other failure (network, HTTP status, a body that
+is not JSON) is a listing failure, as before: the status of that account's deliveries is left unchanged.
 
 ### The mutation
 

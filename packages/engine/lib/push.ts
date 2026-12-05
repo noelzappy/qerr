@@ -144,7 +144,8 @@ export async function resolveOrg(client, configuredId) {
   throw new Error(orgs.length ? `Several organizations found; set the account's organization id to one of: ${orgs.map((o) => `${o.id} (${o.name})`).join(', ')}` : 'No organizations found for this key.');
 }
 
-const postsQuery = (orgId, status) => `query { posts(input: { organizationId: ${JSON.stringify(orgId)}, sort: [{ field: dueAt, direction: asc }], filter: { status: [${status}] } }) { edges { node { id text dueAt channelId } } } }`;
+// withChannel: whether the listing asks for each post's channelId (unconfirmed against real Buffer; see docs/buffer-api-notes.md).
+const postsQuery = (orgId, status, withChannel = true) => `query { posts(input: { organizationId: ${JSON.stringify(orgId)}, sort: [{ field: dueAt, direction: asc }], filter: { status: [${status}] } }) { edges { node { id text dueAt${withChannel ? ' channelId' : ''} } } } }`;
 const norm = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
 
 // Lists what Buffer holds, per account, and reconciles it with the state. Unknown records are resolved only on an
@@ -161,7 +162,17 @@ export async function runStatus({ accounts, accountOf = (_network?: string) => n
     remote.set(acc.name, found);
     for (const status of ['scheduled', 'draft']) {
       try {
-        const data = await acc.client.gql(postsQuery(acc.orgId, status));
+        let data;
+        try {
+          data = await acc.client.gql(postsQuery(acc.orgId, status));
+        } catch (e) {
+          // A GraphQL error (Buffer answered, and refused the query) may mean the channelId field does not exist: list once more
+          // without it, so posts known by id are still checked. Posts listed that way carry no channel, so no unknown record is
+          // ever guessed from them. Any other error is a listing failure, as before.
+          if (!(e instanceof BufferError) || e.kind !== 'graphql') throw e;
+          log(`Buffer refused the "${status}" listing with channel ids for account "${acc.name}" (${e.message}); listed without them, so unknown records are not matched by text and time`);
+          data = await acc.client.gql(postsQuery(acc.orgId, status, false));
+        }
         for (const e of data?.posts?.edges ?? []) found.push({ ...e.node, listedAs: status });
       } catch (e) {
         failed.add(acc.name);

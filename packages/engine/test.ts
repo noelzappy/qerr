@@ -457,6 +457,44 @@ test('status never guesses an unknown row onto another channel, nor onto a Buffe
   assert.equal(found.posts.p1.instagram.bufferId, 'ig1');
 });
 
+test('a Buffer that refuses channelId on the posts listing: posts known by id are still found, and no unknown record is guessed', async () => {
+  const dueAt = '2026-12-01T09:00:00.000Z';
+  const text = 'Same words';
+  const state = { batch: 't', posts: {
+    p1: { instagram: { account: 'main', channelId: 'ch_ig', status: 'unknown', mode: 'draft', dueAt, text, hash: 'h', error: 'timeout' } },
+    p2: { facebook: { account: 'main', channelId: 'ch_fb', status: 'created', mode: 'draft', dueAt, hash: 'h', bufferId: 'fb1' } },
+  } };
+  // The only post that could match the unknown Instagram record is on its own channel; the fallback listing cannot show that.
+  const nodes = [{ id: 'fb1', text: 'Other words', dueAt, channelId: 'ch_fb' }, { id: 'ig1', text, dueAt, channelId: 'ch_ig' }];
+  const server = fakeServer({
+    api: (_n, call) => {
+      const q = call.body.query;
+      if (q.includes('channelId')) return new Response(JSON.stringify({ errors: [{ message: 'Cannot query field "channelId" on type "Post".' }] }));
+      const edges = q.includes('[scheduled]') ? [] : nodes.map(({ channelId: _c, ...node }) => ({ node }));
+      return new Response(JSON.stringify({ data: { posts: { edges } } }));
+    },
+  });
+  const lines = [];
+  const { remote } = await runStatus({ accounts: [{ name: 'main', client: createClient({ apiKey: KEY, fetchImpl: server.fetchImpl, sleep: async () => {} }), orgId: 'o1' }], accountOf: () => 'main', state, saveState() {}, log: (l) => lines.push(l) });
+  // Each status asked once with channelId and once without.
+  assert.equal(server.posts().length, 4);
+  assert.deepEqual(remote.map((p) => p.id).sort(), ['fb1', 'ig1']);
+  assert.ok(remote.every((p) => p.channelId === undefined));
+  assert.equal(state.posts.p2.facebook.bufferId, 'fb1');
+  assert.equal(state.posts.p1.instagram.status, 'unknown');
+  assert.equal(state.posts.p1.instagram.bufferId, undefined);
+  assert.ok(!lines.some((l) => l.startsWith('Could not list')), lines.join('\n'));
+  assert.ok(lines.some((l) => /refused the "draft" listing with channel ids/.test(l)));
+  assert.match(lines.join('\n'), /fb1.*in Buffer \(draft\)/);
+
+  // Any other failure (here HTTP 500) is still a listing failure, and is not retried without the field.
+  const down = fakeServer({ api: () => new Response('down', { status: 500 }) });
+  const out = [];
+  await runStatus({ accounts: [{ name: 'main', client: createClient({ apiKey: KEY, fetchImpl: down.fetchImpl, sleep: async () => {} }), orgId: 'o1' }], accountOf: () => 'main', state: structuredClone(state), saveState() {}, log: (l) => out.push(l) });
+  assert.ok(out.some((l) => l.startsWith('Could not list')));
+  assert.ok(down.posts().every((c) => c.body.query.includes('channelId')));
+});
+
 test('the example launch batch validates and resolves to 28 channel posts (seven posts on four channels, X included) without warnings', () => {
   const { errors, batch } = validateBatch(JSON.parse(fs.readFileSync(path.join(ROOT, 'batches', 'example-launch.json'), 'utf8')), { fallbackName: 'example-launch' });
   assert.deepEqual(errors, []);
