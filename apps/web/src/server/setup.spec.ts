@@ -178,6 +178,17 @@ describe('the stored record', () => {
     expect(readProgress(null)).toEqual({ done: [], skipped: [], left: false, finished: false });
     expect(readProgress({ done: ['library', 'library', 'logo', 'evil', 3], skipped: 'ai', left: 'yes', finished: true })).toEqual({ done: ['library'], skipped: [], left: false, finished: true });
   });
+  it('keeps the decision of the earlier setup\'s look step as the templates step, and drops its logo step', () => {
+    expect(readProgress({ done: ['brand', 'logo', 'look', 'channels'], skipped: ['ai'], left: false, finished: true }))
+      .toEqual({ done: ['brand', 'templates', 'channels'], skipped: ['ai'], left: false, finished: true });
+    expect(readProgress({ done: ['templates'], skipped: ['look'] })).toMatchObject({ done: ['templates'], skipped: [] });
+  });
+  it('a company that chose its look in the earlier setup still has the templates step settled', async () => {
+    const { api } = await t.signedIn('admin');
+    await t.db.companySetting.create({ data: { companyId: t.company.id, key: 'setupProgress', value: { done: ['brand', 'look'], skipped: [], left: false, finished: true } } });
+    expect((await api.get('/api/setup')).body.steps.templates.done).toBe(true);
+    expect((await api.get('/api/overview/home')).body.setup.find((s: { key: string }) => s.key === 'templates').done).toBe(true);
+  });
   it('moves a step between done and skipped', () => {
     const p = markStep(readProgress(null), 'ai', 'skipped');
     expect(markStep(p, 'ai', 'done')).toMatchObject({ done: ['ai'], skipped: [] });
