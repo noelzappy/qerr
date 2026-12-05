@@ -6,6 +6,7 @@
 // A change to the look's settings or designs makes it a draft again: it is checked once more when it is published ("Use it").
 // The guided setup shows it under a drafted or picked look; the Templates page reuses it.
 import { useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
 import { api } from '../../api';
 import { errorMessage } from '../../lib/errors';
@@ -43,6 +44,46 @@ function Section({ title, hint, children }: { title: string; hint?: string; chil
   );
 }
 
+// The brand's colours by role, saved with the brand (PUT /api/settings/brand sends the whole brand). Until the company first saves its
+// brand, the brand the page reads is the example pack's (its name, website and words): saving colours onto it would make that example
+// the company's brand. So an unsaved brand offers no colour editor here, only the way to set up the company's own brand first.
+export function BrandColours({ brand, colours, off, saving, onChange, onSave, onUndo }: {
+  brand: Pick<BrandView, 'saved' | 'settings'>; colours: RoleColours; off: boolean; saving: boolean;
+  onChange: (next: RoleColours) => void; onSave: () => void; onUndo: () => void;
+}) {
+  if (!brand.saved) {
+    return (
+      <p className="text-[13px] text-muted-foreground" role="note">
+        Your brand is not saved yet, so its colours cannot be changed here: they are saved with your brand's name and words.{' '}
+        <Link to="/settings/brand" className="font-medium text-foreground underline underline-offset-2">Set up your brand</Link> first.
+      </p>
+    );
+  }
+  const changed = changedRoles(brand.settings.colours, colours);
+  return (
+    <>
+      <div className="flex flex-wrap gap-2">
+        {COLOUR_ROLES.map((r) => (
+          <label key={r.key} className="flex min-h-11 cursor-pointer items-center gap-2 rounded-md border px-2.5 text-[13px] font-medium sm:min-h-9 has-[:focus-visible]:ring-[3px] has-[:focus-visible]:ring-ring/50">
+            <span className="relative size-5 overflow-hidden rounded-sm border" style={{ background: colours[r.key] }}>
+              <input type="color" className="absolute inset-0 cursor-pointer opacity-0" aria-label={`${r.label} colour`} value={colours[r.key]} disabled={off}
+                onChange={(e) => onChange({ ...colours, [r.key]: e.target.value.toUpperCase() })} />
+            </span>
+            {r.label}
+            <span className="font-mono text-[11.5px] font-normal text-muted-foreground">{colours[r.key].toUpperCase()}</span>
+          </label>
+        ))}
+      </div>
+      {changed.length > 0 && (
+        <div className="flex flex-wrap gap-2">
+          <BusyButton size="sm" loading={saving} disabled={off && !saving} onClick={onSave}>Save colours</BusyButton>
+          <BusyButton size="sm" variant="ghost" loading={false} disabled={off} onClick={onUndo}>Undo</BusyButton>
+        </div>
+      )}
+    </>
+  );
+}
+
 export function SimpleTweaks({ slug, onChanged, disabled }: SimpleTweaksProps) {
   const [data, setData] = useState<Loaded | null>(null);
   const [loadError, setLoadError] = useState('');
@@ -71,7 +112,6 @@ export function SimpleTweaks({ slug, onChanged, disabled }: SimpleTweaksProps) {
   if (!data || !settings || !preset || !colours) return <div className="flex flex-col gap-3"><Skeleton className="h-24" /><Skeleton className="h-32" /></div>;
   const { look, catalogue, fonts, brand } = data;
   const off = disabled || !!busy;
-  const changed = changedRoles(brand.settings.colours, colours);
 
   const changedLook = (next: OwnDetail) => { setData((d) => (d ? { ...d, look: next } : d)); onChanged?.(next); };
 
@@ -85,6 +125,8 @@ export function SimpleTweaks({ slug, onChanged, disabled }: SimpleTweaksProps) {
   }
 
   async function saveColours() {
+    // Never the first save of a brand: that would carry the example pack's name and words (BrandColours offers no save then).
+    if (!brand.saved) { setError('Set up your brand first: its colours are saved with its name and words.'); return; }
     setBusy('colours'); setError('');
     try {
       const saved = await api.put<BrandView>('/api/settings/brand', { ...brand.settings, colours });
@@ -109,24 +151,8 @@ export function SimpleTweaks({ slug, onChanged, disabled }: SimpleTweaksProps) {
   return (
     <div className="flex flex-col gap-4">
       <Section title="Colours" hint="Your brand's colours by role. Every look draws with them.">
-        <div className="flex flex-wrap gap-2">
-          {COLOUR_ROLES.map((r) => (
-            <label key={r.key} className="flex min-h-11 cursor-pointer items-center gap-2 rounded-md border px-2.5 text-[13px] font-medium sm:min-h-9 has-[:focus-visible]:ring-[3px] has-[:focus-visible]:ring-ring/50">
-              <span className="relative size-5 overflow-hidden rounded-sm border" style={{ background: colours[r.key] }}>
-                <input type="color" className="absolute inset-0 cursor-pointer opacity-0" aria-label={`${r.label} colour`} value={colours[r.key]} disabled={off}
-                  onChange={(e) => setColours({ ...colours, [r.key]: e.target.value.toUpperCase() })} />
-              </span>
-              {r.label}
-              <span className="font-mono text-[11.5px] font-normal text-muted-foreground">{colours[r.key].toUpperCase()}</span>
-            </label>
-          ))}
-        </div>
-        {changed.length > 0 && (
-          <div className="flex flex-wrap gap-2">
-            <BusyButton size="sm" loading={busy === 'colours'} disabled={off && busy !== 'colours'} onClick={() => void saveColours()}>Save colours</BusyButton>
-            <BusyButton size="sm" variant="ghost" loading={false} disabled={off} onClick={() => setColours({ ...brand.settings.colours })}>Undo</BusyButton>
-          </div>
-        )}
+        <BrandColours brand={brand} colours={colours} off={off} saving={busy === 'colours'} onChange={setColours}
+          onSave={() => void saveColours()} onUndo={() => setColours({ ...brand.settings.colours })} />
         <CardChoice legend="How the look uses colour" value={logic} disabled={off} onChange={(id) => void pick('logic', id)} className="grid-cols-3 max-w-md"
           options={LOGICS.map((o) => ({ id: o.id, label: o.label, preview: <ColourDiagram kind={o.id} c={shown} mix={mix} /> }))} />
       </Section>

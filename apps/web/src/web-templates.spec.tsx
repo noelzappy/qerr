@@ -28,6 +28,7 @@ const { Templates } = await import('../web/src/pages/Templates');
 const { InUseView, kindPictures } = await import('../web/src/pages/templates/InUse');
 const { ApiError } = await import('../web/src/api');
 const { LibraryView, updateFlow } = await import('../web/src/pages/templates/PackLibrary');
+const { BrandColours } = await import('../web/src/pages/templates/SimpleTweaks');
 const { confirmUpdate, lookPreviews, pictureIndex, templatesApi, updateMessage, waitingDesigns } = await import('../web/src/pages/templates/templates-api');
 type InUseLook = import('../web/src/pages/templates/templates-api').InUseLook;
 type ImportedLook = import('../web/src/pages/templates/templates-api').ImportedLook;
@@ -226,5 +227,23 @@ describe('pictures', () => {
       { lookId: 'x', kind: 'quote', index: 1, url: 'q1' }, { lookId: 'x', kind: 'quote', index: 0, url: 'q0' }, { lookId: 'x', kind: 'statement', index: 0, url: 's0' }, { lookId: 'y', kind: 'list', index: 0, url: 'l0' },
     ] };
     expect(lookPreviews(pack, 'x', ['statement', 'list', 'quote']).map((p) => p.url)).toEqual(['s0', 'q0']);
+  });
+});
+
+describe('a company whose brand is not saved yet', () => {
+  const colours = { primary: '#112233', accent: '#445566', dark: '#000000', light: '#FFFFFF' };
+  const changed = { ...colours, primary: '#AA0000' };
+  const brandColours = (saved: boolean) => text(renderToString(<MemoryRouter>
+    <BrandColours brand={{ saved, settings: { colours } as never }} colours={changed} off={false} saving={false} onChange={noop} onSave={noop} onUndo={noop} />
+  </MemoryRouter>));
+
+  it('offers no colour save in the simple tweaks, so a first save never carries the example brand\'s name and words', () => {
+    const html = brandColours(false);
+    expect(html).not.toContain('Save colours');
+    expect(html).not.toContain('type="color"');
+    expect(html).toContain('Your brand is not saved yet');
+    expect(html).toContain('href="/settings/brand"');
+    // a saved brand: the changed colours can be saved
+    expect(brandColours(true)).toContain('Save colours');
   });
 });
