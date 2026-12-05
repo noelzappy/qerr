@@ -69,6 +69,13 @@ test('page signals: meta lines decoded, the theme colour first, greys left out, 
   assert.deepEqual(pageColours('<style>a{color:#ffffff;background:#333}</style>'), []);
 });
 
+test('the package exports siteSignals and fetchPage, so an app can read a website\'s colours with no AI call', async () => {
+  const lib = await import('./src/index.ts');
+  assert.equal(lib.siteSignals, siteSignals);
+  const page = await lib.fetchPage(lib.siteAddress('kettle.example'), { transport: fromFetch(async () => html(HOME)), lookup: PUBLIC, keepHtml: true });
+  assert.deepEqual(lib.siteSignals(page).colours.map((c) => c.hex), ['#7A3E1D', '#E8B04B']);
+});
+
 test('suggestBrandFromSite: reads the page through the safe reader, sends it as data, and returns a checked suggestion', async () => {
   const site = fake(html(HOME));
   const ai = fake(anthropicOk(SUGGESTION));

@@ -54,7 +54,9 @@ describe('overview', () => {
     const admin = t.api(await t.signIn(await t.createUser('admin')));
     const home = await admin.get('/api/overview/home');
     const steps = Object.fromEntries(home.body.setup.map((s: { key: string; done: boolean }) => [s.key, s.done]));
-    expect(steps).toEqual({ brand: false, logo: false, channels: false, ai: false, vault: false, team: true, batch: true });
+    expect(steps).toEqual({ ai: false, brand: false, logo: false, templates: false, channels: false, occasions: false, library: false, team: true, batch: true });
+    // the same order as the guided setup, the logo and the team on lines of their own
+    expect(home.body.setup.map((s: { key: string }) => s.key)).toEqual(['ai', 'brand', 'logo', 'templates', 'channels', 'occasions', 'library', 'team', 'batch']);
     expect(home.body.spend).toEqual({ spentUsd: 0, monthlyBudgetUsd: null });
   });
 
@@ -73,9 +75,12 @@ describe('overview', () => {
     await seed();
     const admin = t.api(await t.signIn(await t.createUser('admin')));
     const aiStep = async () => (await admin.get('/api/overview/home')).body.setup.find((s: { key: string }) => s.key === 'ai');
-    expect(await aiStep()).toMatchObject({ done: false, missing: 'provider' });
+    expect(await aiStep()).toMatchObject({ done: false, missing: 'provider', title: 'Add an AI provider and a monthly budget' });
 
-    await t.db.aiProvider.create({ data: { companyId: t.company.id, name: 'Test', kind: 'anthropic', baseUrl: 'https://example.invalid', model: 'm', keyCipher: 'x', keyVersion: 1, keyLast4: '0000', tasks: ['draft'], enabled: true } });
+    // a provider that does not draft: the line says to tick it for drafting, not to add one
+    const p = await t.db.aiProvider.create({ data: { companyId: t.company.id, name: 'Test', kind: 'anthropic', baseUrl: 'https://example.invalid', model: 'm', keyCipher: 'x', keyVersion: 1, keyLast4: '0000', tasks: ['research'], enabled: true } });
+    expect(await aiStep()).toMatchObject({ done: false, missing: 'provider', title: 'Tick a provider for drafting', to: '/settings/ai' });
+    await t.db.aiProvider.update({ where: { id: p.id }, data: { tasks: ['draft'] } });
     expect(await aiStep()).toMatchObject({ done: false, missing: 'budget' });
 
     await t.db.companySetting.upsert({ where: { companyId_key: { companyId: t.company.id, key: 'monthlyBudgetUsd' } }, update: { value: 25 }, create: { companyId: t.company.id, key: 'monthlyBudgetUsd', value: 25 } });
@@ -87,7 +92,7 @@ describe('overview', () => {
     const admin = t.api(await t.signIn(await t.createUser('admin')));
     const home = async () => (await admin.get('/api/overview/home')).body.setup as Array<{ key: string; title: string; detail: string; to: string; done: boolean; missing?: string | null }>;
     const step = async () => (await home()).find((s) => s.key === 'channels')!;
-    expect((await home()).length).toBe(7);
+    expect((await home()).length).toBe(9);
     expect((await home()).some((s) => s.key === 'buffer')).toBe(false);
 
     expect(await step()).toMatchObject({ title: 'Connect your channels', done: false, missing: 'account', to: '/settings/channels#accounts' });

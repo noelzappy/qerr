@@ -64,19 +64,32 @@ Mailpit (`docker run -d -p 127.0.0.1:1025:1025 -p 127.0.0.1:8025:8025 axllent/ma
 3. Back in the company app, the company opens and the guided setup starts.
 
 Then, as an admin, go through the guided setup. After the first sign-in an admin whose brand was never saved lands on it
-(`/setup/<step>`); Home's setup steps open the matching step, and Settings stays the place to change things later:
+(`/setup/<step>`); Home's setup steps open the matching step, and the rest of the app stays the place to change things later:
 
-1. Your brand: the name and the website, with the tagline, the description and the voice offered from the website when the AI
-   is set up; the time zone and the language come from the browser, and the country from the time zone (marked "From the time
-   zone" until changed; it picks the holidays AI drafts are offered).
-2. Your logo: upload it (the small mark is cut from its left when it has one) or draw a simple pair from the name, then pick
-   the colours from the ones read from the logo.
-3. Your look: one of the shipped looks (Clean is chosen first).
+1. AI: the provider (the model and its prices follow the choice), a monthly budget and an optional search key. It comes
+   first because the AI fills in the brand and drafts the templates; without it everything below is done by hand.
+2. Your brand: the name and the website, with the tagline, the description and the voice offered from the website when the AI
+   is set up (without it, "Read colours from your website" reads the site's colours with no AI); the time zone and the
+   language come from the browser, and the country from the time zone (marked "From the time zone" until changed; it picks
+   the holidays the occasions step suggests). Once the brand is saved the same step takes the logo (upload it, the small mark
+   is cut from its left when it has one, or draw a simple pair from the name) and the colours by role, picked from the ones
+   read from the logo and the website.
+3. Templates: with the AI, "Draft my templates" drafts a look of the company's own from the website (`POST /api/templates/draft`)
+   and shows what the AI made per kind of post, why a kind kept the look's own design, and any design that did not pass its
+   checks (which blocks using the look until it is fixed or switched off); a draft that kept nothing shows the AI's stop
+   reasons. "Use it" publishes the look (its checks run again) and puts it in use; "Tweak" changes its colours, colour
+   logic, typeface and which designs are on. Without the AI, or with "Pick another look", one of the shipped looks or a look
+   from a listed pack (not the starter pack) is picked by hand. Either becomes the company's own (a shipped look is copied with
+   `POST /api/settings/looks/duplicate`, a pack look imported) and is then offered like a drafted one: Tweak, then "Use it". Until the
+   brand has a logo, the step says that the samples show a placeholder logo.
 4. Channels: add a Buffer account and run Check on it, then choose the account and channel for each network.
-5. AI: the provider (the model and its prices follow the choice), a monthly budget and an optional search key.
-6. The first batch: draft it with AI, or start empty. Facts and the team are added from Home's steps.
+5. Occasions: the holidays and dates of the brand's country for the year ahead are suggested, none added until chosen, and the
+   brand's own dates can be added.
+6. Facts and pictures: a first fact (confirmed by the person who writes it) and a first picture with its licence and who is
+   in it (confirmed only when its rights are settled).
+7. The first batch: draft it with AI, or start empty. The team is added from Home's steps.
 
-Brand, logo, channels and AI can also be done in Settings (Brand and look, Channels, AI and search), as before.
+Every step can also be done later in Settings (Brand and look, Channels, AI and search), Templates, the Calendar and the Library.
 
 Storage is not set by an environment variable: a staff member sets it once in the staff app's Storage page (the one
 `platform_storage` row, its key id and secret encrypted with `APP_ENCRYPTION_KEY`). The server reads that row
@@ -128,21 +141,31 @@ The pages are in `web/src/pages`, the shared pieces in `web/src/components` and 
   palette that searches pages, actions, batches, facts and pictures. The router is `createBrowserRouter` with one catch-all route.
 - **Unsaved changes.** Editors use `useUnsavedGuard` and `confirmDiscard` from `web/src/hooks/use-unsaved-guard.tsx`: leaving
   or closing with edits that are not saved asks first; a save that succeeds does not.
-- **The guided setup** (`web/src/pages/setup/`, routes `/setup/brand|logo|look|channels|ai|batch`; `/setup` opens the step to
-  pick up at). One screen per step with a progress line, Back, and "Skip for later" on the logo, channels and AI steps;
-  "Finish later" leaves it. Each step saves through the route Settings already uses (`PUT /api/settings/brand`, the logo
-  uploads, `PUT /api/settings/looks/active`, `/api/buffer-accounts`, `/api/routing`, `/api/settings/ai/*`). `GET /api/setup`
-  (admins) says where each step stands, read from what is saved, plus `progress` (`done`, `skipped`, `left`, `finished`);
+- **The guided setup** (`web/src/pages/setup/`, routes `/setup/ai|brand|templates|channels|occasions|library|batch`; `/setup`
+  opens the step to pick up at: the first one neither done nor put off, the brand first while it was never saved). One screen
+  per step with a progress line, Back, and "Skip for later" on the AI, channels, occasions and library steps; "Finish later"
+  leaves it. Each step saves through the routes the rest of the app uses (`/api/settings/ai/*`, `PUT /api/settings/brand`,
+  the logo uploads, `POST /api/suggest/site-colours`, `POST /api/templates/draft`, `/api/settings/looks/*` (publish,
+  `PUT .../active`, `PUT .../:slug/settings`, `PATCH .../compositions/:id`), `/api/packs`, `/api/buffer-accounts`,
+  `/api/routing`, `/api/calendar/*`, `/api/vault/*`). `GET /api/setup` (admins) says where each step stands, read from what
+  is saved: `ai` `{ done, missing: 'provider'|'budget'|null, providers }` (done with a provider ticked for drafting and a
+  monthly budget), `brand` `{ done, logo }`, `templates` `{ done, activeRef, ownActive }` (done with a look of the company's
+  own in use, or once the step was marked done; a stored `look` from the earlier setup reads as `templates`), `channels` `{ done, accounts, routes }`,
+  `occasions` `{ done, entries }` (one calendar entry), `library` `{ done, facts, pictures }` (a confirmed fact and a
+  picture with its file) and `batch` `{ done }`, plus `brandSaved` and `progress` (`done`, `skipped`, `left`, `finished`);
   `PUT /api/setup/progress` takes `{ step, state: 'done'|'skipped' }`, `{ left: true }` or `{ finished: true }`. An admin with
   no saved brand who has neither left nor finished the setup is sent to it from Home. The first save of the brand keeps none of
   the example brand's words (tagline, description, voice, spellings, currency). The brand step keeps its typing in
   the tab's sessionStorage across a reload, under keys that name the person and the company, so one company's typing never
-  fills another company's form. Its "Fill in from your website" button calls `POST /api/suggest/brand-from-site`
-  (`{ website, name }` in, `{ descriptor?, tagline?, voice?, colours? }` out) only while the AI is ready, hides itself when the
-  route answers 404, 405 or 501, fills only empty fields (or earlier suggestions) and marks what it filled. The logo step reads
-  the logo's main colours in the browser with a canvas (`lib/logo-colours.ts`, shared with Brand and look, Colours).
+  fills another company's form; the templates step keeps the running draft's id the same way. Its "Fill in from your
+  website" button calls `POST /api/suggest/brand-from-site` (`{ website, name }` in, `{ descriptor?, tagline?, voice?,
+  colours? }` out) only while the AI is ready, hides itself when the route answers 404, 405 or 501, fills only empty fields
+  (or earlier suggestions) and marks what it filled; without the AI it offers "Read colours from your website" instead. The
+  logo's main colours are read in the browser with a canvas (`lib/logo-colours.ts`, shared with Brand and look, Colours).
 - **Home.** The setup checklist is one card. `GET /api/overview/home` returns each step as `{ key, title, detail, to, done }`
-  and, on the AI step, `missing` (`'provider'`, `'budget'` or `null`); the merged "Connect your channels" step (seven steps in all) carries `missing` too (`'account'`, `'routes'` or `null`).
+  and, on the AI step, `missing` (`'provider'`, `'budget'` or `null`); the merged "Connect your channels" step carries `missing` too (`'account'`, `'routes'` or `null`). The
+  steps, in order, are `ai`, `brand`, `logo`, `templates` (to `/templates`), `channels`, `occasions` (to `/calendar`), `library`
+  (to `/library`), `team` and `batch`: nine in all, read the same way as `GET /api/setup` (`services/setup-status.ts`).
 - **A batch** is Writing, In review, Scheduled or Done. Its page is a four-step flow: Write, Review, Send drafts to Buffer,
   Go live. Steps 1 and 2 show the posts (`/batches/:id`); steps 3 and 4 show the plan, the sending and the Buffer status
   (`/batches/:id/schedule`, and `/batches/:id/schedule?step=live`). `?post=<id>` opens the batch at that post; the calendar
@@ -1015,12 +1038,17 @@ Suggestions a person reviews; nothing is saved by these routes (`src/server/rout
   checked again, the connection pinned to the checked address, 1 MB and 15 seconds); the library's `brand-site` prompt treats the page
   as data, and the answer is checked by the library's schema and again by strict shapes here (lengths 200, 120, 900, 900; colours
   `#RRGGBB` found on the page). `422` when the address is not public or the page cannot be read, with the reason.
+- `POST /api/suggest/site-colours` (admin) takes `{ website }` and answers `{ colours: ['#RRGGBB', ...], source: { url } }`: the colours
+  the home page names (its theme colour first, then the chromatic colours of its own CSS, at most eight), read with the same safe page
+  reader and no AI at all (no provider, no budget, no `ai_calls` row). The guided setup offers them on the brand step to a company with no
+  AI key yet. `422` when the address is not public or the page cannot be read; counted by the same rate limit as the AI suggestions;
+  audited `suggest.site_colours` (the host and how many colours, no page text).
 - `POST /api/suggest/picture-description` (admin, editor) takes `{ vaultItemId }` (a photo or screen with a file) as JSON, or a picture
   as multipart (`file`, optional `title` and `role`), for the upload page before the item exists. It answers
   `{ title?, description, tags?, peopleVisible }`. The type is read from the bytes; over 5 MB is `413` (the upload page scales pictures
   down first). `peopleVisible` is a hint shown to the person and never sets "People can be recognised" or consent.
 
-Both use the provider ticked for drafting, answer `409` with the reason before anything is fetched or sent when there is none, no
+The two AI suggestions use the provider ticked for drafting, answer `409` with the reason before anything is fetched or sent when there is none, no
 budget is set or the budget is used up, save one `ai_calls` row per call with the person who asked (a page read is a `fetch` row),
 write `ai.suggest_brand_from_site` or `ai.describe_picture` to the audit log (no page text, no picture), and answer `502` when the
 AI's answer could not be used after one retry. In the web app, Brand and look, Voice and spelling has "Suggest from website"

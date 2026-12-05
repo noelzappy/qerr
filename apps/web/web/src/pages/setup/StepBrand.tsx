@@ -1,8 +1,11 @@
-// Step 1, Your brand: the name and the website, with the rest offered from the website by the AI when it is set up. The time
-// zone and the language come from the browser, and the country from the time zone (marked as filled in); all stay one "Change" away. Saved with PUT /api/settings/brand (the first save
-// makes the brand; see brandSettingsFor in flow.ts for what it keeps from the example brand).
+// Step 2, Your brand: the name and the website first. With an AI key the rest is offered from the website ("Fill in from your
+// website"); without one, the website's colours are read with no AI call (POST /api/suggest/site-colours). The time zone and the
+// language come from the browser, and the country from the time zone (marked as filled in); all stay one "Change" away. Saved with
+// PUT /api/settings/brand (the first save makes the brand; see brandSettingsFor in flow.ts for what it keeps from the example brand).
+// Once the brand is saved, the logo and the colours by role are part of the same step (LogoColours): the logo saves as it is uploaded,
+// the colours with the words.
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import { Sparkles } from 'lucide-react';
+import { Palette, Sparkles } from 'lucide-react';
 import { toast } from 'sonner';
 import { api, ApiError } from '../../api';
 import { useLoad } from '../../hooks';
@@ -14,10 +17,12 @@ import { countryName, countryOptions } from '../../lib/countries';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import type { BrandView } from '../settings/brand-types';
+import type { Colours } from '@/lib/logo-colours';
 import {
-  applySuggestion, brandSettingsFor, clearDraft, countryFromZone, detectZone, withZone, draftFromSettings, emptyDraft, languageFor, LANGUAGES, loadDraft, readSuggestion, saveDraft,
-  saveSiteColours, scopedStore, sessionStore, typeInDraft, type BrandDraft,
+  applySuggestion, brandSettingsFor, clearDraft, countryFromZone, detectZone, withZone, draftFromSettings, emptyDraft, languageFor, LANGUAGES, loadDraft, loadSiteColours, readSiteColours,
+  readSuggestion, saveDraft, saveSiteColours, scopedStore, sessionStore, typeInDraft, websiteHelp, type BrandDraft,
 } from './flow';
+import { LogoColours, Swatch } from './LogoColours';
 import { StepActions, StepHeader, SuggestedNote, type StepProps } from './parts';
 import { TimeZonePicker } from '@/components/kit/time-zone-picker';
 
@@ -42,6 +47,9 @@ export function StepBrand({ status, reload, next }: StepProps) {
   const [hideSuggest, setHideSuggest] = useState(suggestMissing);
   const [error, setError] = useState('');
   const [fields, setFields] = useState<Record<string, string>>({});
+  const [reading, setReading] = useState(false);
+  // the brand's colours by role as picked on this step (saved with the words); null until the brand is loaded
+  const [colours, setColours] = useState<Colours | null>(null);
 
   // The typing of an earlier visit comes back first; else the saved brand's words; else an empty form with the browser's zone.
   useEffect(() => {
@@ -49,12 +57,33 @@ export function StepBrand({ status, reload, next }: StepProps) {
     setD(loadDraft(store) ?? (view.data.saved ? draftFromSettings(view.data.settings) : emptyDraft(detectZone(), languageFor(navigator.language))));
   }, [view.data, d, store]);
   useEffect(() => { if (d) saveDraft(store, d); }, [d, store]);
+  useEffect(() => { if (view.data && !colours) setColours({ ...view.data.settings.colours }); }, [view.data, colours]);
 
   if (view.error) return <ErrorBlock message={view.error} onRetry={() => void view.reload()} />;
-  if (!view.data || !d) return <div className="flex flex-col gap-3"><Skeleton className="h-7 w-48" /><Skeleton className="h-48" /></div>;
+  if (!view.data || !d || !colours) return <div className="flex flex-col gap-3"><Skeleton className="h-7 w-48" /><Skeleton className="h-48" /></div>;
   const v = view.data;
   const type = (k: Parameters<typeof typeInDraft>[1]) => (e: { target: { value: string } }) => setD((cur) => (cur ? typeInDraft(cur, k, e.target.value) : cur));
-  const canSuggest = status.steps.ai.done && !hideSuggest;
+  const help = websiteHelp(status);
+  const canSuggest = help === 'suggest' && !hideSuggest;
+  const site = [...new Set([...d.colours, ...loadSiteColours(store)])];
+  const coloursChanged = (Object.keys(colours) as Array<keyof Colours>).some((k) => colours[k].toLowerCase() !== v.settings.colours[k].toLowerCase());
+
+  // No AI key: the colours the home page names, read on the server with the safe page reader and no model.
+  async function readColours() {
+    if (!d) return;
+    if (!d.website.trim()) { setFields({ website: 'Enter the website first' }); return; }
+    setReading(true); setError('');
+    try {
+      const found = readSiteColours(await api.post<unknown>('/api/suggest/site-colours', { website: d.website.trim() }));
+      setD({ ...d, colours: found });
+      saveSiteColours(store, found);
+      toast.success(found.length ? `Found ${found.length} ${found.length === 1 ? 'colour' : 'colours'} on your website` : 'Your website names no colours we could use. Pick them from your logo instead.');
+    } catch (err) {
+      setError(errorMessage(err, 'The website could not be read. Pick your colours from your logo instead.'));
+    } finally {
+      setReading(false);
+    }
+  }
 
   async function suggest() {
     if (!d) return;
@@ -85,13 +114,18 @@ export function StepBrand({ status, reload, next }: StepProps) {
     setFields(problems);
     if (Object.keys(problems).length) return;
     setSaving(true); setError('');
+    const first = !v.saved;
     try {
-      await api.put<BrandView>('/api/settings/brand', brandSettingsFor(v.settings, d, !v.saved));
+      const saved = await api.put<BrandView>('/api/settings/brand', { ...brandSettingsFor(v.settings, d, first), ...(coloursChanged ? { colours } : {}) });
+      view.setData(saved);
       saveSiteColours(store, d.colours);
       clearDraft(store);
+      setD(draftFromSettings(saved.settings));
       appInfo.reload();
       await reload();
-      next();
+      // The first save makes the brand: the logo and the colours can be added now, on the same screen.
+      if (first) toast.success('Saved. Now add your logo and choose your colours.');
+      else next();
     } catch (err) {
       setFields(fieldErrors(err));
       setError(errorMessage(err));
@@ -113,6 +147,22 @@ export function StepBrand({ status, reload, next }: StepProps) {
             <BusyButton type="button" variant="outline" size="sm" className="max-sm:min-h-11" loading={suggesting} onClick={() => void suggest()} disabled={!d.website.trim()}>
               <Sparkles aria-hidden="true" />Fill in from your website
             </BusyButton>
+          </div>
+        )}
+        {help === 'colours' && (
+          <div className="flex flex-col gap-2">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <BusyButton type="button" variant="outline" size="sm" className="max-sm:min-h-11" loading={reading} onClick={() => void readColours()} disabled={!d.website.trim()}>
+                <Palette aria-hidden="true" />Read colours from your website
+              </BusyButton>
+              <span className="text-[12.5px] text-muted-foreground">With an AI key, the AI could fill in the rest from your website too.</span>
+            </div>
+            {!v.saved && d.colours.length > 0 && (
+              <div className="flex flex-wrap items-center gap-2" aria-label="Colours found on your website">
+                {d.colours.map((c) => <Swatch key={c} colour={c} label={`${c}, found on your website`} />)}
+                <span className="text-[12.5px] text-muted-foreground">You choose which goes where once the brand is saved.</span>
+              </div>
+            )}
           </div>
         )}
         <div className="flex flex-col gap-1">
@@ -152,8 +202,10 @@ export function StepBrand({ status, reload, next }: StepProps) {
         )}
       </div>
 
+      {v.saved && <LogoColours view={v} onView={(nv) => view.setData(nv)} site={site} colours={colours} onColours={setColours} onUploaded={async () => { await reload(); }} />}
+
       <FormProblem error={error} />
-      <StepActions step="brand" busy={saving} form={undefined} primary={<BusyButton type="submit" className="max-sm:min-h-11" loading={saving}>Continue</BusyButton>} />
+      <StepActions step="brand" busy={saving} form={undefined} primary={<BusyButton type="submit" className="max-sm:min-h-11" loading={saving}>{v.saved ? 'Continue' : 'Save the brand'}</BusyButton>} />
     </form>
   );
 }

@@ -2,10 +2,12 @@
 //
 //   GET  /api/suggest                       whether suggestions can run now: { available, reason }   (admin, editor)
 //   POST /api/suggest/brand-from-site       { website, name? } -> { descriptor?, tagline?, voice?, visualDirection?, colours?, source }  (admin)
+//   POST /api/suggest/site-colours          { website } -> { colours: ['#RRGGBB', ...], source }: the colours the home page names, read
+//                                           with no AI call and no budget (the setup offers them to a company with no AI key)  (admin)
 //   POST /api/suggest/picture-description   { vaultItemId } as JSON, or a picture as multipart (`file`, optional `title`,
 //                                           `role`) -> { title?, description, tags?, peopleVisible }                     (admin, editor)
 //
-// Both go through the AI library's own provider choice (the provider ticked for drafting), the monthly budget and the call
+// brand-from-site and picture-description go through the AI library's own provider choice (the provider ticked for drafting), the monthly budget and the call
 // log (one ai_calls row per call, with the person who asked), like every other AI call. They answer 409 with the reason when
 // no provider is ticked, no budget is set or the budget is used up, before anything is fetched or sent. The website is read on
 // the server by the library's safe page reader; its text reaches the model only as data, and the answer is checked twice
@@ -13,7 +15,7 @@
 import { Hono, type Context } from 'hono';
 import { z } from 'zod';
 import { audit } from '../audit.js';
-import { loadAI, type AI } from '../ai.js';
+import { loadAI, loadSiteReader, type AI } from '../ai.js';
 import type { AppEnv, Deps } from '../deps.js';
 import { HttpError, readJson } from '../http.js';
 import { describeError, logger } from '../log.js';
@@ -30,6 +32,7 @@ const hex = z.string().regex(/^#[0-9A-F]{6}$/);
 
 // `name` (the brand's name, which the guided first setup sends along) is accepted and not used: the page is the only source.
 const siteBody = z.strictObject({ website: z.string().trim().min(1, 'Give the website address').max(300, 'Keep the address to 300 characters'), name: z.string().max(120).optional() });
+const siteColoursBody = z.strictObject({ website: z.string().trim().min(1, 'Give the website address').max(300, 'Keep the address to 300 characters') });
 const pictureBody = z.strictObject({ vaultItemId: z.string().trim().min(1).max(64) });
 
 // What may reach the browser: the library already checked these, and they are checked again here.
@@ -70,6 +73,17 @@ function aiProblem(err: unknown, secrets: string[], what: string): HttpError {
   logger.warn('ai.suggest_failed', { what, ...describeError(err, secrets) });
   if (code === 'invalid_output' || code === 'truncated') return new HttpError(502, 'The AI\'s answer could not be used. Try again.');
   if (code) return new HttpError(502, 'The AI provider did not answer. Try again in a moment, or ask an admin to check Settings, AI and search.');
+  return new HttpError(500, 'Something went wrong on our side. Try again, and tell an admin if it keeps happening.');
+}
+
+// A website that could not be read, with no AI involved: a refused address, or the reader's reason. Never a 5xx for the site's own fault.
+function siteProblem(err: unknown): HttpError {
+  const e = (err ?? {}) as AiFailure;
+  const code = e.name === 'AIError' && typeof e.code === 'string' ? e.code : null;
+  const message = describeError(err, []).message;
+  if (code === 'unsafe_url') return new HttpError(422, `Qerr only reads public websites. ${message}`.slice(0, 300));
+  if (code) return new HttpError(422, `The website could not be read: ${message}`.slice(0, 300));
+  logger.warn('suggest.site_colours_failed', describeError(err, []));
   return new HttpError(500, 'Something went wrong on our side. Try again, and tell an admin if it keeps happening.');
 }
 
@@ -120,6 +134,29 @@ export function suggestRoutes(deps: Deps): Hono<AppEnv> {
     try { host = out.source?.url ? new URL(out.source.url).hostname : null; } catch { host = null; }
     await audit(companyScope(c), deps, actor, 'ai.suggest_brand_from_site', 'brand', null, { host, fields: Object.keys(checked.data), promptVersion: out.notes?.promptVersion ?? null });
     return c.json({ ...checked.data, source: { url: out.source?.url ?? null } });
+  }));
+
+  // The website's colours with no AI: the library's safe page reader (the same one brand-from-site uses), then the colours the page
+  // names. Nothing is sent to a model and nothing is spent, so neither a provider nor a budget is needed; the rate limit and the audit
+  // are brand-from-site's. Nothing is saved.
+  app.post('/site-colours', requireRole('owner', 'admin'), (c) => limited(c, async () => {
+    const actor = c.get('user');
+    const { website } = await readJson(c, siteColoursBody);
+    const reader = await loadSiteReader();
+    let colours: string[];
+    let source: string;
+    try {
+      const page = await reader.fetchPage(reader.siteAddress(website), { keepHtml: true, maxChars: 8000 });
+      const signals = reader.siteSignals(page);
+      colours = [...new Set(signals.colours.map((x) => String(x.hex).toUpperCase()).filter((h) => /^#[0-9A-F]{6}$/.test(h)))].slice(0, 8);
+      source = signals.address;
+    } catch (err) {
+      throw siteProblem(err);
+    }
+    let host: string | null = null;
+    try { host = new URL(source).hostname; } catch { host = null; }
+    await audit(companyScope(c), deps, actor, 'suggest.site_colours', 'brand', null, { host, colours: colours.length });
+    return c.json({ colours, source: { url: source } });
   }));
 
   app.post('/picture-description', (c) => limited(c, async () => {

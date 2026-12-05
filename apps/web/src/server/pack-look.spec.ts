@@ -30,7 +30,7 @@ describe('a brand not saved yet', () => {
     expect((await admin.get('/api/settings/looks')).body.activeRef).toBe('shipped:clean');
     expect((await admin.get('/api/looks/brief')).body.look).toMatchObject({ ref: 'shipped:clean' });
     expect((await admin.get('/api/posts/post-kinds')).body.direction).not.toBe('retail');
-    expect((await admin.get('/api/setup')).body.steps.look.activeRef).toBe('shipped:clean');
+    expect((await admin.get('/api/setup')).body.steps.templates.activeRef).toBe('shipped:clean');
     expect(process.env.BRAND_DIR).toBe('brands/pennyhive');
   });
 });

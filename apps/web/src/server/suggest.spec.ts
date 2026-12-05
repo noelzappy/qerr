@@ -13,9 +13,24 @@ const fake = vi.hoisted(() => ({
   siteCalls: [] as string[],
   aiCalls: [] as any[],
 }));
-const realCreateAI = (await aiImport<{ createAI: (options: unknown) => unknown }>()).createAI;
+const realLib = await aiImport<{ createAI: (options: unknown) => unknown; fetchPage: (url: string, o: unknown) => Promise<unknown>; siteAddress: (s: string) => string; siteSignals: (p: unknown) => unknown }>();
+const realCreateAI = realLib.createAI;
 vi.mock('./ai.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./ai.js')>()),
+  // the library's own page reader and signals, with the fake website and DNS (no AI at all)
+  loadSiteReader: async () => ({
+    siteAddress: realLib.siteAddress,
+    siteSignals: realLib.siteSignals,
+    fetchPage: (url: string, o: Record<string, unknown> = {}) => realLib.fetchPage(url, {
+      ...o,
+      lookup: (host: string) => fake.lookup!(host),
+      transport: async (u: URL) => {
+        fake.siteCalls.push(u.href);
+        const r = await fake.site!(u.href);
+        return { status: r.status, headers: r.headers, body: r.body };
+      },
+    }),
+  }),
   loadAI: async () => ({
     createAI: (options: CreateAiOptions) => realCreateAI({
       ...options,
@@ -192,6 +207,67 @@ describe('POST /api/suggest/brand-from-site', () => {
   });
 });
 
+describe('POST /api/suggest/site-colours', () => {
+  it('reads the colours the home page names with no AI: no provider, no budget, no AI call, nothing saved', async () => {
+    const { admin } = await setup({ provider: false, budget: null });
+    fake.site = () => page(HOME);
+    const before = await admin.get('/api/settings/brand');
+    const res = await admin.post('/api/suggest/site-colours', { website: 'kettle.example' });
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ colours: ['#7A3E1D', '#E8B04B'], source: { url: 'https://kettle.example/' } });
+    expect(fake.siteCalls).toEqual(['https://kettle.example/']);
+    expect(fake.aiCalls).toEqual([]);
+    expect(await t.prisma.aiCall.count()).toBe(0);
+    expect((await admin.get('/api/settings/brand')).body).toEqual(before.body);
+    const logged = await t.prisma.auditLog.findMany({ where: { action: 'suggest.site_colours' } });
+    expect(logged.map((l) => l.detail)).toEqual([{ host: 'kettle.example', colours: 2 }]);
+  });
+
+  it('gives no colours for a page that names none, and works with the AI set up too', async () => {
+    const { admin } = await setup();
+    fake.site = () => page('<html><head><title>Plain</title></head><body><p>Hello</p></body></html>');
+    const res = await admin.post('/api/suggest/site-colours', { website: 'https://plain.example/' });
+    expect(res.status).toBe(200);
+    expect(res.body.colours).toEqual([]);
+    expect(fake.aiCalls).toEqual([]);
+  });
+
+  it('refuses private addresses and private redirects before reading them, with the same safe reader', async () => {
+    const { admin } = await setup({ provider: false, budget: null });
+    fake.site = () => page(HOME);
+    for (const website of ['http://127.0.0.1:8080/', 'http://169.254.169.254/latest/meta-data/', 'http://localhost/', 'file:///etc/passwd']) {
+      const res = await admin.post('/api/suggest/site-colours', { website });
+      expect(res.status, website).toBe(422);
+      expect(res.body.error, website).toMatch(/^Qerr only reads public websites/);
+    }
+    fake.lookup = async () => [{ address: '10.0.0.7', family: 4 }];
+    expect((await admin.post('/api/suggest/site-colours', { website: 'intranet.kettle.example' })).status).toBe(422);
+    expect(fake.siteCalls).toEqual([]);
+    fake.lookup = PUBLIC;
+    fake.site = () => new Response(null, { status: 302, headers: { location: 'http://169.254.169.254/latest/meta-data/iam' } });
+    expect((await admin.post('/api/suggest/site-colours', { website: 'kettle.example' })).status).toBe(422);
+    expect(fake.siteCalls).toEqual(['https://kettle.example/']);
+  });
+
+  it('a site that cannot be read is a 422 with the reason', async () => {
+    const { admin } = await setup({ provider: false, budget: null });
+    fake.site = () => page('gone', 404);
+    const res = await admin.post('/api/suggest/site-colours', { website: 'kettle.example' });
+    expect(res.status).toBe(422);
+    expect(res.body.error).toMatch(/could not be read: .*404/);
+  });
+
+  it('is for owners and admins, takes only { website }, and asks for a session', async () => {
+    const { admin, editor } = await setup({ provider: false, budget: null });
+    fake.site = () => page(HOME);
+    expect((await editor.post('/api/suggest/site-colours', { website: 'kettle.example' })).status).toBe(403);
+    expect((await t.api().post('/api/suggest/site-colours', { website: 'kettle.example' })).status).toBe(401);
+    expect((await admin.post('/api/suggest/site-colours', { website: '' })).status).toBe(400);
+    expect((await admin.post('/api/suggest/site-colours', { website: 'kettle.example', save: true })).status).toBe(400);
+    expect(fake.siteCalls).toEqual([]);
+  });
+});
+
 describe('POST /api/suggest/picture-description', () => {
   const form = (bytes: Buffer, fields: Record<string, string> = {}) => {
     const f = new FormData();
@@ -263,6 +339,19 @@ describe('POST /api/suggest/picture-description', () => {
 });
 
 describe('rate limits', () => {
+  it('counts the website colour reads like the AI suggestions', async () => {
+    const rl = await createTestApp({ config: { RATE_LIMIT: 'on' } });
+    try {
+      const admin = rl.api(await rl.signIn(await rl.createUser('admin')));
+      // an empty address: refused with 400 before anything is read, and still counted
+      for (let i = 0; i < 60; i++) expect((await admin.post('/api/suggest/site-colours', { website: '' })).status).not.toBe(429);
+      expect((await admin.post('/api/suggest/site-colours', { website: '' })).status).toBe(429);
+      expect((await admin.post('/api/suggest/picture-description', { vaultItemId: 'x' })).status).toBe(429);
+    } finally {
+      await rl.close();
+    }
+  });
+
   it('counts every suggestion request per person when RATE_LIMIT is on', async () => {
     const rl = await createTestApp({ config: { RATE_LIMIT: 'on' } });
     try {

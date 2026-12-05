@@ -101,6 +101,21 @@ export async function loadAI(): Promise<AiModule> {
   return { createAI };
 }
 
+// The library's safe page reader with no AI at all: a website read (public http(s) only, every redirect checked, the connection pinned to
+// the checked address, size and time capped) and the signals of its page, its colours among them. No provider, budget or call log: no
+// model is asked. The specs replace it with a fake website behind the library's real address checks.
+export interface SitePage { url: string; finalUrl: string; title: string; text: string; truncated: boolean; html?: string }
+export interface SiteColour { hex: string; namedAs?: string[] }
+export interface SiteReaderModule {
+  siteAddress(raw: string): string;
+  fetchPage(url: string, opts?: { keepHtml?: boolean; maxChars?: number }): Promise<SitePage>;
+  siteSignals(page: SitePage): { address: string; title: string | null; colours: SiteColour[] };
+}
+export async function loadSiteReader(): Promise<SiteReaderModule> {
+  const { siteAddress, fetchPage, siteSignals } = await aiImport<SiteReaderModule>();
+  return { siteAddress, fetchPage, siteSignals };
+}
+
 // The calendar of occasions (no AI and no network, so it is never faked): the holidays, observances, seasons and money moments of
 // a country in a window.
 // `catalogueId` is the occasion's id without its date ('christmas'), the same every year: a company's calendar stores it.

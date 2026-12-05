@@ -18,6 +18,11 @@ direction and design references), or imports a brand pack there. Until the compa
 `brands/demo` is shown, read-only (see "Brand packs" in the README). It is not a general social media manager, and it never posts anything a person has not
 approved.
 
+A new company's admin is walked through a guided setup (since v2 Stage 3): the AI key and budget, the brand (with its logo
+and colours), templates (a look of the company's own drafted by the AI from the website, or a look picked by hand), channels,
+occasions, a first fact and picture, and the first batch. Every step can be put off and done later where it lives in the app;
+`apps/web/README.md` ("The guided setup") has the steps and the routes.
+
 ## 2. Decisions
 
 | Topic | Decision |

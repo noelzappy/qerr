@@ -106,8 +106,9 @@ invites, password resets) on its console instead of sending it. Then:
    password. Sign in and create a company (`/companies/new`).
 2. Start the staff app (below), make a staff account, sign in at `http://localhost:3001` and approve the company, or turn
    the waitlist off there before you create it.
-3. Back in the company app, the guided setup starts: brand, logo, look, channels (a Buffer account and a route per network),
-   AI (a provider, a monthly budget and an optional search key), and the first batch. Everything stays editable in Settings.
+3. Back in the company app, the guided setup starts: AI (a provider, a monthly budget and an optional search key), the brand
+   (with its logo and colours), templates (drafted from the website by the AI, or a look picked by hand), channels (a Buffer
+   account and a route per network), occasions, a first fact and picture, and the first batch. Everything stays editable later.
 
 People belong to companies as owner, admin or editor, and work in one company at a time. A new company waits on the
 waitlist until Qerr staff approve it, unless the waitlist is off; teammates join by invitation.

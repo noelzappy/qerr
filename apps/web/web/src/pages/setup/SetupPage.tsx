@@ -1,5 +1,6 @@
 // The guided first setup: one screen per step (/setup/<step>), one main decision on each, a progress line, Back, and "Skip for
-// later" where leaving a step open is safe. A new admin goes through it once; afterwards Settings is where things are changed.
+// later" where leaving a step open is safe. The steps (flow.ts): the AI key, the brand (website first, with the logo and colours), the
+// templates (drafted from the website, or picked by hand), channels, occasions, the first facts and pictures, and the first batch. A new admin goes through it once; afterwards Settings is where things are changed.
 // Each step saves through the routes Settings already uses; /api/setup keeps only what those cannot tell (see flow.ts).
 import { useCallback, useEffect, useState } from 'react';
 import { Check } from 'lucide-react';
@@ -13,17 +14,18 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { cn } from '@/lib/utils';
 import { QerrLogo } from '../../shell/QerrLogo';
 import { errorMessage } from '../../lib/errors';
-import { isStep, nextStep, resumeStep, STEPS, stepIndex, stepOf, stepPath, stepStates, type SetupStatus, type StepKey } from './flow';
+import { isStep, needsBrand, nextStep, resumeStep, STEPS, stepIndex, stepOf, stepPath, stepStates, type SetupStatus, type StepKey } from './flow';
 import type { StepProps } from './parts';
-import { StepBrand } from './StepBrand';
-import { StepLogo } from './StepLogo';
-import { StepLook } from './StepLook';
-import { StepChannels } from './StepChannels';
 import { StepAi } from './StepAi';
+import { StepBrand } from './StepBrand';
+import { StepTemplates } from './StepTemplates';
+import { StepChannels } from './StepChannels';
+import { StepOccasions } from './StepOccasions';
+import { StepLibrary } from './StepLibrary';
 import { StepBatch } from './StepBatch';
 import { isCompanyAdmin, landingFor } from '../../lib/company';
 
-const SCREENS: Record<StepKey, (p: StepProps) => React.JSX.Element> = { brand: StepBrand, logo: StepLogo, look: StepLook, channels: StepChannels, ai: StepAi, batch: StepBatch };
+const SCREENS: Record<StepKey, (p: StepProps) => React.JSX.Element> = { ai: StepAi, brand: StepBrand, templates: StepTemplates, channels: StepChannels, occasions: StepOccasions, library: StepLibrary, batch: StepBatch };
 
 function Progress({ status, current }: { status: SetupStatus; current: StepKey }) {
   const states = stepStates(status, current);
@@ -35,7 +37,7 @@ function Progress({ status, current }: { status: SetupStatus; current: StepKey }
       <ol className="hidden items-center gap-1 md:flex">
         {STEPS.map((s, i) => {
           const st = states[s.key];
-          const reachable = status.brandSaved || s.key === 'brand';
+          const reachable = status.brandSaved || !needsBrand(s.key);
           const body = (
             <>
               <span className={cn('flex size-5 shrink-0 items-center justify-center rounded-full border text-[11px] tabular-nums',
@@ -83,8 +85,8 @@ export function SetupPage() {
   if (landing.kind === 'go') return <Navigate to={landing.to} replace />;
   if (!isCompanyAdmin(me.role)) return <Navigate to="/home" replace />;
   if (status && !step) return <Navigate to={stepPath(resumeStep(status))} replace />;
-  // Nothing after the first step can be saved before the brand is.
-  if (status && step && step !== 'brand' && !status.brandSaved) return <Navigate to={stepPath('brand')} replace />;
+  // Nothing after the brand step can be saved before the brand is (the AI key can).
+  if (status && step && needsBrand(step) && !status.brandSaved) return <Navigate to={stepPath('brand')} replace />;
 
   const mark = async (key: StepKey, state: 'done' | 'skipped') => { setStatus(await api.put<SetupStatus>('/api/setup/progress', { step: key, state })); };
   const goNext = (from: StepKey) => { const n = nextStep(from); navigate(n ? stepPath(n) : '/home'); };
@@ -101,7 +103,7 @@ export function SetupPage() {
         <Button variant="ghost" size="sm" className="max-sm:min-h-11" onClick={() => void leave()}>Finish later</Button>
       </header>
       <main id="main" className="flex flex-1 justify-center px-4 pb-10 md:px-8">
-        <div className={cn('flex w-full flex-col gap-5', step === 'look' ? 'max-w-5xl' : 'max-w-2xl')}>
+        <div className={cn('flex w-full flex-col gap-5', step === 'templates' ? 'max-w-5xl' : 'max-w-2xl')}>
           {status && step && <Progress status={status} current={step} />}
           <div className="rounded-xl border bg-card p-4 shadow-none sm:p-6">
             {error && !status ? <ErrorBlock message={error} onRetry={() => void reload()} />

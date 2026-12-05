@@ -59,7 +59,7 @@ export function StepChannels({ reload, mark, next }: StepProps) {
       {checking && <CheckDialog account={checking} onClose={() => setChecking(null)} />}
 
       {/* With no account yet, "Connect Buffer" is the one main action; the footer only offers to leave it for later. */}
-      <StepActions step="channels" busy={busy} onSkip={list.length ? undefined : () => void skip()} onPrimary={() => void proceed()} primary={list.length ? undefined : <></>} />
+      <StepActions step="channels" busy={busy} onSkip={list.length ? undefined : () => void skip()} onPrimary={() => void proceed()} hidePrimary={!list.length} />
     </div>
   );
 }
