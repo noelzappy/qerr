@@ -4,5 +4,5 @@
     "strict": true,
     "noImplicitAny": true
   },
-  "files": ["src/vault.ts", "src/postcheck.ts", "src/occasions.ts", "src/rules.ts", "src/eligibility.ts", "src/offering.ts"]
+  "files": ["src/vault.ts", "src/postcheck.ts", "src/occasions.ts", "src/rules.ts", "src/eligibility.ts", "src/offering.ts", "src/template-set.ts"]
 }
