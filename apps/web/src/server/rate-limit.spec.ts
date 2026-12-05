@@ -173,13 +173,14 @@ describe("Better Auth sees the trusted address", () => {
 
   it("applies its own limiter to the trusted address, so rotating the first entry does not help", async () => {
     let firstBlocked = -1;
+    // sign-out has none of our own buckets, so only Better Auth's general rule (120 a minute per address) can answer 429
     for (let i = 0; i < 130; i++) {
-      const res = await t.app.request('/api/auth/get-session', { headers: { 'x-forwarded-for': spoof(i, '198.51.100.60') } });
+      const res = await post('/api/auth/sign-out', {}, spoof(i, '198.51.100.60'));
       if (res.status === 429) { firstBlocked = i; break; }
     }
     expect(firstBlocked).toBeGreaterThanOrEqual(100);
-    const other = await t.app.request('/api/auth/get-session', { headers: { 'x-forwarded-for': spoof(1, '198.51.100.61') } });
-    expect(other.status).toBe(200);
+    const other = await post('/api/auth/sign-out', {}, spoof(1, '198.51.100.61'));
+    expect(other.status).not.toBe(429);
   });
 });
 

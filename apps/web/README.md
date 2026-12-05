@@ -677,6 +677,9 @@ company's audit log shows. Accounts come from sign-up (below) or from an invite 
   account" email and changes nothing. Sign-in with an unconfirmed email is refused (403, code `EMAIL_NOT_VERIFIED`). Without a
   mail transport sign-up answers 503. Invited people are confirmed by their invite. Unconfirmed accounts are not deleted.
   Better Auth's own email confirmation is not used: `/api/auth/verify-email` and `/api/auth/send-verification-email` answer 404.
+  Only the Better Auth endpoints the app calls are mounted (`src/server/app.ts`): `sign-in/email`, `sign-up/email` (through
+  `signup.ts`), `sign-out`, `request-password-reset` and `reset-password`, all `POST`. Every other path under `/api/auth/`
+  (`get-session`, `list-sessions`, `update-user`, `change-email`, `delete-user` and the rest) answers 404.
 - **Creating a company** (`/companies/new`, `POST /api/companies` `{ name, website? }`, signed in with a confirmed email): makes
   the company (its `slug` from the name, made unique with `-2`, `-3`...), the caller its `owner`, sets it as the session's active
   company and answers 201 `{ company: { id, name, slug, role, status } }`. The status is `waiting`, or `active` when the

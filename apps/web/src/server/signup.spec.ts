@@ -56,6 +56,29 @@ describe('sign-up', () => {
     expect((await t.api().post('/api/auth/send-verification-email', { email })).status).toBe(404);
   });
 
+  it('answers 404 for the Better Auth endpoints the app does not use, signed in or not, and changes nothing', async () => {
+    const user = await t.createUser('editor', { name: 'Kept Name' });
+    const cookies = await t.signIn(user);
+    const a = t.api(cookies);
+    // session tokens never reach page script
+    for (const path of ['/api/auth/list-sessions', '/api/auth/get-session', '/api/auth/list-accounts', '/api/auth/account-info']) {
+      const res = await a.get(path);
+      expect(res.status, path).toBe(404);
+      expect(JSON.stringify(res.body), path).not.toMatch(/token/i);
+    }
+    expect((await a.post('/api/auth/update-user', { name: 'x'.repeat(5000) })).status).toBe(404);
+    expect((await t.prisma.user.findUniqueOrThrow({ where: { id: user.id } })).name).toBe('Kept Name');
+    for (const path of ['/api/auth/update-session', '/api/auth/change-email', '/api/auth/delete-user', '/api/auth/change-password', '/api/auth/revoke-sessions', '/api/auth/unlink-account']) {
+      expect((await a.post(path, {})).status, path).toBe(404);
+    }
+    expect((await a.get('/api/auth/reset-password/some-token?callbackURL=/')).status).toBe(404);
+    expect(await t.prisma.user.count({ where: { id: user.id } })).toBe(1);
+    // the session still works, and sign-out, which the app does use, still reaches Better Auth
+    expect((await a.get('/api/me')).status).toBe(200);
+    expect((await a.post('/api/auth/sign-out', {})).status).toBe(200);
+    expect((await a.get('/api/me')).status).toBe(401);
+  });
+
   it('emails a link to confirm the address and choose a password, and answers a new and a known email alike', async () => {
     const fresh = await signUp('new.person@example.test');
     expect(fresh).toMatchObject({ status: 200, body: { ok: true } });
