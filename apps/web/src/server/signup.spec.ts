@@ -1,4 +1,5 @@
 // Sign-up (the emailed link confirms the address and chooses the password), creating a company (owner, waiting or active) and the waiting page's status.
+import { createEmailVerificationToken } from 'better-auth/api';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createTestApp, type TestApp } from './testing.js';
 
@@ -42,6 +43,17 @@ describe('sign-up', () => {
     expect((await t.api().post(`/api/auth/reset-password?token=${encodeURIComponent(token)}`, { newPassword: PASSWORD })).status).toBe(200);
     expect((await t.prisma.user.findUniqueOrThrow({ where: { email } })).emailVerified).toBe(true);
     expect((await signIn(email, PASSWORD)).status).toBe(200);
+  });
+
+  it('never confirms an account by the old verify-email link: that route and its resend answer 404', async () => {
+    const email = 'old-link@example.test';
+    expect((await signUp(email)).status).toBe(200);
+    const token = await createEmailVerificationToken(t.config.authSecret, email);
+    const res = await t.api().get(`/api/auth/verify-email?token=${encodeURIComponent(token)}`);
+    expect(res.status).toBe(404);
+    expect(res.headers.getSetCookie().join(';')).not.toContain('session_token=');
+    expect((await t.prisma.user.findUniqueOrThrow({ where: { email } })).emailVerified).toBe(false);
+    expect((await t.api().post('/api/auth/send-verification-email', { email })).status).toBe(404);
   });
 
   it('emails a link to confirm the address and choose a password, and answers a new and a known email alike', async () => {

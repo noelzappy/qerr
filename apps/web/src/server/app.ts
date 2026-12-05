@@ -128,6 +128,10 @@ export function createAppAndDeps(input: AppDeps | Deps, options: { webDir?: stri
   });
   // Sign-up and "send the link again": limited, and the sign-up answer shaped so a known email reads like a new one.
   app.route('/api/auth', signupRoutes(deps));
+  // Better Auth's own email confirmation is not used: an account is confirmed by choosing its first password (auth.ts). Its link
+  // would confirm an address without a password, and its resend would mail one, so both are closed.
+  app.all('/api/auth/verify-email', (c) => c.json({ error: 'Not found' }, 404));
+  app.all('/api/auth/send-verification-email', (c) => c.json({ error: 'Not found' }, 404));
   app.on(['GET', 'POST'], '/api/auth/*', (c) => deps.auth.handler(c.req.raw));
 
   // Signed in, any company state: the person's companies and the session's choice.
