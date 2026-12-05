@@ -182,6 +182,26 @@ function UpdateOutcome({ result, from }: { result: UpdateResult; from: ImportedL
   );
 }
 
+// The library's update wiring, as PackLibrary uses it: the Update button (onUpdate) only opens the dialog for that look; the dialog's
+// confirm (onConfirm) is the one place the update is asked for, with the confirmation it makes for that look and version.
+export interface UpdateFlowHost {
+  open: (imp: ImportedLook | null) => void;
+  done: (outcome: { result: UpdateResult; from: ImportedLook } | null) => void;
+}
+export function updateFlow(host: UpdateFlowHost) {
+  return {
+    onUpdate: (imp: ImportedLook) => { host.done(null); host.open(imp); },
+    onCancel: () => host.open(null),
+    // throws when the update is refused, and the dialog stays open with the reason
+    onConfirm: async (imp: ImportedLook): Promise<UpdateResult> => {
+      const result = await templatesApi.update(imp, confirmUpdate(imp));
+      host.done({ result, from: imp });
+      host.open(null);
+      return result;
+    },
+  };
+}
+
 export function PackLibrary({ isAdmin }: { isAdmin: boolean }) {
   const packs = useLoad(() => templatesApi.packs(), []);
   const imports = useLoad(() => templatesApi.imports(), []);
@@ -192,6 +212,7 @@ export function PackLibrary({ isAdmin }: { isAdmin: boolean }) {
   const [error, setError] = useState('');
   const [updating, setUpdating] = useState<ImportedLook | null>(null);
   const [outcome, setOutcome] = useState<{ result: UpdateResult; from: ImportedLook } | null>(null);
+  const flow = updateFlow({ open: setUpdating, done: setOutcome });
 
   if (packs.error || imports.error) return <ErrorBlock message={packs.error || imports.error} onRetry={() => { void packs.reload(); void imports.reload(); }} />;
   if (!packs.data || !imports.data) return <div className="flex flex-col gap-3"><Skeleton className="h-24" /><Skeleton className="h-64" /></div>;
@@ -212,17 +233,15 @@ export function PackLibrary({ isAdmin }: { isAdmin: boolean }) {
     <>
       <LibraryView packs={packs.data} imports={imports.data} isAdmin={isAdmin} inUseSlug={inUse.data?.slug ?? null} trying={tryingKey} trySamples={trySamples} busy={busy}
         onTry={(p, l) => setTrying(tryingKey === lookKey(p, l) ? null : { slug: p.slug, version: p.version, lookId: l.id })}
-        onImport={(p, l) => void importLook(p, l)} onUpdate={(imp) => { setOutcome(null); setUpdating(imp); }}
+        onImport={(p, l) => void importLook(p, l)} onUpdate={flow.onUpdate}
         notice={<>{outcome && <UpdateOutcome result={outcome.result} from={outcome.from} />}<FormProblem error={error} /></>} />
       {isAdmin && (
         <ConfirmAction open={!!updating} title={message?.title ?? ''} confirmLabel={message?.confirmLabel ?? 'Update'}
           message={<div className="flex flex-col gap-2">{message?.lines.map((l) => <p key={l}>{l}</p>)}</div>}
-          onCancel={() => setUpdating(null)}
+          onCancel={flow.onCancel}
           onConfirm={async () => {
             if (!updating) return;
-            const result = await templatesApi.update(updating, confirmUpdate(updating));
-            setOutcome({ result, from: updating });
-            setUpdating(null);
+            const result = await flow.onConfirm(updating);
             toast.success(result.mode === 'new' ? `${result.look.name} was added beside ${updating.name}.` : `${updating.name} was updated.`);
             await Promise.all([imports.reload(), inUse.reload()]);
           }} />

@@ -27,7 +27,7 @@ vi.mock('../web/src/session', async (importOriginal) => ({
 const { Templates } = await import('../web/src/pages/Templates');
 const { InUseView, kindPictures } = await import('../web/src/pages/templates/InUse');
 const { ApiError } = await import('../web/src/api');
-const { LibraryView } = await import('../web/src/pages/templates/PackLibrary');
+const { LibraryView, updateFlow } = await import('../web/src/pages/templates/PackLibrary');
 const { confirmUpdate, lookPreviews, pictureIndex, templatesApi, updateMessage, waitingDesigns } = await import('../web/src/pages/templates/templates-api');
 type InUseLook = import('../web/src/pages/templates/templates-api').InUseLook;
 type ImportedLook = import('../web/src/pages/templates/templates-api').ImportedLook;
@@ -145,6 +145,27 @@ describe('an update', () => {
     expect(calls.post).toEqual([]);
     await templatesApi.update(imp, confirmUpdate(imp));
     expect(calls.post).toEqual([{ url: '/api/packs/imports/clean/update', body: { confirm: true } }]);
+  });
+
+  it('is asked for by the library only from its dialog: the Update button opens the dialog and posts nothing', async () => {
+    session.role = 'admin';
+    const opened: Array<ImportedLook | null> = [], outcomes: unknown[] = [];
+    const flow = updateFlow({ open: (i) => opened.push(i), done: (o) => outcomes.push(o) });
+    // the library drawn with the handler PackLibrary gives it
+    const html = text(renderToString(<MemoryRouter><LibraryView packs={packs} imports={imports} isAdmin onTry={noop} onImport={noop} onUpdate={flow.onUpdate} /></MemoryRouter>));
+    expect(html).toMatch(/aria-haspopup="dialog"[^>]*>.*?Update to version 2/);
+    flow.onUpdate(imp);
+    expect(opened).toEqual([imp]);
+    expect(calls.post).toEqual([]);
+    flow.onCancel();
+    expect(opened).toEqual([imp, null]);
+    expect(calls.post).toEqual([]);
+    // the dialog's confirm posts once, with its confirmation, then closes and reports what happened
+    flow.onUpdate(imp);
+    const result = await flow.onConfirm(imp);
+    expect(calls.post).toEqual([{ url: '/api/packs/imports/clean/update', body: { confirm: true } }]);
+    expect(opened.at(-1)).toBeNull();
+    expect(outcomes.at(-1)).toEqual({ result, from: imp });
   });
 
   it('says "a new look beside it" for an edited look, and drafts for an unedited one', () => {
