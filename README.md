@@ -299,7 +299,8 @@ with the standard library only, no Chrome. It draws no pictures of its own: its 
 `brands/pennyhive/batches/example-posts.json` (seven `post` designs, one per kind), uses the demo pictures above;
 `batches/example-ledger.json` (eleven posts with a five-page how-it-works carousel, for the shipped Ledger look) uses them and
 three photos recorded in `packages/engine/design/assets/photos/CREDITS.md` (not committed: put them there before rendering). Use it
-with `BRAND_DIR=brands/pennyhive`; `test-brand-pennyhive.ts` keeps the pack and both batches valid. The demo stays the
+with `BRAND_DIR=brands/pennyhive` on the command line; the app ignores `BRAND_DIR`, so there it goes into a company (seed `--pack
+brands/pennyhive`, or Settings, Brand, Import). `test-brand-pennyhive.ts` keeps the pack and both batches valid. The demo stays the
 default and the pack every test and example uses.
 
 **The Tallyho pack** (`brands/tallyho`) is a third fictional brand, made to show off the loud look: Tallyho, a polls and
