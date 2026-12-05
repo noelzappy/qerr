@@ -2,8 +2,9 @@
 // random rules, a calendar, counted uses) and every day of a 60-day period, every item and every context (the post's networks, its
 // calendar entry and its batch): `openDays` holds the day ⇔ `itemOpenOn` is null ⇔ a one-item PlannedPost on that day, in that
 // context, passes `checkPostRules` (wording off). A picture is placed where it allows (its first placement, 'main' when it has none);
-// a picture with topics is posted with a cited fact that carries one of them and whose own rule is open. Then the same for what the
-// AI is actually offered (offering.ts): `usableOn` for facts and pictures, `briefForPeriod` for an own look's designs (and a shipped
+// a picture with topics is posted with a cited fact that carries one of them and whose own rule is open. Each world is judged in three
+// contexts. Then the same for what the AI is actually offered (offering.ts): `offerDays` for facts and pictures (a picture with topics
+// passes only with one of the offered facts, under its own random rule, carrying a topic), `briefForPeriod` for an own look's designs (and a shipped
 // look, whose designs carry no rules), in a draft (one new batch) and a rewrite (its own uses left out, offer and check alike).
 // The generator is a seeded pseudo-random one written here (fixed seeds, no dependency). On a failure the test prints the seed and the
 // smallest world it could shrink the disagreement to.
@@ -18,7 +19,7 @@ import {
   checkPostRules, itemOpenOn, openDays,
   type CalendarDay, type PlannedPost, type RuleContext, type RuleFact, type RulePicture, type RuleTemplate, type RuleWorld, type Use,
 } from './src/eligibility.ts';
-import { DRAFT_BATCH_ID, briefForPeriod, plannedPost, rulesContext, usableOn, type RulesContext, type UsableRange } from './src/offering.ts';
+import { DRAFT_BATCH_ID, briefForPeriod, offerDays, plannedPost, rulesContext, usableOn, type RulesContext, type UsableRange } from './src/offering.ts';
 import { CALENDAR_KINDS, PLACEMENTS, defaultRule, type Placement, type UsageRule } from './src/rules.ts';
 
 type Target = 'fact' | 'picture' | 'template';
@@ -109,6 +110,9 @@ function genWorld(seed: number): { raw: Raw; ctx: RuleContext } {
   return { raw: { facts, pictures, templates, calendar, uses }, ctx };
 }
 
+// Each world is judged in three contexts: the generated one, the same with no batch, and the same going to no network.
+const contextsOf = (ctx: RuleContext): RuleContext[] => [ctx, { ...ctx, batchId: null }, { ...ctx, networks: [] }];
+
 const toWorld = (raw: Raw): RuleWorld => ({
   facts: new Map(raw.facts.map((f) => [f.id, f])), pictures: new Map(raw.pictures.map((p) => [p.id, p])),
   templates: new Map(raw.templates.map((t) => [t.ref, t])), calendar: new Map(raw.calendar.map((c) => [c.id, c])), uses: raw.uses,
@@ -160,9 +164,9 @@ function shrink(raw: Raw, still: (raw: Raw) => boolean): Raw {
   return cur;
 }
 function report(seed: number, what: string, raw: Raw, still: (raw: Raw) => boolean, extra: Record<string, unknown>): never {
-  let small = raw;
-  try { small = shrink(raw, still); } catch { /* shown unshrunk */ }
-  assert.fail(`${what}\nseed: ${seed}\n${JSON.stringify(extra, null, 1)}\nminimal world: ${JSON.stringify(small, null, 1)}`);
+  let small = raw, label = 'minimal world';
+  try { small = shrink(raw, still); } catch { label = 'world (not shrunk: shrinking threw)'; }
+  assert.fail(`${what}\nseed: ${seed}\n${JSON.stringify(extra, null, 1)}\n${label}: ${JSON.stringify(small, null, 1)}`);
 }
 
 // Part 1: the checker's own three answers.
@@ -174,13 +178,21 @@ function threeAnswers(raw: Raw, ctx: RuleContext, target: Target, id: string, da
   const refusals = passes(onePost(target, id, world, { postId: null, date, ...ctx }), world);
   return { offered, open, passed: refusals.length === 0, refusals: refusals.map((x) => x.reason) };
 }
+// With no entry named, the entries an occasion item lists (openDays) and those a post naming them passes on some day of the period.
+function occasionAnswers(raw: Raw, ctx: RuleContext, target: Target, id: string) {
+  const world = toWorld(withCarrier(raw));
+  const listed = openDays(target, id, PERIOD, ctx, world).occasionsOnly;
+  const served = raw.calendar.map((c) => c.id).filter((e) => (world.facts.get(id) ?? world.pictures.get(id) ?? world.templates.get(id))?.rule.when === 'occasions'
+    && DAYS.some((date) => passes(onePost(target, id, world, { postId: null, date, ...ctx, calendarEntryId: e }), world).length === 0)).sort();
+  return { listed, served, differ: JSON.stringify(listed) !== JSON.stringify(served) };
+}
 
 test(`openDays, itemOpenOn and checkPostRules agree on every day, item and context of ${WORLDS} seeded worlds`, () => {
   let checked = 0, passedSome = 0, refusedSome = 0;
   for (let seed = 1; seed <= WORLDS; seed++) {
-    const { raw, ctx } = genWorld(seed);
+    const { raw, ctx: generated } = genWorld(seed);
     const world = toWorld(withCarrier(raw));
-    for (const [target, id] of targetsOf(raw)) {
+    for (const ctx of contextsOf(generated)) for (const [target, id] of targetsOf(raw)) {
       const od = openDays(target, id, PERIOD, ctx, world);
       for (const date of DAYS) {
         const offered = od.ranges.some((r) => inRange(r, date));
@@ -195,16 +207,13 @@ test(`openDays, itemOpenOn and checkPostRules agree on every day, item and conte
       }
       // With no entry named, an occasion item lists exactly the entries a post naming them could use it for on some day.
       if (ctx.calendarEntryId === null) {
-        const served = raw.calendar.map((c) => c.id).filter((e) => (world.facts.get(id) ?? world.pictures.get(id) ?? world.templates.get(id))?.rule.when === 'occasions'
-          && DAYS.some((date) => passes(onePost(target, id, world, { postId: null, date, ...ctx, calendarEntryId: e }), world).length === 0)).sort();
-        if (JSON.stringify(served) !== JSON.stringify(od.occasionsOnly)) {
-          report(seed, `${target} ${id}: occasionsOnly ${JSON.stringify(od.occasionsOnly)}, posts pass for ${JSON.stringify(served)}`, raw, () => false, { context: ctx });
-        }
+        const a = occasionAnswers(raw, ctx, target, id);
+        if (a.differ) report(seed, `${target} ${id}: occasionsOnly ${JSON.stringify(a.listed)}, posts pass for ${JSON.stringify(a.served)}`, raw, (w) => occasionAnswers(w, ctx, target, id).differ, { context: ctx });
       }
     }
   }
   // The worlds are not degenerate: both answers occur often.
-  assert.ok(checked > 50_000 && passedSome > checked / 10 && refusedSome > checked / 10, JSON.stringify({ checked, passedSome, refusedSome }));
+  assert.ok(checked > 150_000 && passedSome > checked / 10 && refusedSome > checked / 10, JSON.stringify({ checked, passedSome, refusedSome }));
 });
 
 // Part 2: what the AI is offered (offering.ts) against the post check on the same RulesContext.
@@ -216,21 +225,24 @@ const offeredOn = (list: UsableRange[], date: string, entry: string | null) => l
 const BRIEF = { direction: 'clean', template: 'post', kinds: { statement: { variants: [0, 1, 3].map((variant) => ({ variant, name: `statement ${variant}` })) }, figure: { variants: [0, 2].map((variant) => ({ variant, name: `figure ${variant}` })) } } };
 const STATEMENT = { template: 'post', kind: 'statement', variant: 0, headline: 'Agents record *each deposit*', sub: 'On their phone, every day of the week.' };
 
-interface Mode { kind: 'draft' | 'rewrite'; lookIsOwn: boolean; batchId: string | null; postId: string }
+// `offeredFacts`: the facts the offer itself offers (in a draft the usable ones, in a rewrite those shown), which a picture's topics need.
+interface Mode { kind: 'draft' | 'rewrite'; lookIsOwn: boolean; batchId: string | null; postId: string; offeredFacts: string[] }
 function modeOf(seed: number): Mode {
   const r = rng(seed * 7919);
+  const offeredFacts = ['f1', 'f2', 'f3', 'f4'].filter(() => r.chance(0.8));
   return r.chance(0.5)
-    ? { kind: 'draft', lookIsOwn: r.chance(0.7), batchId: DRAFT_BATCH_ID, postId: '01-new' }
-    : { kind: 'rewrite', lookIsOwn: r.chance(0.7), batchId: r.chance(0.3) ? null : r.pick(BATCHES), postId: `old-${r.int(0, 3)}` };
+    ? { kind: 'draft', lookIsOwn: r.chance(0.7), batchId: DRAFT_BATCH_ID, postId: '01-new', offeredFacts }
+    : { kind: 'rewrite', lookIsOwn: r.chance(0.7), batchId: r.chance(0.3) ? null : r.pick(BATCHES), postId: `old-${r.int(0, 3)}`, offeredFacts };
 }
 const contextOf = (raw: Raw, m: Mode, exclude: boolean): RulesContext => rulesContext(
   { ...raw, calendarEntries: ENTRIES(raw), lookIsOwn: m.lookIsOwn, ...(m.kind === 'rewrite' ? { batchId: m.batchId } : {}) },
   { brand: BRAND, batchId: m.kind === 'draft' ? DRAFT_BATCH_ID : 'given', excludePostId: exclude && m.kind === 'rewrite' ? m.postId : null },
 );
 
-// Every disagreement between the offer and the check for one world, in one mode; the first is enough to fail.
-function offerDisagreement(raw0: Raw, m: Mode, networks: string[]): Record<string, unknown> | null {
-  const raw = withCarrier(raw0);
+// Every disagreement between the offer and the check for one world, in one mode; the first is enough to fail. No always-open carrier
+// here: a picture with topics passes only with one of the offered facts, under that fact's own random rule, carrying a topic.
+const narrowed = { pictures: 0, offeredWithTopics: 0 };
+function offerDisagreement(raw: Raw, m: Mode, networks: string[]): Record<string, unknown> | null {
   const rc = contextOf(raw, m, true);
   const whole = m.kind === 'rewrite' ? contextOf(raw, m, false) : rc; // the world with the post's own uses still in it
   const entries: (string | null)[] = [null, ...raw.calendar.map((c) => c.id), NOT_IN_CALENDAR];
@@ -241,15 +253,24 @@ function offerDisagreement(raw0: Raw, m: Mode, networks: string[]): Record<strin
     if (m.kind === 'rewrite' && own !== (passes(post, whole.world).length === 0)) return null;
     return own;
   };
-  const items: [Target, string][] = targetsOf(raw0).filter(([t]) => t !== 'template');
+  const items: [Target, string][] = targetsOf(raw).filter(([t]) => t !== 'template');
   for (const [target, id] of items) {
-    const draftList = m.kind === 'draft' ? usableOn(target as 'fact' | 'picture', id, PERIOD, networks, rc) : null;
+    const offerOf = (p: { from: string; to: string }) => offerDays(target as 'fact' | 'picture', id, p, networks, rc, m.offeredFacts);
+    const draftList = m.kind === 'draft' ? offerOf(PERIOD) : null;
+    const topics = target === 'picture' ? rc.world.pictures.get(id)?.topics ?? [] : [];
     for (const date of DAYS) {
-      const list = draftList ?? usableOn(target as 'fact' | 'picture', id, periodOf(date), networks, rc);
+      const list = draftList ?? offerOf(periodOf(date));
+      const ownDays = topics.length ? usableOn('picture', id, periodOf(date), networks, rc) : list;
       for (const entry of entries) {
         const offered = offeredOn(list, date, entry);
-        const passed = check(onePost(target, id, rc.world, { postId: m.postId, date, networks, calendarEntryId: entry, batchId: rc.batchId }));
-        if (passed === null || offered !== passed) return { target, id, date, entry, offered, passed, mode: m, networks };
+        const base = onePost(target, id, rc.world, { postId: m.postId, date, networks, calendarEntryId: entry, batchId: rc.batchId });
+        // a picture with topics: some offered fact, cited with it, makes the post pass
+        const answers = topics.length ? m.offeredFacts.map((f) => check({ ...base, factIds: [f] })) : [check(base)];
+        if (answers.includes(null)) return { target, id, date, entry, offered, passed: null, mode: m, networks };
+        const passed = answers.includes(true);
+        if (offered !== passed) return { target, id, date, entry, offered, passed, mode: m, networks };
+        if (topics.length && offered) narrowed.offeredWithTopics++;
+        if (topics.length && !offered && offeredOn(ownDays, date, entry)) narrowed.pictures++;
       }
     }
   }
@@ -287,16 +308,20 @@ function offerDisagreement(raw0: Raw, m: Mode, networks: string[]): Record<strin
   return null;
 }
 
-test(`the AI's offer (usableOn, briefForPeriod) and the post check agree in drafts and rewrites, own and shipped looks, ${WORLDS} seeded worlds`, () => {
+test(`the AI's offer (offerDays, briefForPeriod) and the post check agree in drafts and rewrites, own and shipped looks, ${WORLDS} seeded worlds`, () => {
   const seen = { draft: 0, rewrite: 0, own: 0, shipped: 0, noBatch: 0 };
   for (let seed = 1; seed <= WORLDS; seed++) {
     const { raw, ctx } = genWorld(seed);
-    const m = modeOf(seed);
-    seen[m.kind]++; seen[m.lookIsOwn ? 'own' : 'shipped']++; if (m.batchId === null) seen.noBatch++;
-    const found = offerDisagreement(raw, m, ctx.networks);
-    if (found) report(seed, 'the offer and the post check disagree', raw, (w) => offerDisagreement(w, m, ctx.networks) !== null, found);
+    // two contexts per world: the generated mode and networks, and a second mode posting to every network
+    for (const [m, networks] of [[modeOf(seed), ctx.networks], [modeOf(seed + 100_000), NETS]] as [Mode, string[]][]) {
+      seen[m.kind]++; seen[m.lookIsOwn ? 'own' : 'shipped']++; if (m.batchId === null) seen.noBatch++;
+      const found = offerDisagreement(raw, m, networks);
+      if (found) report(seed, 'the offer and the post check disagree', raw, (w) => offerDisagreement(w, m, networks) !== null, found);
+    }
   }
   assert.ok(Object.values(seen).every((n) => n >= 10), JSON.stringify(seen));
+  // topic pictures are both offered and narrowed often enough to matter
+  assert.ok(narrowed.pictures > 500 && narrowed.offeredWithTopics > 500, JSON.stringify(narrowed));
 });
 
 test('the generator is deterministic: one seed gives one world', () => {
