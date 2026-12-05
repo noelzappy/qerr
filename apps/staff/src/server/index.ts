@@ -2,14 +2,17 @@
 // migration check (only apps/web migrates), then listen.
 import { serve } from '@hono/node-server';
 import { createStaffApp } from './app.js';
-import { loadConfig } from './config.js';
+import { loadConfig, logSecretsOf } from './config.js';
 import { assertMigrated, createPrisma } from './db.js';
 import { describeError, logger } from './log.js';
 import { createMailer } from './mail.js';
 import { createStorage } from './storage/index.js';
 
+let secrets: string[] = [];
+
 async function main() {
   const config = loadConfig();
+  secrets = logSecretsOf(config);
   const prisma = createPrisma(config.databaseUrl);
   await assertMigrated(prisma);
   const { app } = createStaffApp({ prisma, config, mailer: createMailer(config), storage: await createStorage(config), now: () => new Date() });
@@ -25,6 +28,6 @@ async function main() {
 }
 
 main().catch((err) => {
-  logger.error('server.start_failed', describeError(err));
+  logger.error('server.start_failed', describeError(err, secrets));
   process.exit(1);
 });

@@ -1,5 +1,3 @@
-import { randomBytes } from 'node:crypto';
-
 // The storage interface the app uses. Drivers: s3 (Hetzner Object Storage), local (a directory) and memory (tests).
 export interface StoredObjectInfo {
   exists: boolean;
@@ -20,13 +18,6 @@ export interface Storage {
   publicConfig: { prefix: string; publicBaseUrl: string };
 }
 
-// Private objects (<companyId>/vault/, <companyId>/renders/, <companyId>/brand/) sit in a bucket that is publicly readable, so
-// their URL is the only protection: a 32-byte random segment (43 base64url characters) is part of every key, drawn per object at
-// write time. Every key starts with the company it belongs to. The key is stored in the database, so nothing needs to derive it.
-export function privateKey(scope: { companyId: string }, area: 'vault' | 'renders' | 'brand', ...rest: string[]): string {
-  return [scope.companyId, area, randomBytes(32).toString('base64url'), ...rest].join('/');
-}
-
 export class StorageError extends Error {
   constructor(message: string, public code: 'not_found' | 'invalid_key' | 'unavailable' = 'unavailable') {
     super(message);
@@ -39,50 +30,4 @@ export function assertSafeKey(key: string): void {
   if (!key || key.length > 1024 || key.startsWith('/') || key.includes('\\') || key.includes('\0') || key.split('/').some((p) => p === '' || p === '.' || p === '..')) {
     throw new StorageError('The storage key is not valid', 'invalid_key');
   }
-}
-
-// A private key belongs to one company: it starts with that company's id. Anything else is answered as not found, the same
-// error a missing object gives, so a key that is known (a guess, a leaked link) tells another company nothing.
-export function assertCompanyKey(scope: { companyId: string }, key: string): void {
-  assertSafeKey(key);
-  if (!key.startsWith(`${scope.companyId}/`)) throw new StorageError('Object not found', 'not_found');
-}
-
-// What a company may put under the public prefix: `<S3_PREFIX><companyId>/`. Only media about to be posted goes there.
-export function publicPrefixFor(scope: { companyId: string }, publicConfig: { prefix: string }): string {
-  return `${publicConfig.prefix}${scope.companyId}/`;
-}
-
-export function publicKeyFor(scope: { companyId: string }, publicConfig: { prefix: string }, ...rest: string[]): string {
-  const key = [publicPrefixFor(scope, publicConfig).replace(/\/$/, ''), ...rest].join('/');
-  assertSafeKey(key);
-  return key;
-}
-
-// The storage one company's code uses: every read, write, presign and delete of a private key goes through assertCompanyKey. Writes,
-// heads and deletes also reach the company's own public prefix (`<S3_PREFIX><companyId>/`, where a send copies the files about to be
-// posted), never another company's public prefix and never the bare S3_PREFIX. Reads and signed links stay private-only, and
-// publicUrl only names keys under the company's own public prefix.
-export function storageForCompany(storage: Storage, scope: { companyId: string }): Storage {
-  const ownPrefix = publicPrefixFor(scope, storage.publicConfig);
-  const ownPublic = (key: string) => {
-    assertSafeKey(key);
-    if (!key.startsWith(ownPrefix)) throw new StorageError('Object not found', 'not_found');
-    return key;
-  };
-  const own = (key: string) => (assertCompanyKey(scope, key), key);
-  const ownOrPublic = (key: string) => {
-    assertSafeKey(key);
-    return key.startsWith(ownPrefix) ? key : own(key);
-  };
-  return {
-    kind: storage.kind,
-    publicConfig: storage.publicConfig,
-    putObject: async (key, body, contentType) => storage.putObject(ownOrPublic(key), body, contentType),
-    headObject: async (key) => storage.headObject(ownOrPublic(key)),
-    getObject: async (key) => storage.getObject(own(key)),
-    deleteObject: async (key) => storage.deleteObject(ownOrPublic(key)),
-    presignGet: async (key, ttl) => storage.presignGet(own(key), ttl),
-    publicUrl: (key) => storage.publicUrl(ownPublic(key)),
-  };
 }

@@ -1,5 +1,5 @@
 // The staff app builds its storage from the same variables as the company app's, and keeps the S3 secret out of logs.
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createTestApp, testDatabaseUrl, type TestApp } from '../../../web/src/server/testing.js';
 import { logSecretsOf } from './config.js';
 import { describeError } from './log.js';
@@ -67,5 +67,26 @@ describe('the staff test helpers', () => {
     expect((await s.storage.headObject('packs/p/1/previews/a.png')).exists).toBe(true);
     s.reset();
     expect((await s.storage.headObject('packs/p/1/previews/a.png')).exists).toBe(false);
+  });
+
+  it('masks the S3 secret and key id in the request.failed log line', async () => {
+    const own = await createStaffTestApp({ databaseUrl: testDatabaseUrl(), config: S3 });
+    try {
+      const cookies = await own.signIn(await own.createStaff());
+      vi.spyOn(own.prisma.company, 'findMany').mockRejectedValueOnce(new Error(`bucket refused ${SECRET} for ${S3.S3_ACCESS_KEY_ID}`));
+      const written: string[] = [];
+      const spy = vi.spyOn(process.stderr, 'write').mockImplementation(((chunk: string | Uint8Array) => { written.push(String(chunk)); return true; }) as typeof process.stderr.write);
+      const res = await own.api(cookies).get('/api/companies');
+      spy.mockRestore();
+      expect(res.status).toBe(500);
+      const line = written.find((l) => l.includes('request.failed'));
+      expect(line).toBeDefined();
+      expect(line).not.toContain(SECRET);
+      expect(line).not.toContain(S3.S3_ACCESS_KEY_ID);
+      expect(line).toContain('[hidden]');
+    } finally {
+      vi.restoreAllMocks();
+      await own.close();
+    }
   });
 });
