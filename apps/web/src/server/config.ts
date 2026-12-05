@@ -67,6 +67,13 @@ export interface AppConfig {
   s3Env: Record<string, string>;
 }
 
+/** Every secret value in the config, for the log to mask (log.ts registerLogSecrets): never written out, only compared. */
+export function logSecretsOf(config: AppConfig): string[] {
+  const keys = [...(config.keyring?.keys.values() ?? [])].flatMap((k) => [k.toString('base64'), k.toString('base64url'), k.toString('hex')]);
+  return [config.authSecret, config.zepto?.apiKey, config.smtp?.pass, config.s3Env?.S3_SECRET_ACCESS_KEY, ...keys]
+    .filter((s): s is string => typeof s === 'string' && s.length >= 6);
+}
+
 export function loadConfig(env: Record<string, string | undefined> = process.env): AppConfig {
   const parsed = schema.safeParse(env);
   if (!parsed.success) {

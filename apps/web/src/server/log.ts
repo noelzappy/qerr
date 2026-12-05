@@ -19,11 +19,21 @@ export const logger: Logger = {
 };
 
 
+// The deployment's own secrets, masked in every describeError whatever its caller passes (registerLogSecrets, from
+// createAppAndDeps with logSecretsOf(config)): the auth secret, the mail keys, the S3 secret and the encryption keys.
+const registered = new Set<string>();
+
+export function registerLogSecrets(secrets: Iterable<string | null | undefined>): void {
+  for (const s of secrets) if (s && s.length >= 6) registered.add(s);
+}
+
 // Error text for logs: type and code, and a message with known secrets removed and cut short.
 export function describeError(err: unknown, secrets: string[] = []): { name: string; code?: string; message: string } {
   const e = err as { name?: string; code?: unknown; message?: unknown };
   let message = String(e?.message ?? err ?? '');
-  for (const s of secrets) if (s && s.length >= 6) message = message.split(s).join('[hidden]');
+  // longest first, so a secret that contains another is hidden whole
+  const all = [...new Set([...registered, ...secrets])].sort((a, b) => b.length - a.length);
+  for (const s of all) if (s && s.length >= 6) message = message.split(s).join('[hidden]');
   return { name: e?.name ?? 'Error', code: typeof e?.code === 'string' ? e.code : undefined, message: message.slice(0, 300) };
 }
 

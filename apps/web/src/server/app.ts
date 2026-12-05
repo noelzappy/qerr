@@ -4,7 +4,8 @@ import { Hono, type Context } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { buildDeps } from './build-deps.js';
 import type { AppDeps, AppEnv, Deps } from './deps.js';
-import { describeError, logger, redactPath } from './log.js';
+import { logSecretsOf } from './config.js';
+import { describeError, logger, redactPath, registerLogSecrets } from './log.js';
 import { HttpError } from './http.js';
 import { noStore, originCheck, requestBodyLimit, requestId, requireActiveCompany, requireMember, requireUser, securityHeaders, trustedClientIp } from './middleware.js';
 import { membershipsOf } from './scope.js';
@@ -36,6 +37,7 @@ import { companyResetGuard } from './member-reset.js';
 
 export function createAppAndDeps(input: AppDeps | Deps, options: { webDir?: string } = {}): { app: Hono<AppEnv>; deps: Deps } {
   const deps = 'auth' in input && 'limits' in input && input.limits ? (input as Deps) : buildDeps(input);
+  registerLogSecrets(logSecretsOf(deps.config)); // every logged error masks these (log.ts)
   const app = new Hono<AppEnv>();
 
   app.use('*', requestId, trustedClientIp(deps), securityHeaders(deps));

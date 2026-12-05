@@ -1,5 +1,7 @@
 import net from 'node:net';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { logSecretsOf } from './config.js';
+import { describeError, registerLogSecrets } from './log.js';
 import { accountExistsEmail, escapeHtml, createMailer, SMTP_LIMITS, linkEmail, verificationEmail, waitlistApprovedEmail, waitlistDeclinedEmail, waitlistReceivedEmail } from './mail.js';
 import { createTestApp, testConfig, type TestApp } from './testing.js';
 
@@ -133,6 +135,46 @@ describe('invites and resets when the send fails', () => {
     expect(t.mailer.sent[1]!.html).not.toContain('<script>');
     expect(t.mailer.sent[0]!.html).toContain('&lt;img src=x');
     expect(t.mailer.sent[0]!.html).not.toContain('<img');
+  });
+});
+
+describe('logs of a failed send', () => {
+  let t: TestApp;
+  beforeAll(async () => { t = await createTestApp(); });
+  afterAll(() => t.close());
+  beforeEach(() => t.reset());
+  afterEach(() => vi.restoreAllMocks());
+
+  // Every line written to stdout, stderr or the console while `fn` runs, lower-cased.
+  async function logsOf(fn: () => Promise<void>): Promise<string> {
+    const lines: string[] = [];
+    const grab = (chunk: unknown) => { lines.push(String(chunk)); return true; };
+    vi.spyOn(process.stdout, 'write').mockImplementation(grab as typeof process.stdout.write);
+    vi.spyOn(process.stderr, 'write').mockImplementation(grab as typeof process.stderr.write);
+    for (const m of ['log', 'info', 'warn', 'error'] as const) vi.spyOn(console, m).mockImplementation((...a: unknown[]) => { lines.push(a.map(String).join(' ')); });
+    await fn();
+    vi.restoreAllMocks();
+    return lines.join('\n').toLowerCase();
+  }
+  // A mail server that refuses the recipient and repeats the address, in another case, as SMTP servers do.
+  const refuseRecipient = () => vi.spyOn(t.mailer, 'send').mockImplementation(async (m) => {
+    throw new Error(`550 5.1.1 <${m.to.toUpperCase()}>: Recipient address rejected (to ${m.to})`);
+  });
+
+  it('hide the mail keys, the S3 secret and the encryption key in every logged error once the app has registered them', () => {
+    const config = testConfig({
+      ZEPTOMAIL_API_KEY: 'zepto-key-for-the-log-test', MAIL_FROM: 'noreply@example.test',
+      SMTP_HOST: 'smtp.example.test', SMTP_PASS: 'smtp-pass-for-the-log-test', S3_SECRET_ACCESS_KEY: 's3-secret-for-the-log-test',
+    });
+    const key = [...config.keyring.keys.values()][0]!.toString('base64');
+    const secrets = ['zepto-key-for-the-log-test', 'smtp-pass-for-the-log-test', 's3-secret-for-the-log-test', config.authSecret, key];
+    const message = `failed: ${secrets.join(' | ')}`;
+    // the app registers its own config (createAppAndDeps): the auth secret is hidden without being passed
+    expect(describeError(new Error(`x ${t.config.authSecret} y`)).message).toBe('x [hidden] y');
+    registerLogSecrets(logSecretsOf(config));
+    const logged = describeError(new Error(message)).message;
+    for (const s of secrets) expect(logged).not.toContain(s);
+    expect(logged).toBe(`failed: ${secrets.map(() => '[hidden]').join(' | ')}`);
   });
 });
 
