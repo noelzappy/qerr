@@ -1,5 +1,6 @@
 // Tool calling through complete() and the runtime: the Anthropic and OpenAI-compatible shapes, the cap on calls, a failing tool,
 // a server that takes no tools, the budget checked before every round trip, and every call logged. No real network.
+import '../engine/testlib/network-guard.ts'; // first: guards a focused run too
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { complete } from './src/index.ts';

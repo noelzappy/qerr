@@ -2,6 +2,7 @@
 // agree, so the editor can neither offer what the engine refuses nor miss what it accepts; a table-driven hostile-input fuzz over the
 // catalogue is refused with a short message that never echoes the payload; every static design check has a passing and a failing
 // example; the brief, the hash and the list validator behave.)
+import './testlib/network-guard.ts'; // first: guards a focused run too
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

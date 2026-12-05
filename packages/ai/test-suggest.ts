@@ -1,5 +1,6 @@
 // Tests of the suggestions (src/suggest.ts): brand settings from a website and a picture's description. No real network: the
 // provider is a fake fetch, the website a fake transport behind the real address checks, and DNS a fake lookup.
+import '../engine/testlib/network-guard.ts'; // first: guards a focused run too
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { fromFetch } from './src/safe-fetch.ts';

@@ -18,7 +18,7 @@
     "test:ai": "npm test --workspace @qerr/ai",
     "test:web": "npm test --workspace @qerr/web",
     "test:staff": "npm test --workspace @qerr/staff",
-    "test:scripts": "node --test scripts/test-*.ts",
+    "test:scripts": "node --import ./packages/engine/testlib/network-guard.ts --test scripts/test-*.ts",
     "export-public": "node scripts/export-public.ts",
     "build": "npm run build --workspace @qerr/web && npm run build --workspace @qerr/staff",
     "typecheck": "tsc -p packages/engine && tsc -p packages/ai && npm run typecheck --workspace @qerr/web && npm run typecheck --workspace @qerr/staff && node scripts/typecheck-strict.ts && node scripts/typecheck-strict.ts packages/ai/tsconfig.strict.json"

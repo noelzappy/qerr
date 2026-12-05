@@ -1,4 +1,5 @@
 // node --test   (no network, no dependencies; Buffer is played by a fake fetch)
+import './testlib/network-guard.ts'; // first: guards a focused run too
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

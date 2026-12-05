@@ -1,6 +1,7 @@
 // node --test   (every shipped look against the page checks. Needs Google Chrome; skipped without it.)
 // The code compositions the retail look replaced went with the classic templates, so the look is no longer compared with them; it is held, like every
 // shipped look, to every check on the finished page.
+import './testlib/network-guard.ts'; // first: guards a focused run too
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

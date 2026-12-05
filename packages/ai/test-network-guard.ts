@@ -1,5 +1,6 @@
-// The test network guard (packages/engine/testlib/network-guard.ts) is loaded before this file by the test script's --import, and
-// this file does not import it: it fails if a test could reach a service outside this machine, or see a real key.
+// The test network guard (packages/engine/testlib/network-guard.ts), imported first here as in every test file: it fails if a test
+// could reach a service outside this machine, or see a real key.
+import '../engine/testlib/network-guard.ts'; // first: guards a focused run too
 import assert from 'node:assert/strict';
 import dns from 'node:dns';
 import net from 'node:net';

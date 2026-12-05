@@ -1,5 +1,6 @@
 // node --test   The fictional Tallyho pack (brands/tallyho), the polls and community brand that shows off the loud look: it loads as a complete
 // brand, its spelling rules leave the right spelling alone, and its example batch passes the batch and post checks in the loud look.
+import './testlib/network-guard.ts'; // first: guards a focused run too
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

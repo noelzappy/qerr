@@ -3,6 +3,7 @@
 // checks run without Chrome; the last test draws every
 // composition with the fictional Kettleworks Coffee pack (brands/kettleworks) and its drawn pictures through every check (skipped without Chrome).
 // Run: node --test test-design-look-roast.ts
+import './testlib/network-guard.ts'; // first: guards a focused run too
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

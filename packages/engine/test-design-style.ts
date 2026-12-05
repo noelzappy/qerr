@@ -1,6 +1,7 @@
 // node --test   (the style layer: brand.json `style`, the colour roles, the type roles and the ground names, old and new. A look draws
 // every post; what the brand's style block still says is each type role's weight, the photo treatment, the logo's place and which of
 // its looks draws (style.direction). The keys only the classic templates read are refused.)
+import './testlib/network-guard.ts'; // first: guards a focused run too
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

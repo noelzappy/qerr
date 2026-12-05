@@ -3,6 +3,7 @@
 // chart element (validation, static checks, brief) and the markup the kit writes for it (numbers and escaped words only). Pure, no Chrome
 // (test-design-chart-render.ts draws it).
 // Run: node --test test-design-chart.ts
+import './testlib/network-guard.ts'; // first: guards a focused run too
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

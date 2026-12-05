@@ -1,4 +1,5 @@
 // node --test   S3 signing and upload (no network: the bucket is a Map behind an injectable fetch).
+import './testlib/network-guard.ts'; // first: guards a focused run too
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';

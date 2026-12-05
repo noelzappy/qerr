@@ -1,6 +1,7 @@
 // node --test   The fictional Outabout pack (brands/outabout), the what's-on guide for an invented city that shows off the guide look: it
 // loads as a complete brand drawn in its own copy of the shipped guide look, its spelling rules leave the right spelling alone, and its
 // example batch covers every post kind and passes the batch and post checks in that look.
+import './testlib/network-guard.ts'; // first: guards a focused run too
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

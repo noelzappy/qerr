@@ -1,6 +1,7 @@
 // node --test   (missing glyphs: every character a page draws has a glyph in a font the page embeds. The currency signs render in every shipped
 // look's fonts, with the engine's currency fallback where a face lacks one; a character no bundled font has fails the render with a reason
 // that names the character and never the text.)
+import './testlib/network-guard.ts'; // first: guards a focused run too
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

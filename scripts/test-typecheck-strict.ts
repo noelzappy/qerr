@@ -1,5 +1,6 @@
 // node --test   scripts/typecheck-strict.ts must fail on a config problem (a listed file that is missing, an unknown option),
 // not only on type errors inside the listed files, and pass for the real strict configs.
+import '../packages/engine/testlib/network-guard.ts'; // first: guards a focused run too
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

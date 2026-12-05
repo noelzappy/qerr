@@ -4,6 +4,7 @@
 //   2. backdrop: patterns from palette roles and bounded numbers only, the same every time, bounded in size, refused when hostile;
 //   3. with Chrome: a crossing headline draws and an accidental one is refused, a part of the words on a colour it does not read on is caught
 //      even when it is a sliver of the words, every pattern draws, and the emptiness check counts a pattern only where its pixels show it.
+import './testlib/network-guard.ts'; // first: guards a focused run too
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

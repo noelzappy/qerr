@@ -1,6 +1,7 @@
 // node --test   The fictional Northbeam pack (brands/northbeam), the product-studio brand that shows off the studio look: it loads as a complete
 // brand, its colours carry the look (red field, near-black and cream pages), its spelling rules leave the right spelling alone, and its example
 // batch passes the batch and post checks against the studio look.
+import './testlib/network-guard.ts'; // first: guards a focused run too
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

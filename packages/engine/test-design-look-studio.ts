@@ -3,6 +3,7 @@
 // footer, an application post with a corner ribbon). Pure checks, no Chrome, apart from the last test (test-design-look-equivalence.ts
 // draws every composition through every check in three colour sets).
 // Run: node --test test-design-look-studio.ts
+import './testlib/network-guard.ts'; // first: guards a focused run too
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

@@ -1,6 +1,7 @@
 // node --test   The data the repository ships: every example batch (batches/*.json, drawn with the demo pack) and every brand pack under brands/
 // with its example batches. Every brand file passes validateBrand, and every post is drawn by a look: its design is a `post` (or a carousel of
 // `post` pages) and passes validateDesign with the look its brand draws with. A pack whose brand file names no look draws with the shipped Clean look.
+import './testlib/network-guard.ts'; // first: guards a focused run too
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

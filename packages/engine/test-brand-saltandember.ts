@@ -1,6 +1,7 @@
 // node --test   The fictional Salt & Ember pack (brands/saltandember), the grill restaurant that shows off the plate look: it loads as a complete
 // brand drawn with its own copy of the shipped roast look, its spelling rules leave the right spelling alone, its example batch covers every kind
 // and passes the batch and post checks, and every picture it names is a credited photo (design/assets/photos, not committed) or one of its own drawings.
+import './testlib/network-guard.ts'; // first: guards a focused run too
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

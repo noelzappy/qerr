@@ -1,5 +1,6 @@
 // node --test   (does a photo have a plain top and side edge, so the page can take its colour and the photo run into it with no
 // fade; or is it a scene, to be placed as a band. The decision is a pure function; the real-photo checks need Chrome.)
+import './testlib/network-guard.ts'; // first: guards a focused run too
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

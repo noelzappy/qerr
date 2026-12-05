@@ -1,5 +1,6 @@
 // node --test   scripts/export-public.ts: the public copy leaves out private brand packs and refuses to look clean when a
 // private word or a secret-shaped string is left behind.
+import '../packages/engine/testlib/network-guard.ts'; // first: guards a focused run too
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

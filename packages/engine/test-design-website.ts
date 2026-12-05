@@ -2,6 +2,7 @@
 // (poster, dots, glow, phone, window, gradient, figure) are refused, as are radius, shadows, scale, font.tracking, font.leading, text.hair
 // and surfaces.line, which nothing draws with; lint holds the feed's length guidance and nothing else; a pack whose
 // style.direction names none of its looks is refused; and the dot map (map.json), which no design draws, is no longer read; no Chrome needed)
+import './testlib/network-guard.ts'; // first: guards a focused run too
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

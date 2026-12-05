@@ -1,4 +1,5 @@
 // node --test   (untrusted text: hostile values must be rejected or end up inert in the generated page; no Chrome needed)
+import './testlib/network-guard.ts'; // first: guards a focused run too
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

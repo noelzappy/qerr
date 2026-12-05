@@ -5,6 +5,7 @@
 //   1. hostile text through every binding of the two sample looks;      2. the same through every binding of a purpose-built look;
 //   3. the interpreter's source writes no HTML of its own but one tag;   4. an invalid look is refused before anything is drawn;
 //   5. the classes and attribute names are fixed sets;                   6. the memo is content-addressed and a look cannot be changed after it.
+import './testlib/network-guard.ts'; // first: guards a focused run too
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

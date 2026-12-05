@@ -5,6 +5,7 @@
 //   2. hostile values in every new field are refused with short messages that never echo them;
 //   3. the kit builders refuse out-of-range numbers, unknown names and free strings themselves;
 //   4. hostile words in a headline with bold emphasis and badged icons reach the page only as escaped text.
+import './testlib/network-guard.ts'; // first: guards a focused run too
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

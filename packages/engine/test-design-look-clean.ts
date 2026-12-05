@@ -1,6 +1,7 @@
 // The shipped clean look as data (lib/design/looks/clean.look.json): the classic poster pages (a headline, a figure, myth and fact, a
 // picture melting into the page) as a look. Pure checks, no Chrome (test-design-look-equivalence.ts draws it through every check).
 // Run: node --test test-design-look-clean.ts
+import './testlib/network-guard.ts'; // first: guards a focused run too
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

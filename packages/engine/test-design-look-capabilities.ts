@@ -5,6 +5,7 @@
 //   3. the static contrast rules: text on a gradient is held to EVERY stop (the worst decides), text on a colour over a picture to that colour;
 //   4. graphics reach the page only as the checked data: URI handed over in spec.graphics (ctx.image), never a path, a URL or a raw value;
 //   5. the post spec's graphics list and the renderer's file checks (PNG or WebP with transparency) refuse what they must.
+import './testlib/network-guard.ts'; // first: guards a focused run too
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

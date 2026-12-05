@@ -2,6 +2,7 @@
 // big figures with change pills, phone screens, feature rows with icons, a how-it-works step page, a trust card, a testimonial with round
 // pictures and an offer with a button. Pure checks, no Chrome (test-design-look-equivalence.ts draws it through every check).
 // Run: node --test test-design-look-ledger.ts
+import './testlib/network-guard.ts'; // first: guards a focused run too
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

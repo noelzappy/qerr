@@ -6,6 +6,7 @@
 //   4. the swash check (checks.ts swashProblems) refuses a stroke that touches another word or leaves the page;
 //   5. in Chrome: a swash is drawn against the measured word and the page passes; a swash that runs into other words is refused; a page
 //      with four sizes passes with levels and is refused without.
+import './testlib/network-guard.ts'; // first: guards a focused run too
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

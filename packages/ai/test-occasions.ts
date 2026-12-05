@@ -1,5 +1,6 @@
 // The calendar of occasions (src/occasions.ts): date rules against known dates, substitute days, the Islamic and Hebrew
 // calendars through Intl, the Diwali table, the window, and the list a draft takes.
+import '../engine/testlib/network-guard.ts'; // first: guards a focused run too
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { OCCASION_COUNTRIES, OCCASION_KINDS, cleanOccasions, easter, nthWeekday, occasionsFor } from './src/occasions.ts';

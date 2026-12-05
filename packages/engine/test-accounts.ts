@@ -1,4 +1,5 @@
 // node --test   Several Buffer accounts, channel routing, X, per-account limits, records without an account.
+import './testlib/network-guard.ts'; // first: guards a focused run too
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createClient } from './lib/client.ts';

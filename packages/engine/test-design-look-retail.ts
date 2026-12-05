@@ -1,6 +1,7 @@
 // node --test   (the retail look as data, lib/design/looks/retail.look.json: pure, no Chrome. It validates as a shipped look, its
 // brief matches the retail design it must reproduce (kinds, variants, names, fields, budgets), and the file holds no hex colour,
 // no url(, no path and no markup.)
+import './testlib/network-guard.ts'; // first: guards a focused run too
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

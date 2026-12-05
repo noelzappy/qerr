@@ -1,5 +1,6 @@
 // Tests of packages/ai: provider adapter, search adapter, page reading, budget, and the three tasks. No real network:
 // every call goes to a fake fetch.
+import '../engine/testlib/network-guard.ts'; // first: guards a focused run too
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import fs from 'node:fs';

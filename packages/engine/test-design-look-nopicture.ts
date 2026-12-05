@@ -3,6 +3,7 @@
 // draft of an offer with no picture failed every time. Here every shipped composition with an optional picture is drawn from
 // its look's sample and stress copy with the picture left out, under every page check. (Minimal copy is only the required
 // fields; with no picture either, loud's event poster still leaves too much of its field empty.)
+import './testlib/network-guard.ts'; // first: guards a focused run too
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

@@ -1,4 +1,5 @@
 // node --test   The brand folder is chosen per call: nothing in the library reads BRAND_DIR, so one process can work for several brands.
+import './testlib/network-guard.ts'; // first: guards a focused run too
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
