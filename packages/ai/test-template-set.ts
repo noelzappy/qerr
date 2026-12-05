@@ -2,6 +2,7 @@
 // compose) from a script. The candidates are the engine's shipped looks, passed as data; the engine's own validators judge every answer.
 import '../engine/testlib/network-guard.ts'; // first: guards a focused run too
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import test from 'node:test';
 import { ROOT } from '@qerr/engine/core';
 import { shippedLooks } from '@qerr/engine/design/directions/index';
@@ -342,4 +343,9 @@ test('given `website`, the drafter reads the page itself (the safe page reader, 
   const refused = createAI({ providers: [provider], fetch: none, pageTransport, lookup: async () => [{ address: '10.0.0.5', family: 4 }], prices: PRICES, sleep: async () => {}, root: ROOT });
   await assert.rejects(refused.draftTemplateSet({ ...rest, website: 'intranet.example' }), (e: any) => e.code === 'unsafe_url');
   assert.equal(none.calls.length, 0);
+});
+
+test('the drafter\'s source holds no invisible or text-direction characters (they are written as \\u escapes)', () => {
+  const text = fs.readFileSync(new URL('./src/template-set.ts', import.meta.url), 'utf8');
+  assert.doesNotMatch(text, /[\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]/);
 });

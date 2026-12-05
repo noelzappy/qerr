@@ -42,7 +42,7 @@ const COLOUR_KEYS = ['logic', 'field', 'sticker', 'accentAsType', 'grounds'];
 type Json = any;
 const isObj = (v: unknown): v is Record<string, Json> => !!v && typeof v === 'object' && !Array.isArray(v);
 const clone = (v: Json): Json => JSON.parse(JSON.stringify(v));
-const CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f​-‏‪-‮⁠-⁤﻿]/g;
+const CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff]/g;
 const str = (v: unknown, max: number) => (typeof v === 'string' ? v.replace(CONTROL, '').trim().slice(0, max) : null);
 const HEX = /^#[0-9A-Fa-f]{6}$/;
 // The compose request carries the look's own text (its name, its font names, and `start`'s name and describe), written by other people
