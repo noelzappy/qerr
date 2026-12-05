@@ -20,8 +20,9 @@ approved.
 
 A new company's admin is walked through a guided setup (since v2 Stage 3): the AI key and budget, the brand (with its logo
 and colours), templates (a look of the company's own drafted by the AI from the website, or a look picked by hand), channels,
-occasions, a first fact and picture, and the first batch. Every step can be put off and done later where it lives in the app;
-`apps/web/README.md` ("The guided setup") has the steps and the routes.
+occasions, a first fact and picture, and the first batch. The AI, channels, occasions and facts-and-pictures steps can be
+skipped; the brand, templates and first batch steps cannot, but the whole setup can be left with "Finish later", and every
+step can be done later where it lives in the app. `apps/web/README.md` ("The guided setup") has the steps and the routes.
 
 ## 2. Decisions
 
