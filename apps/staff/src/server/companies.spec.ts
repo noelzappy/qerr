@@ -5,6 +5,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { handlers } from '../../../web/src/server/jobs/index.js';
 import { dbFor, scopeOf } from '../../../web/src/server/scope.js';
 import { createTestApp, testDatabaseUrl, type TestApp, type TestCompany } from '../../../web/src/server/testing.js';
+import { describeMailError } from './log.js';
 import { createStaffTestApp } from './testing.js';
 
 type CompanyStatus = 'waiting' | 'active' | 'declined' | 'disabled';
@@ -227,6 +228,13 @@ describe('approve and decline email every owner', () => {
     expect(out).toContain('recipient address rejected');
     expect(out).not.toContain(email.toLowerCase());
     expect(out).not.toContain(email.split('@')[0]!.toLowerCase());
+  });
+
+  it('describeMailError replaces an address before the message is cut, and the secrets it is given in any case', () => {
+    const long = describeMailError(new Error(`${'x'.repeat(290)} <Some.Person@Example.Test> rejected`));
+    expect(long.message.length).toBeLessThanOrEqual(300);
+    expect(long.message.toLowerCase()).not.toContain('some.per');
+    expect(describeMailError(new Error('echo: KEY-ABC123-XYZ'), ['key-abc123-xyz']).message).toBe('echo: [hidden]');
   });
 
   it('with no mail transport the approval still happens and nobody is emailed', async () => {

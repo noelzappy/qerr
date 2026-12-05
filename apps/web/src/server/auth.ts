@@ -73,7 +73,7 @@ export function createAuth({ prisma, config, mailer }: AuthInput) {
             }),
           });
         } catch (err) {
-          logger.warn('auth.reset_mail_failed', { userId: user.id, ...describeMailError(err, [user.email]) });
+          logger.warn('auth.reset_mail_failed', { userId: user.id, ...describeMailError(err, [user.email, token]) });
         }
       },
       // The first password of a signed-up account proves the address: the account is confirmed and its sign-up audited.

@@ -27,24 +27,30 @@ export function registerLogSecrets(secrets: Iterable<string | null | undefined>)
   for (const s of secrets) if (s && s.length >= 6) registered.add(s);
 }
 
-// Error text for logs: type and code, and a message with known secrets removed and cut short.
-export function describeError(err: unknown, secrets: string[] = []): { name: string; code?: string; message: string } {
+// Error text for logs: type and code, and a message with known secrets removed and cut short. `mail` (describeMailError) also hides
+// the given secrets in any letter case and replaces every email address, all before the message is cut, so no part of one is left.
+export function describeError(err: unknown, secrets: string[] = [], options: { mail?: boolean } = {}): { name: string; code?: string; message: string } {
   const e = err as { name?: string; code?: unknown; message?: unknown };
   let message = String(e?.message ?? err ?? '');
   // longest first, so a secret that contains another is hidden whole
   const all = [...new Set([...registered, ...secrets])].sort((a, b) => b.length - a.length);
   for (const s of all) if (s && s.length >= 6) message = message.split(s).join('[hidden]');
+  if (options.mail) {
+    for (const s of secrets) if (s && s.length >= 6) message = message.replace(new RegExp(escapeRegExp(s), 'gi'), '[hidden]');
+    message = message.replace(EMAIL_ADDRESS, '[address]');
+  }
   return { name: e?.name ?? 'Error', code: typeof e?.code === 'string' ? e.code : undefined, message: message.slice(0, 300) };
 }
+
+const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 // Anything shaped like an email address. A mail server's refusal often repeats the recipient ("550 <a@b>: Recipient address
 // rejected"), and an address is personal data that has no place in a log.
 const EMAIL_ADDRESS = /[^\s<>()[\]"',;:@]+@[^\s<>()[\]"',;:@]+/g;
 
-/** describeError for a failed send: as describeError, with every email address in the message replaced too. */
+/** describeError for a failed send: the given secrets hidden in any case and every email address replaced, before the cut. */
 export function describeMailError(err: unknown, secrets: string[] = []): { name: string; code?: string; message: string } {
-  const d = describeError(err, secrets);
-  return { ...d, message: d.message.replace(EMAIL_ADDRESS, '[address]') };
+  return describeError(err, secrets, { mail: true });
 }
 
 // A request path for the log, with bearer tokens in it replaced: an invite token (/api/invites/<token>, not /accept) and a

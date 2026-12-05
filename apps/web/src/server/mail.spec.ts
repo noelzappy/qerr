@@ -178,6 +178,25 @@ describe('logs of a failed send', () => {
     expect(out).not.toContain('example.test');
   });
 
+  it('describeMailError replaces an address before the message is cut, and the secrets it is given in any case', () => {
+    const long = describeMailError(new Error(`${'x'.repeat(290)} <Some.Person@Example.Test> rejected`));
+    expect(long.message.length).toBeLessThanOrEqual(300);
+    expect(long.message.toLowerCase()).not.toContain('some.per');
+    expect(describeMailError(new Error('echo: TOKEN-ABC123-XYZ'), ['token-abc123-xyz']).message).toBe('echo: [hidden]');
+  });
+
+  it('never write the reset token when the reset email fails, even if the provider echoes the message', async () => {
+    const known = await t.createUser('editor', { email: 'token.person@example.test' });
+    const out = await logsOf(async () => {
+      vi.spyOn(t.mailer, 'send').mockImplementation(async (m) => { throw new Error(`422 could not send: ${m.text}`.toUpperCase()); });
+      expect((await t.api().post('/api/auth/request-password-reset', { email: known.email })).status).toBe(200);
+    });
+    const row = await t.prisma.verification.findFirstOrThrow({ where: { identifier: { startsWith: 'reset-password:' } } });
+    const token = row.identifier.slice('reset-password:'.length);
+    expect(out).toContain('auth.reset_mail_failed');
+    expect(out).not.toContain(token.toLowerCase());
+  });
+
   it('describeMailError replaces any address and the secrets it is given', () => {
     const d = describeMailError(new Error('550 <Someone@Example.Test>: rejected; key abcdef123456'), ['abcdef123456']);
     expect(d.message).toBe('550 <[address]>: rejected; key [hidden]');
