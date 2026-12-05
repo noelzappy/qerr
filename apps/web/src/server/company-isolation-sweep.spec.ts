@@ -114,9 +114,10 @@ async function fill(company: TestCompany, tag: string): Promise<Side> {
   ids.delivery = (await db.delivery.create({
     data: { companyId: company.id, postId: post.id, network: 'linkedin', account: `Account ${tag}`, channelId: `ch-${tag}`, bufferId: `buf_${tag}`, mode: 'draft', status: 'created', bufferStatus: 'draft', hash: 'h', dueAt: new Date('2027-06-03T09:00:00Z') },
   })).id;
-  // the vault item's usage rule and a calendar entry: written through the company scope until their own routes make them
+  // the vault item's usage rule: written through the company scope until its own routes make it
   ids.rule = (await db.usageRule.create({ data: { companyId: company.id, vaultItemId: ids.vault, minGapDays: 30 } })).id;
-  ids.calendarEntry = (await db.calendarEntry.create({ data: { companyId: company.id, origin: 'own', name: `Open day ${tag}`, kind: 'own', startDate: '2027-06-01' } })).id;
+  // a calendar entry of the company's own
+  ids.calendarEntry = ok(await api.post('/api/calendar', { origin: 'own', name: `Open day ${tag}`, startDate: '2027-06-01' }), 'calendar entry').entry.id;
   // an activity run (a queued research run)
   ids.run = ok(await api.post('/api/settings/research/run'), 'research run').activityId;
   return { company, owner, member, api, tag, ids };
@@ -155,6 +156,7 @@ const ROW_PARAMS: Record<string, (s: Side) => string> = {
   'references/:id': (s) => s.ids.reference!,
   'compositions/:id': (s) => s.ids.composition!,
   'series/:id': (s) => s.ids.series!,
+  'calendar/:id': (s) => s.ids.calendarEntry!,
   'invites/:id': (s) => s.ids.invite!,
   'members/:userId': (s) => s.ids.member!,
   'vault/:id': (s) => s.ids.vault!,
@@ -195,6 +197,7 @@ const BODIES: Record<string, unknown> = {
   'PUT /api/settings/looks/:slug/compositions/:id/draft': { definition: { kind: 'statement' } },
   'PATCH /api/settings/looks/:slug/compositions/:id': { enabled: false },
   'PATCH /api/settings/series/:id': { name: 'Taken' },
+  'PATCH /api/calendar/:id': { name: 'Taken' },
   'PATCH /api/team/members/:userId': { role: 'admin' },
   'PATCH /api/vault/:id': { title: 'Taken' },
   'POST /api/vault/:id/file': 'upload',
@@ -204,6 +207,7 @@ const SCHEDULE_QUERY: Record<string, string> = { 'GET /api/schedule/batches/:id/
 const LIST_QUERY: Record<string, string> = {
   '/api/overview/calendar': '?from=2027-06-01&to=2027-06-30',
   '/api/batches/ai-draft/occasions': '?from=2027-06-01&to=2027-06-30',
+  '/api/calendar/suggestions': '?from=2027-06-01&to=2027-06-30',
 };
 // Lists that are not read, and why (none today; a list that cannot answer here must say so).
 const LIST_NOT_READ: Record<string, string> = {};

@@ -378,6 +378,32 @@ Custom for a mark typed with `{n}`; where the mark goes and the first number are
 | `DELETE /api/settings/series/:id` | remove it; its posts lose the link and keep their words |
 | `GET /api/series` | every member (owners, admins and editors): `{ series }`, the same rows, for the post editor |
 
+**The company calendar** (`/api/calendar`, `src/server/routes/calendar.ts`, `src/server/services/calendar.ts`; table `calendar_entries`). The
+occasions a company marks, so a usage rule can say "only for these occasions" (`UsageRule.calendarEntryIds`, `occasionKinds`) and a post can
+name the occasion it is for (`Post.calendarEntryId`). An entry is `catalogue` (an occasion of the AI library's calendar for the brand's
+country, stored by its `catalogueId`, such as `christmas`, and the `country` it was marked for; its dates are worked out each year with
+`occurrencesOf`, so a later change of the brand's country does not move it), `own` (a day or a range of the company's, optionally `yearly`:
+it then recurs every year from its first, the same length, 29 February on 28 February in other years) or `found` (an occasion found on the
+web, with its `sourceUrl`). The catalogue is suggested, never marked by default. Every member reads the calendar; owners and admins change
+it, each change audited (`calendar.mark`, `calendar.create`, `calendar.update`, `calendar.delete`). Names are at most 80 characters, notes
+300 (`OCCASION_LIMITS`), `leadDays` 0 to 60 (`RULE_LIMITS`), an entry at most 366 days long, a calendar at most 500 entries, a range asked
+for at most 400 days. Another company's entry id answers 404. Removing an entry takes it out of every usage rule that names it in the
+same transaction, each rule checked again by `validateUsageRule` and audited as `rule.update` with its before and after; while a rule
+would be left with no occasion at all (`occasions` with no entry and no kind) the removal is refused (409, naming the facts, pictures and
+templates). Posts that named it lose the link. `calendarFor(deps).days(scope, ids?, years?)` is the eligibility checker's input: each entry
+with its occurrences in the year before, the year and the year after each year asked for (this year by default), so a lead window across
+New Year is never missed.
+
+| Route | What it does |
+| --- | --- |
+| `GET /api/calendar?from&to` | `{ entries: [{ id, origin, catalogueId, country, name, kind, startDate, endDate, yearly, leadDays, note, sourceUrl, occurrences: [{ start, end }] }] }`, the occurrences that touch the range (both days or neither; the next year by default) |
+| `GET /api/calendar/suggestions?from&to` | `{ country, covered, suggestions: [{ id, catalogueId, name, date, end?, kind, note, observed?, country, marked, entryId }] }` |
+| `GET /api/calendar/:id` | `{ entry }` |
+| `POST /api/calendar/mark` | owners and admins: `{ catalogueId }`, an occasion of the brand country's calendar (201; 200 with the same entry when already marked) |
+| `POST /api/calendar` | owners and admins: `{ origin: 'own', name, startDate, endDate?, yearly?, leadDays?, note? }` or `{ origin: 'found', name, kind, startDate, endDate?, leadDays?, note?, sourceUrl }` (201) |
+| `PATCH /api/calendar/:id` | owners and admins: a catalogue entry's `leadDays` and `note`; an own entry's `name`, `startDate`, `endDate`, `yearly`, `leadDays`, `note`; a found entry's `name`, `kind`, `startDate`, `endDate`, `leadDays`, `note`, `sourceUrl` |
+| `DELETE /api/calendar/:id` | owners and admins: removes it and takes it out of the rules that name it (409 when a rule would be left with no occasion) |
+
 **The design editor** (`/settings/looks/:slug/designs/:id`, `apps/web/web/src/pages/settings/looks/`; see `web/README-ui.md`) edits one composition
 visually: the layers and a library of pieces, a canvas, and the settings of the selected piece, with the JSON under Advanced. Every control edits the
 composition through `design-model.ts` (pure; `src/web-design-editor.spec.ts` loads, edits and checks every composition of every shipped look). It checks the

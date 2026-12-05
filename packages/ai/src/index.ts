@@ -42,3 +42,5 @@ export {
   validatePictureFields,
 } from './rules.ts';
 export type { RuleWhen, Placement, CalendarKind, Priority, UsageRule, RuleTarget, RuleProblem, FactFields, PictureFields } from './rules.ts';
+export { occurrencesOf, catalogueEntry, MAX_OCCASION_DAYS } from './occasions.ts';
+export type { Occasion, OccasionKind } from './occasions.ts';

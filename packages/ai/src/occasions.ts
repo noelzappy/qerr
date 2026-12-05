@@ -3,7 +3,12 @@
 // of December", Easter-based, the Umm al-Qura Islamic calendar or the Hebrew calendar through Intl) or a short table checked by
 // hand; what was not certain was left out (docs/ai.md, "Occasions", lists the sources and what is not covered).
 //
-//   occasionsFor({ country, from, to }) -> [{ id, name, date, end?, kind, note, observed?, country }]
+//   occasionsFor({ country, from, to }) -> [{ id, catalogueId, name, date, end?, kind, note, observed?, country }]
+//   occurrencesOf(catalogueId, country, year) -> the same, for one catalogue entry, starting in that year
+//   catalogueEntry(catalogueId, country) -> { catalogueId, name, kind, note, country } | null
+//
+// `catalogueId` is the entry's id without the date ('christmas'), the same every year: a company's calendar stores it (with the
+// country it was marked for) and works out its dates each year with occurrencesOf.
 //
 // kind: 'holiday' (a public holiday where the brand is), 'observance' (a day people mark), 'season' (a stretch of the year) or
 // 'commerce' (a shopping or money moment). A country the calendar does not cover gets the global occasions only.
@@ -13,7 +18,7 @@ export const OCCASION_KINDS: readonly string[] = ['holiday', 'observance', 'seas
 export type OccasionKind = 'holiday' | 'observance' | 'season' | 'commerce';
 // One occasion of the calendar, as occasionsFor returns it.
 export interface Occasion {
-  id: string; name: string; date: string; end?: string; kind: OccasionKind; note: string; observed?: string; country: string | null;
+  id: string; catalogueId: string; name: string; date: string; end?: string; kind: OccasionKind; note: string; observed?: string; country: string | null;
 }
 // One occasion as a draft request carries it, after cleanOccasions.
 export interface DraftOccasion {
@@ -432,13 +437,29 @@ export function occasionsFor({ country, from, to }: { country?: unknown; from?: 
       if (last < a || x.start > b) continue;
       const moved = x.observed ? ` In ${x.start.getUTCFullYear()} it falls on a ${WEEKDAYS[x.start.getUTCDay()]}, so the day off is ${spoken(x.observed)}.` : '';
       out.push({
-        id: `${x.entry.id}-${iso(x.start)}`, name: x.entry.name, date: iso(x.start), ...(x.end ? { end: iso(x.end) } : {}), kind: x.entry.kind,
+        id: `${x.entry.id}-${iso(x.start)}`, catalogueId: x.entry.id, name: x.entry.name, date: iso(x.start), ...(x.end ? { end: iso(x.end) } : {}), kind: x.entry.kind,
         note: `${x.entry.note}${moved}`, ...(x.observed ? { observed: iso(x.observed) } : {}), country: cc && COUNTRIES[cc] && !GLOBAL.includes(x.entry) ? cc : null,
       });
     }
   }
   const rank: Record<OccasionKind, number> = { holiday: 0, observance: 1, commerce: 2, season: 3 };
   return [...new Map(out.map((x) => [x.id, x])).values()].sort((p, q) => p.date.localeCompare(q.date) || rank[p.kind] - rank[q.kind] || p.name.localeCompare(q.name));
+}
+
+// The occasions of one catalogue entry that start in `year`, for the country (as occasionsFor gives them: with the day off of a
+// holiday on a weekend, and the end of a range). An id the country's calendar does not hold gives none.
+export function occurrencesOf(catalogueId: string, country: string | null, year: number): Occasion[] {
+  if (!Number.isInteger(year) || year < 1900 || year > 2200) throw new AIError('occurrencesOf needs a whole year between 1900 and 2200', { code: 'config' });
+  return occasionsFor({ country, from: `${year}-01-01`, to: `${year}-12-31` }).filter((x) => x.catalogueId === catalogueId && x.date.startsWith(`${year}-`));
+}
+
+// One entry of the country's catalogue by its id: what a company's calendar stores when it marks it. `country` is the country whose
+// own entry it is, or null for a global one. Null when the country's calendar has no such entry.
+export function catalogueEntry(catalogueId: string, country: string | null): { catalogueId: string; name: string; kind: OccasionKind; note: string; country: string | null } | null {
+  const cc = typeof country === 'string' && /^[A-Z]{2}$/.test(country) ? country : null;
+  const entry = entriesFor(cc).find((e) => e.id === catalogueId);
+  if (!entry) return null;
+  return { catalogueId: entry.id, name: entry.name, kind: entry.kind, note: entry.note, country: cc && COUNTRIES[cc] && !GLOBAL.includes(entry) ? cc : null };
 }
 
 // ---- occasions as a draft takes them: chosen by a person in the app, or found on the web and ticked ----

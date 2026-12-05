@@ -76,11 +76,20 @@ export async function loadAI(): Promise<AiModule> {
 
 // The calendar of occasions (no AI and no network, so it is never faked): the holidays, observances, seasons and money moments of
 // a country in a window.
-export interface CalendarOccasion extends Occasion { id: string; date: string; country: string | null }
-interface OccasionsModule { occasionsFor(input: { country: string | null; from: string; to: string }): CalendarOccasion[]; OCCASION_COUNTRIES: string[] }
+// `catalogueId` is the occasion's id without its date ('christmas'), the same every year: a company's calendar stores it.
+export interface CalendarOccasion extends Occasion { id: string; catalogueId: string; date: string; country: string | null }
+export interface CatalogueEntry { catalogueId: string; name: string; kind: Occasion['kind']; note: string; country: string | null }
+interface OccasionsModule {
+  occasionsFor(input: { country: string | null; from: string; to: string }): CalendarOccasion[];
+  occurrencesOf(catalogueId: string, country: string | null, year: number): CalendarOccasion[];
+  catalogueEntry(catalogueId: string, country: string | null): CatalogueEntry | null;
+  OCCASION_COUNTRIES: string[];
+  OCCASION_LIMITS: { max: number; name: number; note: number; source: number };
+  MAX_OCCASION_DAYS: number;
+}
 export async function loadOccasions(): Promise<OccasionsModule> {
-  const { occasionsFor, OCCASION_COUNTRIES } = await aiImport<OccasionsModule>();
-  return { occasionsFor, OCCASION_COUNTRIES };
+  const { occasionsFor, occurrencesOf, catalogueEntry, OCCASION_COUNTRIES, OCCASION_LIMITS, MAX_OCCASION_DAYS } = await aiImport<OccasionsModule>();
+  return { occasionsFor, occurrencesOf, catalogueEntry, OCCASION_COUNTRIES, OCCASION_LIMITS, MAX_OCCASION_DAYS };
 }
 
 // The usage-rule contract (packages/ai src/rules.ts; no AI and no network, so it is never faked): every rule and every fact's
