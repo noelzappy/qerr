@@ -4,6 +4,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import type { CreateAiOptions } from './ai.js';
 import { handlers, queueKey } from './jobs/index.js';
 import { enqueueTracked } from './services/activity.js';
+import { endRefusedSend } from './services/schedule.js';
 import { dbFor, scopeOf } from './scope.js';
 import { createFakeBuffer, seedBatch, seedBufferAccounts } from './testing-batches.js';
 import { createTestApp, type TestApp } from './testing.js';
@@ -163,6 +164,37 @@ describe('a company that is no longer active', () => {
     await t.prisma.company.update({ where: { id: t.company.id }, data: { status: 'active' } });
     expect((await owner.api.get(`/api/schedule/batches/${batch.id}/deliveries`)).body.lastRun).toEqual(queued);
     expect(buffer.get().requests).toHaveLength(0);
+  });
+
+  it('a refusal ends only the record it read: a send queued between its read and its write stays queued', async () => {
+    const owner = await t.signedIn('editor');
+    const { batch } = await seedBatch(t, owner.user, { name: 'june', posts: [{ key: 'p1', status: 'approved', date: '2027-06-01' }] });
+    const key = `send:${batch.id}`;
+    const where = { companyId_key: { companyId: t.company.id, key } };
+    // A record with no activityId (written before runs were tracked, or by a send without tracking): the refusal cannot tell
+    // by its run whether it is its own, so only the conditional write keeps it from ending a newer one.
+    const old = { state: 'queued', mode: 'draft', at: '2027-05-01T08:00:00.000Z', actorId: owner.user.id };
+    const newer = { state: 'queued', mode: 'live', at: '2027-05-01T08:00:05.000Z', actorId: owner.user.id };
+    await t.db.companySetting.create({ data: { companyId: t.company.id, key, value: old } });
+    // The refusal reads the old record; before it writes, a newer send is queued (requestSend writes its record).
+    let raced = 0;
+    const racing = t.prisma.$extends({
+      query: {
+        companySetting: {
+          async findUnique({ args, query }) {
+            const row = await query(args);
+            if (raced++ === 0) await t.prisma.companySetting.update({ where, data: { value: newer } });
+            return row;
+          },
+        },
+      },
+    }) as unknown as typeof t.prisma;
+    await endRefusedSend(scopeOf(t.company.id), { ...t.deps, prisma: racing }, batch.id, 'The company is not active', 'an-older-run');
+    expect(raced).toBe(1);
+    expect((await t.prisma.companySetting.findUniqueOrThrow({ where })).value).toEqual(newer);
+    // and with nothing in between, the same refusal ends the record it read
+    await endRefusedSend(scopeOf(t.company.id), t.deps, batch.id, 'The company is not active', 'an-older-run');
+    expect((await t.prisma.companySetting.findUniqueOrThrow({ where })).value).toMatchObject({ state: 'refused', mode: 'live' });
   });
 
   it("a refused send-batch of a removed member ends the send record; a refusal for a batch not the company's writes none", async () => {
