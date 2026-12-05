@@ -624,11 +624,18 @@ model BrandLook {
   updatedById  String?
   createdAt    DateTime @default(now())
   updatedAt    DateTime @default(now()) @updatedAt
+  // Set when the look was imported from a template pack: the pack version, the look's id inside that pack and the hash of the
+  // definition as imported (to tell later whether it was edited). A published version cannot be deleted while a look points at it.
+  packVersionId String?
+  packVersion   PackVersion? @relation(fields: [packVersionId], references: [id], onDelete: Restrict)
+  packLookId    String?
+  importedHash  String?
 
   compositions BrandLookComposition[]
 
   @@unique([id, companyId])
   @@unique([companyId, slug])
+  @@index([packVersionId])
   @@index([companyId, position])
   @@map("brand_looks")
 }
@@ -858,4 +865,64 @@ model StaffAuditLog {
   @@index([at])
   @@index([companyId])
   @@map("staff_audit_logs")
+}
+
+// ---- Template packs (global: no companyId; published from the staff app, read by every company) ------------------
+
+// One template pack. `status` is 'listed' | 'hidden' (CHECK in the migration); only a listed pack is offered to companies.
+model Pack {
+  id          String        @id @default(uuid())
+  slug        String        @unique
+  name        String
+  description String
+  status      String        @default("hidden")
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @default(now()) @updatedAt
+  versions    PackVersion[]
+
+  @@map("packs")
+}
+
+// One published, immutable version of a pack (a trigger in the migration refuses every UPDATE). The version number is assigned
+// here, not by the document; `hash` is the pack document's packHash, so the same document cannot be published twice for one pack.
+model PackVersion {
+  id        String   @id @default(uuid())
+  packId    String
+  pack      Pack     @relation(fields: [packId], references: [id], onDelete: Restrict)
+  version   Int
+  hash      String
+  // The PackDocument without file data
+  manifest  Json
+  publishedAt DateTime @default(now())
+  // The staff user who published it; null for the version the app seeded. A plain id on purpose: the company schema keeps no
+  // relation into the staff tables.
+  publishedByStaffId String?
+  // [{ lookId, kind, index, key }]: the stored preview pictures
+  previews  Json
+  files     PackFile[]
+  imports   BrandLook[]
+
+  @@unique([packId, version])
+  @@unique([packId, hash])
+  @@map("pack_versions")
+}
+
+// One file (picture or font) of a pack version, stored under packs/<packId>/<version>/<sha>.<ext>. Immutable like its version.
+// `kind` ('picture' | 'font') and `licence` are checked in the migration.
+model PackFile {
+  id         String      @id @default(uuid())
+  versionId  String
+  version    PackVersion @relation(fields: [versionId], references: [id], onDelete: Restrict)
+  sha256     String
+  kind       String
+  name       String
+  mediaType  String
+  size       Int
+  licence    String
+  source     String
+  credit     String
+  storageKey String
+
+  @@unique([versionId, sha256])
+  @@map("pack_files")
 }
