@@ -88,7 +88,12 @@ like a public bucket. Local storage is for development and tests only. Productio
 The pages are in `web/src/pages`, the shared pieces in `web/src/components` and `web/src/shell` (see
 `web/README-ui.md` for the kit and the conventions).
 
-- **Navigation.** The sidebar is Home, Create, Facts (`/vault`), Pictures (`/library`), Publish and Activity. Create has no
+- **Calendar (`/calendar`).** Every member reads it; owners and admins change it. "Your occasions" lists the company's calendar entries
+  (marked, own, found) by month for the next year, and "Suggested" lists the occasions of the brand's country, none marked until someone
+  marks one. Marking an occasion again after the brand's country changed makes a new entry for the new country (the old one stays);
+  the page says so. Own occasions have a first and last day, days of notice and may repeat yearly; found ones need a kind and a source
+  address. Removing an entry that a usage rule needs answers 409; the page shows the reason and offers a reload.
+- **Navigation.** The sidebar is Home, Create, Facts (`/vault`), Pictures (`/library`), Calendar (`/calendar`), Publish and Activity. Create has no
   tabs. Settings has a "Back to the app" link. Ctrl/Cmd+K opens a palette that searches pages, actions, batches, facts and
   pictures. The router is `createBrowserRouter` with one catch-all route.
 - **Unsaved changes.** Editors use `useUnsavedGuard` and `confirmDiscard` from `web/src/hooks/use-unsaved-guard.tsx`: leaving
