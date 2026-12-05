@@ -484,6 +484,28 @@ rowOrigin, provenance? })` in `services/looks.ts` is the one creator of an own l
 | `GET /api/packs/imports` | any member: `{ imports: [{ slug, name, status, pack: { slug, name }, version, lookId, edited, updateAvailable, latestVersion }] }`: `updateAvailable` when a newer listed version of the pack holds the same look |
 | `POST /api/packs/imports/:slug/update` | owner or admin: `{ confirm: true }`: `{ mode: 'in-place' \| 'new', look, reason? }` (above); 409 when nothing newer holds the look or the look was not imported; 404 for a look the company does not have |
 
+**Templates drafted from the website** (`/api/templates`, `src/server/routes/templates.ts`, `src/server/services/template-draft.ts`,
+`src/server/services/template-candidates.ts`; docs/ai.md, "Drafting a template set from the website"). An owner or admin gives the
+company's website and the `draft-template-set` job asks the AI library's template drafter to pick one of the **candidates** (the engine's
+shipped looks, then the latest version of each listed pack's looks, never the starter pack `qerr-starter`, which copies the shipped looks; a
+pack look that draws a pack file is left out until pack files reach every render path), adapt its colour and font settings to the brand
+(fonts from the font library, the palette from the company's saved brand) and recompose the first composition of each kind. Each recomposed
+composition is held to the looks service's gate (validation, then sample, stress and minimal copy drawn and checked); a kind that fails keeps
+the look's own composition, and the report says why. The job then gates every composition of the look as it is stored (an AI composition that
+fails there goes back to the look's own) and saves it with those gate records as an **own look**, a **draft**, named "<Company> draft" (the
+company's name cut to fit 40 characters), row `origin` `ai-draft:shipped:<id>` or `ai-draft:pack:<slug>@<version>`, one usage rule per
+composition (a pack look's rule for that slot, `<kind>/<index>`, else the template default) and no pack provenance. It is never made the look
+in use: a person publishes it (the gate) and makes it active. A draft with no AI composition left saves nothing and fails with the
+reasons. Refused before any AI call: a company that is not active (every route, and the job again), an editor (403), no provider ticked for
+drafting or no budget (409), and a company already holding 20 looks (409; the job checks these again, and that the person is still an owner or
+admin). The AI calls go through the company's provider and budget and are logged in `ai_calls` with the company, the run and the person.
+Audited `ai.template_draft_requested`, `ai.draft_template_set` and `ai.draft_template_set.failed`.
+
+| Route | Does |
+|---|---|
+| `POST /api/templates/draft` | owner or admin: `{ website }` (an address such as `example.com`, at most 300 characters): `202 { queued, alreadyQueued, activityId }` (one waiting draft per company); 409 with the reason when no provider or budget is ready or the company holds 20 looks |
+| `GET /api/templates/draft/:activityId` | owner or admin: `{ activityId, status, progress, error, createdAt, finishedAt, result? }`; when `done`, `result` is `{ look: { slug, name }, picked: { from, name }, why, settings, kinds: [{ kind, index, source: 'ai' \| 'original', reasons, tries }], aiCompositions, notPassed, model, promptVersions, usage }`; 404 for another company's run, another kind of run or none |
+
 **Named series** (`/api/settings/series`, `src/server/routes/series.ts`, `src/server/services/series.ts`, owners and admins; table `brand_series`,
 in the baseline migration `0001_baseline`). A series is a recurring format of the brand ("Tip of the week"): a `kind` of post, up to three of the
 active look's designs of that kind (`variants`, remembered with the look they were chosen in, `lookRef`, and ignored while another look is in
@@ -889,7 +911,7 @@ company's audit log shows. Accounts come from sign-up (below) or from an invite 
 Background work runs in pg-boss, started with the server (`src/server/jobs/`). Payloads hold ids only, never secrets; every payload but `refresh-sweep`'s carries the `companyId` the work belongs to, and
 the handler works through that company's scope. Each handler first checks that company again, from the database: the company
 must still exist and be `active`; the person who started the job (`actorId`) must still be a member of it with an account that
-is not disabled (`send-batch`, `draft-batch` and `redesign-batch` must name one; `rewrite-post`, `research-run` and
+is not disabled (`send-batch`, `draft-batch`, `redesign-batch` and `draft-template-set` must name one; `rewrite-post`, `research-run` and
 `analyse-reference` are checked when they do; `render-post`, `refresh-delivery` and the `refresh-sweep` timer have no actor and
 skip this check); and the row the job names (the post, batch or design reference) must be that company's. A job
 that fails the check does nothing: its run ends as failed with the reason ("Refused: the company is not active (disabled)",
@@ -899,7 +921,7 @@ post's queued render as failed. Only records the job's own company holds are cha
 the person confirmed (`planToken`), and a `live` one is checked again for the right to go live (an owner or admin, or the
 batch's own author): a person demoted while the send waited sends nothing live ("Refused: the person who started this is no
 longer allowed to send this batch live").
-`send-batch`, `draft-batch`, `research-run`, `rewrite-post`, `analyse-reference` and `redesign-batch` are sent in a pg-boss group
+`send-batch`, `draft-batch`, `research-run`, `rewrite-post`, `analyse-reference`, `redesign-batch` and `draft-template-set` are sent in a pg-boss group
 per company: the process works four companies' jobs of each queue at once and one job of a company at a time, so one company's
 long redesigns or sends never hold another company's; in one process two sends of one batch never run at once. A send also takes
 the batch's claim (company setting `sendlock:<batchId>`, naming the send's run and so its pg-boss job) before it reads the plan, and a
@@ -925,6 +947,7 @@ handlers are plain functions (`src/server/jobs/handlers.ts`), so tests call them
 | `draft-batch` | `{ actorId, brief }` | Asks the AI for a batch and imports it as a draft batch owned by `actorId`, marked as an AI draft, with a render queued for each design (see AI, below). Queued by `POST /api/batches/ai-draft`. |
 | `research-run` | `{ actorId?, topics? }` | Calls the AI adapter (below). |
 | `redesign-batch` | `{ batchId, actorId, postIds? }` | The AI designer (below): composes a new design for each single post of the batch (or the ones named), keeping the words; one at a time per batch. Queued by `POST /api/batches/:id/redesign`, and run inside `draft-batch` when the brief's `design` is `ai`. |
+| `draft-template-set` | `{ actorId, website }` | The AI drafts a template set from the website and saves it as a draft own look (see "Templates drafted from the website"); one waiting per company. Queued by `POST /api/templates/draft`. |
 | `rewrite-post` | `{ postId, instruction, apply?, actorId? }` | Asks the AI to rewrite one post from its linked facts, with the usage rules on the post's day (`services/ai-rules.ts`: the rules of its sources, the calendar entries of that day and the one it names, the post's batch, and the counted uses of every other post). With `apply` (what `POST /api/posts/:id/rewrite` sets) the answer is saved as an edit by `actorId` through the same checks as `PATCH /api/posts/:id`: title, caption, per-network captions, date, time, design, sources and occasion (`calendarEntryId`); approval is taken off and a changed design is made again. The run keeps the caption before and after. Without `apply` it only returns the answer. |
 
 ## Rewrite a post with AI

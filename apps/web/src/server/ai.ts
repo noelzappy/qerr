@@ -59,6 +59,24 @@ export interface DesignPostInput { id: string; design: unknown; picture?: { w: n
 export interface DesignBatchInput extends BrandFolder { posts: DesignPostInput[]; check?: (id: string, composition: Record<string, unknown>) => Promise<string[]>; onProgress?: (p: AiProgress) => void }
 export interface DesignResult { id: string; composition: Record<string, unknown> | null; reasons: string[]; why?: string; tries: number }
 export interface DesignBatchResult { results: DesignResult[]; notes?: Record<string, unknown> }
+// The template drafter (packages/ai src/template-set.ts): a look picked from `candidates` for the website, its settings adapted and the first
+// composition of each kind recomposed, each held to `check` (the app's gate); nothing is stored by the library. `ref` is `shipped:<id>` or
+// `pack:<versionId>:<lookId>`, internal to the job. `website` is read by the library's safe page reader.
+export interface TemplateCandidate { ref: string; look: Record<string, unknown> }
+export interface TemplateFontInput { family: string; minWeight: number; maxWeight: number; italic: boolean }
+export interface DraftTemplateSetInput extends BrandFolder {
+  website: string;
+  brand: { name: string; descriptor?: string; voice?: string; visualDirection?: string; colours?: { primary?: string; accent?: string } };
+  candidates: TemplateCandidate[];
+  fonts: TemplateFontInput[];
+  check: (look: Record<string, unknown>, kind: string, index: number) => Promise<{ passed: boolean; reasons: string[] }>;
+  onProgress?: (p: AiProgress) => void;
+}
+export interface TemplateKindResult { kind: string; index: number; source: 'ai' | 'original'; reasons: string[]; tries: number }
+export interface TemplateSetDraft {
+  ref: string; why: string; look: Record<string, unknown>; kinds: TemplateKindResult[];
+  notes: { model: string | null; usage: unknown; promptVersions: { pick: string; adapt: string; compose: string }; settings: { source: 'ai' | 'original'; reasons: string[]; tries: number } };
+}
 export interface RewriteInput extends BrandFolder { post: Record<string, unknown>; instruction: string; vault: unknown[]; series?: unknown[]; rules: AiRulesInput }
 
 export interface AI {
@@ -70,6 +88,7 @@ export interface AI {
   describePicture(input: DescribePictureInput): Promise<DescribePictureResult>;
   findOccasions(input: FindOccasionsInput): Promise<FindOccasionsResult>;
   designBatch(input: DesignBatchInput): Promise<DesignBatchResult>;
+  draftTemplateSet(input: DraftTemplateSetInput): Promise<TemplateSetDraft>;
 }
 
 export interface AiModule {

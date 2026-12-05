@@ -492,6 +492,14 @@ website, for a person to review; nothing is stored here (the app saves the resul
   recomposed are held to `validateLook` with the adapted settings, not to `check`: the caller gates the whole draft before it is used.
 - **Returns** `{ ref, why, look, kinds: [{ kind, index, source: 'ai' | 'original', reasons, tries }], notes: { model, usage, promptVersions:
   { pick, adapt, compose }, settings } }`; the returned look passes `validateLook`. Tests: `test-template-set.ts` (fake provider only).
+- **In the web app** (`apps/web/src/server/services/template-draft.ts`, the `draft-template-set` job, `POST /api/templates/draft`; see
+  apps/web/README.md "Templates drafted from the website"): the candidates are the shipped looks and the latest version of each listed pack's
+  looks except the starter pack (`services/template-candidates.ts`; looks that draw pack files are left out until pack files reach every
+  render path), `fonts` is the font library's families with their weight ranges (`fontFamilies()`), `check` is the looks service's gate for
+  that one composition (`gateCompositions`: validation, then sample, stress and minimal copy drawn and checked), and the brand is the
+  company's saved brand (its palette from the brand folder; suggested colours are not saved first). The app then gates every composition of
+  the look it stores, puts an AI composition that fails back to the look's own, refuses a draft with no AI composition left (with the
+  reasons from `notes.settings.reasons` and `kinds[].reasons`), and saves the look as a draft own look named "<Company> draft".
 
 ## Prompts
 

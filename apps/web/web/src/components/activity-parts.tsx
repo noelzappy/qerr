@@ -65,6 +65,7 @@ export function runSummary(run: ActivityRun): string {
     case 'render-post': return typeof r.files === 'number' ? `${r.files} images` : '';
     case 'refresh-delivery': return typeof r.checked === 'number' ? `${r.checked} checked` : '';
     case 'redesign-batch': return typeof r.designed === 'number' ? `${r.designed} of ${num(r.of)} posts designed` : '';
+    case 'draft-template-set': return typeof r.aiCompositions === 'number' ? `${r.aiCompositions} templates drafted` : '';
     default: return '';
   }
 }

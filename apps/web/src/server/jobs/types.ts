@@ -1,5 +1,5 @@
 // Job names and payloads. Payloads never contain secrets: they carry ids, and the handler reads the rest from the database.
-export const JOB_NAMES = ['render-post', 'refresh-delivery', 'refresh-sweep', 'draft-batch', 'research-run', 'rewrite-post', 'send-batch', 'analyse-reference', 'redesign-batch'] as const;
+export const JOB_NAMES = ['render-post', 'refresh-delivery', 'refresh-sweep', 'draft-batch', 'research-run', 'rewrite-post', 'send-batch', 'analyse-reference', 'redesign-batch', 'draft-template-set'] as const;
 export type JobName = (typeof JOB_NAMES)[number];
 // The jobs that belong to one company (all but the timer).
 export type CompanyJobName = Exclude<JobName, 'refresh-sweep'>;
@@ -22,6 +22,8 @@ export interface JobPayloads {
   'analyse-reference': { companyId: string; referenceId: string; actorId?: string; activityId?: string };
   // The AI composes a new design for the batch's single posts, keeping their words (services/ai-design.ts); postIds narrows it.
   'redesign-batch': { companyId: string; batchId: string; actorId: string; postIds?: string[]; activityId?: string };
+  // The AI drafts a template set (an own look, as a draft) from the company's website (services/template-draft.ts).
+  'draft-template-set': { companyId: string; actorId: string; website: string; activityId?: string };
 }
 
 // Refuses a company job whose payload names no company (the type already requires one; this catches a cast or a stale caller).
