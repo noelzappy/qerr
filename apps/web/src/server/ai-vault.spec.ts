@@ -42,12 +42,19 @@ describe('what the AI is offered from the vault', () => {
     expect(JSON.stringify(vaultListForAi(items, NOW))).not.toContain('Research finding');
   });
 
+  it('sends a fact\'s guidance for the drafter, and none for a picture', async () => {
+    const fact = await t.db.vaultItem.create({ data: { companyId: t.company.id, kind: 'fact', title: 'G', body: 'B', status: 'confirmed', presentation: 'Lead with the date.', preferredKinds: ['statement'], priority: 'high' }, include: { rule: true } });
+    expect(vaultForAi(fact, NOW)).toMatchObject({ presentation: 'Lead with the date.', preferredKinds: ['statement'], priority: 'high' });
+  });
+
   it('says in a boolean whether an item is stale, by the app\'s own rule, so the library need not guess', async () => {
     const fresh = await t.db.vaultItem.create({ data: { companyId: t.company.id, kind: 'figure', title: 'F', body: 'B', status: 'confirmed', recordedAt: new Date('2026-06-01') }, include: { rule: true } });
     // Older than the library's own 180-day default, inside the app's 365 days: the app says it is not stale.
     expect(vaultForAi(fresh, NOW)).toMatchObject({ stale: false });
     const expired = await t.db.vaultItem.create({ data: { companyId: t.company.id, kind: 'fact', title: 'E', body: 'B', status: 'confirmed', ...ended }, include: { rule: true } });
-    expect(vaultForAi(expired, NOW)).toMatchObject({ stale: true, validUntil: '2026-01-01' });
+    expect(vaultForAi(expired, NOW)).toMatchObject({ stale: true });
+    // the window itself reaches the library in the draft's rules, not on the item
+    expect(vaultForAi(expired, NOW)).not.toHaveProperty('validUntil');
     // the window's last day is still a day it may be used: stale only from the day after
     expect(vaultForAi(expired, new Date('2026-01-01T23:00:00Z'))).toMatchObject({ stale: false });
     expect(usableForAi(fresh, NOW)).toBe(true);
