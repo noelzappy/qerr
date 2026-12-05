@@ -43,12 +43,13 @@ export const vaultListForAi = (items: VaultItemWithRule[], now: Date): Json[] =>
 export function vaultForAi(item: VaultItemWithRule, now: Date): Json {
   const isFile = item.kind === 'photo' || item.kind === 'screen';
   const stale = staleInfo(item, item.rule, now).stale;
-  // The AI library's item shape keeps `validUntil`: the last day of the item's window rule.
-  const validUntil = item.rule?.when === 'window' ? item.rule.windowUntil : null;
+  // When an item may be used (its window and the rest of its usage rule) reaches the library in the draft's `rules`, not here; a window
+  // that has ended still shows as `stale`. A fact carries the team's guidance for the drafter.
   return {
     id: item.id, kind: kindForAi(item.kind), title: item.title, body: item.body, status: item.status,
-    sourceUrl: item.sourceUrl, validUntil, recordedAt: item.recordedAt?.toISOString() ?? null,
+    sourceUrl: item.sourceUrl, recordedAt: item.recordedAt?.toISOString() ?? null,
     tags: item.tags, stale,
+    ...(isFile ? {} : { presentation: item.presentation, preferredKinds: item.preferredKinds, priority: item.priority }),
     ...(isFile && item.fileKey && !item.deletedAt
       ? { file: syntheticPhotoPath(item), ...(item.kind === 'screen' && framingOfItem(item) ? { framing: framingOfItem(item) } : {}), identifiable: item.peoplePresent, consent: item.consentRecorded, ...(rightsProblems(item).length ? { rightsToConfirm: true } : {}) }
       : {}),

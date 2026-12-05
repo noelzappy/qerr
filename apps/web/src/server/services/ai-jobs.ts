@@ -42,10 +42,9 @@ export async function aiFor(scope: CompanyScope, deps: Deps, task: 'draft' | 're
   return { ai: createAI(config), config, brand };
 }
 
-const vaultView = (i: { id: string; kind: string; title: string; body: string; status: string; sourceUrl: string | null; recordedAt: Date | null; rule: { when: string; windowUntil: string | null } | null }) => ({
+const vaultView = (i: { id: string; kind: string; title: string; body: string; status: string; sourceUrl: string | null; recordedAt: Date | null }) => ({
   id: i.id, kind: i.kind.replace(/_/g, '-'), title: i.title, body: i.body, status: i.status, sourceUrl: i.sourceUrl,
-  // the last day of the item's window rule, in the AI library's item shape
-  validUntil: i.rule?.when === 'window' ? i.rule.windowUntil : null, recordedAt: i.recordedAt?.toISOString() ?? null,
+  recordedAt: i.recordedAt?.toISOString() ?? null,
 });
 
 // ---- research ----
@@ -89,7 +88,7 @@ async function researchNow(scope: CompanyScope, deps: Deps, payload: { actorId?:
   const { ai, config, brand } = await aiFor(scope, deps, 'research', {}, handle);
   const since = await getSetting<string | null>(scope, deps, SETTING_RESEARCH_LAST_RUN, null);
   const startedAt = deps.now();
-  const vault = (await dbFor(deps, scope).vaultItem.findMany({ where: { deletedAt: null }, orderBy: { updatedAt: 'desc' }, take: 300, include: { rule: true } })).map(vaultView);
+  const vault = (await dbFor(deps, scope).vaultItem.findMany({ where: { deletedAt: null }, orderBy: { updatedAt: 'desc' }, take: 300 })).map(vaultView);
 
   let result: ResearchResult;
   try {
