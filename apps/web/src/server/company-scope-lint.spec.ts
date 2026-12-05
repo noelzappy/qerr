@@ -29,6 +29,10 @@ const RAW_SQL: Record<string, { why: string; statements: string[] }> = {
     statements: ['SELECT count(*) AS n FROM posts WHERE "companyId" =', 'SELECT (SELECT count(*) FROM brand_looks WHERE "companyId" ='],
   },
   'services/schedule.ts': { why: "a send claim's times come from the database's clock; it reads no table", statements: ['SELECT now() AS now'] },
+  'services/calendar.ts': {
+    why: 'removing a calendar entry locks its row (FOR UPDATE) before reading the rules that name it; filtered on "companyId" (checked below)',
+    statements: ['SELECT id FROM calendar_entries WHERE id ='],
+  },
 };
 const RAW_CALL = /\$(?:queryRaw|executeRaw)(?:Unsafe)?\b(?:<[^`(]*>)?\s*(?:`([^`]*)`|\()/g;
 
@@ -91,8 +95,8 @@ describe('the company scope in the server source', () => {
   });
 
   it('filters every raw query on a company table by companyId', () => {
-    const graphics = files.find((f) => f.rel === 'services/graphics.ts')!.text;
-    const queries = [...graphics.matchAll(/\$queryRaw[^`]*`([^`]*)`/g)].map((m) => m[1]!);
+    const texts = ['services/graphics.ts', 'services/calendar.ts'].map((rel) => files.find((f) => f.rel === rel)!.text);
+    const queries = texts.flatMap((text) => [...text.matchAll(/\$queryRaw[^`]*`([^`]*)`/g)].map((m) => m[1]!));
     expect(queries.length).toBeGreaterThan(0);
     for (const q of queries) {
       const tables = [...q.matchAll(/\b(?:FROM|JOIN)\s+("?\w+"?)/gi)].length;

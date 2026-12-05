@@ -16,6 +16,7 @@ import { activityRoutes } from './routes/activity.js';
 import { aiSettingsRoutes } from './routes/ai-settings.js';
 import { auditRoutes } from './routes/audit.js';
 import { batchesRoutes } from './routes/batches.js';
+import { calendarRoutes } from './routes/calendar.js';
 import { brandRoutes, companyBrandRoutes } from './routes/brand.js';
 import { overviewRoutes } from './routes/overview.js';
 import { bufferAccountsRoutes } from './routes/buffer-accounts.js';
@@ -162,6 +163,7 @@ export function createAppAndDeps(input: AppDeps | Deps, options: { webDir?: stri
   app.route('/api/setup', setupRoutes(deps));
   app.route('/api/settings', aiSettingsRoutes(deps));
   app.route('/api/vault', vaultRoutes(deps));
+  app.route('/api/calendar', calendarRoutes(deps));
   app.route('/api/batches', batchesRoutes(deps));
   app.route('/api/posts/preview-design', designPreviewRoutes(deps));
   app.route('/api/posts/post-kinds', postKindsRoutes(deps));

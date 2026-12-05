@@ -3,7 +3,7 @@
 import '../engine/testlib/network-guard.ts'; // first: guards a focused run too
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { OCCASION_COUNTRIES, OCCASION_KINDS, cleanOccasions, easter, nthWeekday, occasionsFor } from './src/occasions.ts';
+import { OCCASION_COUNTRIES, OCCASION_KINDS, catalogueEntry, cleanOccasions, easter, nthWeekday, occasionsFor, occurrencesOf } from './src/occasions.ts';
 
 const find = (country, from, to, name) => occasionsFor({ country, from, to }).filter((x: any) => x.name === name);
 const dateOf = (country, year, name) => find(country, `${year}-01-01`, `${year}-12-31`, name).map((x: any) => x.date);
@@ -146,4 +146,27 @@ test('occasions: the list a draft takes is checked and trimmed', () => {
   assert.equal(problems.length, 2);
   assert.deepEqual(cleanOccasions(undefined), { occasions: [], problems: [] });
   assert.deepEqual(cleanOccasions('x').problems, ['occasions must be a list']);
+});
+
+test('occasions: each carries its catalogue id, and a catalogue id gives its dates in any year', () => {
+  const dec = occasionsFor({ country: 'GB', from: '2026-12-01', to: '2026-12-31' });
+  assert.ok(dec.length > 0);
+  for (const x of dec) assert.equal(x.id, `${x.catalogueId}-${x.date}`);
+  assert.equal(dec.find((x) => x.name === 'Christmas Day')?.catalogueId, 'christmas');
+  assert.deepEqual(occurrencesOf('easter-sunday', 'GB', 2027).map((x) => x.date), ['2027-03-28']);
+  assert.deepEqual(occurrencesOf('easter-sunday', 'GB', 2026).map((x) => x.date), ['2026-04-05']);
+  // a holiday on a weekend keeps its day off; a range keeps its end; an occasion starts in the year asked for
+  assert.deepEqual(occurrencesOf('christmas', 'GB', 2027).map((x) => [x.date, x.observed]), [['2027-12-25', '2027-12-27']]);
+  assert.equal(occurrencesOf('month-end', 'GB', 2027).length, 12);
+  assert.ok(occurrencesOf('month-end', 'GB', 2027).every((x) => x.date.startsWith('2027-')));
+  // a country's own entry replaces the global one; an id the country does not have gives nothing
+  assert.equal(occurrencesOf('christmas', 'GB', 2027)[0]!.kind, 'holiday');
+  assert.equal(occurrencesOf('christmas', null, 2027)[0]!.kind, 'observance');
+  assert.deepEqual(occurrencesOf('boxing-day', 'US', 2027), []);
+  assert.deepEqual(occurrencesOf('no-such-day', 'GB', 2027), []);
+  assert.throws(() => occurrencesOf('christmas', 'GB', 1.5), /year/);
+  assert.deepEqual(catalogueEntry('boxing-day', 'GB'), { catalogueId: 'boxing-day', name: 'Boxing Day', kind: 'holiday', note: 'A bank holiday, the day after Christmas, and the start of the Boxing Day sales.', country: 'GB' });
+  assert.equal(catalogueEntry('christmas', null)?.country, null);
+  assert.equal(catalogueEntry('boxing-day', 'US'), null);
+  assert.equal(catalogueEntry('constructor', 'GB'), null);
 });

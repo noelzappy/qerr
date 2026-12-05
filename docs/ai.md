@@ -325,7 +325,11 @@ A kind changed by the model is shown in the post's `warnings`.
 
 A draft can be planned around the period: its public holidays, observances, seasons and shopping or money moments.
 `occasionsFor({ country, from, to })` returns the occasions that touch the window (at most 400 days), sorted by date, each
-`{ id, name, date, end?, kind, note, observed?, country }`, `kind` one of `holiday`, `observance`, `season`, `commerce`. No AI, no network.
+`{ id, catalogueId, name, date, end?, kind, note, observed?, country }`, `kind` one of `holiday`, `observance`, `season`, `commerce`. No AI, no network.
+`catalogueId` is the occasion's id without its date (`christmas`; `id` is `christmas-2026-12-25`), the same every year: a company's calendar
+stores it with the country it was marked for, and `occurrencesOf(catalogueId, country, year)` gives that occasion's occurrences starting in
+a year (with the day off and the end of a range, as `occasionsFor` gives them; none for an id the country's calendar does not hold).
+`catalogueEntry(catalogueId, country)` gives the entry itself (`{ catalogueId, name, kind, note, country }`) or null.
 `country` is the brand's (brand.json `country`, an ISO 3166-1 alpha-2 code the engine's `validateBrand` checks against
 `packages/engine/lib/countries.ts`). Covered: GH, NG, KE, ZA, GB, IE, US, CA, IN, AU, DE, FR, NL, ES, IT (`OCCASION_COUNTRIES`). Any other
 country, or none, gets the global occasions only: New Year's Day, Valentine's Day, International Women's Day, Easter Sunday, the start of

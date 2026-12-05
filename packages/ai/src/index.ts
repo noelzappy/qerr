@@ -46,3 +46,5 @@ export { checkPostRules, itemOpenOn, openDays, wordingProblems, occasionMatches,
 export type {
   RuleFact, RulePicture, RuleTemplate, CalendarDay, Use, PlannedPicture, PlannedPost, RuleWorld, RuleContext, RefusalTarget, RefusalRule, Refusal,
 } from './eligibility.ts';
+export { occurrencesOf, catalogueEntry, MAX_OCCASION_DAYS } from './occasions.ts';
+export type { Occasion, OccasionKind } from './occasions.ts';
