@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   aiDraftBlocker, applySuggestion, brandSettingsFor, clearDraft, cleanWebsite, countryFromZone, draftFailure, withZone, DRAFT_KEY, emptyDraft, initialChoice, kindRows, languageFor, loadDraft,
-  loadDraftRun, loadSiteColours, lookChoices, nextStep, occasionWindow, prevStep, providerBody, readBudget, readSiteColours, readSuggestion, resumeStep, saveDraft, saveDraftRun, saveSiteColours,
+  loadDraftRun, loadSiteColours, lookChoices, nextStep, occasionWindow, prevStep, providerBody, readBudget, readSiteColours, readSuggestion, resumeStep, saveDraft, saveDraftRun, saveSiteColours, takeLook,
   scopedStore, setupLinkForHomeStep, shouldLandOnSetup, STEPS, stepStates, templatesStart, typeInDraft, websiteHelp, type SetupStatus, type TemplateDraftResult,
 } from '../web/src/pages/setup/flow';
 import { dominantColours, guessRoles } from '../web/src/lib/logo-colours';
@@ -246,6 +246,22 @@ describe('the templates step', () => {
     expect(initialChoice('own:mine', choices)).toBe('shipped:clean');
     expect(initialChoice(null, [])).toBeNull();
   });
+  it('a look picked by hand becomes the company\'s own: a shipped look is copied and a pack look imported, never used as it is (F26)', async () => {
+    const calls: string[] = [];
+    const io = {
+      duplicate: async (ref: string, name: string) => { calls.push(`duplicate ${ref} as ${name}`); return { slug: 'clean', name }; },
+      importPack: async (slug: string, version: number, lookId: string) => { calls.push(`import ${slug}@${version}:${lookId}`); return { slug: 'tide', name: 'Tide' }; },
+    };
+    const [clean, , tide] = lookChoices(shipped, packs);
+    expect(await takeLook(clean!, io)).toEqual({ slug: 'clean', name: 'Clean' });
+    expect(await takeLook(tide!, io)).toEqual({ slug: 'tide', name: 'Tide' });
+    expect(calls).toEqual(['duplicate shipped:clean as Clean', 'import harbour@2:tide']);
+    // picked again on the same screen: the copy already made is shown, not a second one
+    const taken = new Map();
+    await takeLook(clean!, io, taken);
+    await takeLook(clean!, io, taken);
+    expect(calls.filter((c) => c.startsWith('duplicate'))).toHaveLength(2);
+  });
   it('lists the stop reasons of a draft that saved nothing', () => {
     const f = draftFailure('The AI drafted no template that passed its checks, so nothing was saved. settings: the contrast; statement: the text did not fit');
     expect(f).toEqual({ message: 'The AI drafted no template that passed its checks, so nothing was saved.', reasons: ['settings: the contrast', 'statement: the text did not fit'] });
@@ -259,6 +275,10 @@ describe('the templates step', () => {
       { kind: 'figure', index: 1, source: 'original', reasons: [], tries: 0 },
     ] } as unknown as TemplateDraftResult;
     expect(kindRows(r)).toEqual([{ kind: 'statement', ai: true, reasons: [] }, { kind: 'figure', ai: false, reasons: ['the check of the whole set: contrast'] }]);
+  });
+  it('shows a reason the repair did not change once', () => {
+    const r = { kinds: [{ kind: 'quote', index: 0, source: 'original', tries: 2, reasons: ['validation: ground must be one of paper, dark', 'after the repair, validation: ground must be one of paper, dark', 'after the repair, render: too empty'] }] } as unknown as TemplateDraftResult;
+    expect(kindRows(r)[0]!.reasons).toEqual(['validation: ground must be one of paper, dark', 'render: too empty']);
   });
   it('keeps the drafting run of this tab for this person and company only', () => {
     const tab = memory();

@@ -25,8 +25,9 @@ export function StepHeader({ title, children }: { title: string; children?: Reac
 }
 
 // Back on the left; "Skip for later" and the main action on the right (stacked, main action first, on a phone).
-export function StepActions({ step, onSkip, primary, busy, primaryLabel = 'Continue', onPrimary, form, disabled }: {
-  step: StepKey; onSkip?: () => void; primary?: ReactNode; busy?: boolean; primaryLabel?: string; onPrimary?: () => void; form?: string; disabled?: boolean;
+export function StepActions({ step, onSkip, primary, hidePrimary, busy, primaryLabel = 'Continue', onPrimary, form, disabled }: {
+  // hidePrimary: no Continue yet (the step is not done and is left by Skip or Back)
+  step: StepKey; onSkip?: () => void; primary?: ReactNode; hidePrimary?: boolean; busy?: boolean; primaryLabel?: string; onPrimary?: () => void; form?: string; disabled?: boolean;
 }) {
   const navigate = useNavigate();
   const back = prevStep(step);
@@ -35,7 +36,7 @@ export function StepActions({ step, onSkip, primary, busy, primaryLabel = 'Conti
       {back && <Button type="button" variant="ghost" className="max-sm:min-h-11 sm:mr-auto" onClick={() => navigate(stepPath(back))} disabled={busy}><ArrowLeft aria-hidden="true" />Back</Button>}
       {!back && <span className="sm:mr-auto" />}
       {onSkip && <Button type="button" variant="outline" className="max-sm:min-h-11" onClick={onSkip} disabled={busy}>Skip for later</Button>}
-      {primary ?? <BusyButton type={form ? 'submit' : 'button'} form={form} className="max-sm:min-h-11" loading={!!busy} disabled={disabled} onClick={onPrimary}>{primaryLabel}</BusyButton>}
+      {hidePrimary ? null : primary ?? <BusyButton type={form ? 'submit' : 'button'} form={form} className="max-sm:min-h-11" loading={!!busy} disabled={disabled} onClick={onPrimary}>{primaryLabel}</BusyButton>}
     </div>
   );
 }

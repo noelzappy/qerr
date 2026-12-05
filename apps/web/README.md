@@ -79,7 +79,9 @@ Then, as an admin, go through the guided setup. After the first sign-in an admin
    checks (which blocks using the look until it is fixed or switched off); a draft that kept nothing shows the AI's stop
    reasons. "Use it" publishes the look (its checks run again) and puts it in use; "Tweak" changes its colours, colour
    logic, typeface and which designs are on. Without the AI, or with "Pick another look", one of the shipped looks or a look
-   from a listed pack (not the starter pack) is picked by hand.
+   from a listed pack (not the starter pack) is picked by hand. Either becomes the company's own (a shipped look is copied with
+   `POST /api/settings/looks/duplicate`, a pack look imported) and is then offered like a drafted one: Tweak, then "Use it". Until the
+   brand has a logo, the step says that the samples show a placeholder logo.
 4. Channels: add a Buffer account and run Check on it, then choose the account and channel for each network.
 5. Occasions: the holidays and dates of the brand's country for the year ahead are suggested, none added until chosen, and the
    brand's own dates can be added.
@@ -148,7 +150,7 @@ The pages are in `web/src/pages`, the shared pieces in `web/src/components` and 
   `/api/routing`, `/api/calendar/*`, `/api/vault/*`). `GET /api/setup` (admins) says where each step stands, read from what
   is saved: `ai` `{ done, missing: 'provider'|'budget'|null, providers }` (done with a provider ticked for drafting and a
   monthly budget), `brand` `{ done, logo }`, `templates` `{ done, activeRef, ownActive }` (done with a look of the company's
-  own in use, or once the step was marked done after picking a shipped look), `channels` `{ done, accounts, routes }`,
+  own in use, or once the step was marked done; a stored `look` from the earlier setup reads as `templates`), `channels` `{ done, accounts, routes }`,
   `occasions` `{ done, entries }` (one calendar entry), `library` `{ done, facts, pictures }` (a confirmed fact and a
   picture with its file) and `batch` `{ done }`, plus `brandSaved` and `progress` (`done`, `skipped`, `left`, `finished`);
   `PUT /api/setup/progress` takes `{ step, state: 'done'|'skipped' }`, `{ left: true }` or `{ finished: true }`. An admin with

@@ -109,7 +109,7 @@ export function StepOccasions({ status, reload, mark, next }: StepProps) {
 
       <FormProblem error={error} />
       <StepActions step="occasions" busy={busy} onSkip={status.steps.occasions.done ? undefined : () => void skip()}
-        primary={status.steps.occasions.done ? undefined : <></>} onPrimary={() => void proceed()} />
+        hidePrimary={!status.steps.occasions.done} onPrimary={() => void proceed()} />
     </div>
   );
 }

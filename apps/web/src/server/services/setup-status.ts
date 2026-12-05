@@ -15,12 +15,22 @@ export const SETTING_SETUP = 'setupProgress';
 export interface SetupProgress { done: SetupStepKey[]; skipped: SetupStepKey[]; left: boolean; finished: boolean }
 const EMPTY: SetupProgress = { done: [], skipped: [], left: false, finished: false };
 
+// Steps of the earlier setup whose recorded decision still means something: its "look" step was the choice of a look, which the
+// templates step now holds, so a company that settled it keeps it settled. The earlier "logo" step is dropped without loss: the logo
+// is read from the brand.
+const RENAMED: Record<string, SetupStepKey> = { look: 'templates' };
+
 // The stored record, read defensively: an unknown step (one of an earlier list, too) or a wrong type is dropped, never trusted.
 export function readProgress(v: unknown): SetupProgress {
   if (!v || typeof v !== 'object') return { ...EMPTY };
   const o = v as Record<string, unknown>;
-  const steps = (x: unknown) => (Array.isArray(x) ? [...new Set(x.filter((s): s is SetupStepKey => (SETUP_STEPS as readonly string[]).includes(s as string)))] : []);
-  return { done: steps(o.done), skipped: steps(o.skipped), left: o.left === true, finished: o.finished === true };
+  const steps = (x: unknown) => (Array.isArray(x)
+    ? [...new Set(x.map((s) => (typeof s === 'string' && Object.hasOwn(RENAMED, s) ? RENAMED[s] : s))
+      .filter((s): s is SetupStepKey => (SETUP_STEPS as readonly string[]).includes(s as string)))]
+    : []);
+  const done = steps(o.done);
+  // a step both done and put off (an old "look" next to a new "templates") counts as done
+  return { done, skipped: steps(o.skipped).filter((s) => !done.includes(s)), left: o.left === true, finished: o.finished === true };
 }
 
 // One step marked: done takes it off the skipped list and the other way round.

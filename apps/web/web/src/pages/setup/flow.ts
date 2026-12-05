@@ -265,7 +265,9 @@ export function draftFailure(error: string | null): { message: string; reasons: 
 
 // The report of a drafted set, per kind of post: whether the AI's design was kept or the look's own one, and why.
 export function kindRows(r: TemplateDraftResult): Array<{ kind: string; ai: boolean; reasons: string[] }> {
-  return r.kinds.filter((k) => k.index === 0).map((k) => ({ kind: k.kind, ai: k.source === 'ai', reasons: k.reasons }));
+  // "after the repair, <same reason>" says only that the repair did not help: shown once
+  const reasonsOf = (list: string[]) => [...new Set(list.map((x) => x.replace(/^after the repair, /, '')))];
+  return r.kinds.filter((k) => k.index === 0).map((k) => ({ kind: k.kind, ai: k.source === 'ai', reasons: reasonsOf(k.reasons) }));
 }
 
 // The drafting run of this tab, so a reload shows it again (this person and company only; see scopedStore).
@@ -291,6 +293,26 @@ export function lookChoices(shipped: Array<{ ref: string; name: string; descript
     }))),
   ];
 }
+// What picking a look by hand does (F26): it becomes a look of the company's own, whatever its source. A shipped look is copied (the
+// duplicate route, under the shipped look's own name) and a pack's look is imported; either is then shown like a drafted look, with Tweak,
+// and is used only through "Use it" (publish, which runs the checks, then make it active). A look already copied on this screen is
+// shown again rather than copied twice (`taken`, keyed by the choice).
+export interface OwnLookRef { slug: string; name: string }
+export interface LookTaker {
+  duplicate: (ref: string, name: string) => Promise<OwnLookRef>;
+  importPack: (slug: string, version: number, lookId: string) => Promise<OwnLookRef>;
+}
+export async function takeLook(choice: LookChoice, io: LookTaker, taken?: Map<string, OwnLookRef>): Promise<OwnLookRef> {
+  const known = taken?.get(choice.key);
+  if (known) return known;
+  const look = choice.source === 'shipped'
+    ? await io.duplicate(choice.ref, choice.name)
+    : await io.importPack(choice.pack.slug, choice.pack.version, choice.lookId);
+  const out = { slug: look.slug, name: look.name };
+  taken?.set(choice.key, out);
+  return out;
+}
+
 // The choice shown as chosen at first: the look in use when it is offered, else Clean, else the first one.
 export function initialChoice(activeRef: string | null, choices: LookChoice[]): string | null {
   if (activeRef && choices.some((c) => c.key === activeRef)) return activeRef;
