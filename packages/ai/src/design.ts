@@ -89,11 +89,11 @@ export function designCatalogue() {
 }
 
 // ---- what the model is told about the look and the brand ----
-function lookSettings(look) {
+export function lookSettings(look) {
   const { compositions: _c, id: _i, origin: _o, name: _n, description: _d, schema: _s, ...rest } = look;
   return rest;
 }
-function paletteOf(raw) {
+export function paletteOf(raw) {
   try {
     const b = normaliseBrand(raw), css = paletteCss(palette(b, displayTarget(b)));
     return Object.fromEntries([...css.matchAll(/--c-([a-z-]+):([^;]+)/g)].map((m) => [m[1], m[2]]));
@@ -157,7 +157,7 @@ export function wordsProblems(comp, design) {
   return out;
 }
 
-const cleanReason = (s) => String(s ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').slice(0, 300);
+export const cleanReason = (s) => String(s ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').slice(0, 300);
 
 // posts: [{ id, design (the post's design block: words and kind), picture?: { thumb: { mediaType, data (base64) }, edge: { rgb, plain, ... }, w, h } }]
 // check(id, composition) -> Promise<string[]>: the app's trial render; problems of the finished page (empty when it passes).
@@ -208,7 +208,6 @@ async function composeOne(rt, { id, design, picture, look, catalogue, settings, 
   };
   const text = `Compose the design of this post. Answer with JSON only: { "why": one sentence, "composition": {...} }.\n\nCATALOGUE\n${catalogue}\n\nREQUEST\n${JSON.stringify(request)}`;
   const first = [{ role: 'user', content: thumb ? [{ type: 'image', mediaType: thumb.mediaType, data: thumb.data }, { type: 'text', text }] : text }];
-  const ask = (messages) => rt.llm('design', { using: 'draft', system: prompt.text, schema: DESIGN_SCHEMA, maxTokens: 6000, temperature: 0.7, messages }, meter);
   const judge = async (c) => {
     const bad = postCompositionProblems(c, look, design.kind);
     if (bad.length) return { stage: 'validation', problems: bad.slice(0, 16) };
@@ -217,16 +216,26 @@ async function composeOne(rt, { id, design, picture, look, catalogue, settings, 
     const failed = typeof check === 'function' ? (await check(id, c)) ?? [] : [];
     return failed.length ? { stage: 'check', problems: failed.slice(0, 8).map(cleanReason) } : null;
   };
-  let res = await ask(first), tries = 1;
+  return { id, ...(await composeComposition(rt, { prompt, meter, messages: first, judge })) };
+}
+
+// The ask / judge / repair loop of one composition, shared by the post designer (composeOne) and the template drafter (template-set.ts).
+//   messages: the first request; judge(composition) -> null when it passes, else { stage: 'validation' | 'check', problems: [string] };
+//   validate(data) -> [string]: refusals inside the call (the provider layer sends them back once, as for the output schema).
+// One repair round with the judge's reasons; then the composition, or null with the reasons. An AIError of a call (budget, invalid output)
+// is thrown to the caller.
+export async function composeComposition(rt, { prompt, meter, messages, judge, validate, task = 'design' }: any) {
+  const ask = (msgs) => rt.llm(task, { using: 'draft', system: prompt.text, schema: DESIGN_SCHEMA, maxTokens: 6000, temperature: 0.7, messages: msgs, ...(validate ? { validate } : {}) }, meter);
+  let res = await ask(messages), tries = 1;
   let comp = res.data.composition, why = res.data.why, verdict = await judge(comp);
   if (verdict) {
     // one repair round, with the reasons
     const fix = `${verdict.stage === 'validation' ? 'The engine refused this design' : 'The design was drawn, and a check of the finished page refused it'}:\n- ${verdict.problems.join('\n- ')}\nReturn the whole corrected design as JSON (same shape). Keep what works; change only what the reasons need.`;
-    res = await ask([...first, { role: 'assistant', content: JSON.stringify(res.data) }, { role: 'user', content: fix }]);
+    res = await ask([...messages, { role: 'assistant', content: JSON.stringify(res.data) }, { role: 'user', content: fix }]);
     tries = 2;
     comp = res.data.composition; why = res.data.why;
     const again = await judge(comp);
-    if (again) return { id, composition: null, reasons: [`${verdict.stage}: ${verdict.problems.slice(0, 3).join('; ')}`, `after the repair, ${again.stage}: ${again.problems.slice(0, 3).join('; ')}`].map(cleanReason), why: cleanReason(why), tries };
+    if (again) return { composition: null, reasons: [`${verdict.stage}: ${verdict.problems.slice(0, 3).join('; ')}`, `after the repair, ${again.stage}: ${again.problems.slice(0, 3).join('; ')}`].map(cleanReason), why: cleanReason(why), tries };
   }
-  return { id, composition: comp, reasons: [], why: cleanReason(why), tries };
+  return { composition: comp, reasons: [], why: cleanReason(why), tries };
 }
