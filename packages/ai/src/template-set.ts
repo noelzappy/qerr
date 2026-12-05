@@ -298,8 +298,6 @@ export async function draftTemplateSet(rt: Json, input: Json = {}): Promise<Temp
   const kinds: TemplateKindResult[] = [];
   const firstAt = (l: Json, kind: string): number => l.compositions.findIndex((c: Json) => c.kind === kind);
   const lookWith = (l: Json, at: number, comp: Json): Json => ({ ...l, compositions: l.compositions.map((c: Json, i: number) => (i === at ? comp : c)) });
-  // the engine's validator for one composition with the look (pack files passed through once the engine reads them)
-  const compositionProblems = postCompositionProblems as (c: unknown, l: unknown, k?: string, o?: Record<string, unknown>) => string[];
   for (const [n, kind] of kindOrder.entries()) {
     progress({ step: `Designing the ${kind} template (${n + 1} of ${kindOrder.length})`, done: 2, total: 3 });
     const at = firstAt(look, kind);
@@ -328,7 +326,7 @@ export async function draftTemplateSet(rt: Json, input: Json = {}): Promise<Temp
       return out;
     };
     const judge = async (c: Json) => {
-      const bad = compositionProblems(c, look, kind, opts);
+      const bad = postCompositionProblems(c, look, kind, opts);
       if (bad.length) return { stage: 'validation', problems: bad.slice(0, 16) };
       const trial = lookWith(look, at, c);
       const whole = validateLook(trial, 'look', opts);
