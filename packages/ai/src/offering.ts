@@ -33,6 +33,8 @@ export interface RulesContext {
   // the brand's own look, whose compositions carry rules; null for the shipped look a brand that names none draws with (no rule rows)
   ownLook: Record<string, any> | null;
   look: Record<string, any> | null;
+  // the files of a template pack the brand carries (brand.json packFiles), which its look may name
+  packFiles?: unknown[];
   templateRef: (kind: string, variant: number) => string;
   notes: string[];
 }
@@ -105,7 +107,7 @@ export function rulesContext(raw: unknown, { brand, batchId, excludePostId = nul
   const ownLook = r.lookIsOwn === true ? look : null;
   const given = batchId === 'given' ? (r.batchId as string | null) : batchId;
   return {
-    world: { facts, pictures, templates, calendar, uses }, batchId: given, entries, ownLook, look, notes,
+    world: { facts, pictures, templates, calendar, uses }, batchId: given, entries, ownLook, look, notes, packFiles: Array.isArray(brand?.packFiles) ? brand.packFiles : undefined,
     // a composition with no rule is named so the checker refuses it ("not a template of this look or has no usage rule")
     templateRef: (kind, variant) => byVariant.get(`${kind}/${variant}`) ?? `${String(ownLook?.id ?? 'look')}/${kind}/${variant}`,
   };
@@ -204,7 +206,7 @@ export function plannedPost({ id, date, calendarEntryId, factIds, design, captio
   const pictures: PlannedPicture[] = [], templateRefs: string[] = [];
   for (const page of pages) {
     if (!isObj(page) || page.template !== 'post') continue;
-    for (const u of rc.look ? pictureUses(rc.look, page) : []) {
+    for (const u of rc.look ? pictureUses(rc.look, page, { packFiles: rc.packFiles }) : []) {
       const graphic = u.field.startsWith('graphic:');
       const vid = graphic ? u.vaultId : idOfRef(u.ref);
       // a graphic the look's own composition places is part of its template (checked, not counted); one the post's own design places
@@ -212,7 +214,7 @@ export function plannedPost({ id, date, calendarEntryId, factIds, design, captio
       if (vid) pictures.push({ id: vid, placement: u.placement, ...(graphic && u.from === 'look' ? { fromTemplate: true } : {}) });
     }
     if (rc.ownLook) {
-      const used = usedComposition(rc.ownLook, page);
+      const used = usedComposition(rc.ownLook, page, { packFiles: rc.packFiles });
       templateRefs.push(used ? rc.templateRef(used.kind, used.variant) : `${String(rc.ownLook.id)}/${String(page.kind)}/(no design takes this post)`);
     }
   }

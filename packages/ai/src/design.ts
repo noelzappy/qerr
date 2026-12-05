@@ -182,7 +182,7 @@ export async function designBatch(rt, input: any = {}) {
     progress({ step: `Designing post ${i + 1} of ${posts.length}`, done: i, total: posts.length });
     if (!design || design.template !== 'post' || !kinds[design.kind]) { results.push({ id, composition: null, reasons: ['only a single post of a kind the look draws is designed'], tries: 0 }); continue; }
     try {
-      const r = await composeOne(rt, { id, design, picture: p.picture, look, catalogue, settings, prompt, batch: done.map((x) => x.view), check: input.check, meter, examples: examplesFor(look, design.kind) });
+      const r = await composeOne(rt, { id, design, picture: p.picture, look, packFiles: raw.packFiles, catalogue, settings, prompt, batch: done.map((x) => x.view), check: input.check, meter, examples: examplesFor(look, design.kind) });
       results.push(r);
       if (r.composition) done.push({ id, view: { kind: design.kind, ...summary(r.composition) } });
     } catch (e) {
@@ -195,7 +195,7 @@ export async function designBatch(rt, input: any = {}) {
   return { results, notes: { task: 'design', promptVersion: prompt.version, usage: rt.summarise(meter), designed: results.filter((r) => r.composition).length, of: posts.length } };
 }
 
-async function composeOne(rt, { id, design, picture, look, catalogue, settings, prompt, batch, check, meter, examples }) {
+async function composeOne(rt, { id, design, picture, look, packFiles, catalogue, settings, prompt, batch, check, meter, examples }) {
   const pic = picture && typeof picture === 'object' ? picture : null;
   const thumb = pic?.thumb && IMAGE_MEDIA_TYPES.includes(pic.thumb.mediaType) && typeof pic.thumb.data === 'string' && Buffer.byteLength(pic.thumb.data, 'base64') <= MAX_PICTURE_BYTES ? pic.thumb : null;
   const request = {
@@ -210,7 +210,7 @@ async function composeOne(rt, { id, design, picture, look, catalogue, settings, 
   const first = [{ role: 'user', content: thumb ? [{ type: 'image', mediaType: thumb.mediaType, data: thumb.data }, { type: 'text', text }] : text }];
   const ask = (messages) => rt.llm('design', { using: 'draft', system: prompt.text, schema: DESIGN_SCHEMA, maxTokens: 6000, temperature: 0.7, messages }, meter);
   const judge = async (c) => {
-    const bad = postCompositionProblems(c, look, design.kind);
+    const bad = postCompositionProblems(c, look, design.kind, { packFiles });
     if (bad.length) return { stage: 'validation', problems: bad.slice(0, 16) };
     const words = wordsProblems(c, design);
     if (words.length) return { stage: 'validation', problems: words };

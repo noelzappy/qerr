@@ -159,3 +159,31 @@ test('a brand whose style.direction names none of its looks is refused before an
     assert.equal(ai.calls.length, 0);
   } finally { process.env.BRAND_DIR = before; fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+// A brand whose look sets its headlines in a font of a template pack (brand.json packFiles lists it): the AI designer holds a design to the look
+// with the brand's pack files, so a valid design passes, and one that places a pack picture the brand does not carry is refused.
+test('a look with a pack font: the designer checks each design with the brand\'s packFiles', async () => {
+  const crypto = await import('node:crypto');
+  const dir = path.join(ROOT, 'out', `test-ai-pack-${process.pid}`);
+  try {
+    fs.cpSync(path.join(ROOT, PACK), dir, { recursive: true });
+    const font = fs.readFileSync(path.join(ROOT, 'packages', 'engine', 'design', 'fonts', 'archivo', 'archivo-v25-normal-latin.woff2'));
+    const sha = crypto.createHash('sha256').update(font).digest('hex');
+    fs.mkdirSync(path.join(dir, 'pack-files'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'pack-files', `${sha}.woff2`), font);
+    const rel = path.relative(ROOT, dir).split(path.sep).join('/');
+    const brand = JSON.parse(fs.readFileSync(path.join(dir, 'brand.json'), 'utf8'));
+    brand.looks[0].fonts.display = { source: 'pack', file: `pack:${sha}`, family: 'Pack Serif', weights: [500, 600] };
+    brand.packFiles = [{ sha256: sha, kind: 'font', file: `${rel}/pack-files/${sha}.woff2`, weights: [100, 900] }];
+    fs.writeFileSync(path.join(dir, 'brand.json'), JSON.stringify(brand));
+    const ai = fake(answer({ why: 'A big cup behind the words.', composition: statement() }));
+    const out = await make(ai).designBatch({ brandDir: rel, posts: [{ id: 'p1', design: POST }] });
+    assert.equal(out.results[0].composition?.name, 'AI cup', JSON.stringify(out.results[0].reasons));
+    const other = `pack:${'d'.repeat(64)}`;
+    const bad = { ...statement(), elements: [...statement().elements, { type: 'graphic', ref: other, at: 'bottom-right', size: 's' }] };
+    const ai2 = fake(answer({ why: 'x', composition: bad }), answer({ why: 'x', composition: bad }));
+    const no = await make(ai2).designBatch({ brandDir: rel, posts: [{ id: 'p1', design: POST }] });
+    assert.equal(no.results[0].composition, null);
+    assert.ok(no.results[0].reasons.some((r) => r.includes(other)), JSON.stringify(no.results[0].reasons));
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
