@@ -1,13 +1,24 @@
 // Everything the web app keeps between requests that belongs to one company. Switching company forgets all of it.
+import type { Me } from '../api';
 import { refreshActiveLook } from '@/hooks/use-active-look';
 import { resetPostKindsCache } from '../pages/batches/editor/use-post-kinds';
 import { resetSwatchesCache } from '../pages/settings/looks/design-colours';
 import { resetEngineProblemsCache } from '../pages/settings/looks/settings/fine-tune';
 import { resetSampleCache } from '../pages/settings/looks/use-look-samples';
+import { sameTabState, tabStateOf } from './tab-session';
 
 // Add every new module-level cache of company data here (a `let cached` or a module `Map`).
 export const COMPANY_CACHE_RESETS: ReadonlyArray<() => void> = [refreshActiveLook, resetPostKindsCache, resetSwatchesCache, resetEngineProblemsCache, resetSampleCache];
 
 export function clearCompanyCaches(): void {
   for (const reset of COMPANY_CACHE_RESETS) reset();
+}
+
+/** The session provider calls this on every change of who the tab works as: when the person or their company is not the same
+ * (a switch, a sign-out or a lost session, another person signing in, the only company chosen automatically, an invite accepted,
+ * a company left), every company cache is forgotten. True when it cleared. */
+export function forgetOnSessionChange(before: Pick<Me, 'id' | 'active'> | null, after: Pick<Me, 'id' | 'active'> | null, clear: () => void = clearCompanyCaches): boolean {
+  if (sameTabState(tabStateOf(before), tabStateOf(after))) return false;
+  clear();
+  return true;
 }

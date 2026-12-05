@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { landingFor } from './lib/company';
+import { forgetOnSessionChange } from './lib/company-caches';
 import { onOtherTab, readTabState, SESSION_CHANNEL, tabStateOf, type OtherTabAction, type TabState } from './lib/tab-session';
 import { api, ApiError, COMPANY_MOVED_EVENT, meFrom, pageCompanyId, setPageCompany, UNAUTHORISED_EVENT, type Me, type MeResponse } from './api';
 import { BRAND_CHANGED_EVENT } from './app-info';
@@ -27,9 +28,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [companyMoved, setCompanyMoved] = useState(false);
   const current = useRef<Me | null>(null);
 
-  // The one place the tab's person and company change. The request header follows at once, before any page of the new company
-  // renders and asks for its data.
+  // The one place the tab's person and company change. The caches and the request header follow at once, before any page of the
+  // new company renders and asks for its data.
   const apply = useCallback((next: Me | null) => {
+    // Another person or another company (or none): nothing the last one's pages cached may show here.
+    forgetOnSessionChange(current.current, next);
     setPageCompany(next?.active?.id ?? null);
     current.current = next;
     setMe(next);

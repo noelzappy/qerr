@@ -7,7 +7,6 @@ import { Button } from '@/components/ui/button';
 import { LoadingBlock, Notice, TextField } from '@/components/kit';
 import { api, setPageCompany, type CompanyInfo } from '../api';
 import { useAppInfo } from '../app-info';
-import { clearCompanyCaches } from '../lib/company-caches';
 import { companyPath } from '../lib/company';
 import { fieldErrors, formProblem } from '../lib/errors';
 import { useDocumentTitle } from '../hooks';
@@ -38,7 +37,6 @@ export function CreateCompany() {
       const { company } = await api.post<{ company: CompanyInfo }>('/api/companies', { name: name.trim(), website: website.trim() });
       // The session works in the new company now: this tab's requests name it from here on.
       setPageCompany(company.id);
-      clearCompanyCaches();
       await refresh();
       app.reload();
       navigate(companyPath(company), { replace: true });

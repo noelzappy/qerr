@@ -81,6 +81,41 @@ describe('company caches', () => {
   });
 });
 
+describe('caches follow the session', () => {
+  const person = (id: string, company: string | null) => ({ id, active: company ? co(company) : null });
+  it('forgets every company cache on sign-out, on another person signing in, and on any change of company', async () => {
+    const { forgetOnSessionChange } = await import('../web/src/lib/company-caches');
+    const cleared: string[] = [];
+    const clear = (why: string) => () => { cleared.push(why); };
+    expect(forgetOnSessionChange(person('x', 'a'), null, clear('sign-out'))).toBe(true);
+    expect(forgetOnSessionChange(null, person('y', 'b'), clear('sign-in as another'))).toBe(true);
+    expect(forgetOnSessionChange(person('y', null), person('y', 'b'), clear('chosen automatically or invite accepted'))).toBe(true);
+    expect(forgetOnSessionChange(person('y', 'b'), person('y', null), clear('left the company'))).toBe(true);
+    expect(forgetOnSessionChange(person('y', 'b'), person('y', 'b'), clear('same'))).toBe(false);
+    expect(cleared).toEqual(['sign-out', 'sign-in as another', 'chosen automatically or invite accepted', 'left the company']);
+  });
+  it('really empties the caches by default: sign-out, then another person, loads the swatches again', async () => {
+    const { forgetOnSessionChange } = await import('../web/src/lib/company-caches');
+    const calls: string[] = [];
+    const { api } = await import('../web/src/api');
+    const spy = vi.spyOn(api, 'get').mockImplementation(async (u: string) => { calls.push(u); return { palette: {} } as never; });
+    const { loadSwatches } = await import('../web/src/pages/settings/looks/design-colours');
+    await loadSwatches();
+    const before = calls.length;
+    await loadSwatches();
+    expect(calls).toHaveLength(before);
+    forgetOnSessionChange(person('x', 'a'), null);
+    forgetOnSessionChange(null, person('y', 'a'));
+    await loadSwatches();
+    expect(calls).toHaveLength(before + 1);
+    spy.mockRestore();
+  });
+  it('the session provider loads with the cache list (no import cycle)', async () => {
+    const { SessionProvider } = await import('../web/src/session');
+    expect(typeof SessionProvider).toBe('function');
+  });
+});
+
 describe('roles in the client', () => {
   it('keeps owner, admin and editor apart', () => {
     for (const role of ['owner', 'admin', 'editor'] as const) {
