@@ -243,8 +243,27 @@ export function kindsSummary(kinds: Record<string, number>): string {
   return `${n} ${n === 1 ? 'kind' : 'kinds'} · ${d} ${d === 1 ? 'design' : 'designs'}`;
 }
 
+// Where a look came from, from its row's origin (display data, never a reference the app follows):
+//   starter                   Started blank
+//   copy:<ref> | <ref>        Based on <name>                    (nameOf names a shipped or own look)
+//   pack:<slug>@<version>     From the <pack> pack, version N   (nameOf(`pack:<slug>`) names the pack; its slug otherwise)
+//   ai-draft:<label>          Drafted from your website, starting from <name> (the label is a ref or a pack form as above)
+//   shipped                   One of Qerr's own looks           (the look in use is a shipped look)
+const PACK_ORIGIN = /^pack:([a-z0-9][a-z0-9-]{0,39})@([1-9][0-9]{0,8})$/;
 export const originText = (origin: string, nameOf: (ref: string) => string | null): string => {
   if (origin === 'starter') return 'Started blank';
+  if (origin === 'shipped') return 'One of Qerr\'s own looks';
+  const pack = PACK_ORIGIN.exec(origin);
+  if (pack) {
+    const name = nameOf(`pack:${pack[1]}`) ?? pack[1]!;
+    return `From the ${/\bpack$/i.test(name) ? name : `${name} pack`}, version ${pack[2]}`;
+  }
+  if (origin.startsWith('ai-draft:')) {
+    const label = origin.slice('ai-draft:'.length);
+    const from = PACK_ORIGIN.exec(label);
+    const n = from ? nameOf(`pack:${from[1]}`) : nameOf(label.replace(/^copy:/, ''));
+    return n ? `Drafted from your website, starting from ${n}` : 'Drafted from your website';
+  }
   const ref = origin.replace(/^copy:/, '');
   const n = nameOf(ref);
   return n ? `Based on ${n}` : '';

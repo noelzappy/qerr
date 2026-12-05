@@ -431,8 +431,10 @@ describe('imports and updates', () => {
     expect(statements[2]!.rule).toMatchObject({ maxUses: 9 });
     expect(row.importedHash).not.toBe(before.importedHash);
     // nothing new is drawn until the drafts pass the gate; then the look still counts as unedited
+    // updateAvailable clears at once; the designs still waiting to be published are counted until they are
+    expect((await api.get('/api/packs/imports')).body.imports[0]).toMatchObject({ version: 2, updateAvailable: false, waiting: 1 });
     for (const c of statements.filter((x) => x.draft)) expect((await api.post(`/api/settings/looks/${slug}/compositions/${c.id}/publish`)).status).toBe(200);
-    expect((await api.get('/api/packs/imports')).body.imports[0]).toMatchObject({ edited: false, version: 2, updateAvailable: false });
+    expect((await api.get('/api/packs/imports')).body.imports[0]).toMatchObject({ edited: false, version: 2, updateAvailable: false, waiting: 0 });
     const audit = await dbFor(t.deps, t.scope).auditLog.findFirst({ where: { action: 'look.pack_update' } });
     expect(audit?.detail).toMatchObject({ look: slug, mode: 'in-place', from: 'pack:test-pack@1', to: 'pack:test-pack@2' });
   });
