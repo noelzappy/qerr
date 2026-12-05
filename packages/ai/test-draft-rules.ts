@@ -8,6 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { ROOT } from '@qerr/engine/core';
 import { shippedLooks } from '@qerr/engine/design/directions/index';
+import { lookBrief } from '@qerr/engine/design/look';
 import { AIError, createAI as libraryAI, defaultRule } from './src/index.ts';
 import { loadPrompt } from './src/prompts.ts';
 import { openWorld } from './testlib/rules.ts';
@@ -35,12 +36,12 @@ const VAULT = [
 ];
 const open = openWorld(VAULT);
 // The open world with some items' rules or fields changed.
-function world({ facts = {}, pictures = {}, templates = [], uses = [], calendar = [], calendarEntries = [] }: any = {}) {
+function world({ facts = {}, pictures = {}, templates = null, uses = [], calendar = [], calendarEntries = [], lookIsOwn = true }: any = {}) {
   return {
     ...open,
     facts: open.facts.map((f) => (facts[f.id] ? { ...f, ...facts[f.id], rule: { ...f.rule, ...(facts[f.id].rule ?? {}) } } : f)),
     pictures: open.pictures.map((p) => (pictures[p.id] ? { ...p, ...pictures[p.id], rule: { ...p.rule, ...(pictures[p.id].rule ?? {}) } } : p)),
-    templates: templates.length ? templates : open.templates, uses, calendar, calendarEntries,
+    templates: templates ?? open.templates, uses, calendar, calendarEntries, lookIsOwn,
   };
 }
 const statement = (over: any = {}) => ({ template: 'post', kind: 'statement', variant: 0, label: 'Field agents', headline: 'Agents record *each deposit*', sub: 'On their phone, every day of the week.', ...over });
@@ -55,6 +56,9 @@ test('rules: draftBatch and rewrite without rules are a config error, before any
   const f = script({ posts: [] });
   await assert.rejects(draft(f, { rules: undefined }), (e: any) => e instanceof AIError && e.code === 'config' && /rules are required/.test(e.message));
   await assert.rejects(draft(f, { rules: { ...open, uses: undefined } }), (e: any) => e.code === 'config' && /rules\.uses must be a list/.test(e.message));
+  for (const lookIsOwn of [undefined, 'yes', 1]) await assert.rejects(draft(f, { rules: { ...open, lookIsOwn } }), (e: any) => e.code === 'config' && /rules\.lookIsOwn must be true or false/.test(e.message));
+  const { batchId: _b, ...noBatch } = open;
+  await assert.rejects(libraryAI({ providers: [anthropic], fetch: f, now: NOW }).rewrite({ brandDir: 'brands/demo', post: post(), instruction: 'Shorter', vault: VAULT, rules: noBatch }), (e: any) => e.code === 'config' && /rules\.batchId must be the post's batch id, or null/.test(e.message));
   const ai = libraryAI({ providers: [anthropic], fetch: f, now: NOW });
   await assert.rejects(ai.rewrite({ brandDir: 'brands/demo', post: post(), instruction: 'Shorter', vault: VAULT }), (e: any) => e.code === 'config' && /rules are required/.test(e.message));
   assert.equal(f.calls.length, 0);
@@ -126,16 +130,37 @@ test('rules: a fact\'s presentation reaches the model only inside the JSON reque
   assert.deepEqual(vault.filter((i) => i.kind !== 'photo').map((i) => i.id)[0], 'fact-2', 'the high-priority fact is listed first');
 });
 
-// A throw-away repository root holding the demo brand with a look of its own (a copy of Clean), so its compositions carry rules.
-async function withOwnLook(fn) {
+// A throw-away repository root holding the demo brand with the look it draws with written into the pack, as the app writes it: `look`.
+async function withLook(look, fn) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'qerr-rules-'));
   try {
     const brand = JSON.parse(fs.readFileSync(path.join(ROOT, 'brands/demo/brand.json'), 'utf8'));
     fs.mkdirSync(path.join(root, 'brands', 'own'), { recursive: true });
-    fs.writeFileSync(path.join(root, 'brands', 'own', 'brand.json'), JSON.stringify({ ...brand, looks: [{ ...structuredClone(shippedLooks().clean), origin: 'copy:shipped:clean' }], style: { direction: 'clean' } }));
+    fs.writeFileSync(path.join(root, 'brands', 'own', 'brand.json'), JSON.stringify({ ...brand, looks: [look], style: { direction: look.id } }));
     return await fn(root);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 }
+// The company's own look (made from Clean and saved as its own, id "mine"): its compositions carry rules (lookIsOwn: true).
+const withOwnLook = (fn) => withLook({ ...structuredClone(shippedLooks().clean), id: 'mine', name: 'Mine', origin: 'copy:own:clean' }, fn);
+// A shipped look in force, as the app writes it into the pack (a copy with origin copy:shipped:<id>): no rule rows (lookIsOwn: false).
+const withShippedLook = (fn) => withLook({ ...structuredClone(shippedLooks().clean), origin: 'copy:shipped:clean' }, fn);
+const draftIn = (root, f, rules, over: any = {}) => libraryAI({ providers: [anthropic], fetch: f, now: NOW, root, sleep: async () => {} })
+  .draftBatch({ brandDir: 'brands/own', vault: VAULT, period: '2026-12', count: 1, channels: ['instagram'], rules, ...over });
+
+test('rules: a shipped look in force (lookIsOwn false) with no template rules offers every kind and draws the post', () => withShippedLook(async (root) => {
+  const f = script({ posts: [post()] });
+  const { batch } = await draftIn(root, f, world({ templates: [], lookIsOwn: false }));
+  assert.equal(batch.posts.length, 1);
+  const kinds = asked(f).design.kinds;
+  assert.deepEqual(Object.keys(kinds).sort(), Object.keys(lookBrief(shippedLooks().clean).kinds).sort());
+  for (const [k, brief] of Object.entries<any>(lookBrief(shippedLooks().clean).kinds)) assert.equal(kinds[k].variants.length, brief.variants.length, k);
+}));
+
+test('rules: an own look (lookIsOwn true) with no template rules offers no design and refuses every post', () => withOwnLook(async (root) => {
+  const f = script({ posts: [post()] }, { posts: [] });
+  await assert.rejects(draftIn(root, f, world({ templates: [] })), (e: any) => /template "mine\/statement\/0" is not a template of this look or has no usage rule/.test(reasonsOf(e)));
+  assert.deepEqual(asked(f).design.kinds, {});
+}));
 
 test('rules: an occasion-only design is offered only with its entry, and a post using it without the entry is rejected', () => withOwnLook(async (root) => {
   const XMAS = '0b7c1d52-2c35-4f0e-9d4c-7c1b5e1f9a01';
@@ -172,7 +197,7 @@ test('rules: an own-look design with no rule is never offered and a post drawn w
   const rules = world({ templates: open.templates.filter((t) => !(t.kind === 'statement' && t.variant === 0)) });
   const f = script({ posts: [post()] }, { posts: [] });
   await assert.rejects(libraryAI({ providers: [anthropic], fetch: f, now: NOW, root, sleep: async () => {} })
-    .draftBatch({ brandDir: 'brands/own', vault: VAULT, period: '2026-12', count: 1, channels: ['instagram'], rules }), (e: any) => /template "clean\/statement\/0" is not a template of this look or has no usage rule/.test(reasonsOf(e)));
+    .draftBatch({ brandDir: 'brands/own', vault: VAULT, period: '2026-12', count: 1, channels: ['instagram'], rules }), (e: any) => /template "mine\/statement\/0" is not a template of this look or has no usage rule/.test(reasonsOf(e)));
   assert.ok(!asked(f).design.kinds.statement.variants.some((v) => v.variant === 0));
 }));
 
@@ -202,4 +227,30 @@ test('rules: search_facts never returns a fact whose rule leaves it no day in th
   const result = JSON.parse(calls[1].body.messages[2].content[0].content);
   assert.ok(!result.items.some((x) => x.id === 'fact-2'), 'closed for the whole period: never found');
   assert.deepEqual(result.items.find((x) => x.id === 'fact-1').usableOn, [{ from: '2026-12-01', to: '2026-12-15' }]);
+});
+
+test('rules: a rewrite never counts the post\'s own use against it: at its maxUses limit it keeps its sources, offer and check agree', async () => {
+  const own = { postId: '01-agents', batchId: 'b1', date: '2026-12-05', factIds: ['fact-1'], pictureIds: [], templateRefs: [] };
+  const rules = { ...world({ facts: { 'fact-1': { rule: { maxUses: 1, minGapDays: 30 } } }, uses: [own] }), batchId: 'b1' };
+  const f = script(post({ caption: 'Agents record every deposit on their phone.\n\n#AcmeSavings' }));
+  const out = await libraryAI({ providers: [anthropic], fetch: f, now: NOW, sleep: async () => {} })
+    .rewrite({ brandDir: 'brands/demo', post: post(), instruction: 'Say every deposit', vault: VAULT, rules, channels: ['instagram'] });
+  assert.deepEqual(out.sources, ['fact-1']);
+  assert.equal(asked(f).vault.find((i) => i.id === 'fact-1').usableOn.length, 1, 'offered on the post\'s own date');
+  // another post's use still counts: the same fact used up by another post is not offered and is refused
+  const other = { ...own, postId: 'another' };
+  const g = script(post());
+  await assert.rejects(libraryAI({ providers: [anthropic], fetch: g, now: NOW, sleep: async () => {} })
+    .rewrite({ brandDir: 'brands/demo', post: post(), instruction: 'Shorter', vault: VAULT, rules: { ...rules, uses: [other] }, channels: ['instagram'] }), (e: any) => /already used 1 time/.test(e.message));
+  assert.deepEqual(asked(g).vault.find((i) => i.id === 'fact-1').usableOn, []);
+});
+
+
+test('rules: a post that names a marked occasion only by its name is recorded without the entry it was not checked against', async () => {
+  const XMAS = '0b7c1d52-2c35-4f0e-9d4c-7c1b5e1f9a01';
+  const rules = world({ calendar: [{ id: XMAS, name: 'Christmas', kind: 'own', occurrences: [{ start: '2026-12-25', end: null }], leadDays: 7 }], calendarEntries: [{ id: XMAS, name: 'Christmas', kind: 'own', note: '' }] });
+  const f = script({ posts: [post({ date: '2026-12-20', occasion: 'Christmas' })] });
+  const { batch, notes } = await draft(f, { rules });
+  assert.equal(batch.posts[0].calendarEntryId, null);
+  assert.deepEqual(notes.seasonal.used, [{ postId: '01-agents', occasion: 'Christmas', date: '2026-12-25' }]);
 });

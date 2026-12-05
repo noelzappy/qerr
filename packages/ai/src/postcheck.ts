@@ -358,7 +358,7 @@ export function checkPost(raw: RawPost, ctx: PostCheckContext): PostCheckResult 
   // the calendar entry the post is planned around: one of the request's occasions that has a calendarEntryId, or none
   let calendarEntryId: string | null = null;
   if (raw.calendarEntryId !== undefined && raw.calendarEntryId !== null) {
-    const e = typeof raw.calendarEntryId === 'string' ? ctx.rules?.entries.get(raw.calendarEntryId.trim().toLowerCase()) ?? ctx.rules?.entries.get(raw.calendarEntryId.trim()) : undefined;
+    const e = typeof raw.calendarEntryId === 'string' ? ctx.rules?.entries.get(raw.calendarEntryId) : undefined;
     if (e) calendarEntryId = e.id;
     else reasons.push(`calendarEntryId ${JSON.stringify(String(raw.calendarEntryId).slice(0, 60))} is not the calendarEntryId of one of the request's occasions; use one of those, or null`);
   }

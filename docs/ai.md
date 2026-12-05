@@ -290,7 +290,7 @@ repairs; the series number is not taken for an unsourced number. After drafting,
 from `nextNumber`, so a slot left unfilled leaves no gap. Each post carries `series: { slug, number }`; `notes.namedSeries` lists the
 numbers drafted per series and `notes.messages` the slots left out.
 
-`rewrite` (`rewrite-9`) is told the look's kinds and budgets, to keep the post's `kind` and edit the words within the same budgets.
+`rewrite` (`rewrite-10`) is told the look's kinds and budgets, to keep the post's `kind` and edit the words within the same budgets.
 A kind changed by the model is shown in the post's `warnings`.
 
 ## How drafting works
@@ -454,7 +454,7 @@ editable designs, and the same security model (AGENTS.md rule 11).
 ## Prompts
 
 `packages/ai/src/prompts/draft.md`, `research.md`, `rewrite.md`, `reference.md`, `brand-site.md`, `picture.md`, `design.md` (`design-3`). They are brand-neutral: they read the `brand` brief above.
-The first line is `<!-- version: draft-24 -->` (now `draft-24`, `rewrite-9`, `reference-5`); the version is returned in `notes.promptVersion`. Change a prompt by editing
+The first line is `<!-- version: draft-24 -->` (now `draft-24`, `rewrite-10`, `reference-5`); the version is returned in `notes.promptVersion`. Change a prompt by editing
 the file, bumping its version and reviewing the diff. Tests pin the versions' format only, not the wording.
 
 A brand pack can replace any of them with its own `prompts/<name>.md` (for example `brands/acme/prompts/draft.md`), with
@@ -519,22 +519,28 @@ counts against another's budget, and a company without a provider of its own can
 
 ## Usage rules (`src/offering.ts`, `src/eligibility.ts`)
 
-`draftBatch` and `rewrite` take `rules`, required (a call without it, or with one of its lists missing, is a `config` error before any
-model call): `{ facts: RuleFact[], pictures: RulePicture[], templates: RuleTemplate[], calendar: CalendarDay[], calendarEntries:
-[{ id, name, kind, note }], uses: Use[], batchId? }` (the types in `eligibility.ts`; `batchId` is the batch a rewritten post belongs to).
+`draftBatch` and `rewrite` take `rules`, required (a call without it, with one of its lists missing, or without `lookIsOwn`, is a
+`config` error before any model call): `{ facts: RuleFact[], pictures: RulePicture[], templates: RuleTemplate[], calendar: CalendarDay[],
+calendarEntries: [{ id, name, kind, note }], uses: Use[], lookIsOwn: boolean, batchId }` (the types in `eligibility.ts`). `lookIsOwn`
+says whether the look in force is the company's own: only then are its compositions judged by `templates`, and one with no rule is
+refused. A shipped look (which the app writes into the pack as a copy, `origin: copy:shipped:<id>`, looking the same as an own look made
+from it) has no template rules, so its compositions are not filtered. `batchId` is required for a rewrite (the post's batch, or `null`);
+a draft's posts are one new batch.
 The lists are turned once into the checker's world (Maps). An item whose rule fails `validateUsageRule`, or a vault item or own-look
 composition with no entry at all, is left out of the world: it is never offered and a post that uses it is refused. A malformed use is a
-`config` error. A brand that names no look draws with the shipped one, whose compositions have no rules; a brand's own look's
-compositions are matched to `templates` by kind and `variant` (the index among the enabled compositions of the kind).
+`config` error. An own look's compositions are matched to `templates` by kind and `variant` (the index among the enabled compositions
+of the kind).
 
 What the model is shown, worked out again for every AI call of a draft (so the posts already accepted narrow it):
 - Facts and pictures that already pass the usable check (confirmed, current, rights settled) and have at least one day in the period
   their rule allows, in a post to the batch's channels (`openDays`). An item with no such day and no occasion it could serve is not
   sent, and `search_facts` does not find it either. A sent item carries `usableOn` when it is not open every day of the period: its
   ranges, and for an occasion rule a range per calendar entry it serves, marked `onlyFor: { calendarEntryId, name }`. It carries its
-  rule's `networks` when it has some; a fact its `mustInclude` and `mustAvoid`, a picture its `placements` and `topics`. A fact's
+  rule's `networks` when it has some (a drafted post goes to every channel of the batch, so an item whose `networks` leave out one of
+  them has no open day and is never offered: it can be used only in a post a person writes, skipping the other networks); a fact its `mustInclude` and `mustAvoid`, a picture its `placements` and `topics`. A fact's
   `presentation`, `preferredKinds` and `priority: 'high'` come from the vault item. Facts marked high priority are listed first.
-- The look's variants: one whose rule refuses every day of the period is left out of `design.kinds` (the others keep their numbers); one
+- The look's variants (an own look only): one whose rule refuses every day of the period, or, with no batch (a rewrite of a post in
+  none), one limited per batch, is left out of `design.kinds` (the others keep their numbers); one
   open only on some days, or only for an occasion, carries `usableOn`; a kind that lost one or has such a variant carries `nameAVariant`.
 - `occasions`: one list. The company's calendar entries (`rules.calendarEntries`, each with its `calendarEntryId` and its date in the
   period from `rules.calendar`), then the unmarked occasions of the `occasions` input that the calendar does not already name. A post
@@ -549,6 +555,8 @@ an own look; texts: every channel's caption and every image text) and runs `chec
 goes back to the model like any other reason. A `calendarEntryId` that is not one of the request's entries is refused too. Each accepted
 post of a draft is added to the world's uses (batch `this-draft`), so later posts of the same draft respect gaps, counts and
 `maxPerBatch` against it. `notes.rules` says how many facts and pictures, and which designs, the rules kept out of the first offer.
-`rewrite` offers only items open on the post's date, keeps the post's `calendarEntryId` unless the answer names another, and does not
-count the post's own uses against it (the checker ignores a use whose `postId` is the post's id).
+`rewrite` offers only items open on the post's date and keeps the post's `calendarEntryId` unless the answer names another. It drops
+the post's own uses from `rules.uses` itself (by `post.id`), before the offer and the check alike, so an item the post already cites
+is judged as if the post were new; the caller need not leave them out. `notes.seasonal.used` names a calendar entry only for a post
+whose `calendarEntryId` was checked against it.
 

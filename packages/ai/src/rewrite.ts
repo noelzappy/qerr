@@ -24,8 +24,9 @@ export async function rewrite(rt, { post, instruction, vault, channels, series, 
   const chans = parseChannels(channels ?? [...new Set(['instagram', 'linkedin', 'facebook', ...Object.keys(post.networks ?? {})])]);
   const ctx = makeCtx({ vault, channels: chans, brand, now });
   if (!ctx.items.length) throw new AIError('The vault has no items to work from', { code: 'config' });
-  // The usage rules (offering.ts): required. The post keeps its batch (rules.batchId) and its own uses are not counted against it.
-  const rc = rulesContext(rules, { brand, batchId: null });
+  // The usage rules (offering.ts): required, with the post's batch (rules.batchId, a string or null). The post's own uses are left out of
+  // the world, so the offer and the check both judge it as if it were not yet written.
+  const rc = rulesContext(rules, { brand, batchId: 'given', excludePostId: post.id });
   ctx.rules = rc;
   const day = { from: post.date, to: post.date };
   const calendarEntryId = typeof post.calendarEntryId === 'string' && rc.entries.has(post.calendarEntryId) ? post.calendarEntryId : null;

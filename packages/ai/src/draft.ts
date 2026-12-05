@@ -121,10 +121,9 @@ export async function draftBatch(rt, input: any = {}) {
       if (facts.length < MAX_PROMPT_ITEMS) facts.push(forPrompt(i, opts, 700, ruleNotes(i, days)));
     }
     for (const i of ordered) {
-      if (pictures.length >= MAX_PROMPT_MEDIA) break;
       const days = daysOf(i);
       if (!days.length) { picturesClosed++; continue; }
-      pictures.push(forPromptMedia(i, 220, ruleNotes(i, days)));
+      if (pictures.length < MAX_PROMPT_MEDIA) pictures.push(forPromptMedia(i, 220, ruleNotes(i, days)));
     }
     const { brief, closed } = briefForPeriod(directionBrief(direction, brand), per, chans, rc);
     return { facts, pictures, factsOpen, factsClosed, picturesClosed, brief, closed };
@@ -212,7 +211,7 @@ export async function draftBatch(rt, input: any = {}) {
       const byEntry = r.post.calendarEntryId ? marked.find((m) => m.calendarEntryId === r.post.calendarEntryId) : undefined;
       const occ: any = byEntry ?? (typeof raw.occasion === 'string' ? allOccasions.find((x) => x.name.toLowerCase() === raw.occasion.trim().toLowerCase()) : undefined);
       if (occ) {
-        occasionUse.push({ postId: r.post.id, occasion: occ.name, ...(occ.date ? { date: occ.date } : {}), ...(occ.calendarEntryId ? { calendarEntryId: occ.calendarEntryId } : {}) });
+        occasionUse.push({ postId: r.post.id, occasion: occ.name, ...(occ.date ? { date: occ.date } : {}), ...(r.post.calendarEntryId ? { calendarEntryId: r.post.calendarEntryId } : {}) });
         const last = occ.observed && occ.observed > (occ.end ?? occ.date) ? occ.observed : occ.end ?? occ.date;
         if (last && r.post.date > last) r.post.warnings.push(`This post is about ${occ.name} (${occ.date}) but goes out after it, on ${r.post.date}`);
       } else if (typeof raw.occasion === 'string' && raw.occasion.trim()) r.repairs.push(`occasion "${raw.occasion.slice(0, 80)}" is not one the request chose, so it was not recorded`);

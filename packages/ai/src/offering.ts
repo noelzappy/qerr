@@ -15,10 +15,12 @@ import { normaliseDesign } from '@qerr/engine/design/spec';
 
 /** A calendar entry the model may plan a post around and name in `calendarEntryId`. */
 export interface CalendarEntryInput { id: string; name: string; kind: string; note: string }
-/** The `rules` input of draftBatch and rewrite. `batchId` (optional): the batch a rewritten post belongs to. */
+/** The `rules` input of draftBatch and rewrite. `lookIsOwn` (required): whether the brand's look in force is the company's own, whose
+ * compositions carry rule rows (`templates`); false for a shipped look, whose compositions have no template rules. `batchId` (required
+ * for a rewrite, a string or null): the batch the rewritten post belongs to; a draft's posts are one new batch. */
 export interface RulesInput {
   facts: RuleFact[]; pictures: RulePicture[]; templates: RuleTemplate[]; calendar: CalendarDay[];
-  calendarEntries: CalendarEntryInput[]; uses: Use[]; batchId?: string | null;
+  calendarEntries: CalendarEntryInput[]; uses: Use[]; lookIsOwn: boolean; batchId?: string | null;
 }
 /** One stretch of days an item may be used on; `onlyFor`: only in a post that names that calendar entry. */
 export interface UsableRange { from: string; to: string; onlyFor?: { calendarEntryId: string; name: string } }
@@ -47,10 +49,14 @@ function ruleOf(raw: unknown, target: RuleTarget) {
 }
 
 /** Checks the shape of `rules` and returns the context the offer and the post check share. Throws a `config` error when it is missing. */
-export function rulesContext(raw: unknown, { brand, batchId }: { brand: Record<string, any>; batchId: string | null }): RulesContext {
+// `batchId`: the draft's own batch, or 'given' (a rewrite: rules.batchId, required). `excludePostId`: a post whose own uses are left out
+// of the world, for the offer and the check alike (a rewrite: the post being rewritten).
+export function rulesContext(raw: unknown, { brand, batchId, excludePostId = null }: { brand: Record<string, any>; batchId: string | null | 'given'; excludePostId?: string | null }): RulesContext {
   if (!isObj(raw)) fail('rules are required: { facts, pictures, templates, calendar, calendarEntries, uses } from the app');
   const r = raw as Record<string, unknown>;
   for (const k of ['facts', 'pictures', 'templates', 'calendar', 'calendarEntries', 'uses']) if (!Array.isArray(r[k])) fail(`rules.${k} must be a list`);
+  if (typeof r.lookIsOwn !== 'boolean') fail('rules.lookIsOwn must be true or false: whether the look in force is the company\'s own (its compositions carry rules)');
+  if (batchId === 'given' && !(r.batchId === null || (typeof r.batchId === 'string' && r.batchId))) fail('rules.batchId must be the post\'s batch id, or null when it belongs to none');
   const notes: string[] = [];
   const facts = new Map<string, RuleFact>(), pictures = new Map<string, RulePicture>(), templates = new Map<string, RuleTemplate>();
   let dropped = 0;
@@ -91,11 +97,12 @@ export function rulesContext(raw: unknown, { brand, batchId }: { brand: Record<s
     if (!isObj(u) || typeof u.postId !== 'string' || typeof u.batchId !== 'string' || !isDay(u.date)) return fail(`rules.uses[${i}] must be { postId, batchId, date, factIds, pictureIds, templateRefs }`);
     for (const k of ['factIds', 'pictureIds', 'templateRefs']) if (!Array.isArray(u[k]) || u[k].some((x: unknown) => typeof x !== 'string')) fail(`rules.uses[${i}].${k} must be a list of ids`);
     return { postId: u.postId, batchId: u.batchId, date: u.date, factIds: [...u.factIds], pictureIds: [...u.pictureIds], templateRefs: [...u.templateRefs] };
-  });
-  // A brand that names no look draws with the shipped one, which has no rule rows: its compositions are not judged.
+  }).filter((u) => u.postId !== excludePostId);
+  // Only the company's own look has rule rows for its compositions; a shipped look (named or not: the app writes a copy of it into the
+  // pack) has none, so its compositions are not judged. The app says which, since a copy of a shipped look looks the same here.
   const look = lookOfBrand(brand);
-  const ownLook = brand?.style?.direction !== undefined && brand?.style?.direction !== null ? look : null;
-  const given = typeof r.batchId === 'string' && r.batchId ? r.batchId : batchId;
+  const ownLook = r.lookIsOwn === true ? look : null;
+  const given = batchId === 'given' ? (r.batchId as string | null) : batchId;
   return {
     world: { facts, pictures, templates, calendar, uses }, batchId: given, entries, ownLook, look, notes,
     // a composition with no rule is named so the checker refuses it ("not a template of this look or has no usage rule")
@@ -129,7 +136,9 @@ export function briefForPeriod(brief: Record<string, any>, period: { from: strin
     const variants = [];
     for (const v of k.variants ?? []) {
       const ref = rc.templateRef(kind, v.variant);
-      const open = usableOn('template', ref, period, networks, rc);
+      // with no batch, a design limited per batch cannot be counted, so the check refuses it: it is not offered either
+      const perBatch = rc.batchId === null && rc.world.templates.get(ref)?.rule.maxPerBatch != null;
+      const open = perBatch ? [] : usableOn('template', ref, period, networks, rc);
       if (!open.length) { closed.push(`${kind} ${v.name ?? v.variant}`); continue; }
       variants.push(wholePeriod(open, period) ? v : { ...v, usableOn: open });
     }
