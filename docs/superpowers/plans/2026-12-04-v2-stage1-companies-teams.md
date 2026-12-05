@@ -235,14 +235,15 @@ Wave 1. Owns `apps/web/src/server/services/render-queue.ts` and `render-queue.sp
 
 **Interfaces:**
 - Produces: `RenderTicket { companyId: string; class: RenderClass; supersedeKey?: string; deadline?: number }`. Supersede keys are per
-  `(companyId, supersedeKey)`. Selection: the best class first (`post` < `preview` < `gate`, unchanged); within that class the company
-  whose last job was handed out longest ago (never served counts as oldest); within a company, first come first served.
+  `(companyId, supersedeKey)`. Selection (as ruled in the Task 15 review, replacing the posts-first order first planned here): the
+  company whose last job was handed out longest ago first (never served counts as oldest); within that company, previews, then gate
+  jobs, then posts; within a class, first come first served.
   `RENDER_QUEUE_MAX` stays global and adds a per-company cap `RENDER_QUEUE_MAX_PER_COMPANY` (default `ceil(max / 2)`), so one company
   cannot fill the queue: past it the company gets `{ status: 'busy' }`.
 
 - [ ] **Step 1: Write failing tests** (fake `run`, `concurrency: () => 1`): A submits 5 `post` jobs, then B submits 1 `post` job → B's
-  runs second, not sixth; A, B, C each with 3 → order A B C A B C A B C; a `preview` from B still waits behind A's `post` jobs (class
-  first); a supersede key `x` from A does not supersede `x` from B; A filling its per-company cap gets `busy` while B is still queued.
+  runs second, not sixth; A, B, C each with 3 → order A B C A B C A B C; a `preview` from B runs within one round of turns, not behind all of A's `post` jobs
+  (company first, as ruled in the Task 15 review); a supersede key `x` from A does not supersede `x` from B; A filling its per-company cap gets `busy` while B is still queued.
 - [ ] **Step 2: Run** `npm test --workspace @qerr/web -- render-queue`. Expected: the new cases fail.
 - [ ] **Step 3: Implement** the selection with a `lastServed: Map<companyId, seq>`; keep it O(n) per pick (n ≤ `RENDER_QUEUE_MAX`).
 - [ ] **Step 4: Run** the focused spec and `npm run typecheck` (callers still pass `brandId` on this branch only if Task 1 has not
