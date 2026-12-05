@@ -4,6 +4,7 @@ import { Hono, type Context } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { createStaffAuth } from './auth.js';
 import type { StaffAppDeps, StaffDeps, StaffEnv } from './deps.js';
+import { logSecretsOf } from './config.js';
 import { describeError, logger } from './log.js';
 import { HttpError, noStore, originCheck, requestBodyLimit, requestId, requireStaff, securityHeaders, staffSessionGuard, trustedClientIp } from './middleware.js';
 import { createLimits, refundAll, reserveAll, type RateLimiter } from './rate-limit.js';
@@ -84,7 +85,7 @@ export function createStaffApp(input: StaffAppDeps, options: { webDir?: string }
     const id = c.get('requestId');
     if (err instanceof HttpError) return c.json({ error: err.message, requestId: id }, err.status);
     if (err instanceof HTTPException) return c.json({ error: err.message || 'The request could not be handled', requestId: id }, err.status);
-    logger.error('request.failed', { requestId: id, method: c.req.method, path: new URL(c.req.url).pathname, ...describeError(err, [deps.config.authSecret, deps.config.zepto?.apiKey ?? '', deps.config.smtp?.pass ?? '']) });
+    logger.error('request.failed', { requestId: id, method: c.req.method, path: new URL(c.req.url).pathname, ...describeError(err, logSecretsOf(deps.config)) });
     return c.json({ error: 'Something went wrong on our side.', requestId: id }, 500);
   });
 

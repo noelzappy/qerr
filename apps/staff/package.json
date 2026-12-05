@@ -19,6 +19,8 @@
     "typecheck": "prisma generate && tsc -p tsconfig.test.json && tsc -p tsconfig.web.json"
   },
   "dependencies": {
+    "@qerr/ai": "*",
+    "@qerr/engine": "*",
     "@hono/node-server": "2.1.11",
     "@prisma/adapter-pg": "7.10.1",
     "@prisma/client": "7.10.1",
