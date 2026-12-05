@@ -1,14 +1,18 @@
 // Everything the web app keeps between requests that belongs to one company. Switching company forgets all of it.
 import type { Me } from '../api';
 import { refreshActiveLook } from '@/hooks/use-active-look';
+import { resetDesignSamplesCache } from '../pages/batches/editor/use-design-samples';
 import { resetPostKindsCache } from '../pages/batches/editor/use-post-kinds';
 import { resetSwatchesCache } from '../pages/settings/looks/design-colours';
 import { resetEngineProblemsCache } from '../pages/settings/looks/settings/fine-tune';
 import { resetSampleCache } from '../pages/settings/looks/use-look-samples';
 import { sameTabState, tabStateOf } from './tab-session';
 
-// Add every new module-level cache of company data here (a `let cached` or a module `Map`).
-export const COMPANY_CACHE_RESETS: ReadonlyArray<() => void> = [refreshActiveLook, resetPostKindsCache, resetSwatchesCache, resetEngineProblemsCache, resetSampleCache];
+// Add every new module-level cache of company data here (a `let cached` or a module `Map`); company-switch.spec.tsx fails on a
+// module-level variable in a file that is neither listed here nor named there as holding no company data.
+export const COMPANY_CACHE_RESETS: ReadonlyArray<() => void> = [
+  refreshActiveLook, resetPostKindsCache, resetDesignSamplesCache, resetSwatchesCache, resetEngineProblemsCache, resetSampleCache,
+];
 
 export function clearCompanyCaches(): void {
   for (const reset of COMPANY_CACHE_RESETS) reset();

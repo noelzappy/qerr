@@ -8,6 +8,9 @@ export interface DesignPicture { index: number; ok: boolean; image?: string; err
 type Answer = { ref: string | null; designs: DesignPicture[]; superseded?: boolean };
 const kept = new Map<string, DesignPicture[]>();
 let unavailableUntil = 0;
+// The pictures are drawn with the company's brand (its colours, logo and name), and two companies on one shipped look share a key:
+// switching company forgets them (lib/company-caches.ts).
+export const resetDesignSamplesCache = (): void => { kept.clear(); unavailableUntil = 0; };
 
 export function useDesignSamples(kind: string | undefined, lookRef: string | null | undefined): Record<number, string> {
   const key = kind && lookRef ? `${lookRef}|${kind}` : '';

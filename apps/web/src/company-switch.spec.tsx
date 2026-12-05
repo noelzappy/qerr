@@ -81,6 +81,53 @@ describe('company caches', () => {
   });
 });
 
+describe('every module-level cache is accounted for', () => {
+  // Files under web/src that keep module-level state holding no company data, and why. Anything else that keeps module-level state
+  // must have its reset in COMPANY_CACHE_RESETS (lib/company-caches.ts).
+  const NOT_COMPANY_DATA: Record<string, string> = {
+    'api.ts': 'the company this tab names in its requests, set by the session provider',
+    'hooks/use-unsaved-guard.tsx': 'the open forms of this page',
+    'lib/theme.ts': 'theme listeners',
+    'lib/countries.ts': 'the browser\'s country names',
+    'pages/library/upload-rows.ts': 'a counter for row keys',
+    'pages/settings/looks/design/ElementPane.tsx': 'a fixed list',
+    'pages/settings/looks/settings/groups.ts': 'a fixed list',
+    'pages/settings/looks/look-model.ts': 'a fixed list',
+    'pages/settings/looks/settings/fine-controls.ts': 'WeakMaps keyed by the composition object itself',
+    'pages/settings/looks/settings/load-fonts.ts': 'shipped font families already added to the page',
+    'pages/settings/looks/use-design-preview.ts': 'whether this server has a renderer (a 501), not company data',
+    'pages/settings/brand/currency.ts': 'fixed lists',
+    'pages/settings/font-source.tsx': 'the Google Fonts catalogue and the engine\'s shipped font library',
+    'pages/setup/StepBrand.tsx': 'whether this server has the suggestion route',
+  };
+  it('finds no module-level let, Map or Set outside the cache list and the files named as holding no company data', async () => {
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    const root = path.resolve(import.meta.dirname, '../web/src');
+    const listed = fs.readFileSync(path.join(root, 'lib/company-caches.ts'), 'utf8');
+    const cacheFiles = new Set([...listed.matchAll(/from '(?:\.\.\/|@\/)([^']+)'/g)].map((m) => m[1]!));
+    const stateful: string[] = [];
+    const walk = (dir: string) => {
+      for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, e.name);
+        if (e.isDirectory()) walk(full);
+        else if (/\.tsx?$/.test(e.name) && /^(export )?(let |(const|var) \w+(: [^=]+)? = new (Map|Set|WeakMap|WeakSet)\b)/m.test(fs.readFileSync(full, 'utf8'))) {
+          stateful.push(path.relative(root, full).split(path.sep).join('/'));
+        }
+      }
+    };
+    walk(root);
+    expect(stateful).toContain('pages/batches/editor/use-design-samples.ts');
+    const unaccounted = stateful.filter((f) => !NOT_COMPANY_DATA[f] && !cacheFiles.has(f.replace(/\.tsx?$/, '')));
+    expect(unaccounted).toEqual([]);
+  });
+  it('forgets the post editor\'s design pictures, which are drawn with the company\'s brand', async () => {
+    const { COMPANY_CACHE_RESETS } = await import('../web/src/lib/company-caches');
+    const { resetDesignSamplesCache } = await import('../web/src/pages/batches/editor/use-design-samples');
+    expect(COMPANY_CACHE_RESETS).toContain(resetDesignSamplesCache);
+  });
+});
+
 describe('caches follow the session', () => {
   const person = (id: string, company: string | null) => ({ id, active: company ? co(company) : null });
   it('forgets every company cache on sign-out, on another person signing in, and on any change of company', async () => {
