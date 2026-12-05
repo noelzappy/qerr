@@ -3,6 +3,9 @@
 Status: the original design, written on 20 November 2026 before the app was built. The app in `apps/web` follows it;
 where it differs, the code and `apps/web/README.md` are right. It was written when Qerr was a command-line tool; that
 tool has since been removed, and its library code (`packages/engine`) is the engine the app uses.
+Since v2 Stage 1 the app holds several companies: every brand, key, batch and setting belongs to one company, and roles
+(owner, admin, editor) are a person's role in a company, not global. Where this spec speaks of one brand, global admin and
+editor roles or global settings, read the company's, as `apps/web/README.md` describes.
 
 ## 1. What it is
 

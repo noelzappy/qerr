@@ -109,7 +109,7 @@ The pages are in `web/src/pages`, the shared pieces in `web/src/components` and 
   post page), date, the networks it goes to, two lines of the caption, one status chip (plus a problem chip, whose popover lists
   what is wrong), one action (Approve, or Fix when something stops approval) and a More menu (Edit, Take approval off, the image,
   upload, Remove). The preview calls `POST /api/posts/preview-design`
-  (`src/server/routes/design-preview.ts`, roles admin and editor): the body is `{ design, size? }`, and the answer is
+  (`src/server/routes/design-preview.ts`, every member: owners, admins and editors): the body is `{ design, size? }`, and the answer is
   `{ ok, image, images, size, warnings, notes }` (`ok: false` with an `error` when the design was fine but could not be
   drawn). A design that saving would refuse is a 422 `{ error, details }`, in the same words as saving; a brand without its
   logos is a 409. A design whose only problem is a vault photo that is no longer in Facts answers `ok: false` with that `error` (nothing is
@@ -169,7 +169,7 @@ An admin sets the brand in **Settings, Brand and look** (`/api/settings/brand`, 
   every zone by city or offset; "From this browser" marks the zone the browser is in.
 - **Design direction:** the old "Design direction" tab is gone: choosing how kinds of post are drawn is **Settings, Looks** (below). The
   brand settings hold no direction: the pack's `style.direction` is written by the app only to name the active look, and a stored or
-  imported `direction` or `series` is dropped. `GET /api/posts/post-kinds` (admin and editor) tells the post editor the brand's look,
+  imported `direction` or `series` is dropped. `GET /api/posts/post-kinds` (every member) tells the post editor the brand's look,
   each kind's fields and required fields, the names of the look's designs of each kind, and the field limits, all read from the engine's
   looks; the editor also reads `GET /api/looks/brief` (see Settings, Looks). The limits also give the counted lists (`items`, `info`,
   `gallery`: `{ min, max, chars }`), the fixed `infoKeys`, the `icons` a headline may name and the `chart` limits (`{ min, max, chars, kinds,
@@ -262,7 +262,7 @@ to Google: the render page blocks every request and embeds the stored files as `
 fonts from the app only. The picker lists the names in the app's font; the font in force for each role is shown in its
 own face from the server's copy.
 
-| Route (admins only) | Does |
+| Route (owners and admins) | Does |
 |---|---|
 | `GET /api/settings/brand/google-fonts` | the curated list: `{ categories, fonts: [{ family, category, weights, licence, note }] }` |
 | `POST /api/settings/brand/google-font` | `{ role, family }` (and an optional `weight`, which older pages send: it must be one the family offers and is brought as well): the family must be on the list (no address is made from free text). The server works out the weights the brand draws that role's family at with the saved settings (the engine's `familyWeights`, see [docs/design.md](../../docs/design.md), "Weights by role") and, for each, the weight the family has or the nearest it has; asks `https://fonts.googleapis.com/css2?family=<Family>:wght@<w1>;<w2>;...&display=swap` once with a browser User-Agent; keeps each weight's `latin` and `latin-ext` faces; downloads each distinct woff2 file once from `https://fonts.gstatic.com/` only (no redirects, 2 MB per file and 8 MB for all files of a pick, at most nine weights, the `wOF2` signature checked) and stores them with their unicode ranges and weights. A headline or label font is switched on for its role. Audited as `brand.font.google` (family, weights, licence, files, subsets, bytes). Google refusing the family or a weight, failing, or being unreachable gives a 502 with a plain message and nothing is stored; an oversize file or pick gives 413. |
@@ -280,7 +280,7 @@ file, declared for every weight.
 `fonts.gstatic.com` (HTTPS). A deployment with an egress allowlist must allow both for the feature; nothing else needs them,
 and rendering never does. Uploading a woff2 file needs no outbound access.
 
-**Settings, Looks** (`/api/settings/looks`, `src/server/routes/looks.ts`, `src/server/services/looks.ts`, admins only) holds the
+**Settings, Looks** (`/api/settings/looks`, `src/server/routes/looks.ts`, `src/server/services/looks.ts`, owners and admins) holds the
 brand's looks: whole ways of composing a post, as data the engine's look module checks (`packages/engine/lib/design/look.ts`;
 `validateLook`, `lookBrief`, `lookHash`). Every post is drawn by the active look; a brand has no layouts of its own.
 A look is named by a reference everywhere: `shipped:<id>` (the engine's own looks: global, read only, never rows; loaded by one
@@ -326,7 +326,7 @@ try changes without touching posts.
 | `POST /api/settings/looks/preview` | `{ ref }` or `{ look }` (a whole look as the panel holds it, validated first) and optionally `kinds`: `{ hash, samples: [{ kind, ok, image, error, warnings }] }`, one picture per kind (the first design of the kind, sample copy), drawn by `lookRenderer()` (`services/look-render.ts`, connected at start with `setLookRenderer`; 501 when none is connected, as in tests that do not connect one); `superseded: true` with no samples when a newer request from the same person for the same look replaced this one while it waited |
 | `POST /api/settings/looks/preview-design` | one design on its own, for the design editor: `{ ref }` or `{ look }`, `kind`, `index` (among all the look's compositions of the kind, enabled or not), optionally `draft` (an own look's unsaved composition swapped in), `scenario` (`sample`, `stress` = the longest copy it accepts, `minimal` = only what it needs) and `withRects`: `{ hash, image, rects: [{ el, x, y, w, h, rot }], warnings, problems }`. `el` is the element's address in the composition (digits and dots: `2`, `2.0`; a seam's sticker is the child after its children). An unfinished draft is not drawn: `problems` come back with status 200 so the editor keeps its sketch. Drawn by `lookRenderer().previewComposition` (optional on the renderer, so a renderer that only draws samples answers 501 here too); `rects` come from the page's own `postMetrics().els`; a refusal of the engine's page checks comes back as `problems` with status 200, never a 500 |
 | `POST /api/settings/looks/:slug/gate` | the render checks: every enabled design is drawn with sample, stress (the longest copy that holds, down to half of the limit its brief states) and minimal copy under the engine's own page checks (class `gate` of the render queue, one Chrome run, at most 150 s once running; a design not reached fails with "ran out of time"), and a record `{ passed, checks: [validate, render:sample, render:stress, render:minimal] }` is stored on each design; answers `{ look }`. Without a renderer it validates only |
-| `GET /api/settings/looks/fonts/:family/:file` | a shipped font file (woff2) for the typeface cards: only a `family` and `file` the engine's `design/fonts/library.json` lists are served (a lookup in a map built from it; nothing from the request reaches the file system), `cache-control: private, max-age=31536000, immutable`; admins only; the page's CSP already has `font-src 'self'`. `GET /api/settings/looks` lists each family's `files` (`file`, `style`, `weight`, `range`) |
+| `GET /api/settings/looks/fonts/:family/:file` | a shipped font file (woff2) for the typeface cards: only a `family` and `file` the engine's `design/fonts/library.json` lists are served (a lookup in a map built from it; nothing from the request reaches the file system), `cache-control: private, max-age=31536000, immutable`; owners and admins; the page's CSP already has `font-src 'self'`. `GET /api/settings/looks` lists each family's `files` (`file`, `style`, `weight`, `range`) |
 | `PUT /api/settings/looks/active` | `{ ref }`: a shipped look or an own look that is ready (anything else, `null` included, is refused); writes the brand pack |
 | `PUT /api/settings/looks/:slug/settings` | `{ definition }`: the look without compositions, checked with the compositions it has; resets the gate |
 | `POST /api/settings/looks/:slug/compositions` | `{ source, kind, index }`: copy one composition from a shipped or an own look; `{ look, added: { id, enabled, passed, message? } }` (switched off when its checks did not pass) |
@@ -339,7 +339,7 @@ try changes without touching posts.
 | `DELETE /api/settings/looks/:slug` | refused while active (the only change that is) |
 | `GET /api/looks/brief` | any signed-in person: `{ look }`, the active look's kinds, variants, fields and budgets (`lookBrief`), or `{ look: null }` |
 
-**Named series** (`/api/settings/series`, `src/server/routes/series.ts`, `src/server/services/series.ts`, admins only; table `brand_series`,
+**Named series** (`/api/settings/series`, `src/server/routes/series.ts`, `src/server/services/series.ts`, owners and admins; table `brand_series`,
 in the baseline migration `0001_baseline`). A series is a recurring format of the brand ("Tip of the week"): a `kind` of post, up to three of the
 active look's designs of that kind (`variants`, remembered with the look they were chosen in, `lookRef`, and ignored while another look is in
 use), an optional `mark` with `{n}` or `{nn}` for the number (`Tip #{n}`) written into the post's `label` or `tag` (`markField`), a `cadence`
@@ -359,7 +359,7 @@ Custom for a mark typed with `{n}`; where the mark goes and the first number are
 | `POST /api/settings/series` | `{ name, kind, variants?, mark?, markField?, cadence, weekday?, firstNumber?, enabled? }` (201) |
 | `PATCH /api/settings/series/:id` | any of those, or `{ enabled }` / `{ position }` alone |
 | `DELETE /api/settings/series/:id` | remove it; its posts lose the link and keep their words |
-| `GET /api/series` | admins and editors: `{ series }`, the same rows, for the post editor |
+| `GET /api/series` | every member (owners, admins and editors): `{ series }`, the same rows, for the post editor |
 
 **The design editor** (`/settings/looks/:slug/designs/:id`, `apps/web/web/src/pages/settings/looks/`; see `web/README-ui.md`) edits one composition
 visually: the layers and a library of pieces, a canvas, and the settings of the selected piece, with the JSON under Advanced. Every control edits the
@@ -718,7 +718,7 @@ handlers are plain functions (`src/server/jobs/handlers.ts`), so tests call them
 
 ## Rewrite a post with AI
 
-`POST /api/posts/:id/rewrite` (admin and editor; in `src/server/routes/review.ts`) takes `{ instruction }` (1 to 500 characters, trimmed;
+`POST /api/posts/:id/rewrite` (every member; in `src/server/routes/review.ts`) takes `{ instruction }` (1 to 500 characters, trimmed;
 the post page's dialog builds it from quick asks such as Shorter or Fix the facts and optional words of one's own, `pages/batches/rewrite-asks.ts`)
 and queues the `rewrite-post` job with `apply: true`, answering `202 { queued: true, activityId }`. It answers `409` with the reason, and queues
 nothing, when the post is removed, no enabled provider is ticked for "Rewriting posts", the monthly budget is missing or used up, the post has
