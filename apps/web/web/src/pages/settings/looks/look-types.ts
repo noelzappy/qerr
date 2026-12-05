@@ -1,4 +1,5 @@
 // The shapes of /api/settings/looks (apps/web/src/server/routes/looks.ts and services/looks.ts) and of the engine's catalogue.
+import type { UsageRuleBody } from '../../library/rule-form';
 export type Json = Record<string, unknown>;
 
 // One descriptor of the engine's look catalogue (packages/engine/lib/design/look-elements.ts): what a setting is and its bounds.
@@ -57,6 +58,8 @@ export interface GateCheck { name: string; passed: boolean; message?: string }
 export interface GateRecord { engineVersion?: string; definitionHash?: string; at?: string; passed: boolean; checks: GateCheck[] }
 export interface Composition {
   id: string; kind: string; position: number; name: string; definition: Json; draft: Json | null; hasDraft: boolean; enabled: boolean; gate: GateRecord | null; updatedAt?: string;
+  // The template's usage rule (when it may draw a post); null when it has none.
+  rule?: (UsageRuleBody & { updatedAt?: string }) | null;
 }
 export interface BriefVariant { index: number; name: string; describe: string; fields: Record<string, { required: boolean; max?: number; min?: number }>; accepts: unknown[]; marks?: { pills: boolean; icons: boolean } }
 export interface Brief { id?: string; name?: string; kinds: Record<string, { variants: BriefVariant[] }> }

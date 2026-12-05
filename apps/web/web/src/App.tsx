@@ -6,6 +6,7 @@ import { Shell } from './shell/Shell';
 import { CompanyMovedNotice } from './shell/CompanyMovedNotice';
 import { SettingsShell } from './shell/SettingsShell';
 import { Home } from './pages/Home';
+import { CalendarPage } from './pages/Calendar';
 import { Publish } from './pages/Publish';
 import { BrandSettingsPage } from './pages/settings/Brand';
 import { AddDesignPage } from './pages/settings/looks/AddDesignPage';
@@ -63,6 +64,7 @@ export function App() {
               <Route path="/home" element={<Home />} />
               <Route path="/create" element={<Batches />} />
               <Route path="/publish" element={<Publish />} />
+              <Route path="/calendar" element={<CalendarPage />} />
               <Route path="/batches" element={<Navigate to="/create" replace />} />
               <Route path="/batches/new" element={<Batches />} />
               <Route path="/batches/ai-draft" element={<Batches />} />

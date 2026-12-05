@@ -27,6 +27,8 @@ export const lookApi = {
   addBlankDesign: (slug: string, kind: string) => api.post<{ look: OwnDetail; added: AddedDesign }>(`${B}/${slug}/compositions/blank`, { kind }),
   enableDesign: (slug: string, id: string, enabled: boolean) => body(api.patch<{ look: OwnDetail }>(`${B}/${slug}/compositions/${id}`, { enabled })),
   moveDesign: (slug: string, id: string, position: number) => body(api.patch<{ look: OwnDetail }>(`${B}/${slug}/compositions/${id}`, { position })),
+  // A design's usage rule (owners and admins): the whole rule; the look comes back with it.
+  setRule: (slug: string, id: string, rule: Record<string, unknown>) => body(api.patch<{ look: OwnDetail }>(`${B}/${slug}/compositions/${id}/rule`, rule)),
   removeDesign: (slug: string, id: string) => body(api.delete<{ look: OwnDetail }>(`${B}/${slug}/compositions/${id}`)),
   // The design editor: validate a draft as it is edited, save it as the design's draft, publish it, discard it.
   validateDraft: (slug: string, id: string, definition: Json, signal?: AbortSignal) => api.post<{ problems: Problem[] }>(`${B}/${slug}/compositions/${id}/validate`, { definition }, signal),
