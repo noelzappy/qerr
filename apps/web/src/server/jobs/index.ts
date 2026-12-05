@@ -35,6 +35,7 @@ const SETTINGS: Record<JobName, QueueSetting> = {
   'send-batch': { policy: 'short', retryLimit: 0, expireInSeconds: SEND_EXPIRE_SECONDS, localConcurrency: 1, heartbeatSeconds: 120 },
   'analyse-reference': { policy: 'short', retryLimit: 0, expireInSeconds: 600, localConcurrency: 1 },
   'redesign-batch': { policy: 'short', retryLimit: 0, expireInSeconds: 3600, localConcurrency: 1 },
+  'draft-template-set': { policy: 'short', retryLimit: 0, expireInSeconds: 3600, localConcurrency: 1 },
 };
 
 // How many companies' render-post jobs this process holds at once, per render slot. Each company's jobs are taken RENDER_CONCURRENCY at a
@@ -50,7 +51,7 @@ export const RENDER_POST_COMPANIES_PER_SLOT = 8;
 // never hold another company's. In this process two jobs of one company, so two sends of one batch, never run at once. Across
 // processes the send's claim (services/schedule.ts claimSend) refuses a second send of a batch for as long as the first one's job is
 // active in pg-boss (or cannot be told).
-export const PER_COMPANY: ReadonlySet<JobName> = new Set<JobName>(['send-batch', 'draft-batch', 'research-run', 'rewrite-post', 'analyse-reference', 'redesign-batch']);
+export const PER_COMPANY: ReadonlySet<JobName> = new Set<JobName>(['send-batch', 'draft-batch', 'research-run', 'rewrite-post', 'analyse-reference', 'redesign-batch', 'draft-template-set']);
 export const JOB_COMPANIES_AT_ONCE = 4;
 
 // The pg-boss options of a queue's worker. render-post: RENDER_POST_COMPANIES_PER_SLOT times RENDER_CONCURRENCY jobs at once in this

@@ -12,7 +12,7 @@ await ai.rewrite({ brandDir, post, instruction, vault, rules, channels });      
 await ai.analyseReference({ brandDir, image, note });                                        // -> { analysis, brief, notes }
 await ai.suggestBrandFromSite({ brandDir, website });                                        // -> { suggestion, source, notes }
 await ai.describePicture({ brandDir, image, hints });                                        // -> { suggestion, notes }
-await ai.draftTemplateSet({ brandDir, site, brand, candidates, fonts, check });              // -> { ref, why, look, kinds, notes }
+await ai.draftTemplateSet({ brandDir, website, brand, candidates, fonts, check });           // -> { ref, why, look, kinds, notes }
 ```
 
 - `brandDir` (every task, required): the brand folder the task works for, relative to the repository root (for example
@@ -456,10 +456,14 @@ editable designs, and the same security model (AGENTS.md rule 11).
 
 ## Drafting a template set from the website (`src/template-set.ts`)
 
-`draftTemplateSet(rt, { brandDir, site, brand, candidates, fonts, check, onProgress? })` drafts a template set (a look) for a company from its
+`draftTemplateSet(rt, { brandDir, site | website, brand, candidates, fonts, check, onProgress? })` drafts a template set (a look) for a company from its
 website, for a person to review; nothing is stored here (the app saves the result as the company's own look).
 
-- **Input.** `site: { url, title, signals }` (`suggestBrandFromSite`'s `source` and the page's `siteSignals`); `brand: { name, descriptor?, voice?,
+- **Input.** `website`, the address a person typed (`example.com`): the drafter reads it itself, as `suggestBrandFromSite` does, with the
+  runtime's safe page reader (`siteAddress`, then `readSite('template-site', ...)`: public http(s) only, every redirect checked, size and time
+  capped, the budget checked first, logged as a `fetch`), before any model call; an address that is not public is refused (`unsafe_url`), a
+  page that cannot be read or has no text stops the draft (`site`). Or `site: { url, title, signals }` (the page's `siteSignals`), already
+  read; the web app passes `website`. `brand: { name, descriptor?, voice?,
   visualDirection?, colours?: { primary?, accent? } }`; `candidates: [{ ref, look, packFiles? }]`, the looks to choose from as data (`ref` is
   `shipped:<id>` or `pack:<versionId>:<lookId>`; each look must pass `validateLook` as the company's own copy, a shipped look as
   `copy:shipped:<id>`); `fonts: [{ family, weights? | minWeight?/maxWeight?, italic }]`, the font library (a family given by its range offers
@@ -488,6 +492,14 @@ website, for a person to review; nothing is stored here (the app saves the resul
   recomposed are held to `validateLook` with the adapted settings, not to `check`: the caller gates the whole draft before it is used.
 - **Returns** `{ ref, why, look, kinds: [{ kind, index, source: 'ai' | 'original', reasons, tries }], notes: { model, usage, promptVersions:
   { pick, adapt, compose }, settings } }`; the returned look passes `validateLook`. Tests: `test-template-set.ts` (fake provider only).
+- **In the web app** (`apps/web/src/server/services/template-draft.ts`, the `draft-template-set` job, `POST /api/templates/draft`; see
+  apps/web/README.md "Templates drafted from the website"): the candidates are the shipped looks and the latest version of each listed pack's
+  looks except the starter pack (`services/template-candidates.ts`; looks that draw pack files are left out until pack files reach every
+  render path), `fonts` is the font library's families with their weight ranges (`fontFamilies()`), `check` is the looks service's gate for
+  that one composition (`gateCompositions`: validation, then sample, stress and minimal copy drawn and checked), and the brand is the
+  company's saved brand (its palette from the brand folder; suggested colours are not saved first). The app then gates every composition of
+  the look it stores, puts an AI composition that fails back to the look's own, refuses a draft with no AI composition left (with the
+  reasons from `notes.settings.reasons` and `kinds[].reasons`), and saves the look as a draft own look named "<Company> draft".
 
 ## Prompts
 

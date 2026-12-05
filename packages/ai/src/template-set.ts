@@ -1,6 +1,6 @@
 // The template drafter: a template set (a look) drafted from a company's website, for a person to review before it is used.
 //
-//   draftTemplateSet(rt, { brandDir, site, brand, candidates, fonts, check, onProgress? }) -> TemplateSetDraft
+//   draftTemplateSet(rt, { brandDir, site | website, brand, candidates, fonts, check, onProgress? }) -> TemplateSetDraft
 //
 // Three steps, each answer held to a schema whose enums are built from the request, then to the engine:
 //   1. pick: one call; `ref` is one of the candidates' refs. Each candidate is described by the engine's lookBrief and its description, never
@@ -22,6 +22,7 @@ import { brandFolder, readBrand } from './context.ts';
 import { loadPrompt } from './prompts.ts';
 import { reporter } from './progress.ts';
 import { composeComposition, designCatalogue, lookSettings, paletteOf, cleanReason } from './design.ts';
+import { siteAddress, siteSignals } from './suggest.ts';
 
 export type TemplateKindResult = { kind: string; index: number; source: 'ai' | 'original'; reasons: string[]; tries: number };
 export type TemplateSetDraft = {
@@ -113,19 +114,38 @@ function readInput(rt: Json, input: Json) {
     .filter((f: Json) => isObj(f) && typeof f.family === 'string' && f.family.trim() && f.family.length <= 40)
     .map((f: Json) => ({ family: f.family as string, weights: familyWeights(f), italic: f.italic === true }))
     .filter((f: TemplateFont & { weights: number[] }) => f.weights.length);
-  const s = isObj(input.site) ? input.site : {}, sig = isObj(s.signals) ? s.signals : {};
-  const page = {
-    url: str(s.url, 300), title: str(s.title, 200),
-    description: str(sig.description, 300), siteName: str(sig.siteName, 300), previewTitle: str(sig.previewTitle, 300),
-    colours: (Array.isArray(sig.colours) ? sig.colours : []).filter((c: Json) => isObj(c) && typeof c.hex === 'string' && HEX.test(c.hex)).slice(0, 8).map((c: Json) => c.hex.toUpperCase()),
-    text: typeof sig.text === 'string' ? sig.text.replace(CONTROL, '').slice(0, 6000) : null,
-  };
+  const page = pageOf(input.site);
   const b = isObj(input.brand) ? input.brand : {};
   const name = str(b.name, 120);
   if (!name) throw new AIError('brand.name is required', { code: 'config' });
   const colours = Object.fromEntries(['primary', 'accent'].filter((k) => typeof b.colours?.[k] === 'string' && HEX.test(b.colours[k])).map((k) => [k, b.colours[k].toUpperCase()]));
   const brand = { name, descriptor: str(b.descriptor, 300), voice: str(b.voice, 900), visualDirection: str(b.visualDirection, 900), ...(Object.keys(colours).length ? { colours } : {}) };
   return { root, candidates, fonts, page, brand };
+}
+// What the model is told about the website: `site` as the caller read it ({ url, title, signals }), cut to size, every field checked.
+function pageOf(site: unknown) {
+  const s = isObj(site) ? site : {}, sig = isObj(s.signals) ? s.signals : {};
+  return {
+    url: str(s.url, 300), title: str(s.title, 200),
+    description: str(sig.description, 300), siteName: str(sig.siteName, 300), previewTitle: str(sig.previewTitle, 300),
+    colours: (Array.isArray(sig.colours) ? sig.colours : []).filter((c: Json) => isObj(c) && typeof c.hex === 'string' && HEX.test(c.hex)).slice(0, 8).map((c: Json) => c.hex.toUpperCase()),
+    text: typeof sig.text === 'string' ? sig.text.replace(CONTROL, '').slice(0, 6000) : null,
+  };
+}
+// `website` instead of `site`: the address a person typed, read here by the runtime's safe page reader (public http(s) only, every redirect
+// checked, size and time capped, the budget checked first, logged as a fetch), as suggestBrandFromSite reads it.
+async function readWebsite(rt: Json, website: unknown) {
+  const url = siteAddress(website);
+  let read;
+  try {
+    read = await rt.readSite('template-site', url, { maxChars: 8000 });
+  } catch (e) {
+    if (e instanceof AIError && (e.code === 'unsafe_url' || e.code === 'budget')) throw e;
+    throw new AIError(`The website could not be read: ${String((e as Error)?.message ?? e).replace(/\s+/g, ' ').slice(0, 200)}`, { code: 'site' });
+  }
+  const signals = siteSignals(read);
+  if (!signals.text && !signals.title && !signals.description) throw new AIError('The website has no text to read', { code: 'site' });
+  return pageOf({ url: signals.address, title: signals.title, signals });
 }
 // A candidate as the company's own copy: a shipped look becomes "copy:shipped:<id>" (validateLook refuses "shipped" outside the engine).
 function ownCopy(look: Json): Json {
@@ -242,7 +262,8 @@ const stops = (e: Json) => !['invalid_output', 'truncated'].includes(e?.code);
 
 export async function draftTemplateSet(rt: Json, input: Json = {}): Promise<TemplateSetDraft> {
   const progress = reporter(input.onProgress);
-  const { root, candidates, fonts, page, brand } = readInput(rt, input);
+  const { root, candidates, fonts, brand, page: given } = readInput(rt, input);
+  const page = input.website !== undefined ? await readWebsite(rt, input.website) : given;
   const brandDir = input.brandDir;
   const prompts = { pick: loadPrompt('template-pick', { root, brandDir }), adapt: loadPrompt('template-adapt', { root, brandDir }), compose: loadPrompt('template-compose', { root, brandDir }) };
   const meter = rt.newMeter();
