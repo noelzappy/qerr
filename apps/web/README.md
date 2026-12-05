@@ -171,19 +171,61 @@ The pages are in `web/src/pages`, the shared pieces in `web/src/components` and 
   role's default placements; an editor may do that only while the placements are still the old role's default. Fact fields on a
   photo or screen, or picture fields on a fact, are a 422. These changes are audited `vault.update` with `changed`, `before` and
   `after`, and, like any edit of the item, take the approval off posts that cite it.
+- **Where the rules refuse a post** (`src/server/services/post-rules.ts`, `usage-history.ts`). One function turns a stored post into the
+  checker's input (`packages/ai/src/eligibility.ts`): the networks it really goes to (after skips), every one of its sources (a fact the AI found on the web is judged too: unconfirmed, it
+  is refused for that as well; once confirmed, by its rule like any other; a photo or screen cited
+  as a source is judged only where its design shows it), each vault picture its design shows in each placement the engine names, the
+  brand graphics the drawing design places (checked, not counted), the active own look's design that draws each page (for a post's
+  own design, the look's design it falls back to), every caption and every text of the image, and its occasion (`calendarEntryId`).
+  Uses are counted from the posts every time, never stored: a post approved, or with a delivery in Buffer or whose answer was unknown
+  (even once removed), counts once as a use of each of its facts, chosen pictures and designs; another company's posts never count.
+  A past post's designs are worked out with today's look, like everything derived: a design it was drawn with that the look no longer
+  has does not count. A brand graphic a design places is checked (where it is drawn, its days and networks) but never counted, so a
+  graphic's count, gap and per-batch limit refuse nothing. The count reads only the posts that count and can use what is asked (those
+  citing the facts, and those with a design when pictures or designs are asked), their ids, dates, sources and designs only, and reads
+  the brand's look once per count.
+  - **Approval** (`POST /api/posts/:id/approve`, `POST /api/posts/batches/:batchId/approve-all`, every role): each broken rule is a
+    blocker, `Usage rule: <reason>`, shown on the post page with the others. Both routes approve through one function that works out
+    the post's rule check once, shows it in the report, then takes the company's advisory lock
+    (`pg_advisory_xact_lock(<class>, hashtext(companyId))`) in a transaction and checks again with the rules, calendar entries and
+    uses as they are then, all read through that transaction, before it writes the approval; so two approvals cannot both take a
+    rule's last use or land inside one gap. Approve all goes one post at a time. A post edited while it was being approved is
+    refused ("This post changed while it was being approved"). No role or setting approves past a rule. A fact the rules refuse for
+    its window is not also listed as "only valid until". What cannot be checked is refused: an item or design with no rule row
+    ("This is a fault in the app: tell an admin", logged as `rules.missing`), a page no design of the look can draw, a picture the
+    design draws nowhere, and a page drawn by a design the active own look's rules do not have (logged as `rules.template_missing`).
+    A picture drawn in two places (a post's own design and the design it falls back to) needs both allowed.
+  - **Before every send** (the send plan, draft and live): a rule broken now (a rule tightened, a gap filled by another post) is one
+    more `Approval no longer holds: Usage rule: …` problem on each of the post's rows, and nothing is sent for it. Nothing already
+    in Buffer is changed, deleted or sent again because a rule changed.
+  - **Render** (the `render-post` job): only the rules the design decides: where each picture is drawn, a picture's topics, and the
+    drawing design's `when` and `networks`. It runs after the pictures are found and copied to the run's scratch folder (a missing
+    or deleted one keeps its own error) and before anything is drawn. The post fails with `renderError` "The design breaks a usage
+    rule: …". Counts and gaps wait for approval, so a draft can be seen while its date is fixed.
+  - **A post's occasion**: `PATCH /api/posts/:id`, `POST /api/batches/:id/posts` and the posts of `POST /api/batches` take
+    `calendarEntryId` (one of the company's calendar entries, or null; another company's or a missing one answers 404). Changing it,
+    like the date, takes an approval back.
 - **Dialogs.** New batch and Draft with AI open as centred dialogs (`/batches/new`, `/batches/ai-draft` still open them). Both
   take the period as one tap (Next week, next month, the month after, or Custom with two dates; next month first). New batch
   names the batch from the dates ("December 2026", "Week of 30 November") until someone types a title, and keeps the time zone,
   the brand's, under "More". Draft with AI takes the number of posts as one tap too (5, 10, 15, 20, 30, or Custom).
   Draft with AI first asks `GET /api/batches/ai-draft` (`{ ready, missing: 'provider' | 'budget' | null, search }`) and, when drafting
   cannot run, says what is missing and where to add it instead of queuing a job that would fail; `POST /api/batches/ai-draft`
-  refuses with a 409 in the same two cases. Under the dates, "This period" shows the occasions of those dates as chips
-  (`GET /api/batches/ai-draft/occasions?from=&to=`: the AI library's calendar for the brand's country, see docs/ai.md, "Occasions";
-  no AI runs), all ticked; the person may untick any and add up to five of their own (a text of up to 80 characters each). With a search
-  key, "Look for events this month" calls `POST /api/batches/ai-draft/occasions/web` (`{ periodStart, periodEnd, known }`): one web search
-  and one AI call through the drafting provider, with the budget, the call log and the cost, answering up to six more, each with its
-  source, added unticked and marked "from the web" (409 without a search provider or a brand country; nothing is saved). The ticked
-  ones go into the brief as `occasions: [{ name, date?, end?, observed?, kind, note?, source?, origin }]`. The Team
+  refuses with a 409 in the same two cases. Under the dates, "This period" shows the occasions of those dates as chips, all from the
+  company's calendar (`GET /api/batches/ai-draft/occasions?from=&to=`, no AI runs: `{ country, covered, occasions }`, first the company's
+  marked entries that fall in the period or lead into it, `{ marked: true, entryId, origin, name, kind, note, date, end? }`, then the
+  calendar's other occasions for the brand's country, `{ marked: false, entryId: null, catalogueId, name, kind, note, date, end?, observed? }`;
+  both from `services/calendar.ts`). The marked entries come ticked and go into the brief as `calendarEntryIds` (the ones kept ticked; left
+  out, every marked entry of the period; an id that is not one of the company's entries answers 404). A suggestion is not sent: an owner or
+  admin adds it to the calendar from its chip (`POST /api/calendar/mark`), and it becomes a ticked entry. With a search key, "Look for events
+  this month" calls `POST /api/batches/ai-draft/occasions/web` (`{ periodStart, periodEnd, known }`): one web search and one AI call through
+  the drafting provider, with the budget, the call log and the cost, answering up to six more, each with its source, added unticked and
+  marked "from the web" (409 without a search provider or a brand country; nothing is saved). An owner or admin adds one to the calendar from
+  its chip (`POST /api/calendar` with `origin: 'found'` and its `sourceUrl`); one left off the calendar and ticked goes into the brief as
+  `occasions: [{ name, date, end?, kind, note?, source }]`, context only (a post cannot name it). The draft job sends the AI library the
+  company's usage rules with the calendar (`services/ai-rules.ts`: see docs/ai.md, "Usage rules"), and a drafted post keeps the calendar
+  entry it names (`calendarEntryId`) when it is one of the company's; another company's id, or a missing one, is saved as null with a
+  warning on the post. The Team
   and AI provider forms are dialogs too. The AI provider dialog fills what follows from the kind (`lib/ai-presets.ts`): Anthropic
   gets its address and a choice of model (Recommended `claude-sonnet-5-5`, Best quality `claude-opus-5-5`, Faster, cheaper
   `claude-haiku-5-5`) whose prices per million tokens come with it; OpenAI-compatible gets OpenAI's address and a model to type. The
@@ -818,7 +860,7 @@ handlers are plain functions (`src/server/jobs/handlers.ts`), so tests call them
 | `draft-batch` | `{ actorId, brief }` | Asks the AI for a batch and imports it as a draft batch owned by `actorId`, marked as an AI draft, with a render queued for each design (see AI, below). Queued by `POST /api/batches/ai-draft`. |
 | `research-run` | `{ actorId?, topics? }` | Calls the AI adapter (below). |
 | `redesign-batch` | `{ batchId, actorId, postIds? }` | The AI designer (below): composes a new design for each single post of the batch (or the ones named), keeping the words; one at a time per batch. Queued by `POST /api/batches/:id/redesign`, and run inside `draft-batch` when the brief's `design` is `ai`. |
-| `rewrite-post` | `{ postId, instruction, apply?, actorId? }` | Asks the AI to rewrite one post from its linked facts. With `apply` (what `POST /api/posts/:id/rewrite` sets) the answer is saved as an edit by `actorId` through the same checks as `PATCH /api/posts/:id`: title, caption, per-network captions, date, time, design and sources; approval is taken off and a changed design is made again. The run keeps the caption before and after. Without `apply` it only returns the answer. |
+| `rewrite-post` | `{ postId, instruction, apply?, actorId? }` | Asks the AI to rewrite one post from its linked facts, with the usage rules on the post's day (`services/ai-rules.ts`: the rules of its sources, the calendar entries of that day and the one it names, the post's batch, and the counted uses of every other post). With `apply` (what `POST /api/posts/:id/rewrite` sets) the answer is saved as an edit by `actorId` through the same checks as `PATCH /api/posts/:id`: title, caption, per-network captions, date, time, design, sources and occasion (`calendarEntryId`); approval is taken off and a changed design is made again. The run keeps the caption before and after. Without `apply` it only returns the answer. |
 
 ## Rewrite a post with AI
 

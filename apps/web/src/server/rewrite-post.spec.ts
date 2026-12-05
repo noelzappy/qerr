@@ -70,6 +70,24 @@ describe('POST /api/posts/:id/rewrite', () => {
     expect(t.fetchCalls).toHaveLength(0);
   });
 
+  it('keeps the occasion the AI names: a new calendar entry is saved, the same one is no change', async () => {
+    const { editor, post, fact } = await setup();
+    const fair = await t.db.calendarEntry.create({ data: { companyId: t.company.id, origin: 'own', name: 'Winter fair', kind: 'own', startDate: '2026-12-02' } });
+    const run = async (calendarEntryId: string | null) => {
+      t.jobs.enqueued.length = 0;
+      const res = await editor.post(`/api/posts/${post.id}/rewrite`, { instruction: 'Mention the fair' });
+      fake.rewrite = { id: 'p1', date: '2026-12-02', time: '10:00', title: 'Plans', caption: 'Old words about plans.', sources: [fact.id], calendarEntryId, warnings: [] };
+      await handlers.rewritePost(t.deps, t.jobs.enqueued.find((j) => j.name === 'rewrite-post')!.payload as never);
+      return (await t.prisma.activityRun.findUniqueOrThrow({ where: { id: res.body.activityId } })).result as { changed: string[] };
+    };
+    expect((await run(fair.id)).changed).toEqual(['calendarEntryId']);
+    expect((await t.prisma.post.findUniqueOrThrow({ where: { id: post.id } })).calendarEntryId).toBe(fair.id);
+    expect(fake.calls.at(-1)!.input.rules.calendarEntries.map((e: { id: string }) => e.id)).toEqual([fair.id]);
+    expect((await run(fair.id)).changed).toEqual([]);
+    expect((await run(null)).changed).toEqual(['calendarEntryId']);
+    expect((await t.prisma.post.findUniqueOrThrow({ where: { id: post.id } })).calendarEntryId).toBeNull();
+  });
+
   it('reports and writes only what really changed: empty or foreign network entries are not a change', async () => {
     const { editor, post, fact } = await setup();
     expect((await t.prisma.post.findUniqueOrThrow({ where: { id: post.id } })).networks).toEqual({});

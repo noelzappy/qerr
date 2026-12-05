@@ -29,6 +29,7 @@ const RAW_SQL: Record<string, { why: string; statements: string[] }> = {
     statements: ['SELECT count(*) AS n FROM posts WHERE "companyId" =', 'SELECT (SELECT count(*) FROM brand_looks WHERE "companyId" ='],
   },
   'services/rules.ts': { why: 'locks the calendar entries a rule names (FOR SHARE) while the rule is written; filtered on "companyId" (checked below)', statements: ['SELECT id FROM calendar_entries WHERE "companyId" ='] },
+  'services/posts.ts': { why: "approval takes the company's advisory lock (two keys: a fixed class and the company); it reads no table", statements: ['SELECT pg_advisory_xact_lock('] },
   'services/schedule.ts': { why: "a send claim's times come from the database's clock; it reads no table", statements: ['SELECT now() AS now'] },
   'services/calendar.ts': {
     why: 'removing a calendar entry locks its row (FOR UPDATE) before reading the rules that name it; filtered on "companyId" (checked below)',

@@ -10,9 +10,11 @@ const NOT_CREATED = 'Buffer refused it, so nothing was created';
 
 export type DeliveryWithPostKey = Delivery & { post: { postKey: string } };
 
-// Rows that count as "already sent or maybe sent". A failed row never created anything and a deleted one is gone from
-// Buffer, so a later send treats both as not sent.
-const LIVE_STATUSES = new Set(['created', 'unknown']);
+// Rows that count as "already sent or maybe sent": the delivery reached Buffer, or its answer was not clear (`unknown`). A failed
+// row never created anything and a deleted one is gone from Buffer, so a later send treats both as not sent. The one test of
+// "reached Buffer": the send plan, a post's removal, the batch's settings lock, the status sweep and the usage count use it.
+export const REACHED_BUFFER: readonly string[] = Object.freeze(['created', 'unknown']);
+export const reachedBuffer = (status: string): boolean => REACHED_BUFFER.includes(status);
 
 function recordOf(d: Delivery): EngineRecord {
   const rec: EngineRecord = {
@@ -33,7 +35,7 @@ function recordOf(d: Delivery): EngineRecord {
 export function stateFromDeliveries(batchName: string, deliveries: DeliveryWithPostKey[]): EngineState {
   const state: EngineState = { batch: batchName, posts: {} };
   for (const d of deliveries) {
-    if (!LIVE_STATUSES.has(d.status)) continue;
+    if (!reachedBuffer(d.status)) continue;
     (state.posts[d.post.postKey] ??= {})[d.network] = recordOf(d);
   }
   return state;

@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { searchFacts, WEB_FACT_WARNING } from './src/draft-tools.ts';
 import { createAI, loadPrompt } from './testlib/brand.ts';
+import { openWorld } from './testlib/rules.ts';
 
 const KEY = 'sk-ant-PERIODTEST-1234567890';
 const res = (status, body) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
@@ -43,7 +44,7 @@ const post = (over: any = {}) => ({
   design: { template: 'post', kind: 'statement', label: 'Over Christmas', headline: 'Agents record *each deposit*', sub: 'On their phone, every day, holidays included.' },
   sources: ['fact-1'], occasion: 'Christmas Day', ...over,
 });
-const req = (over: any = {}) => ({ vault: VAULT, period: '2026-12', count: 1, channels: ['instagram', 'linkedin', 'facebook'], occasions: OCCASIONS, ...over });
+const req = (over: any = {}) => ({ rules: openWorld(over.vault ?? VAULT), vault: VAULT, period: '2026-12', count: 1, channels: ['instagram', 'linkedin', 'facebook'], occasions: OCCASIONS, ...over });
 const askedOf = (f, n = 0) => { const c = f.calls.filter((x: any) => x.url.includes('anthropic'))[n].body.messages[0].content; return JSON.parse(c.slice(c.indexOf('{'))); };
 
 test('period: the chosen occasions reach the model, a post may name one and its date, the notes list them', async () => {
@@ -100,8 +101,8 @@ test('search_facts: reaches confirmed items the request does not list; never unc
   assert.equal(notes.usage.calls, 2);
   assert.equal(notes.usage.toolCalls, 1);
   // the search itself: never an unconfirmed item, a stale one or a picture
-  const items: any[] = [...VAULT, { id: 'old', kind: 'fact', title: 'Christmas old', body: 'x', status: 'confirmed', validUntil: '2020-01-01' }];
-  const usable = items.filter((i) => i.status === 'confirmed' && !i.validUntil);
+  const items: any[] = [...VAULT, { id: 'old', kind: 'fact', title: 'Christmas old', body: 'x', status: 'confirmed', stale: true }];
+  const usable = items.filter((i) => i.status === 'confirmed' && !i.stale);
   assert.deepEqual(searchFacts(usable, { query: 'christmas opening' }), []);
   assert.deepEqual(searchFacts(usable, { query: 'market' }), [], 'pictures are not searched');
   assert.equal(searchFacts(usable, { query: 'filler', kind: 'figure' }).length, 0);

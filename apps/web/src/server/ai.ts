@@ -21,9 +21,16 @@ export interface CreateAiOptions {
 export type AiProgress = { step: string; done?: number; total?: number };
 // Every task takes the brand folder it works for (`brandDir`, relative to the repository root); the library has no brand of its own.
 export interface BrandFolder { brandDir: string }
-// An occasion of the batch's period (packages/ai occasions.ts): from the calendar, the team's own, or found on the web (source).
+// An occasion of the batch's period (packages/ai occasions.ts): from the calendar, or found on the web (source).
 export interface Occasion { name: string; date?: string; end?: string; observed?: string; kind: 'holiday' | 'observance' | 'season' | 'commerce'; note?: string; source?: string }
-export interface DraftBatchInput extends BrandFolder { vault: unknown[]; period: unknown; count: number; channels: string[]; brand: unknown; timezone: string; recurring?: unknown[]; occasions?: Occasion[]; onProgress?: (p: AiProgress) => void }
+// The usage rules a draft or a rewrite is given (packages/ai src/offering.ts RulesInput; services/ai-rules.ts builds them). `lookIsOwn`: the
+// look in force is the company's own (its compositions carry rules); `batchId`: a rewritten post's batch, or null.
+export interface AiRulesInput {
+  facts: RuleFact[]; pictures: RulePicture[]; templates: RuleTemplate[]; calendar: CalendarDay[];
+  calendarEntries: Array<{ id: string; name: string; kind: string; note: string }>; uses: Use[]; lookIsOwn: boolean; batchId: string | null;
+}
+// `occasions`: only those found on the web and not added to the calendar; the calendar's reach the library through `rules`.
+export interface DraftBatchInput extends BrandFolder { vault: unknown[]; period: unknown; count: number; channels: string[]; brand: unknown; timezone: string; recurring?: unknown[]; occasions?: Occasion[]; rules: AiRulesInput; onProgress?: (p: AiProgress) => void }
 // A fact the model took from a web search while drafting: the app saves it as an unconfirmed vault item and points the posts
 // that cite `id` at the new item.
 export interface FoundFact { id: string; kind: string; title: string; body: string; sourceUrls: string[]; citedBy?: string[] }
@@ -52,7 +59,7 @@ export interface DesignPostInput { id: string; design: unknown; picture?: { w: n
 export interface DesignBatchInput extends BrandFolder { posts: DesignPostInput[]; check?: (id: string, composition: Record<string, unknown>) => Promise<string[]>; onProgress?: (p: AiProgress) => void }
 export interface DesignResult { id: string; composition: Record<string, unknown> | null; reasons: string[]; why?: string; tries: number }
 export interface DesignBatchResult { results: DesignResult[]; notes?: Record<string, unknown> }
-export interface RewriteInput extends BrandFolder { post: Record<string, unknown>; instruction: string; vault: unknown[]; series?: unknown[] }
+export interface RewriteInput extends BrandFolder { post: Record<string, unknown>; instruction: string; vault: unknown[]; series?: unknown[]; rules: AiRulesInput }
 
 export interface AI {
   draftBatch(input: DraftBatchInput): Promise<DraftBatchResult>;
@@ -119,4 +126,36 @@ export async function loadRules(): Promise<RulesModule> {
   const m = await aiImport<RulesModule>();
   const { RULE_WHEN, PLACEMENTS, CALENDAR_KINDS, PRIORITIES, RULE_LIMITS, defaultRule, defaultPlacements, validateUsageRule, validateFactFields, validatePictureFields } = m;
   return { RULE_WHEN, PLACEMENTS, CALENDAR_KINDS, PRIORITIES, RULE_LIMITS, defaultRule, defaultPlacements, validateUsageRule, validateFactFields, validatePictureFields };
+}
+
+// The usage-rule checker (packages/ai src/eligibility.ts; pure, never faked). These types are that file's, the same shapes (its
+// UsageRule is UsageRuleInput here): the app cannot import the package's types (its sources are type-stripped .ts), so keep them in
+// step when eligibility.ts changes. The rules-approval spec runs the real checker on what the app builds with them.
+export interface RuleFact { id: string; title: string; tags: string[]; rule: UsageRuleInput; mustInclude: string[]; mustAvoid: string[] }
+export interface RulePicture { id: string; title: string; tags: string[]; placements: Placement[]; topics: string[]; rule: UsageRuleInput }
+/** `ref` is the composition's row id; `variant` its index among the enabled compositions of its kind in the materialised look. */
+export interface RuleTemplate { ref: string; name: string; kind: string; variant: number; rule: UsageRuleInput }
+/** A calendar entry with its occurrences worked out (a yearly entry: one per year asked for); a one-day occurrence has `end` null. */
+export interface CalendarDay { id: string; name: string; kind: string; occurrences: { start: string; end: string | null }[]; leadDays: number }
+export interface Use { postId: string; batchId: string; date: string; factIds: string[]; pictureIds: string[]; templateRefs: string[] }
+export interface PlannedPicture { id: string; placement: Placement | null; fromTemplate?: boolean }
+export interface PlannedPost {
+  id: string | null; batchId: string | null; date: string; networks: string[]; calendarEntryId: string | null;
+  factIds: string[]; pictures: PlannedPicture[]; templateRefs: string[];
+  texts: { where: string; network: string | null; text: string }[]; // every network's caption, then the image text (network null)
+}
+export interface RuleWorld {
+  facts: Map<string, RuleFact>; pictures: Map<string, RulePicture>; templates: Map<string, RuleTemplate>;
+  calendar: Map<string, CalendarDay>; uses: Use[]; // counted uses, excluding the post being checked
+}
+export type RefusalTarget = 'fact' | 'picture' | 'template' | 'wording';
+export type RefusalRule = 'missing' | 'when' | 'networks' | 'maxUses' | 'minGapDays' | 'maxPerBatch' | 'placement' | 'topics' | 'mustInclude' | 'mustAvoid';
+/** `reason` is a plain sentence naming the item and the rule, for people and for the model. */
+export interface Refusal { target: RefusalTarget; id: string | null; rule: RefusalRule; reason: string }
+export interface EligibilityModule {
+  checkPostRules(post: PlannedPost, world: RuleWorld, opts?: { only?: 'design' }): Refusal[];
+}
+export async function loadEligibility(): Promise<EligibilityModule> {
+  const { checkPostRules } = await aiImport<EligibilityModule>();
+  return { checkPostRules };
 }

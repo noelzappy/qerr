@@ -1,8 +1,15 @@
-// "This period" in Draft with AI: the occasions of the chosen dates as chips. The calendar's come ticked; the person may untick any,
-// add up to five of their own (a short text each) and, with a search key, add what a web search found (unticked, marked "from the
-// web"). The ticked ones go into the draft brief as `occasions`. Pure, so it is specced without a browser (src/web-period-occasions.spec.ts).
+// "This period" in Draft with AI: the occasions of the chosen dates as chips. There is one list of occasions a draft plans around, the
+// company's calendar:
+//   calendar    an entry the company marked (GET /api/batches/ai-draft/occasions, marked: true). Ticked by default; the ticked ones go
+//               into the brief as `calendarEntryIds`, and a drafted post may name one as its occasion.
+//   suggestion  an occasion of the calendar for the brand's country that nobody marked (marked: false). Not sent to the AI; an owner or
+//               admin marks it (POST /api/calendar/mark) to use it, and it becomes a calendar chip.
+//   web         what "Look for events this month" found: added unticked with its source. Ticked, it goes into the brief's `occasions`
+//               as context only; an owner or admin adds it to the calendar (POST /api/calendar, origin 'found') and it becomes a
+//               calendar chip.
+// Pure, so it is specced without a browser (src/web-period-occasions.spec.ts).
 
-export type OccasionKind = 'holiday' | 'observance' | 'season' | 'commerce';
+export type OccasionKind = 'holiday' | 'observance' | 'season' | 'commerce' | 'own';
 export interface OccasionChip {
   key: string;
   name: string;
@@ -12,41 +19,34 @@ export interface OccasionChip {
   kind: OccasionKind;
   note?: string;
   source?: string;
-  origin: 'calendar' | 'own' | 'web';
+  origin: 'calendar' | 'suggestion' | 'web';
+  // a calendar chip's entry; a suggestion's catalogue id
+  entryId?: string;
+  catalogueId?: string;
   ticked: boolean;
 }
-export interface CalendarOccasion { id: string; name: string; date: string; end?: string; observed?: string; kind: OccasionKind; note: string }
-export interface WebOccasion { name: string; date: string; end?: string; kind: OccasionKind; note: string; source: string }
-
-export const MAX_OWN = 5;
-export const MAX_NAME = 80;
+// One occasion of GET /api/batches/ai-draft/occasions: a marked entry of the company's calendar, or an unmarked suggestion.
+export type PeriodOccasion =
+  | { marked: true; entryId: string; origin: string; name: string; kind: OccasionKind; note: string; date: string; end?: string }
+  | { marked: false; entryId: null; catalogueId: string; name: string; kind: OccasionKind; note: string; date: string; end?: string; observed?: string };
+export interface WebOccasion { name: string; date: string; end?: string; kind: Exclude<OccasionKind, 'own'>; note: string; source: string }
+// A calendar entry as POST /api/calendar and /api/calendar/mark answer it (the fields a chip needs).
+export interface CalendarEntry { id: string; name: string; kind: OccasionKind; note: string; occurrences: Array<{ start: string; end: string | null }> }
 
 const flat = (s: string) => s.toLowerCase().replace(/\s+/g, ' ').trim();
+const dates = (date?: string, end?: string | null) => ({ ...(date ? { date } : {}), ...(end && end !== date ? { end } : {}) });
 
-export const fromCalendar = (list: CalendarOccasion[]): OccasionChip[] =>
-  list.map((o) => ({ key: `cal:${o.id}`, name: o.name, date: o.date, ...(o.end ? { end: o.end } : {}), ...(o.observed ? { observed: o.observed } : {}), kind: o.kind, note: o.note, origin: 'calendar', ticked: true }));
+export const fromPeriod = (list: PeriodOccasion[]): OccasionChip[] => list.map((o): OccasionChip => (o.marked
+  ? { key: `entry:${o.entryId}`, name: o.name, ...dates(o.date, o.end), kind: o.kind, note: o.note, origin: 'calendar', entryId: o.entryId, ticked: true }
+  : { key: `cat:${o.catalogueId}`, name: o.name, ...dates(o.date, o.end), ...(o.observed ? { observed: o.observed } : {}), kind: o.kind, note: o.note, origin: 'suggestion', catalogueId: o.catalogueId, ticked: false }));
 
-// The calendar's chips for new dates, keeping what the person did: their own chips, web finds still in the period, and the ticks.
-export function mergeCalendar(current: OccasionChip[], list: CalendarOccasion[], period: { from: string; to: string }): OccasionChip[] {
-  const was = new Map(current.map((c) => [c.key, c.ticked]));
-  const cal = fromCalendar(list).map((c) => (was.has(c.key) ? { ...c, ticked: was.get(c.key)! } : c));
+// The period's chips for new dates, keeping what the person did: the ticks of the calendar's entries and the web finds still in the period.
+export function mergePeriod(current: OccasionChip[], list: PeriodOccasion[], period: { from: string; to: string }): OccasionChip[] {
+  const was = new Map(current.filter((c) => c.origin === 'calendar').map((c) => [c.key, c.ticked]));
+  const fresh = fromPeriod(list).map((c) => (was.has(c.key) ? { ...c, ticked: was.get(c.key)! } : c));
+  const names = new Set(fresh.map((c) => flat(c.name)));
   const inPeriod = (c: OccasionChip) => !c.date || ((c.end ?? c.date) >= period.from && c.date <= period.to);
-  return [...cal, ...current.filter((c) => c.origin !== 'calendar' && inPeriod(c))];
-}
-
-// Why a text cannot be added as the person's own occasion, or '' when it can.
-export function ownProblem(chips: OccasionChip[], text: string): string {
-  const name = text.replace(/\s+/g, ' ').trim();
-  if (!name) return 'Type the occasion first';
-  if ([...name].length > MAX_NAME) return `Keep it to ${MAX_NAME} characters`;
-  if (chips.filter((c) => c.origin === 'own').length >= MAX_OWN) return `You can add up to ${MAX_OWN} of your own`;
-  if (chips.some((c) => flat(c.name) === flat(name))) return 'That one is already in the list';
-  return '';
-}
-export function addOwn(chips: OccasionChip[], text: string): OccasionChip[] {
-  if (ownProblem(chips, text)) return chips;
-  const name = text.replace(/\s+/g, ' ').trim();
-  return [...chips, { key: `own:${flat(name)}`, name, kind: 'observance', origin: 'own', ticked: true }];
+  return [...fresh, ...current.filter((c) => c.origin === 'web' && inPeriod(c) && !names.has(flat(c.name)))];
 }
 
 // What a web search found: added unticked (a person decides), never twice, and never one the list already names.
@@ -56,18 +56,39 @@ export function addWeb(chips: OccasionChip[], found: WebOccasion[]): OccasionChi
   for (const o of found) {
     if (names.has(flat(o.name))) continue;
     names.add(flat(o.name));
-    extra.push({ key: `web:${flat(o.name)}`, name: o.name, date: o.date, ...(o.end ? { end: o.end } : {}), kind: o.kind, note: o.note, source: o.source, origin: 'web', ticked: false });
+    extra.push({ key: `web:${flat(o.name)}`, name: o.name, ...dates(o.date, o.end), kind: o.kind, note: o.note, source: o.source, origin: 'web', ticked: false });
   }
   return [...chips, ...extra];
 }
 
-export const toggle = (chips: OccasionChip[], key: string): OccasionChip[] => chips.map((c) => (c.key === key ? { ...c, ticked: !c.ticked } : c));
-export const removeChip = (chips: OccasionChip[], key: string): OccasionChip[] => chips.filter((c) => c.key !== key || c.origin === 'calendar');
+// A suggestion is not tickable: it reaches the AI only once it is marked on the calendar.
+export const toggle = (chips: OccasionChip[], key: string): OccasionChip[] => chips.map((c) => (c.key === key && c.origin !== 'suggestion' ? { ...c, ticked: !c.ticked } : c));
+export const removeChip = (chips: OccasionChip[], key: string): OccasionChip[] => chips.filter((c) => c.key !== key || c.origin !== 'web');
 
-// The brief's `occasions`: the ticked chips, as the server takes them.
-export const chosenOccasions = (chips: OccasionChip[]) => chips.filter((c) => c.ticked).map(({ name, date, end, observed, kind, note, source, origin }) => ({
-  name, kind, origin, ...(date ? { date } : {}), ...(end ? { end } : {}), ...(observed ? { observed } : {}), ...(note ? { note: note.slice(0, 300) } : {}), ...(source ? { source } : {}),
-}));
+// The body of POST /api/calendar that adds a web find to the calendar, with the page it came from.
+export const foundEntryBody = (c: OccasionChip) => ({
+  origin: 'found' as const, name: c.name, kind: c.kind, startDate: c.date, ...(c.end ? { endDate: c.end } : {}), ...(c.note ? { note: c.note.slice(0, 300) } : {}), sourceUrl: c.source,
+});
+
+// A suggestion or a web find once it is on the calendar: the entry's chip, ticked, in its place.
+export function onCalendar(chips: OccasionChip[], key: string, entry: CalendarEntry, period: { from: string; to: string }): OccasionChip[] {
+  const occ = entry.occurrences.find((o) => (o.end ?? o.start) >= period.from && o.start <= period.to) ?? entry.occurrences[0];
+  const was = chips.find((c) => c.key === key);
+  const chip: OccasionChip = { key: `entry:${entry.id}`, name: entry.name, ...dates(occ?.start ?? was?.date, occ ? occ.end : was?.end), kind: entry.kind, note: entry.note, origin: 'calendar', entryId: entry.id, ticked: true };
+  const rest = chips.filter((c) => c.key !== chip.key);
+  return rest.some((c) => c.key === key) ? rest.map((c) => (c.key === key ? chip : c)) : [...rest, chip];
+}
+
+// The brief's part: the calendar entries kept ticked (sent whenever the period has any, so unticking them all means none) and the
+// ticked web finds as context, each with its source.
+export function chosenForBrief(chips: OccasionChip[]): { calendarEntryIds?: string[]; occasions?: Array<{ name: string; date: string; end?: string; kind: string; note?: string; source: string }> } {
+  const entries = chips.filter((c) => c.origin === 'calendar');
+  const web = chips.filter((c) => c.origin === 'web' && c.ticked && c.date && c.source);
+  return {
+    ...(entries.length ? { calendarEntryIds: entries.filter((c) => c.ticked).map((c) => c.entryId!) } : {}),
+    ...(web.length ? { occasions: web.map((c) => ({ name: c.name, date: c.date!, ...(c.end ? { end: c.end } : {}), kind: c.kind, ...(c.note ? { note: c.note.slice(0, 300) } : {}), source: c.source! })) } : {}),
+  };
+}
 
 // "25 Dec", or "1 Dec – 28 Feb" for a stretch of days.
 export function chipDate(c: Pick<OccasionChip, 'date' | 'end'>): string {

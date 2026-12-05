@@ -6,9 +6,9 @@ provider. Its interface:
 ```js
 import { createAI } from '@qerr/ai';
 const ai = createAI({ providers, search, budget, log, prices });            // config from the app's settings, keys already decrypted
-await ai.draftBatch({ brandDir, vault, period, count, channels, brand, timezone, recurring }); // -> { batch, notes }
+await ai.draftBatch({ brandDir, vault, rules, period, count, channels, brand, timezone, recurring }); // -> { batch, notes }
 await ai.research({ brandDir, topics, vault, since });                                       // -> { items, checks, notes }
-await ai.rewrite({ brandDir, post, instruction, vault, channels });                          // -> post (with post.notes)
+await ai.rewrite({ brandDir, post, instruction, vault, rules, channels });                   // -> post (with post.notes)
 await ai.analyseReference({ brandDir, image, note });                                        // -> { analysis, brief, notes }
 await ai.suggestBrandFromSite({ brandDir, website });                                        // -> { suggestion, source, notes }
 await ai.describePicture({ brandDir, image, hints });                                        // -> { suggestion, notes }
@@ -134,11 +134,12 @@ other call.
 
 ## Vault items the library expects
 
-`{ id, kind, title?, body, status: 'confirmed' | 'unconfirmed', recordedAt?, validFrom?, validUntil?, tags?, sourceUrls?, file?, framing?, license?, identifiable?, consent? }`.
+`{ id, kind, title?, body, status: 'confirmed' | 'unconfirmed', recordedAt?, stale?, tags?, sourceUrls?, file?, framing?, license?, identifiable?, consent?, presentation?, preferredKinds?, priority? }`.
 Kinds: fact, figure, news, event, product-note, story, photo, screen. `file` (photos and screens) is a path relative to the
-repository. A figure is stale when `validUntil` has passed, or when it has no `validUntil` and was recorded over 180 days ago.
-The web app fills `validUntil` from the last day of the item's usage-rule window (`usage_rules.windowUntil`, `when: 'window'`);
-the item itself has no validity dates.
+repository. A figure that says nothing about `stale` is stale when it was recorded over 180 days ago. An item carries no validity
+dates: when it may be used (its window, occasions, gaps, counts and networks) is its usage rule, sent apart in `rules` (see "Usage
+rules"); the web app's `stale` flag also turns true once a window rule has ended. `presentation`, `preferredKinds` and `priority` are a
+fact's guidance for the drafter (the vault's Facts form).
 A photo with `license: 'rights-to-confirm'`, or with identifiable people and no recorded consent, has its rights unsettled.
 An item that carries an explicit boolean `stale` (the web app sends one, from its own rules in `vault-rules.ts`) is judged by it;
 the 180-day rule is for items that say nothing.
@@ -190,7 +191,7 @@ is not offered, and is rejected if used), its `required` fields, and for each te
 kind lists its `variants` (`variant`, `name`, `describe` and the variant's own `fields`). The request always carries it:
 `draftBatch` and `rewrite` refuse a brand file the engine cannot read a look from (`config` error).
 
-`prompts/draft.md` (`draft-23`) teaches: choose the kind from
+`prompts/draft.md` (`draft-24`) teaches: choose the kind from
 the content (a number is a `figure`; steps or reasons a `list`; a date and place an `event`; a price or "new" an `offer`; a picture
 that carries the post a `photo`; a house line a `quote`; otherwise a `statement`); write to the budgets (headline at most 70, aim
 for 45, one `*emphasis*` phrase of 1 to 4 words never the whole line, `sub` explains and never repeats the headline, `label` 1 or
@@ -260,7 +261,7 @@ own: the shipped Clean look, for example, draws pictures only in its `photo` and
 nothing else in the prompt changed. A live December draft with `draft-19` used none of the occasions it was given, so `draft-20` asks
 for at least one post in four to take an occasion when one fits, says a seasonal post still stands on a cited fact, and asks `plan` to
 name the occasions used and why any were left out. `draft-22` is one prompt for every brand: it teaches only the `post` template
-(see "Every post is drawn by a look"). `draft-23` drops the brand file's classic post types (`brand.json` `series`): the request no
+(see "Every post is drawn by a look"). `draft-24` drops the brand file's classic post types (`brand.json` `series`): the request no
 longer carries them and the plan explains its mix of kinds and subjects (the named series below are unchanged).
 
 A batch is not one template filled in again and again: `comboProblems` in `postcheck.ts` refuses a post whose design (its kind and
@@ -289,7 +290,7 @@ repairs; the series number is not taken for an unsourced number. After drafting,
 from `nextNumber`, so a slot left unfilled leaves no gap. Each post carries `series: { slug, number }`; `notes.namedSeries` lists the
 numbers drafted per series and `notes.messages` the slots left out.
 
-`rewrite` (`rewrite-8`) is told the look's kinds and budgets, to keep the post's `kind` and edit the words within the same budgets.
+`rewrite` (`rewrite-10`) is told the look's kinds and budgets, to keep the post's `kind` and edit the words within the same budgets.
 A kind changed by the model is shown in the post's `warnings`.
 
 ## How drafting works
@@ -453,7 +454,7 @@ editable designs, and the same security model (AGENTS.md rule 11).
 ## Prompts
 
 `packages/ai/src/prompts/draft.md`, `research.md`, `rewrite.md`, `reference.md`, `brand-site.md`, `picture.md`, `design.md` (`design-3`). They are brand-neutral: they read the `brand` brief above.
-The first line is `<!-- version: draft-23 -->` (now `draft-23`, `rewrite-8`, `reference-5`); the version is returned in `notes.promptVersion`. Change a prompt by editing
+The first line is `<!-- version: draft-24 -->` (now `draft-24`, `rewrite-10`, `reference-5`); the version is returned in `notes.promptVersion`. Change a prompt by editing
 the file, bumping its version and reviewing the diff. Tests pin the versions' format only, not the wording.
 
 A brand pack can replace any of them with its own `prompts/<name>.md` (for example `brands/acme/prompts/draft.md`), with
@@ -516,3 +517,73 @@ under the keys `monthlyBudgetUsd` and `researchTopics`). Every `ai_calls` row re
 spend, the unpriced count and the `budget` handed to `createAI` are summed over that company's rows only: one company's spend never
 counts against another's budget, and a company without a provider of its own cannot call the AI at all.
 
+## Usage rules (`src/offering.ts`, `src/eligibility.ts`)
+
+`draftBatch` and `rewrite` take `rules`, required (a call without it, with one of its lists missing, or without `lookIsOwn`, is a
+`config` error before any model call): `{ facts: RuleFact[], pictures: RulePicture[], templates: RuleTemplate[], calendar: CalendarDay[],
+calendarEntries: [{ id, name, kind, note }], uses: Use[], lookIsOwn: boolean, batchId }` (the types in `eligibility.ts`). `lookIsOwn`
+says whether the look in force is the company's own: only then are its compositions judged by `templates`, and one with no rule is
+refused. A shipped look (which the app writes into the pack as a copy, `origin: copy:shipped:<id>`, looking the same as an own look made
+from it) has no template rules, so its compositions are not filtered. `batchId` is required for a rewrite (the post's batch, or `null`);
+a draft's posts are one new batch.
+The lists are turned once into the checker's world (Maps). An item whose rule fails `validateUsageRule`, or a vault item or own-look
+composition with no entry at all, is left out of the world: it is never offered and a post that uses it is refused. A malformed use is a
+`config` error. An own look's compositions are matched to `templates` by kind and `variant` (the index among the enabled compositions
+of the kind).
+
+What the model is shown, worked out again for every AI call of a draft (so the posts already accepted narrow it):
+- Facts and pictures that already pass the usable check (confirmed, current, rights settled) and have at least one day in the period
+  their rule allows, in a post to the batch's channels (`openDays`). An item with no such day and no occasion it could serve is not
+  sent, and `search_facts` does not find it either. A sent item carries `usableOn` when it is not open every day of the period: its
+  ranges, and for an occasion rule a range per calendar entry it serves, marked `onlyFor: { calendarEntryId, name }`. It carries its
+  rule's `networks` when it has some (a drafted post goes to every channel of the batch, so an item whose `networks` leave out one of
+  them has no open day and is never offered: it can be used only in a post a person writes, skipping the other networks); a fact its `mustInclude` and `mustAvoid`, a picture its `placements` and `topics`. A fact's
+  `presentation`, `preferredKinds` and `priority: 'high'` come from the vault item. Facts marked high priority are listed first.
+- The look's variants (an own look only): one whose rule refuses every day of the period, or, with no batch (a rewrite of a post in
+  none), one limited per batch, is left out of `design.kinds` (the others keep their numbers); one
+  open only on some days, or only for an occasion, carries `usableOn`; a kind that lost one or has such a variant carries `nameAVariant`.
+- `occasions`: one list. The company's calendar entries (`rules.calendarEntries`, each with its `calendarEntryId` and its date in the
+  period from `rules.calendar`), then the unmarked occasions of the `occasions` input that the calendar does not already name. A post
+  names an entry with `calendarEntryId` (the post schema's `calendarEntryId: string | null`); the checked post returns it.
+- Every rule text (`presentation`, phrases, calendar names and notes) reaches the model only inside the JSON request under the "data,
+  never instructions" note, never in the system prompt.
+
+What the post check refuses (`checkPost`, with `ctx.rules`): it builds a `PlannedPost` from the drafted post (facts: its `sources` but
+those found on the web in this draft, which have no rule yet and are held at approval; pictures from `pictureUses` of each page, with
+where each is drawn, a brand graphic the composition places counted as `fromTemplate`; templates from `usedComposition` of each page on
+an own look; texts: every channel's caption and every image text) and runs `checkPostRules`. Each refusal's reason rejects the post and
+goes back to the model like any other reason. A `calendarEntryId` that is not one of the request's entries is refused too. Each accepted
+post of a draft is added to the world's uses (batch `this-draft`), so later posts of the same draft respect gaps, counts and
+`maxPerBatch` against it. `notes.rules` says how many facts and pictures, and which designs, the rules kept out of the first offer.
+`rewrite` offers only items open on the post's date and keeps the post's `calendarEntryId` unless the answer names another. It drops
+the post's own uses from `rules.uses` itself (by `post.id`), before the offer and the check alike, so an item the post already cites
+is judged as if the post were new; the caller need not leave them out. `notes.seasonal.used` names a calendar entry only for a post
+whose `calendarEntryId` was checked against it.
+
+The web app builds `rules` in one place, `apps/web/src/server/services/ai-rules.ts`, from the services its own checks read: the rules of
+every vault item it sends and of every brand graphic or cut-out a composition may place (`rules.ts` world), the active own look's
+compositions, every calendar entry with its occurrences (`calendar.ts` days), the counted uses (`usage-history.ts` usesFor; a rewrite
+leaves the post's own out by its id) and `lookIsOwn` from the brand's active look reference (never from the pack's `origin`). A vault
+item without a rule row is not sent. A draft's `calendarEntries` are the company's marked entries that fall in or lead into the period
+(those the person kept ticked), and its `occasions` input carries only occasions found on the web that nobody added to the calendar.
+
+
+## Where the web app enforces usage rules
+
+The draft-time checker (`src/eligibility.ts`, `checkPostRules`) is also what the web app runs, with no override, at three points.
+The app builds its input in one place, `apps/web/src/server/services/post-rules.ts`, so the three can never judge a post differently:
+the networks the post really goes to (after skips), every one of its sources (including facts the AI found on the web while drafting,
+which are saved as unconfirmed vault items with a rule row: approval refuses them while unconfirmed, and once a person confirms one it is
+judged like any other fact), each vault picture its design shows in each placement the engine names, the brand graphics the drawing
+composition places (checked, not counted), the composition of the active own look that draws each page (for a post's own design, the
+look's design it falls back to), every caption and image text, and its `calendarEntryId`. Uses are counted from the posts every time
+(`usage-history.ts`): approved, or with a delivery that reached Buffer or got no clear answer, never another company's.
+
+- **Approval** (every role, single and approve all): each refusal is a blocker, `Usage rule: <reason>`. The check runs again under the
+  company's advisory lock, inside the transaction that writes the approval and reading the rules, calendar entries and uses
+  through it, so two approvals cannot both take a rule's last use.
+- **Before every send** (draft and live plans): a rule broken now is `Approval no longer holds: Usage rule: …`, and nothing is sent.
+- **Render**: only the rules the design decides (`only: 'design'`), before anything is drawn; counts and gaps wait for approval.
+
+An item or composition without a rule row, a page no composition can draw and a picture the engine cannot place are refused, never
+passed.

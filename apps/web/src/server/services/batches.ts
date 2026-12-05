@@ -10,6 +10,8 @@ import { pipelineEngine } from '../engine/pipeline.js';
 import { enqueueTracked } from './activity.js';
 import { brandDirFor } from './brand-settings.js';
 import { designProblems, withoutVaultIds } from './design-images.js';
+import { REACHED_BUFFER } from './delivery-state.js';
+import { assertOwnCalendarEntry, CALENDAR_ENTRY_ID } from './calendar.js';
 import { joinNetworks, POST_KEY_RE, rawBatchForEngine, slugify, type NetworkOverride } from './post-model.js';
 import { dbFor, storageOf, isCompanyAdmin, type CompanyScope } from '../scope.js';
 
@@ -45,6 +47,8 @@ export const postInput = z.strictObject({
   design: designSchema.nullish(),
   sources: z.array(z.string().min(1).max(64)).max(50).optional(),
   series: seriesRefInput.nullish(),
+  // the company calendar entry (occasion) the post is for; another company's entry is not found (404)
+  calendarEntryId: CALENDAR_ENTRY_ID.nullish(),
 });
 export type PostInput = z.infer<typeof postInput>;
 
@@ -110,6 +114,8 @@ export interface StagedPost {
   // the brand's named series the post belongs to, and its number in it
   seriesId?: string | null;
   seriesNumber?: number | null;
+  // the company calendar entry the post is for (checked to be the company's before it is written)
+  calendarEntryId?: string | null;
 }
 
 // Every error the engine and our design rules find in these posts, with the batch header, all listed together.
@@ -167,6 +173,7 @@ async function insertBatch(
             design: s.design ? (s.design as Prisma.InputJsonValue) : undefined,
             media: [], renderStatus: s.design ? 'queued' : 'none', sources: s.sources, warnings: s.warnings,
             ...(s.seriesId ? { seriesId: s.seriesId, seriesNumber: s.seriesNumber ?? null } : {}),
+            ...(s.calendarEntryId ? { calendarEntryId: s.calendarEntryId } : {}),
           },
         }),
       );
@@ -189,6 +196,7 @@ function stageManual(inputs: PostInput[], defaultTime: string, startAt = 0): Sta
       networks: joinNetworks(skip, overrides as Record<string, NetworkOverride>),
       design: p.design ?? null, sources: p.sources ?? [], warnings: [],
       ...(p.series ? { seriesId: p.series.id, seriesNumber: p.series.number } : {}),
+      ...(p.calendarEntryId ? { calendarEntryId: p.calendarEntryId } : {}),
     };
   });
 }
@@ -214,6 +222,7 @@ export async function createBatch(scope: CompanyScope, deps: Deps, actor: AuditA
   const defaultNetworks = input.defaultNetworks ?? [...(await pipelineEngine()).classicNetworks];
   const name = await uniqueName(scope, deps, input.name ?? slugify(input.title));
   const staged = stageManual(input.posts ?? [], input.defaultTime);
+  for (const s of staged) await assertOwnCalendarEntry(scope, deps, s.calendarEntryId);
   const errors = await problemsOf({ name, timezone: input.timezone, defaultTime: input.defaultTime, defaultNetworks }, staged, deps, scope);
   const missing = await missingSources(scope, deps, staged.flatMap((s) => s.sources));
   for (const id of missing) errors.push(`source ${id} is not in the vault`);
@@ -234,6 +243,7 @@ export async function addPosts(scope: CompanyScope, deps: Deps, actor: AuditActo
   if (!batch) throw new HttpError(404, 'Batch not found');
   const start = batch.posts.reduce((n, p) => Math.max(n, p.position + 1), 0);
   const staged = stageManual(inputs, batch.defaultTime, start);
+  for (const s of staged) await assertOwnCalendarEntry(scope, deps, s.calendarEntryId);
   const taken = new Set(batch.posts.map((p) => p.postKey));
   const errors = (await problemsOf(batch, staged, deps, scope)).concat(staged.filter((s) => taken.has(s.postKey)).map((s) => `post ${s.postKey}: duplicate id`));
   for (const id of await missingSources(scope, deps, staged.flatMap((s) => s.sources))) errors.push(`source ${id} is not in the vault`);
@@ -248,6 +258,7 @@ export async function addPosts(scope: CompanyScope, deps: Deps, actor: AuditActo
           networks: s.networks as Prisma.InputJsonValue, design: s.design ? (s.design as Prisma.InputJsonValue) : undefined,
           media: [], renderStatus: s.design ? 'queued' : 'none', sources: s.sources, warnings: [],
           ...(s.seriesId ? { seriesId: s.seriesId, seriesNumber: s.seriesNumber ?? null } : {}),
+          ...(s.calendarEntryId ? { calendarEntryId: s.calendarEntryId } : {}),
         },
       }),
     );
@@ -300,6 +311,10 @@ export async function importEngineBatch(scope: CompanyScope, deps: Deps, actor: 
   // A post's named series, by slug (the engine checked its shape): one the brand has none of is dropped with a warning.
   const slugOf = (p: Record<string, unknown>) => { const r = asRecord(p.series); return typeof r.slug === 'string' ? r.slug : null; };
   const seriesIds = await seriesFor(deps).bySlug(scope, posts.map(slugOf).filter((x): x is string => !!x));
+  // A post's occasion (calendarEntryId) is kept only when it is one of the company's calendar entries; another company's, or one that is
+  // gone, is dropped with a warning.
+  const named = [...new Set(posts.map((p) => p.calendarEntryId).filter((x): x is string => typeof x === 'string' && CALENDAR_ENTRY_ID.safeParse(x).success))];
+  const ownEntries = new Set(named.length ? (await dbFor(deps, scope).calendarEntry.findMany({ where: { id: { in: named } }, select: { id: true } })).map((e) => e.id) : []);
 
   const staged: StagedPost[] = posts.map((p) => {
     const warnings = strings(p.warnings);
@@ -324,8 +339,11 @@ export async function importEngineBatch(scope: CompanyScope, deps: Deps, actor: 
     }
     const slug = slugOf(p), seriesId = slug ? seriesIds.get(slug) : undefined;
     if (slug && !seriesId) { const msg = `Post ${id} names the series "${slug}", which this brand does not have, so it is not linked to a series`; warnings.push(msg); importWarnings.push(msg); }
+    const entry = typeof p.calendarEntryId === 'string' && ownEntries.has(p.calendarEntryId) ? p.calendarEntryId : null;
+    if (p.calendarEntryId != null && !entry) { const msg = `Post ${id} names an occasion that is not on your calendar, so it is not linked to one`; warnings.push(msg); importWarnings.push(msg); }
     return {
       ...(seriesId ? { seriesId, seriesNumber: Number(asRecord(p.series).number) } : {}),
+      ...(entry ? { calendarEntryId: entry } : {}),
       postKey: id, title: typeof p.title === 'string' && p.title ? p.title : id, date: String(p.date),
       time: typeof p.time === 'string' ? p.time : valid.defaultTime, caption: String(p.caption),
       networks: joinNetworks(strings(p.skip), overrides),
@@ -353,7 +371,7 @@ export async function patchBatch(scope: CompanyScope, deps: Deps, actor: AuditAc
   if (!batch) throw new HttpError(404, 'Batch not found');
   const timing = input.timezone !== undefined || input.defaultTime !== undefined || input.defaultNetworks !== undefined;
   if (timing) {
-    const sent = await dbFor(deps, scope).delivery.count({ where: { post: { batchId: id }, status: { in: ['created', 'unknown'] } } });
+    const sent = await dbFor(deps, scope).delivery.count({ where: { post: { batchId: id }, status: { in: [...REACHED_BUFFER] } } });
     if (sent) throw new HttpError(409, 'Posts from this batch are already in Buffer, so its time zone, default time and networks can no longer change');
   }
   const next = {
