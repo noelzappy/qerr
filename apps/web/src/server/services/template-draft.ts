@@ -66,11 +66,30 @@ async function readyOrWhy(scope: CompanyScope, deps: Deps): Promise<string | nul
 export async function requestTemplateDraft(scope: CompanyScope, deps: Deps, actor: Actor, website: string) {
   const why = await readyOrWhy(scope, deps);
   if (why) throw conflict(why);
+  // A draft already running: the request is pointed at it, and no second job is queued (it would save a second draft). A waiting one is
+  // found by the queue itself (singletonKey) below.
+  const running = await runningDraft(scope, deps);
+  if (running) {
+    await audit(scope, deps, actor, 'ai.template_draft_requested', 'look', null, { queued: false });
+    return { queued: false, alreadyQueued: true, activityId: running.id };
+  }
   const { jobId, activityId } = await enqueueTracked(scope, deps, 'draft-template-set', { actorId: actor.id, website }, { singletonKey: 'draft-template-set' }, { title: TEMPLATE_DRAFT_TITLE, actorId: actor.id });
   // the queue keeps one waiting draft per company (singletonKey): a second request is pointed at the run already waiting
   await audit(scope, deps, actor, 'ai.template_draft_requested', 'look', null, { queued: jobId !== null });
   return { queued: jobId !== null, alreadyQueued: jobId === null, activityId };
 }
+
+// The company's draft that is being worked on now. Asked by a run (`self`): only one asked for before it, so of two that start at once the
+// earlier goes on.
+async function runningDraft(scope: CompanyScope, deps: Pick<Deps, 'prisma'>, self?: string | null) {
+  const db = dbFor(deps, scope).activityRun;
+  const own = self ? await db.findUnique({ where: { id: self }, select: { createdAt: true } }) : null;
+  return db.findFirst({
+    where: { kind: 'draft-template-set', status: 'running', ...(self ? { id: { not: self } } : {}), ...(own ? { createdAt: { lt: own.createdAt } } : {}) },
+    orderBy: { createdAt: 'asc' }, select: { id: true },
+  });
+}
+export const TEMPLATE_DRAFT_RUNNING = 'Another template draft for this company is being made: this one was not run, so no second draft is saved';
 
 // ---- the status ----
 
@@ -112,6 +131,8 @@ async function draftNow(scope: CompanyScope, deps: Deps, payload: z.infer<typeof
   if (!member || !isCompanyAdmin(member.role)) throw new Error('The person who asked for this draft is no longer an owner or admin of this company');
   const why = await readyOrWhy(scope, deps);
   if (why) throw new Error(why);
+  // Two drafts never run side by side (a second job queued while one ran): the later one stops before any AI call.
+  if (await runningDraft(scope, deps, handle.id)) throw new Error(TEMPLATE_DRAFT_RUNNING);
   const runId = randomUUID();
   const who = { id: actor.id, email: actor.email };
   const looks = looksFor(deps);

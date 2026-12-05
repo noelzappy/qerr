@@ -296,6 +296,37 @@ describe('who may draft, and refusals before any AI call', () => {
   });
 });
 
+describe('one draft at a time', () => {
+  it('a second request while a draft runs is pointed at the running one: no second job, no second draft', async () => {
+    const admin = await setup();
+    const first = await admin.post('/api/templates/draft', { website: 'kettle.example' });
+    expect(first.status).toBe(202);
+    const [job] = t.jobs.enqueued.splice(t.jobs.enqueued.findIndex((j) => j.name === 'draft-template-set'), 1);
+    // the worker has taken the first job: its run is running, and the queue holds nothing waiting
+    await dbFor(t.deps, t.scope).activityRun.update({ where: { id: first.body.activityId }, data: { status: 'running', startedAt: new Date() } });
+    const second = await admin.post('/api/templates/draft', { website: 'kettle.example' });
+    expect(second.status).toBe(202);
+    expect(second.body).toEqual({ queued: false, alreadyQueued: true, activityId: first.body.activityId });
+    expect(t.jobs.enqueued.filter((j) => j.name === 'draft-template-set')).toEqual([]);
+    expect(await dbFor(t.deps, t.scope).activityRun.count({ where: { kind: 'draft-template-set' } })).toBe(1);
+    await handlerFor('draft-template-set')(t.deps, job!.payload as never);
+    expect(await dbFor(t.deps, t.scope).brandLook.count()).toBe(1);
+  });
+
+  it('a second job that starts while a draft runs stops before any AI call and saves nothing', async () => {
+    const admin = await setup();
+    const first = await admin.post('/api/templates/draft', { website: 'kettle.example' });
+    const job = t.jobs.enqueued.find((j) => j.name === 'draft-template-set')!;
+    await dbFor(t.deps, t.scope).activityRun.update({ where: { id: first.body.activityId }, data: { status: 'running', startedAt: new Date() } });
+    await expect(handlerFor('draft-template-set')(t.deps, { ...(job.payload as Json), activityId: undefined } as never)).rejects.toThrow(/Another template draft/);
+    expect(fake.aiCalls).toEqual([]);
+    expect(await dbFor(t.deps, t.scope).brandLook.count()).toBe(0);
+    // the running one goes on
+    await handlerFor('draft-template-set')(t.deps, job.payload as never);
+    expect(await dbFor(t.deps, t.scope).brandLook.count()).toBe(1);
+  });
+});
+
 describe('the company boundary', () => {
   it('B cannot read A\'s draft run: 404, the same as a missing one; B reads its own', async () => {
     const admin = await setup();
