@@ -499,7 +499,8 @@ try changes without touching posts.
 
 **The template library** (`/api/packs`, `src/server/routes/packs.ts`, `src/server/services/packs.ts`; docs/design.md, "Packs in the
 company app") offers every company the same template packs: portable sets of looks the staff app publishes (tables `packs`,
-`pack_versions`, `pack_files`, global, read only; files in storage under `packs/<packId>/<version>/<sha>.<ext>`). At every start
+`pack_versions`, `pack_files`, global, read only; files in storage under `packs/<packId>/<version>/files/<sha>.<ext>`, previews
+under `packs/<packId>/<version>/previews/<sha>.jpg`). At every start
 (`index.ts`, after the migration check) the server seeds the **starter pack** `qerr-starter` (the engine's shipped looks,
 `shippedPack()`, listed): a new version only when the shipped looks changed (`packHash`), one version however many servers start at once,
 and no company's look changes (a failure is logged, `pack.seed_failed`, and the server starts anyway). Any member reads the library; owners

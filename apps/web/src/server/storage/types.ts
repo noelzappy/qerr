@@ -91,10 +91,10 @@ export function storageForCompany(storage: Storage, scope: { companyId: string }
   };
 }
 
-// Template pack files and previews (the Qerr library, shared by every company): `packs/<packId>/<version>/<sha>.<ext>`, written only by
-// the staff app when it publishes a version. They are not secret (every active company may read them) and never change, so their keys
-// carry no random segment; they never sit under the public prefix (the staff panel and the database refuse a public prefix that
-// starts with `packs/`).
+// Template pack files and previews (the Qerr library, shared by every company): `packs/<packId>/<version>/files/<sha>.<ext>` and
+// `packs/<packId>/<version>/previews/<sha>.jpg`, written only by the staff app when it publishes a version. They are not secret (every
+// active company may read them) and never change, so their keys carry no random segment; they never sit under the public prefix (the
+// staff panel and the database refuse a public prefix that starts with `packs/`).
 export const PACK_PREFIX = 'packs/';
 export const isPackKey = (key: string): boolean => key.startsWith(PACK_PREFIX);
 
