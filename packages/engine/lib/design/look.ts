@@ -28,7 +28,7 @@ import {
   LIMITS, LOOK_SCHEMA, ORIGINS, PAGE, PLACE_FORMS, PLACE_MODIFIERS, POST_FIELDS, POST_ITEMS, POST_REQUIRED, ROW_KEYS, SECTIONS, SIZE_RANGE, STICKER_SHAPES, PHOTO_SHAPES, PHOTO_TREATS, FORMATS, EMPHASES, STYLES,
   SPLIT_SEPARATORS, FORBIDDEN_KEYS, REQUIRED_OWN, descriptorOf, keysOf,
 } from './look-elements.ts';
-import { FROM_PICTURE, LEVELS, VAULT_REF } from './look-desc.ts';
+import { FROM_PICTURE, LEVELS, PACK_REF, VAULT_REF, packSha } from './look-desc.ts';
 import type { Descriptor } from './look-desc.ts';
 import { INK_ON } from './look-static.ts';
 import { ICONS, ICON_NAMES } from './icons.ts';
@@ -36,7 +36,9 @@ import { INFO_KEYS, INLINE, POST_GALLERY, POST_INFO, POST_LISTS } from './post-s
 import { LIST_FIELDS, PICTURE_FIELDS, PILL_SHAPES } from './look-elements.ts';
 import { CHART_KINDS, CHART_UNITS, POST_CHART } from './chart.ts';
 import { validateLook, validateLooks } from './look-validate.ts';
+import type { LookPackFile } from './look-validate.ts';
 
+export type { LookPackFile, ValidateLookOptions } from './look-validate.ts';
 export { validateLook, validateLooks, LOOK_SCHEMA, KINDS, ELEMENTS, COMMON, SECTIONS, LIMITS, GLYPHS, STICKER_SHAPES, PHOTO_SHAPES, PHOTO_TREATS, FORMATS, EMPHASES, KIND_FIELDS, ELEMENT_TYPES };
 export const MAX_LOOKS = LIMITS.looksPerBrand;
 
@@ -258,6 +260,32 @@ export function compositionGraphicRefs(comp: Partial<Composition> | null | undef
   walk(comp?.elements);
   return out;
 }
+// ---- files of a template pack a look draws with ----
+// The pack pictures a composition's `graphic` elements name (at any depth): the refs as written (pack:<sha256>), in order, each once. Kept apart
+// from compositionGraphicRefs: a pack file is template data, not a vault item, and carries no usage rules.
+export function compositionPackRefs(comp: Partial<Composition> | null | undefined): string[] {
+  const out: string[] = [];
+  const walk = (list: unknown) => {
+    for (const el of Array.isArray(list) ? list : []) {
+      if (!isObj(el)) continue;
+      if (el.type === 'graphic' && typeof el.ref === 'string' && PACK_REF.test(el.ref) && !out.includes(el.ref)) out.push(el.ref);
+      walk(el.children);
+      if (isObj(el.sticker)) walk([el.sticker]);
+    }
+  };
+  walk(comp?.elements);
+  return out;
+}
+// The files of a template pack a look uses: the sha256 of each (no `pack:`), each once: the fonts its roles name, then the pictures its
+// compositions place. Read from the look as written; nothing is validated here.
+export function lookPackFiles(look: Look | null | undefined): string[] {
+  const out: string[] = [];
+  const add = (ref: unknown) => { if (typeof ref === 'string' && PACK_REF.test(ref) && !out.includes(packSha(ref))) out.push(packSha(ref)); };
+  for (const f of Object.values(isObj(look?.fonts) ? look.fonts : {})) if (isObj(f) && f.source === 'pack') add(f.file);
+  for (const c of Array.isArray(look?.compositions) ? look.compositions : []) for (const r of compositionPackRefs(c)) add(r);
+  return out;
+}
+
 // The composition `index` of `kind` in a look (as lookBrief numbers them) with the graphics it places: { kind, variant, name, refs },
 // or null when the look has no such composition. Read from the look as written; nothing is validated here.
 export function lookCompositionGraphics(look: Look | null | undefined, kind: string, index: number): CompositionGraphics | null {
@@ -278,15 +306,16 @@ export function lookWithOwnDesign(look: unknown, comp: Composition): Look {
   const base = isObj(look) ? look : {};
   return { ...base, ...(base.origin === 'shipped' ? { origin: `copy:shipped:${typeof base.id === 'string' ? base.id : 'look'}` } : {}), compositions: [comp] };
 }
-// -> [problem sentences], empty when the post's own design can be drawn with the look. kind: the post's kind.
-export function postCompositionProblems(comp: unknown, look: unknown, kind?: string): string[] {
+// -> [problem sentences], empty when the post's own design can be drawn with the look. kind: the post's kind. opts.packFiles: the files of a
+// template pack the brand carries (brand.json packFiles), so that a look drawing with a pack's font, and a design placing a listed pack picture, pass.
+export function postCompositionProblems(comp: unknown, look: unknown, kind?: string, opts: { packFiles?: readonly LookPackFile[] } = {}): string[] {
   if (!isObj(comp)) return ['must be one design: an object like { "kind": "statement", "name": "...", "ground": "paper", "fields": {...}, "elements": [...] }'];
   let size = 0;
   try { size = JSON.stringify(comp).length; } catch { return ['cannot be written as JSON']; }
   if (size > OWN_DESIGN.bytes) return [`is ${Math.round(size / 1024)} KB; a post's own design is at most ${OWN_DESIGN.bytes / 1024} KB`];
   if (typeof kind === 'string' && comp.kind !== kind) return [`is a design of ${typeof comp.kind === 'string' && KINDS.includes(comp.kind) ? `a ${comp.kind}` : 'another kind of'} post; this post is a ${kind}`];
   if (!isObj(look)) return ['needs the brand\'s look to be drawn with'];
-  return validateLook(lookWithOwnDesign(look, comp as Composition), 'design').map((p: string) => p.replace(/^design(?: "[^"]*")?: compositions\[0\](?:\.|: )?/, '').replace(/^design(?: "[^"]*")?: /, 'the look: ').trim());
+  return validateLook(lookWithOwnDesign(look, comp as Composition), 'design', { packFiles: opts.packFiles }).map((p: string) => p.replace(/^design(?: "[^"]*")?: compositions\[0\](?:\.|: )?/, '').replace(/^design(?: "[^"]*")?: /, 'the look: ').trim());
 }
 
 // ---- normalise and hash ----

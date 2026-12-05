@@ -14,8 +14,20 @@ const BRAND_FONT = { display: ['display', '--display'], label: ['label', '--labe
 const DEFAULT_METRICS = Object.freeze({ asc: 1, desc: 0.3, cap: 0.7 });
 const GENERIC = "'Helvetica Neue',Arial,sans-serif";
 
-// One font role of the look -> { family, fallback, faces, metrics, brandVar? }
-function fontOf(spec, role, brand, weights?) {
+// The alias a template pack's font is declared under on a page: `VF Pack <n>`, n counting the look's distinct pack font files in role order
+// (display, text, label, mono) from 1. Never the font's own name: nothing of the pack is written into the page's CSS but its checked bytes.
+export const packFontAlias = (n) => `VF Pack ${Math.trunc(n)}`;
+export function packFontOrder(look) {
+  const out = [];
+  for (const role of ['display', 'text', 'label', 'mono']) { const f = look.fonts[role] ?? look.fonts.label; if (f?.source === 'pack' && !out.includes(f.file)) out.push(f.file); }
+  return out;
+}
+// One font role of the look -> { family, fallback, faces, metrics, brandVar?, pack? }
+function fontOf(spec, role, brand, weights?, order = []) {
+  if (spec.source === 'pack') {
+    // a pack's font: one file, read by its sha through the brand's packFiles when the page is built (directions/index.ts packFaces)
+    return { family: packFontAlias(order.indexOf(spec.file) + 1), fallback: GENERIC, faces: [], metrics: DEFAULT_METRICS, pack: { ref: spec.file, weights: spec.weights } };
+  }
   if (spec.source === 'brand') {
     const [key, cssVar] = BRAND_FONT[spec.role];
     return { family: String(brand?.font?.[key] ?? 'sans-serif'), fallback: GENERIC, faces: [], metrics: DEFAULT_METRICS, brandVar: cssVar };
@@ -30,7 +42,8 @@ function fontOf(spec, role, brand, weights?) {
 export function tokensFromLook(look, brand) {
   const f = look.canvas.feed, m = f.margin, T = look.type, D = look.devices, tilt = look.dials?.tilt ?? 1;
   const fonts: Record<string, any> = {};
-  for (const role of ['display', 'text', 'label', 'mono']) fonts[role] = fontOf(look.fonts[role] ?? look.fonts.label, role, brand);
+  const order = packFontOrder(look);
+  for (const role of ['display', 'text', 'label', 'mono']) fonts[role] = fontOf(look.fonts[role] ?? look.fonts.label, role, brand, undefined, order);
   const angles = Object.fromEntries(Object.entries<any>(D.angles ?? {}).map(([k, v]) => [k, +(v * tilt).toFixed(4)]));
   const frame = { t: D.frame?.t ?? 0, pad: D.frame?.pad ?? 0 };
   // the inner edge of text on a framed page is a grid line too
@@ -70,7 +83,7 @@ export function fontNeedsFor(look, usage, brand) {
   const tokens = tokensFromLook(look, brand), need = new Map();
   for (const [role, weights] of Object.entries<any>(usage)) {
     const f = tokens.fonts[role];
-    if (!f || f.brandVar) continue;
+    if (!f || f.brandVar || f.pack) continue;
     for (const face of f.faces) {
       const ws = [...new Set([...weights])].filter((x) => face.weights.some((y) => Math.abs(y - x) < 1) || true);
       const key = `${f.family}|${face.style}`;

@@ -167,6 +167,19 @@ test('looks: held by validateLook, with pack origins, plain words and no vault p
   assert.ok(!validatePack(pack({ looks: l })).some((m) => /levels/.test(m) && /pack/.test(m)));
 });
 
+test('looks: a pack: reference must name a file the pack carries, as the kind its place takes', () => {
+  const p = pack();
+  const withGraphic = (ref: string) => { const l = structuredClone(p.looks) as any[]; l[0].compositions[0].elements.push({ type: 'graphic', ref, at: 'bottom-right', size: 's' }); return l; }; // any: looks as data
+  // a picture the pack carries passes
+  assert.deepEqual(validatePack(pack({ looks: withGraphic(`pack:${sha(PNG)}`), files: [picture()] })), []);
+  // a sha the pack's files do not list
+  const missing = `pack:${'e'.repeat(64)}`;
+  refused(validatePack(pack({ looks: withGraphic(missing), files: [picture()] })), 'looks[0]', new RegExp(`does not carry \\(${missing}\\)`));
+  // a font of the pack placed as a picture
+  const fontRef = `pack:${sha(FONT)}`;
+  refused(validatePack(pack({ looks: withGraphic(fontRef), files: [font()] })), 'looks[0]', /names a pack font; this takes a picture/);
+});
+
 test('rules: keyed by look and composition, objects, and never a calendar entry', () => {
   const p = pack();
   const id = (p.looks[0] as any).id; // any: a look as data

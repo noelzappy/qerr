@@ -13,6 +13,7 @@ import { DesignError } from './errors.ts';
 import { POST_GRAPHICS } from './post-spec.ts';
 import { pdfPages, snapMediaBox } from './pdf.ts';
 import { renderPost } from './directions/index.ts';
+import { packRefSha, readPackFile } from './pack-files.ts';
 import { screenFit } from './directions/primitives/device.ts';
 import { explainGlyphProblems, glyphProblems } from './glyphs.ts';
 
@@ -63,6 +64,8 @@ export function preparePage(brand, job) {
   if (Array.isArray(spec.graphics)) {
     for (const g of spec.graphics.slice(0, POST_GRAPHICS.max)) {
       if (!g || typeof g.image !== 'string') continue;
+      // a picture of the template pack (pack:<sha256>) is read through the brand's packFiles by its sha when the look draws it (below)
+      if (packRefSha(g.ref)) continue;
       const { type, buf } = readImageBytes(g.image, { root: brand.root });
       if (type !== 'image/png' && type !== 'image/webp') throw new DesignError(`graphic "${g.image}" must be a PNG or WebP picture with a transparent background`);
       if (hasAlpha(buf) !== true) throw new DesignError(`graphic "${g.image}" has no transparency; a cut-out or graphic must be a PNG or WebP with a transparent background`);
@@ -79,7 +82,19 @@ export function preparePage(brand, job) {
   }
   // a post's portrait picture (avatar): read and checked the same way
   if (spec.avatar && typeof spec.avatar === 'object' && typeof spec.avatar.image === 'string' && !images.has(spec.avatar.image)) embed(spec.avatar.image);
-  const out = renderPost(spec, { size: S, brand, counter: job.counter, folio: job.folio, date: job.date, image: (p) => images.get(p) ?? (() => { throw new DesignError(`image not loaded: ${p}`); })(), imageSize: (p) => dims.get(p) ?? null });
+  // A picture of a template pack a look places (a graphic named pack:<sha256>): read when the look draws it, through the brand's packFiles alone
+  // (pack-files.ts readPackFile: listed as a picture, inside the repository, its bytes matching the sha), checked like a brand graphic (PNG or
+  // WebP with transparency) and embedded the same way. A file that is not listed or not there is a DesignError naming the sha.
+  const packPicture = (ref) => {
+    const sha = packRefSha(ref);
+    const { type, buf } = readPackFile(brand, sha, 'picture');
+    if (type !== 'image/png' && type !== 'image/webp') throw new DesignError(`pack picture ${sha} must be a PNG or WebP picture with a transparent background to be drawn as a graphic`);
+    if (hasAlpha(buf) !== true) throw new DesignError(`pack picture ${sha} has no transparency; a graphic must be a PNG or WebP with a transparent background`);
+    images.set(ref, `data:${type};base64,${buf.toString('base64')}`);
+    dims.set(ref, imageSize(buf));
+  };
+  const image = (p) => { if (!images.has(p) && packRefSha(p)) packPicture(p); return images.get(p) ?? (() => { throw new DesignError(`image not loaded: ${p}`); })(); };
+  const out = renderPost(spec, { size: S, brand, counter: job.counter, folio: job.folio, date: job.date, image, imageSize: (p) => { if (!dims.has(p) && packRefSha(p)) packPicture(p); return dims.get(p) ?? null; } });
   return { S, spec, out };
 }
 

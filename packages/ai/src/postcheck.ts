@@ -195,7 +195,7 @@ function pictureProblems(design: DesignBlock, ctx: PostCheckContext): string[] {
 }
 
 // The engine's own checks of a design block, against the look the brand draws with (its compositions, variants and budgets).
-const designProblems = (design: DesignBlock, ctx: PostCheckContext): string[] => validateDesign(design, 'design', { look: lookOfBrand(ctx.brand) ?? undefined, emoji: ctx.brand?.emoji === true });
+const designProblems = (design: DesignBlock, ctx: PostCheckContext): string[] => validateDesign(design, 'design', { look: lookOfBrand(ctx.brand) ?? undefined, emoji: ctx.brand?.emoji === true, packFiles: ctx.brand?.packFiles });
 // The image text as the brand allows it: no emoji (the default), or, when the brand turns them on, whole standard emoji only and at most three
 // per text (engine emoji.ts). A repair, not a refusal: the words stay.
 const emojiAsAllowed = (design: DesignBlock, ctx: PostCheckContext): DesignBlock => mapStrings(design, (s) => limitEmoji(s, { on: ctx.brand?.emoji === true }));

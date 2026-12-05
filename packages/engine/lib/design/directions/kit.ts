@@ -8,7 +8,7 @@ import { esc, fmtE, hs, px } from '../html.ts';
 import { ICONS } from '../icons.ts';
 import { backdropGeometry } from './backdrop-geom.ts';
 import { ART_BLENDS, ART_LIMITS, artGeometry } from './art-geom.ts';
-import { BACKDROP_PATTERNS } from '../look-desc.ts';
+import { BACKDROP_PATTERNS, PACK_REF } from '../look-desc.ts';
 import { INFO_KEYS, INLINE, POST_GALLERY, POST_INFO, seenText, withoutMarks } from '../post-spec.ts';
 import { CHART_KINDS, LINE_KINDS, chartLayout, chartProblems, formatAll, highlightIndex, totalOf } from '../chart.ts';
 
@@ -353,8 +353,16 @@ export function makeContext(args) {
   };
   // A brand graphic or cut-out the post spec hands over (spec.graphics: [{ ref, image, tintable }], checked by post-spec.ts, the files read, checked
   // and embedded by render.ts preparePage): { src (the data: URI, through args.image only), name, w, h, tintable }, or null when it is not there.
+  // A picture of the template pack (ref pack:<sha256>) comes through args.image by its ref alone: render.ts reads it through the brand's packFiles
+  // (pack-files.ts) and refuses the page, naming the sha, when it is not there; a spec.graphics entry for it only says whether it is recolourable.
   c.graphicOf = (ref) => {
     const list = Array.isArray(spec.graphics) ? spec.graphics : [];
+    if (typeof ref === 'string' && PACK_REF.test(ref)) {
+      if (typeof args.image !== 'function') return null;
+      const src = args.image(ref), dims = args.imageSize?.(ref) ?? null;
+      const tintable = list.some((x) => x && typeof x === 'object' && x.ref === ref && x.tintable === true);
+      return { src, name: 'pack picture', w: dims?.w ?? null, h: dims?.h ?? null, tintable };
+    }
     const g = list.find((x) => x && typeof x === 'object' && x.ref === ref && typeof x.image === 'string');
     if (!g || typeof args.image !== 'function') return null;
     const dims = args.imageSize?.(g.image) ?? null;

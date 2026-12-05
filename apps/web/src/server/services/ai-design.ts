@@ -226,8 +226,8 @@ export async function redesignNow(scope: CompanyScope, deps: Deps, payload: { ba
 }
 
 // ---- editing a post's own design (the design editor, opened from the post) ----
-interface EngineOwn { loadLook(o: { root: string; dir: string }): Json | null }
-interface EngineLookMod { validateLook(look: unknown, where?: string): string[]; lookWithOwnDesign(look: unknown, comp: unknown): Json }
+interface EngineOwn { loadLook(o: { root: string; dir: string }): Json | null; loadPackFiles(o: { root: string; dir: string }): unknown[] | undefined }
+interface EngineLookMod { validateLook(look: unknown, where?: string, opts?: { packFiles?: unknown[] }): string[]; lookWithOwnDesign(look: unknown, comp: unknown): Json }
 interface EngineDraw {
   renderImage(browser: unknown, brand: Json, job: { spec: Json; sizeName: string; outFile: string }, o: { tmpDir: string; quality?: number }): Promise<{ warnings: string[]; els?: Array<{ el: string; x0: number; y0: number; x1: number; y1: number }> }>;
   DesignError: new (...a: never[]) => Error;
@@ -253,7 +253,8 @@ export async function ownDesignProblems(scope: CompanyScope, deps: Deps, postId:
   const { brand, look } = await engineMods();
   const active = brand.loadLook({ root: engine.root, dir });
   if (!active) throw new HttpError(409, 'The brand has no look in use, so a post cannot have its own design');
-  const problems = look.validateLook(look.lookWithOwnDesign(active, composition), 'look').filter((p) => p.includes('compositions[0]') || !/compositions\[\d+\]/.test(p));
+  // the files of a template pack the company's brand carries (brand.json packFiles), which its look and this design may name
+  const problems = look.validateLook(look.lookWithOwnDesign(active, composition), 'look', { packFiles: brand.loadPackFiles({ root: engine.root, dir }) }).filter((p) => p.includes('compositions[0]') || !/compositions\[\d+\]/.test(p));
   return problems.slice(0, 30).map((message) => { const m = /^[^:]*: ([A-Za-z0-9_.[\]]+) /.exec(message); return { path: m ? m[1]! : 'definition', message }; });
 }
 
@@ -322,12 +323,12 @@ export async function ownDesignStart(scope: CompanyScope, deps: Deps, postId: st
   const look = brand.loadLook({ root: engine.root, dir });
   if (!look) throw new HttpError(409, 'The brand has no look in use, so a post cannot have its own design');
   const lookMod = await import('../engine/root.js').then((r) => r.engineImport<{ lookCatalogue(): Json; lookBrief(l: unknown): Json; LIMITS: Json }>('design/look'));
-  const dirs = await import('../engine/root.js').then((r) => r.engineImport<{ postCompositionGraphics(look: unknown, spec: unknown): { variant: number } | null }>('design/directions/index'));
+  const dirs = await import('../engine/root.js').then((r) => r.engineImport<{ postCompositionGraphics(look: unknown, spec: unknown, o?: { packFiles?: unknown[] }): { variant: number } | null }>('design/directions/index'));
   const { compositions, ...settings } = look as Json & { compositions?: Json[] };
   let start: Json | null = isObj(post.design.composition) ? (post.design.composition as Json) : null;
   if (!start) {
     const plain = withoutVaultIds(post.design) as Json;
-    const chosen = dirs.postCompositionGraphics(look, plain);
+    const chosen = dirs.postCompositionGraphics(look, plain, { packFiles: brand.loadPackFiles({ root: engine.root, dir }) });
     const kind = (post.design as Json).kind;
     const ofKind = (Array.isArray(compositions) ? compositions : []).filter((c) => isObj(c) && c.kind === kind);
     start = chosen ? (ofKind[chosen.variant] ?? null) : (ofKind[0] ?? null);

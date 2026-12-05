@@ -194,7 +194,7 @@ Warnings, never blockers (they come from the brand pack's `brand.json`, so you c
 
 The brand file is `brand.json` in a brand pack (for example `brands/demo/brand.json`; see "Brand packs" in the README). The
 engine never picks a pack itself: every function that reads a brand takes its folder per call (`loadBrand`, `loadLook`,
-`loadDirection` and `loadEmoji` take `{ dir }` or `{ file }` and throw when given neither; `designBlockProblems`, `designGraphicNeeds`,
+`loadDirection`, `loadEmoji`, `loadPackFiles` and `loadLookAndPackFiles` take `{ dir }` or `{ file }` and throw when given neither; `designBlockProblems`, `designGraphicNeeds`,
 `designScreenNeeds`, `renderDesignBlock` and `validateBatch` take `brandDir`), relative to the repository root and kept inside it.
 Only the command-line tools and the tests read `BRAND_DIR` (`brandDir()` in `lib/core.ts`), once, and pass the folder down. The web app never reads or writes `BRAND_DIR`: it gives each company's own folder (`state/brands/<companyId>/<hash>/`, or the
 read-only demo pack `brands/demo` until the company first saves a brand) on every call. The file holds the name, website, tagline, descriptor, grounds, text colours, accents, surfaces,
@@ -268,6 +268,12 @@ fit loop) and the photo treatment (`--ph-*`).
 - **`looks`** (optional): the brand's looks written as data, at most 20, each checked in full by `validateLook` (problems start
   `brand.json: looks[i]`), ids unique, origin `copy:...`. The web app writes the active look here (a shipped look as a copy of
   itself, `copy:shipped:<id>`). See "Looks as data: the schema".
+- **`packFiles`** (optional): the files of a template pack the brand's looks may name, at most 64:
+  `[{ "sha256", "kind": "picture" | "font", "file", "weights"?: [lighter, heavier], "style"?: "normal" | "italic" }]` (`packFilesProblems` in
+  `lib/design/pack-files.ts`). `file` is relative to the repository root and inside it, in a folder named `pack-files`, named by the sha and the
+  extension of its kind (`.png` or `.webp` for a picture, which must be transparent, `.woff2` for a font); `weights` and `style` are for a font only (400 and
+  upright when left out). The looks are validated with this list (`validateLooks(looks, where, { packFiles })`), so a look that names a pack
+  file the brand does not list, or as the wrong kind, is refused. See "Packs: pictures and fonts a look carries".
 - **`timezone`** (optional): an IANA time zone such as `Europe/London`. The AI drafts in it and the web app shows it; a batch
   still names its own.
 - **`country`** (optional): where the brand works, an ISO 3166-1 alpha-2 code in capitals such as `IE` (`lib/countries.ts`). AI drafts
@@ -329,7 +335,7 @@ that is empty, over its limit or on two lines where one is required is refused, 
 | `avatar` | one picture | `{ "image", "focal"? }`: the one portrait picture of the person a quote is by (or an event's speaker), read and checked like `image` (its enlargement too), cropped by the look's `avatar` element round `focal` (as for `image`). Nothing else may be in it; a refused key, path or focal point is never echoed. In the web app it may carry `vaultItemId` and is held to the vault's rules like any picture: a picture that shows identifiable people blocks approval until their consent is recorded |
 | `image`, `focal`, `zoom` | as elsewhere | `.jpg .jpeg .png .webp .gif`; zoom 1 to 3 |
 | `chart` | 2 to 12 points, or one value and its total | `{ "kind"?, "series": [{ "label"?, "value" }], "unit"?, "highlight"?, "total"? }` (`lib/design/chart.ts`): `kind` one of bar, hbar (bars across), line, area, spark (a sparkline), donut, progress; `value` a finite number from -1,000,000,000 to 1,000,000,000 with at most two decimals; `label` one line of plain words of up to 14 (no mark, bracket or control character); `unit` number, currency or percent (written the brand's way, `numbers` in the brand file); `highlight` the index of a point, or last, max, min, none; a donut or progress bar takes one point and `total` (100 when the unit is percent), the value at most the total and never below zero. Refused without repeating what it was given |
-| `graphics` | up to 6 | `[{ ref, image, tintable? }]`: the brand graphics and cut-outs the look's `graphic` pieces name, by vault id (`ref`, a lowercase UUID), each a `.png` or `.webp` file (a path relative to the repository that stays inside it) read when the page is made and refused unless it has transparency. A piece whose `ref` is not listed is left out with a warning. The web app fills this from the vault for the composition that will draw the post (`designGraphicNeeds` in `lib/design-render.ts`; `lookCompositionGraphics` in `lib/design/look.ts` for one design of a look), with copies of the vault files in the run's own folder; it refuses a design that sets `graphics` itself (and holds any graphic file a design names to `design/assets/`) |
+| `graphics` | up to 6 | `[{ ref, image, tintable? }]`: the brand graphics and cut-outs the look's `graphic` pieces name, by vault id (`ref`, a lowercase UUID), each a `.png` or `.webp` file (a path relative to the repository that stays inside it) read when the page is made and refused unless it has transparency. A piece whose `ref` is not listed is left out with a warning. The web app fills this from the vault for the composition that will draw the post (`designGraphicNeeds` in `lib/design-render.ts`; `lookCompositionGraphics` in `lib/design/look.ts` for one design of a look), with copies of the vault files in the run's own folder; it refuses a design that sets `graphics` itself (and holds any graphic file a design names to `design/assets/`). An entry may also name a picture of the template pack (`ref` `pack:<sha256>`), only to say whether it is recolourable: the file of a pack picture is always read through the brand's `packFiles` by its sha, never from `image` |
 
 **Words in pills and inline icons.** Besides its `*emphasis*`, a headline (and only a headline) may mark up to two runs of one to three words as
 `[[pill words]]` and place up to two icons as `{{name}}`, the name one of the engine's own icons (`lib/design/icons.ts`: arrow-right,
@@ -405,7 +411,9 @@ design's rule is judged for the post. A look's rule never reaches the page: it d
 is drawn, so no render changes. A brand graphic or cut-out a look's own design places is held to its own item's rule (where,
 days, networks, topics) but is not counted as a use; one a post's own design (`design.composition`) places is counted like a picture
 the post chose. `pictureUses` marks each graphic with the composition that placed it (`from: 'look'` or `'own'`; placed by both, it
-is `'own'`). The rules and where they are checked: "Usage rules" in [ai.md](ai.md).
+is `'own'`). A picture of a template pack (`pack:<sha256>`) is template data, not a vault item: it carries no usage rule and is never a picture
+use (`pictureUses`, `compositionGraphicRefs` and `compositionPictureUses` list vault ids only; `compositionPackRefs` lists the pack pictures).
+The rules and where they are checked: "Usage rules" in [ai.md](ai.md).
 
 ### Carousels of post pages
 
@@ -628,7 +636,7 @@ holds the fixtures, the catalogue and the validator together.
 
 **What a look is.** `{ schema: 1, id, name, description, origin, canvas, fonts, type, colour, devices, photo, logo, dials, compositions }`.
 The sections hold numbers in bounds and names from fixed lists: `canvas.feed` (margins, a grid of 1 to 24 columns, a gutter, rows, the
-height of a top label row, extra text lines), `fonts` (four roles, each a library family with its weights, or the brand's own font),
+height of a top label row, extra text lines), `fonts` (four roles, each a library family with its weights, the brand's own font, or a font of the template pack),
 `type` (display, body, item, label and numeral styles), `colour` (the logic, the field colour, the sticker colour, whether the accent may
 be type, which page colours compositions may use), `devices` (rules, frame, highlight bar, hard shadow, six named angles, the top label
 row, the folio, the brand-name pattern), `photo`, `logo` and `dials` (tilt 0 to 1.5, density, weight shift). A look names **no hex
@@ -748,7 +756,7 @@ need two properties are listed here.
 | `place` | `minH` | Whole pixels 0 to 600, with any form of place: the least height of what is placed (a box grows with its content). The static checks take it as the least extent |
 | `place` | `square` | A grid place only. When true the height is the width (a `w` modifier, else the columns); with rows, `alignY: "bottom"` puts it at the foot of its rows, `center` in the middle, otherwise at the top. A square place may not also give `h` |
 | `text` | `track`, `lead`, `font` | Letter spacing in em (-0.1 to 0.3), line height as a multiple of the size (0.8 to 1.6) and which of the look's fonts (`display`, `text`, `label`, `mono`); left out, the style's own |
-| `text` | `weight` | A whole number 100 to 900 that the font of its role lists in `fonts.<role>.weights`: its own `font`, else the style's (display and numeral use `display`, body and item `text`, label `label` or `mono` as `type.label.role` says). Checked only for library fonts, as the type weights are |
+| `text` | `weight` | A whole number 100 to 900 that the font of its role lists in `fonts.<role>.weights`: its own `font`, else the style's (display and numeral use `display`, body and item `text`, label `label` or `mono` as `type.label.role` says). Checked for library and pack fonts, as the type weights are |
 | `text` | `dropWhenTight` | Leaves the text out when the composition's headline sets in three lines or more. At most one text of a composition may set it, and the composition needs another headline `text` (field `headline` or `quote`) or a `fitted-stack` on the headline to measure |
 | `text`, `sticker` | `ladder.maxLines`, `ladder.maxH` | Optional: the page measures the words and takes the largest step at which they take at most `maxLines` lines (1 to 8) and are at most `maxH` pixels tall (40 to 900). The ladder rules (shortest text first, sizes never grow, the last step reaches the field's maximum) still apply |
 | `text`, `numeral`, `glyph` | `textShadow` | `"hard"` (the look's hard shadow, no more needed) or `{ x, y, colour }`: a hard shadow behind the letters, no blur |
@@ -768,7 +776,7 @@ need two properties are listed here.
 | `type.display` | `wordSpace` | Extra space between the words of headlines, 0 to 0.2 em (default 0) |
 | `box`, `gradient` | `gradient` | `{ kind: linear\|radial, stops, angle?, at?, shape?, mid? }`: two or three colour roles a panel can be filled with (never a hex), `angle` a whole number 0 to 359 (linear only, 180 when left out), `at` one of the nine points and `shape` circle or ellipse (radial only), `mid` 20 to 80 percent (three stops only). A box takes `fill` or `gradient`, not both. Text on a gradient (its own box, or a gradient area under it) must use an ink that reads on EVERY stop: the worst stop decides |
 | `overlay` | `colour`, `from`, `need`, `floor`, `cap`, `fade` | A colour a panel can be filled with; `flat`, `bottom` or `top`; the contrast 3 to 7 the words must reach; the strength range (`floor` at most `cap`, `cap` at most 0.95); `fade` 0 to 800 px, not on a flat overlay. It backs words over a picture like a scrim (the words must lie inside it), and their ink must read on its colour. When the page is made the runtime reads the picture's own pixels under the words and raises the strength from `floor` until they reach `need` (light words: the brightest 5% are held to it; dark words: the darkest 5%), no further than `cap`; the render's contrast check then measures the finished pixels as for every page |
-| `graphic` | `ref`, `at`, `size`, `edge`, `dx`, `dy`, `flip`, `tint`, `rot`, `z`, `when` | `ref` a vault id; `at` one of `top-left`, `top`, `top-right`, `left`, `center`, `right`, `bottom-left`, `bottom`, `bottom-right`, inside the margins or, with `edge`, against the page edge; `size` `s`, `m`, `l`, `xl` (0.22, 0.34, 0.5, 0.72 of the page width) or 24 to 1350 px, the height from the picture's own proportions and never taller than the page; `dx` -540 to 540, `dy` -675 to 675; `tint` a fill colour role, drawn only for a graphic marked recolourable (else it keeps its colours, with a warning). It goes on the page, never in a box, and takes no `place`. The picture reaches the page only as the checked `data:` URI of the post's `graphics` (ctx.image); it is a user image, so the enlargement and emptiness checks read it. The text-over-a-picture rule does not judge it (its height is known only when drawn); the contrast check on the pixels does |
+| `graphic` | `ref`, `at`, `size`, `edge`, `dx`, `dy`, `flip`, `tint`, `rot`, `z`, `when` | `ref` a vault id, or a picture of the template pack (`pack:<sha256>`, drawn only when the brand's `packFiles` lists it as a picture; see "Packs: pictures and fonts a look carries"); `at` one of `top-left`, `top`, `top-right`, `left`, `center`, `right`, `bottom-left`, `bottom`, `bottom-right`, inside the margins or, with `edge`, against the page edge; `size` `s`, `m`, `l`, `xl` (0.22, 0.34, 0.5, 0.72 of the page width) or 24 to 1350 px, the height from the picture's own proportions and never taller than the page; `dx` -540 to 540, `dy` -675 to 675; `tint` a fill colour role, drawn only for a graphic marked recolourable (else it keeps its colours, with a warning). It goes on the page, never in a box, and takes no `place`. The picture reaches the page only as the checked `data:` URI of the post's `graphics` (ctx.image); it is a user image, so the enlargement and emptiness checks read it. The text-over-a-picture rule does not judge it (its height is known only when drawn); the contrast check on the pixels does |
 | `box`, `block`, `sticker`, `gradient`, `icon-badge` | `key` | One of `a` to `f`: names a filled shape so that a text may cross its edge. Unique in a composition; refused on a box with no fill or gradient, a seal and an icon without its badge (the edge check does not judge those) |
 | `text`, `fitted-stack` | `overlap` | `{ with, allow, outline? }`: `with` a key of the same composition or `any-shape`, `allow` must be `true`, `outline` `{ colour, w }` (a colour role, 2 to 12 px). Refused when the key names no shape of the composition or the box the words sit in; at most three texts of a composition cross. The ink must read on the shape and on what the words stand on (or an outline carries a part, see Edge above) |
 | `backdrop` | `pattern`, `colour`, `second`, `scale`, `density`, `opacity`, `angle`, `seed`, `mask`, `at`, `radius`, `corners`, `place`, `z`, `when` | Goes at the top of a composition (the place of the panel it decorates, and a layer). `colour` and `second` are colours a panel can be filled with (the accent when left out); `second` only for confetti and blobs, `seed` (0 to 9999) only for them, `at` (nine points) only for rings and halftone, `angle` (0 to 179) only for the patterns with a direction; the grain takes only `scale` (over 40: coarse), `opacity` and `mask` |
@@ -1187,3 +1195,35 @@ and `routes/packs.ts` (`/api/packs`, see `apps/web/README.md`), and the own-look
   puts the new version's designs into drafts (what is drawn changes only through publish and the gate); otherwise, or when a look in
   use would change its settings, the new version becomes a new own look beside it.
 - **Trying** a pack look draws it with the company's own brand through the look preview renderer and stores nothing.
+
+## Packs: pictures and fonts a look carries
+
+A look may draw with files a template pack carries: a `graphic` whose `ref` is `pack:<sha256>` (a picture) and a font role with
+`"source": "pack"`: `{ "source": "pack", "file": "pack:<sha256>", "family": "...", "weights": [...] }` (`family` is only the name people see;
+it is never written into a page). A pack file is named by the sha256 of its bytes and nothing else (`PACK_REF` in `lib/design/look-desc.ts`).
+
+- **Validation.** `validateLook(look, where, { packFiles })` (and `validateLooks`, `postCompositionProblems(comp, look, kind, { packFiles })`,
+  `validateDesign(..., { look, packFiles })`) take the files the brand carries, `{ sha256, kind, weights?, style? }` (the `LookPackFile` type
+  of `lib/design/look-validate.ts`; other keys of an entry are ignored). Without `packFiles`, a look that names any pack file is refused; with
+  it, each must be listed as the kind its place takes: a graphic a picture, a font role a font. A pack font role's weights must lie within the
+  weights the file covers (`weights` of the entry, 400 when it gives none), the type styles and texts set in that role use only weights the
+  role lists (as for a library font), and an italic file cannot be a role's face. `validateBrand` passes the brand file's own `packFiles`.
+- **Which files a look uses.** `lookPackFiles(look)` lists the shas (fonts first, then pictures); `compositionPackRefs(comp)` the pack
+  pictures one composition places. `postComposition`, `postCompositionGraphics`, `postCompositionDevice`, `usedComposition`, `pictureUses`
+  and `resolveLook` take `{ packFiles }` too; `lib/design-render.ts`, the batch validator and the AI library pass the brand file's.
+- **Drawing.** The renderer finds a pack file only through the brand's `packFiles` (`brand.packFiles` of the loaded brand), by its sha
+  (`readPackFile` in `lib/design/pack-files.ts`): the listed path is checked again (relative, in a `pack-files` folder, named by the sha,
+  inside the repository after links are followed), the bytes must hash to the sha and sniff as the kind (a PNG or WebP picture; a woff2 of at most 4 MB
+  font). A pack picture placed as a graphic must be a PNG or WebP with transparency; it reaches the page through `ctx.image()` as a checked
+  `data:` URI like any graphic, and the enlargement, emptiness and contrast checks read it. A pack font is embedded as one `@font-face` under a
+  fixed alias, `VF Pack <n>` (n counting the look's pack font files in role order from 1), declared for the weights the file covers, and the
+  role's stack names that alias; nothing of the pack but its checked bytes reaches the CSS. Its character map must be readable, so the glyph
+  check reads it like any embedded font (a character it lacks fails the render; it is never left to a system font or an empty box). A page that
+  sets a pack font at a weight the file does not cover is refused.
+- **Refusals.** A pack file the brand does not list, or that is missing, changed (its bytes no longer match the sha) or of the wrong type is a
+  `DesignError` naming the sha; the page is never drawn with a fallback font or without the picture. Every pack font of the look is read
+  (a missing one refuses the page even where this composition does not set it); only those the composition sets are embedded.
+- **Where the files come from.** The engine does not copy them: the app writes the active look's files into the company's brand folder
+  (`<folder>/pack-files/<sha256>.<ext>`) and lists them in `brand.json` `packFiles`, and a preview or gate of another look copies that look's
+  files into its run folder and lists those in the brand it hands the engine. Tests: `test-design-look-packfiles.ts` (fixtures built at run
+  time: a transparent PNG drawn by code and a copy of a library font).
