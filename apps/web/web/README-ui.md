@@ -134,6 +134,9 @@ the same anatomy in both: header (title and description), a body that scrolls, a
 - The sidebar lists **Home, Batches** (`/batches`, tabs Batches and Publish), **Library** (`/library`, tabs Pictures and Facts),
   **Templates** (`/templates`) and **Calendar**; Settings is reached from the account menu, and its pages show a "Back to the app"
   link. Tabs live in the address (`?tab=`, `shell/TabStrip.tsx`). The look editor is Templates, Advanced (`/templates/advanced`).
+  Templates' own tabs (`pages/templates/`): **In use** (`InUse.tsx`, the look in use with a sample and the rule of each design; tweaks,
+  copy, drafting again and rule edits for owners and admins) and **Library** (`PackLibrary.tsx`, the packs and the company's imports;
+  try, import and update for owners and admins). Each is a view drawn from loaded data (`InUseView`, `LibraryView`) plus a loader.
 - The router is `createBrowserRouter` with one catch-all route (in `main.tsx` and `App.tsx`), so the data-router features
   (blockers, `useBlocker`) work for every page.
 - **Ctrl/Cmd+K** opens the command palette (`shell/CommandPalette.tsx`). It searches pages, actions (add a fact, upload

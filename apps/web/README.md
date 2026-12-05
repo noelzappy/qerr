@@ -129,7 +129,7 @@ The pages are in `web/src/pages`, the shared pieces in `web/src/components` and 
   **Templates** (`/templates`) and Calendar (`/calendar`); Settings is the shell's own entry (the account menu). Home lists the week's
   planned posts first. Batches has two tabs, Batches and Publish (`/batches?tab=publish`, with `&network=` as the one-channel filter); Library has
   Pictures and Facts (`/library?tab=facts`; a fact's page stays `/vault/:id`, a picture's `/library/:id` and `/library/upload`). Templates
-  has "In use" and "Library" tabs (their content comes later) and, for owners and admins only, an **Advanced** link to the look editor at
+  has "In use" and "Library" tabs (**The Templates page** below) and, for owners and admins only, an **Advanced** link to the look editor at
   `/templates/advanced` (tabs Looks, Series `/templates/advanced/series`, Inspiration `/templates/advanced/inspiration`; the pages
   `/templates/advanced/add-design`, `/templates/advanced/:slug` and `/templates/advanced/:slug/designs/:id`), guarded for admins
   (`isAdvancedPath`). Settings groups: You (Preferences), Brand (Brand and look), Organisation (Team, Channels, AI and search) and
@@ -492,6 +492,8 @@ try changes without touching posts.
 | `POST /api/settings/looks/:slug/publish` | the look is `ready`: it validates and every enabled composition has a passing gate record for its current definition (the checks are run now for any that has none, in one Chrome run; a failure names the design and the reason) |
 | `DELETE /api/settings/looks/:slug` | refused while active (the only change that is) |
 | `GET /api/looks/brief` | any signed-in person: `{ look }`, the active look's kinds, variants, fields and budgets (`lookBrief`), or `{ look: null }` |
+| `GET /api/looks/in-use` | any member: `{ look }`, the look in use for the Templates page, or `{ look: null }` (no reference names a look): `{ ref, source, slug, name, origin, status, needsAttention, pack: { slug, name, version } \| null, compositions: [{ id, kind, position, name, enabled, hasDraft, rule }] }` in drawing order (`rule` as `publicRule` gives it; a shipped look's designs have `id: null` and no rule; `origin` is the row's display origin, `shipped` for a shipped look). Never a definition or a draft; only the caller's company |
+| `GET /api/looks/designs/:kind` | any member: a picture of each switched-on design of one kind of the look in use (sample copy), `{ ref, designs: [{ index, ok, image?, error? }] }` (`index` among the kind's switched-on designs); 501 without a renderer |
 
 **The template library** (`/api/packs`, `src/server/routes/packs.ts`, `src/server/services/packs.ts`; docs/design.md, "Packs in the
 company app") offers every company the same template packs: portable sets of looks the staff app publishes (tables `packs`,
@@ -520,8 +522,28 @@ rowOrigin, provenance? })` in `services/looks.ts` is the one creator of an own l
 | `GET /api/packs/:slug/versions/:version` | any member: `{ pack: { ..., latest, looks: [{ id, name, description, origin, kinds: { <kind>: [{ index, name, describe }] }, rules }], files: [{ sha256, kind, name, licence, source, credit }], previews } }`; 404 for a hidden pack or a version it does not have |
 | `POST /api/packs/:slug/versions/:version/try` | owner or admin: `{ lookId, kinds? }`, the look drawn with the company's brand by the look preview renderer: `{ samples }`, nothing stored; 501 without a renderer |
 | `POST /api/packs/:slug/versions/:version/import` | owner or admin: `{ lookId }`: 201 `{ look }`, the new draft own look; 422 with `details` when the version does not pass its checks (nothing is written), 409 at 20 looks |
-| `GET /api/packs/imports` | any member: `{ imports: [{ slug, name, status, pack: { slug, name }, version, lookId, edited, updateAvailable, latestVersion }] }`: `updateAvailable` when a newer listed version of the pack holds the same look |
+| `GET /api/packs/imports` | any member: `{ imports: [{ slug, name, status, pack: { slug, name }, version, lookId, edited, waiting, updateAvailable, latestVersion }] }`: `updateAvailable` when a newer listed version of the pack holds the same look; `waiting` the designs whose draft is not published yet (an update in place leaves the new version's designs there, and clears `updateAvailable` at once) |
 | `POST /api/packs/imports/:slug/update` | owner or admin: `{ confirm: true }`: `{ mode: 'in-place' \| 'new', look, reason? }` (above); 409 when nothing newer holds the look or the look was not imported; 404 for a look the company does not have |
+
+**The Templates page** (`/templates`, `web/src/pages/Templates.tsx` and `web/src/pages/templates/`). In people's words a **template** is one
+design of a kind of post (a composition), the **template set** is the look in use (all the designs posts are drawn with) and a **pack** is
+a set of ready-made looks from the template library. Every role reads both tabs; editors change nothing (the server refuses every write
+below to them, and the page shows them no control for it).
+
+- **In use** (`InUse.tsx`): the look in use from `GET /api/looks/in-use`: its name, where it came from (`originText`: "From the Starter
+  pack, version 2", "Based on Clean", "Drafted from your website"), and per kind of post each design with a sample picture
+  (`GET /api/looks/designs/:kind`), whether it is switched off or has a draft waiting, and its "when to use it" rule as sentences. Owners
+  and admins also get: **Tweak** (`SimpleTweaks`, as in the setup: the brand's colours by role, colour logic, typeface, designs on or off)
+  for an own look; **Make a copy to tweak** for a shipped look (`POST /api/settings/looks/duplicate`, then the copy's samples, tweaks and
+  "Use it": publish, then `PUT .../active`); **Draft again from the website** (`POST /api/templates/draft`, then the setup's templates step
+  shows the run); **Check and publish** after a change made the look a draft again; and **Edit rule** per design (Stage 2's
+  `TemplateRule`, `PATCH /api/settings/looks/:slug/compositions/:id/rule`).
+- **Library** (`PackLibrary.tsx`): the listed packs from `GET /api/packs`, the starter pack among them (for browsing and import; it is left
+  out only of the drafter's candidates and the setup's "pick another look"), each look with its stored previews; and the company's
+  imported looks (`GET /api/packs/imports`) with how many designs wait to be published. Owners and admins also get **Try with my brand**
+  (`POST .../try`), **Import** and **Update to version N**. An update is taken only through its confirm dialog (`templates-api.ts`
+  `update` refuses without the dialog's confirmation for that look and version): for an edited look the dialog says the new version comes
+  in as a new look beside it, otherwise that its designs come in as drafts; afterwards the page lists the designs that wait.
 
 **Templates drafted from the website** (`/api/templates`, `src/server/routes/templates.ts`, `src/server/services/template-draft.ts`,
 `src/server/services/template-candidates.ts`; docs/ai.md, "Drafting a template set from the website"). An owner or admin gives the

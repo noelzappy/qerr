@@ -4,7 +4,7 @@
 //
 //   GET  /                                    the listed packs, each with its latest version's looks and signed preview links
 //   GET  /imports                             the company's imported looks: { slug, name, status, pack, version, lookId, edited,
-//                                             updateAvailable, latestVersion }
+//                                             waiting (designs with a draft to publish), updateAvailable, latestVersion }
 //   POST /imports/:slug/update                { confirm: true }: the newest listed version that holds the look; in place (into drafts and
 //                                             the gate) when the look is unedited, a new look beside it otherwise: { mode, look, reason? }
 //   GET  /:slug/versions/:version             one version: its looks with their designs per kind and rules, its files (no bytes)

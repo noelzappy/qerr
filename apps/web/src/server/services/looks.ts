@@ -315,6 +315,12 @@ export interface NewOwnLook { settings: Json; compositions: NewComposition[]; ro
 const ROW_ORIGIN = /^[a-z][a-z0-9-]{0,30}(:[a-z0-9][a-z0-9._@:-]{0,80})?$/;
 export interface OwnComposition { id: string; kind: string; position: number; name: string; definition: unknown; draft: unknown; hasDraft: boolean; enabled: boolean; gate: unknown; rule: ReturnType<typeof publicRule>; updatedAt: Date }
 export interface OwnDetail { definition: unknown; gateRecord: unknown; compositions: OwnComposition[] }
+// The look in use for every role (inUse): no definitions. A shipped look's designs have no id and no rule.
+export interface InUseComposition { id: string | null; kind: string; position: number; name: string; enabled: boolean; hasDraft: boolean; rule: ReturnType<typeof publicRule> }
+export interface InUseLook {
+  ref: string; source: 'shipped' | 'own'; slug: string | null; name: string; origin: string; status: string; needsAttention: boolean;
+  pack: { slug: string; name: string; version: number } | null; compositions: InUseComposition[];
+}
 
 // Whether a design can bring its typefaces with it: no. A composition names the look's font roles (display, text, label, mono) and palette
 // roles, never a family or a colour, so it is always drawn in the look's fonts, colours and type settings.
@@ -541,6 +547,39 @@ export function createLooks(deps: Pick<Deps, 'prisma'>, options: LookOptions = {
   async function lookBriefs(scope: CompanyScope): Promise<({ ref: string } & LookBrief) | null> {
     const a = await activeLook(scope);
     return a ? { ref: a.ref, ...(await lookEngine()).lookBrief(a.look) } : null;
+  }
+
+  // The look in use as the Templates page shows it to every role (GET /api/looks/in-use): its name, where it came from and its designs, each
+  // with its kind, name, whether it is on, whether an unpublished draft waits, and its usage rule. Never a definition or a draft itself.
+  // null when no reference names a look (the configured pack's own look) or the reference names nothing this company holds.
+  async function inUse(scope: CompanyScope): Promise<InUseLook | null> {
+    const ref = await activeRefOf(scope);
+    const p = parseRef(ref);
+    if (!p || ref === null) return null;
+    const eng = await lookEngine();
+    if (p.source === 'shipped') {
+      const l = await shippedById(p.id);
+      if (!l) return null;
+      const comps = (Array.isArray(l.compositions) ? l.compositions : []).filter(isObj);
+      const at = new Map<string, number>();
+      const list = eng.KINDS.flatMap((kind) => comps.filter((c) => c.kind === kind)).map((c) => {
+        const kind = String(c.kind), position = at.get(kind) ?? 0;
+        at.set(kind, position + 1);
+        return { id: null, kind, position, name: typeof c.name === 'string' ? c.name : kind, enabled: true, hasDraft: false, rule: null };
+      });
+      return { ref, source: 'shipped', slug: null, name: String(l.name), origin: 'shipped', status: 'ready', needsAttention: false, pack: null, compositions: list };
+    }
+    const row = await findRow(scope, p.id);
+    if (!row) return null;
+    const problems = row.engineSchema !== eng.LOOK_SCHEMA ? ['schema'] : await problemsOf(await assemble(row), await filesOf(row.packVersionId));
+    const version = row.packVersionId && row.packLookId
+      ? await deps.prisma.packVersion.findUnique({ where: { id: row.packVersionId }, select: { version: true, pack: { select: { slug: true, name: true } } } })
+      : null;
+    return {
+      ref, source: 'own', slug: row.slug, name: row.name, origin: row.origin, status: row.status, needsAttention: problems.length > 0,
+      pack: version ? { slug: version.pack.slug, name: version.pack.name, version: version.version } : null,
+      compositions: (await sorted(row.compositions)).map((c) => ({ id: c.id, kind: c.kind, position: c.position, name: c.name, enabled: c.enabled, hasDraft: c.draft !== null, rule: publicRule(c.rule) })),
+    };
   }
 
   // What goes into the brand pack's brand.json "looks": the active look, whole, or null (see packWithLook).
@@ -944,6 +983,8 @@ export function createLooks(deps: Pick<Deps, 'prisma'>, options: LookOptions = {
     return Promise.all(rows.map(async (r) => ({
       slug: r.slug, name: r.name, status: r.status, packLookId: r.packLookId ?? '', packId: r.packVersion!.packId, pack: r.packVersion!.pack,
       version: r.packVersion!.version, edited: r.importedHash === null || (await importedHashOf(r)) !== r.importedHash,
+      // designs whose unpublished draft waits (an update in place puts the new version's designs there)
+      waiting: r.compositions.filter((c) => c.draft !== null).length,
     })));
   }
 
@@ -1280,7 +1321,7 @@ export function createLooks(deps: Pick<Deps, 'prisma'>, options: LookOptions = {
   }
 
   return {
-    resolveLook, activeLook, previewTarget, compositionPreviewTarget, draftProblems, listLooks, getLook, lookBriefs, lookForPack,
+    resolveLook, activeLook, inUse, previewTarget, compositionPreviewTarget, draftProblems, listLooks, getLook, lookBriefs, lookForPack,
     duplicateLook, updateLookSettings, deleteLook,
     createOwnLook, importLook, importedLooks, importedRow, updateImportedLook,
     // the gate (validation, then the render checks) of compositions of `look`, as records createOwnLook keeps (see writeOwnLook)

@@ -1,0 +1,165 @@
+// The Templates page (web/src/pages/Templates.tsx, templates/InUse.tsx, templates/PackLibrary.tsx, templates/templates-api.ts): every
+// role sees the look in use and the library; editors get none of the import, update, try or advanced controls (the server refuses them
+// too); an update is never taken without its confirm dialog; and the dialog says an edited look gets the new version as a new look
+// beside it. Drawn as static markup from loaded data; the requests are checked against a stubbed api.
+import { renderToString } from 'react-dom/server';
+import { MemoryRouter } from 'react-router-dom';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+const calls = vi.hoisted(() => ({ post: [] as Array<{ url: string; body: unknown }> }));
+vi.mock('../web/src/api', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../web/src/api')>();
+  return {
+    ...real,
+    api: {
+      ...real.api,
+      get: async () => { throw new Error('no GET in these tests'); },
+      post: async (url: string, body?: unknown) => { calls.post.push({ url, body }); return { mode: 'in-place', look: { slug: 'clean', name: 'Clean', compositions: [] } }; },
+    },
+  };
+});
+const session = vi.hoisted(() => ({ role: 'editor' as 'owner' | 'admin' | 'editor' }));
+vi.mock('../web/src/session', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../web/src/session')>()),
+  useSession: () => ({ me: { id: 'u1', role: session.role, active: { id: 'c1', status: 'active' }, companies: [] }, loading: false, notice: '', clearNotice() {}, companyMoved: false, refresh: async () => {}, signOut: async () => {} }),
+}));
+
+const { Templates } = await import('../web/src/pages/Templates');
+const { InUseView } = await import('../web/src/pages/templates/InUse');
+const { LibraryView } = await import('../web/src/pages/templates/PackLibrary');
+const { confirmUpdate, lookPreviews, pictureIndex, templatesApi, updateMessage, waitingDesigns } = await import('../web/src/pages/templates/templates-api');
+type InUseLook = import('../web/src/pages/templates/templates-api').InUseLook;
+type ImportedLook = import('../web/src/pages/templates/templates-api').ImportedLook;
+type LibraryPack = import('../web/src/pages/templates/templates-api').LibraryPack;
+
+afterEach(() => { calls.post = []; session.role = 'editor'; });
+
+const rule = { when: 'always' as const, windowFrom: null, windowUntil: null, calendarEntryIds: [], occasionKinds: [], maxUses: null, minGapDays: 0, maxPerBatch: 2, networks: [] };
+const look: InUseLook = {
+  ref: 'own:clean', source: 'own', slug: 'clean', name: 'Clean', origin: 'pack:qerr-starter@2', status: 'ready', needsAttention: false,
+  pack: { slug: 'qerr-starter', name: 'Starter', version: 2 },
+  compositions: [
+    { id: 'c1', kind: 'statement', position: 0, name: 'Big words', enabled: true, hasDraft: false, rule },
+    { id: 'c2', kind: 'statement', position: 1, name: 'Holiday words', enabled: true, hasDraft: true, rule: { ...rule, when: 'occasions', occasionKinds: ['holiday'] } },
+    { id: 'c3', kind: 'quote', position: 0, name: 'Pull quote', enabled: false, hasDraft: false, rule },
+  ],
+};
+const packs: LibraryPack[] = [
+  { slug: 'qerr-starter', name: 'Starter', description: 'The looks Qerr ships', starter: true, version: 2, looks: [{ id: 'clean', name: 'Clean', description: 'Calm and clear', kinds: { statement: 2, quote: 1 } }], previews: [] },
+  { slug: 'autumn', name: 'Autumn', description: 'Warm colours', starter: false, version: 1, looks: [{ id: 'harvest', name: 'Harvest', description: '', kinds: { statement: 1 } }],
+    previews: [{ lookId: 'harvest', kind: 'statement', index: 0, url: '/api/_local-storage/packs/p/1/a.png?sig=x' }] },
+];
+const imports: ImportedLook[] = [
+  { slug: 'clean', name: 'Clean', status: 'ready', pack: { slug: 'qerr-starter', name: 'Starter' }, version: 1, lookId: 'clean', edited: false, waiting: 2, updateAvailable: true, latestVersion: 2 },
+  { slug: 'harvest', name: 'Harvest', status: 'draft', pack: { slug: 'autumn', name: 'Autumn' }, version: 1, lookId: 'harvest', edited: true, waiting: 0, updateAvailable: true, latestVersion: 3 },
+];
+
+// Every handler is given whatever the role, so what an editor does not see is held back by the role, not by a missing handler.
+const noop = () => {};
+const text = (html: string) => html.replaceAll('<!-- -->', '');
+const inUse = (isAdmin: boolean, l: InUseLook | null = look) => text(renderToString(<MemoryRouter>
+  <InUseView look={l} isAdmin={isAdmin} pictures={{}} onTweak={noop} onCopy={noop} onDraftAgain={noop} onPublish={noop} onEditRule={noop} />
+</MemoryRouter>));
+const library = (isAdmin: boolean) => text(renderToString(<MemoryRouter>
+  <LibraryView packs={packs} imports={imports} isAdmin={isAdmin} onTry={noop} onImport={noop} onUpdate={noop} />
+</MemoryRouter>));
+const ADMIN_ONLY = ['Tweak', 'Make a copy to tweak', 'Draft again from the website', 'Edit rule', 'Check and publish', 'Try with my brand', '>Import<', 'Update to version', 'href="/templates/advanced'];
+
+describe('what an editor sees', () => {
+  it('shows In use and the library tabs, and no Advanced link', () => {
+    const html = renderToString(<MemoryRouter initialEntries={['/templates']}><Templates /></MemoryRouter>);
+    expect(html).toContain('In use');
+    expect(html).toContain('Library');
+    expect(html).not.toContain('href="/templates/advanced"');
+  });
+
+  it('reads the look in use, its designs and their rules, with no control that changes them', () => {
+    const html = inUse(false);
+    expect(html).toContain('Clean');
+    expect(html).toContain('From the Starter pack, version 2');
+    for (const name of ['Big words', 'Holiday words', 'Pull quote']) expect(html).toContain(name);
+    expect(html).toContain('At most 2 in one batch.');
+    expect(html).toContain('Only for posts about any of');
+    expect(html).toContain('1 design waits');
+    expect(html).toContain('Only an owner or admin changes templates.');
+    for (const s of ADMIN_ONLY) expect(html, s).not.toContain(s);
+  });
+
+  it('browses the library, the starter pack included, with no import, try or update control', () => {
+    const html = library(false);
+    expect(html).toContain('Starter');
+    expect(html).toContain('Qerr&#x27;s own looks');
+    expect(html).toContain('Harvest');
+    expect(html).toContain('src="/api/_local-storage/packs/p/1/a.png?sig=x"');
+    expect(html).toContain('Version 2 is available. An owner or admin can update it.');
+    expect(html).toContain('2 designs wait to be published');
+    for (const s of ADMIN_ONLY) expect(html, s).not.toContain(s);
+  });
+});
+
+describe('what an owner or admin sees', () => {
+  it('gets the Advanced link, the tweaks, drafting again and the rule editor', () => {
+    session.role = 'admin';
+    expect(renderToString(<MemoryRouter initialEntries={['/templates']}><Templates /></MemoryRouter>)).toContain('href="/templates/advanced"');
+    const html = inUse(true);
+    for (const s of ['Tweak', 'Draft again from the website', 'Edit rule']) expect(html, s).toContain(s);
+    expect(html).not.toContain('Only an owner or admin');
+    // a shipped look cannot be tweaked itself: a copy is offered instead
+    const shipped = inUse(true, { ...look, ref: 'shipped:clean', source: 'shipped', slug: null, origin: 'shipped', pack: null, compositions: look.compositions.map((c) => ({ ...c, id: null, rule: null, hasDraft: false })) });
+    expect(shipped).toContain('Make a copy to tweak');
+    expect(shipped).not.toContain('Edit rule');
+    expect(shipped).toContain('Any post of this kind may use it.');
+  });
+
+  it('gets try, import and update in the library; drawing it sends nothing', () => {
+    const html = library(true);
+    for (const s of ['Try with my brand', '>Import<', 'Update to version 2', 'Update to version 3']) expect(html, s).toContain(s);
+    // an update button only opens its dialog
+    expect(html).toMatch(/aria-haspopup="dialog"[^>]*>.*?Update to version 2/);
+    expect(calls.post).toEqual([]);
+  });
+});
+
+describe('an update', () => {
+  const imp = imports[0]!;
+  it('is never taken without the confirmation its dialog makes for that look and version', async () => {
+    await expect(templatesApi.update(imp, undefined)).rejects.toThrow(/confirmed in its dialog/);
+    await expect(templatesApi.update(imp, null)).rejects.toThrow(/confirmed in its dialog/);
+    await expect(templatesApi.update(imp, confirmUpdate(imports[1]!))).rejects.toThrow(/confirmed in its dialog/);
+    await expect(templatesApi.update(imp, { ...confirmUpdate(imp), version: 1 })).rejects.toThrow(/confirmed in its dialog/);
+    await expect(templatesApi.update(imp, { slug: 'clean', version: 2, confirmed: false as unknown as true })).rejects.toThrow(/confirmed in its dialog/);
+    expect(calls.post).toEqual([]);
+    await templatesApi.update(imp, confirmUpdate(imp));
+    expect(calls.post).toEqual([{ url: '/api/packs/imports/clean/update', body: { confirm: true } }]);
+  });
+
+  it('says "a new look beside it" for an edited look, and drafts for an unedited one', () => {
+    const edited = updateMessage(imports[1]!);
+    expect(edited.title).toBe('Update Harvest to version 3?');
+    expect(edited.lines.join(' ')).toContain('a new look beside it');
+    expect(edited.lines.join(' ')).toContain('Harvest stays exactly as it is');
+    expect(edited.confirmLabel).toBe('Add the new look');
+    const unedited = updateMessage(imp);
+    expect(unedited.lines[0]).toContain('added to Clean as drafts');
+    expect(unedited.lines[0]).not.toContain('a new look beside it');
+    expect(unedited.confirmLabel).toBe('Update');
+  });
+
+  it('lists the designs an update in place left waiting to be published', () => {
+    const after = { compositions: [{ id: 'a', kind: 'statement', name: 'Big words', hasDraft: true }, { id: 'b', kind: 'quote', name: 'Pull quote', hasDraft: false }] };
+    expect(waitingDesigns(after as never)).toEqual([{ id: 'a', kind: 'statement', name: 'Big words' }]);
+  });
+});
+
+describe('pictures', () => {
+  it('numbers a design\'s picture among the switched-on designs of its kind, and gives a switched-off design none', () => {
+    const designs = [...look.compositions, { ...look.compositions[0]!, id: 'c4', position: 2, enabled: false }, { ...look.compositions[0]!, id: 'c5', position: 3 }];
+    expect(designs.map((d) => pictureIndex(designs, d))).toEqual([0, 1, null, null, 2]);
+  });
+  it('shows a pack look\'s stored previews one per kind, in the kinds\' order', () => {
+    const pack = { previews: [
+      { lookId: 'x', kind: 'quote', index: 1, url: 'q1' }, { lookId: 'x', kind: 'quote', index: 0, url: 'q0' }, { lookId: 'x', kind: 'statement', index: 0, url: 's0' }, { lookId: 'y', kind: 'list', index: 0, url: 'l0' },
+    ] };
+    expect(lookPreviews(pack, 'x', ['statement', 'list', 'quote']).map((p) => p.url)).toEqual(['s0', 'q0']);
+  });
+});
