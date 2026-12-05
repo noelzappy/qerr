@@ -128,9 +128,10 @@ These apply to anyone who changes or runs this repository or a Qerr deployment.
     brands/<name>`, which seeds that one named company (its keys only with `--secrets`, into a company that holds none); the brand the app writes for a company under `state/brands/<companyId>/`
     is that company's data, never shared with another company and never committed. Template packs (Qerr's packs of looks: the
     starter pack the app seeds from the shipped looks and the packs staff publish in the staff panel) are not brand packs: they live
-    in the database and storage, never in `brands/` or anywhere in the repository, a published version never changes, and a
-    company takes a look from one only when an owner or admin imports it (Templates); an update is applied only when a person
-    asks for it.
+    in the database and storage, never in `brands/` or anywhere in the repository, and a published version never changes. A
+    company gets a look from one only when an owner or admin asks: by importing it (Templates), or by asking the AI to draft a
+    template set, which may start from a pack look; either way the result is a draft of the company's own, drawn only after a
+    person publishes it through the gate and puts it in use. An update is applied only when a person asks for it.
 
 Commit messages: imperative, conventional, one logical change per commit, for example `fix(web): refuse live sends in
 the past`.
