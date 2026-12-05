@@ -104,6 +104,14 @@ export interface RenderResult {
 // What the AI designer is told about a picture (packages/engine lib/design/picture-probe.ts): a small thumbnail and its edge colour.
 export interface PictureProbe { w: number; h: number; thumb: { mediaType: string; data: string }; edge: { rgb: number[] | null; plain: boolean; auto: boolean; picture: boolean; share: number } }
 
+// One picture of a design and where it is drawn (packages/engine lib/design/placements.ts PictureUse): field 'image', 'avatar',
+// 'gallery[<i>]' or 'graphic:<vault id>' (a brand graphic the composition places).
+export interface DesignPictureUse { field: string; ref: string; vaultId: string | null; placement: 'main' | 'background' | 'element' | null }
+export interface DesignRuleUses {
+  pages: Array<{ page: number | null; composition: { kind: string; variant: number; name: string; fellBackFrom?: string; own?: true } | null; pictures: DesignPictureUse[] }>;
+  texts: string[];
+}
+
 export interface PipelineEngine {
   root: string;
   // `brandDir`: the company's brand folder the engine works with (relative to the root, from brandDirFor in
@@ -123,6 +131,10 @@ export interface PipelineEngine {
   designGraphicNeeds(design: unknown, options: { root: string; brandDir: string }): Array<{ page: number | null; kind: string; variant: number; name: string; refs: string[] }>;
   // The device (phone or tablet) each picture of a design block is drawn on with the brand's active look, only the pictures drawn on one.
   designScreenNeeds(design: unknown, options: { root: string; brandDir: string }): Array<{ page: number | null; kind: string; variant: number; name: string; device: 'phone' | 'tablet' }>;
+  // What the usage rules judge in a design block with the brand's active look: per post page (page null for a post, else from 0) the
+  // look's composition that draws it (for a post's own design, the look's variant it falls back to; null when none can) and each picture
+  // with its placement (null where nothing draws it); and every text the image shows.
+  designRuleUses(design: unknown, options: { root: string; brandDir: string }): DesignRuleUses;
   findChrome(): string | null;
   // The thumbnail and edge colour of one picture (a path relative to the root), in one Chrome behind the lock.
   probePicture(options: { root: string; file: string; size?: number }): Promise<PictureProbe>;
@@ -195,6 +207,7 @@ export function pipelineEngine(): Promise<PipelineEngine> {
       renderDesignBlock: (options) => render.renderDesignBlock(needBrand(options)),
       designGraphicNeeds: (design, options) => render.designGraphicNeeds(design, needBrand(options)),
       designScreenNeeds: (design, options) => render.designScreenNeeds(design, needBrand(options)),
+      designRuleUses: (design, options) => render.designRuleUses(design, needBrand(options)),
       findChrome: chrome.findChrome,
       probePicture: probe.probePicture,
       deletePost: del.deletePost,

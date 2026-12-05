@@ -2,8 +2,11 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { pipelineEngine } from './engine/pipeline.js';
+import { currentSettings, resetBrandState } from './services/brand-settings.js';
+import { newVaultItemRules } from './services/rules.js';
+import { setLookRenderer } from './services/looks.js';
 import { renderPost } from './services/render.js';
 import { withRenderSlot } from './services/render-limit.js';
 import { addImage, seedBatch } from './testing-batches.js';
@@ -93,6 +96,84 @@ describe('render job without Chrome', () => {
   });
 });
 
+describe('usage rules the design decides, before anything is drawn', () => {
+  afterEach(() => { setLookRenderer(null); vi.restoreAllMocks(); resetBrandState(); });
+
+  // The engine's drawing is watched: a design that breaks a rule must never reach it (no Chrome, no run folder).
+  const watchDrawing = async () => vi.spyOn(await pipelineEngine(), 'renderDesignBlock');
+
+  it('refuses a background-only picture drawn as the main picture, with the reason, and draws nothing', async () => {
+    resetBrandState();
+    const editor = await t.createUser('editor');
+    await t.storage.putObject(`${t.company.id}/vault/t.jpg`, Buffer.from('x'), 'image/jpeg'); // never drawn: the rule refuses first
+    const photo = await t.db.vaultItem.create({ data: { companyId: t.company.id, kind: 'photo', title: 'Texture', body: '', status: 'confirmed', fileKey: `${t.company.id}/vault/t.jpg`, fileName: 't.jpg', contentType: 'image/jpeg', size: 1, licence: 'own', createdById: editor.id, placements: ['background'], rule: { create: { minGapDays: 30 } } } });
+    const drawing = await watchDrawing();
+    const { post } = await postWith({ ...PHOTO_DESIGN, vaultItemId: photo.id });
+    await renderPost(t.deps, { companyId: t.company.id, postId: post.id });
+    const row = await t.prisma.post.findUniqueOrThrow({ where: { id: post.id } });
+    expect(row.renderStatus).toBe('failed');
+    expect(row.renderError).toBe('The design breaks a usage rule: picture "Texture" may only be used as a background, not as the post\'s main picture');
+    expect(drawing).not.toHaveBeenCalled();
+    expect(runDirs()).toEqual([]);
+  });
+
+  // A copy of the shipped retail look made the brand's active look, its first statement design ("Stack") kept for holidays only. Its second
+  // ("Mantra") does not take long words, so a post that names it with long words is drawn by Stack.
+  async function holidayStack() {
+    resetBrandState();
+    const admin = t.api(await t.signIn(await t.createUser('admin')));
+    setLookRenderer({
+      preview: async (req) => ({ samples: req.kinds.map((kind) => ({ kind, ok: true, image: 'data:image/jpeg;base64,/9j/4AAQ', warnings: [] })) }),
+      previewComposition: async () => ({ image: 'data:image/jpeg;base64,/9j/4AAQ', rects: [], warnings: [] }),
+      gate: async (req) => req.targets.map(() => [{ name: 'render:sample', passed: true }]),
+    });
+    await t.db.brandProfile.create({ data: { companyId: t.company.id, settings: currentSettings(null) as object } });
+    for (const [which, file] of [['full', 'logo-full.png'], ['mark', 'logo-mark.png']] as const) {
+      const form = new FormData();
+      form.set('file', new File([new Uint8Array(fs.readFileSync(path.join(root, 'brands', 'demo', 'logos', file)))], file));
+      expect((await admin.post(`/api/settings/brand/logo/${which}`, form)).status).toBe(200);
+    }
+    const look = (await admin.post('/api/settings/looks/duplicate', { source: 'shipped:retail', slug: 'mine', name: 'Mine' })).body.look;
+    expect((await admin.post('/api/settings/looks/mine/publish')).status).toBe(200);
+    expect((await admin.put('/api/settings/looks/active', { ref: 'own:mine' })).status).toBe(200);
+    setLookRenderer(null);
+    const comps = look.compositions as Array<{ id: string; kind: string; name: string; definition: unknown }>;
+    const stack = comps.find((c) => c.kind === 'statement' && c.name === 'Stack')!;
+    const rule = await admin.patch(`/api/settings/looks/mine/compositions/${stack.id}/rule`, { when: 'occasions', occasionKinds: ['holiday'] });
+    expect(rule.status, JSON.stringify(rule.body)).toBe(200);
+    return { comps };
+  }
+  const HOLIDAY_ONLY = 'The design breaks a usage rule: template "Stack" is only for occasions you mark (any holiday), and this post names none';
+
+  it('refuses a holiday-only design reached by falling back from the design the post names', async () => {
+    await holidayStack();
+    const drawing = await watchDrawing();
+    const named = { template: 'post', kind: 'statement', variant: 1, headline: 'Fresh bread every single morning of the week for you all' };
+    const { post } = await postWith(named);
+    await renderPost(t.deps, { companyId: t.company.id, postId: post.id });
+    const row = await t.prisma.post.findUniqueOrThrow({ where: { id: post.id } });
+    expect(row.renderError).toBe(HOLIDAY_ONLY);
+    expect(drawing).not.toHaveBeenCalled();
+    // the same post with words Mantra takes is drawn by Mantra, which has no such rule: the rule check lets it through to the drawing
+    await t.prisma.post.update({ where: { id: post.id }, data: { design: { ...named, headline: 'Fresh bread, *every morning*' }, renderStatus: 'queued', renderError: null } });
+    drawing.mockResolvedValue({ ok: false, files: [], warnings: [], notes: [], error: 'stand-in: not drawn' });
+    await renderPost(t.deps, { companyId: t.company.id, postId: post.id });
+    expect(drawing).toHaveBeenCalledTimes(1);
+    expect((await t.prisma.post.findUniqueOrThrow({ where: { id: post.id } })).renderError).toBe('stand-in: not drawn');
+  });
+
+  it("refuses a post's own design whose fallback is a holiday-only design, though its own design could draw it", async () => {
+    const { comps } = await holidayStack();
+    const drawing = await watchDrawing();
+    const mantra = comps.find((c) => c.kind === 'statement' && c.name === 'Mantra')!;
+    const { post } = await postWith({ template: 'post', kind: 'statement', variant: 0, headline: 'Fresh bread, *every morning*', composition: mantra.definition });
+    await renderPost(t.deps, { companyId: t.company.id, postId: post.id });
+    const row = await t.prisma.post.findUniqueOrThrow({ where: { id: post.id } });
+    expect(row.renderError).toBe(HOLIDAY_ONLY);
+    expect(drawing).not.toHaveBeenCalled();
+  });
+});
+
 describe('one render at a time', () => {
   it('runs queued jobs one after another, even when one of them fails', async () => {
     const order: string[] = [];
@@ -132,7 +213,7 @@ describe.skipIf(!chromeAvailable)('render job with real Chrome', () => {
     const ext = path.extname(coverFile).toLowerCase(), coverType = ext === '.webp' ? 'image/webp' : ext === '.png' ? 'image/png' : 'image/jpeg';
     const editor = await t.createUser('editor');
     const photo = await t.db.vaultItem.create({
-      data: { companyId: t.company.id, kind: 'photo', title: 'Cover', body: '', status: 'confirmed', fileKey: `${t.company.id}/vault/cover${ext}`, fileName: `cover${ext}`, contentType: coverType, size: photoBytes.length, licence: 'own', createdById: editor.id },
+      data: { companyId: t.company.id, kind: 'photo', title: 'Cover', body: '', status: 'confirmed', fileKey: `${t.company.id}/vault/cover${ext}`, fileName: `cover${ext}`, contentType: coverType, size: photoBytes.length, licence: 'own', createdById: editor.id, ...(await newVaultItemRules('photo', 'photo')) },
     });
     await t.storage.putObject(`${t.company.id}/vault/cover${ext}`, photoBytes, coverType);
     design.pages[0].vaultItemId = photo.id;

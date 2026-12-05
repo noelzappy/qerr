@@ -4,14 +4,17 @@ import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { Prisma, type Batch, type Post } from '@prisma/client';
 import { z } from 'zod';
-import { audit, type AuditActor } from '../audit.js';
+import { audit, auditRow, type AuditActor } from '../audit.js';
 import type { Deps } from '../deps.js';
 import { HttpError } from '../http.js';
 import { enqueueTracked } from './activity.js';
 import { approvalReport, type PostWithBatch } from './approval.js';
+import { prepareRuleCheck } from './post-rules.js';
+import { assertOwnCalendarEntry, CALENDAR_ENTRY_ID } from './calendar.js';
 import { designSchema, missingSources, renderTitle, networksSchema, problemsOf, seriesRefInput, widenBatchPeriod, type StagedPost } from './batches.js';
 import { seriesFor } from './series.js';
 import { DESIGN_WARNING_PREFIX } from './render.js';
+import { REACHED_BUFFER } from './delivery-state.js';
 import { privateKey } from '../storage/types.js';
 import { asMedia, joinNetworks, MEDIA_TYPES, POST_KEY_RE, safeFileName, sniffMedia, splitNetworks, type MediaEntry, type NetworkOverride } from './post-model.js';
 import { dbFor, storageOf, type CompanyScope } from '../scope.js';
@@ -28,6 +31,8 @@ export const patchPostInput = z.strictObject({
   sources: z.array(z.string().min(1).max(64)).max(50).optional(),
   // the brand's named series the post belongs to and its number in it; null takes it out (its words stay)
   series: seriesRefInput.nullable().optional(),
+  // the company calendar entry (occasion) the post is for; null takes it away. Another company's entry is not found (404).
+  calendarEntryId: CALENDAR_ENTRY_ID.nullable().optional(),
 });
 
 const MAX_MEDIA_PER_POST = 20;
@@ -64,7 +69,9 @@ export async function patchPost(scope: CompanyScope, deps: Deps, actor: Actor, i
     networks: nextNetworks,
     design: input.design === undefined ? (post.design as Record<string, unknown> | null) : input.design,
     sources: input.sources ?? post.sources,
+    calendarEntryId: input.calendarEntryId === undefined ? post.calendarEntryId : input.calendarEntryId,
   };
+  await assertOwnCalendarEntry(scope, deps, input.calendarEntryId);
 
   const staged: StagedPost = { postKey: post.postKey, title: next.title, date: next.date, time: next.time, caption: next.caption, networks: next.networks, design: next.design, sources: next.sources, warnings: [] };
   const errors = await problemsOf(post.batch, [staged], deps, scope);
@@ -78,7 +85,8 @@ export async function patchPost(scope: CompanyScope, deps: Deps, actor: Actor, i
   // The series is a link for the team (what the reader sees is the design's own label): it changes neither content nor approval.
   const seriesChanged = input.series !== undefined && ((input.series?.id ?? null) !== post.seriesId || (input.series?.number ?? null) !== post.seriesNumber);
 
-  const changedFields = (['title', 'caption', 'date', 'time', 'networks', 'design', 'sources'] as const).filter((k) => {
+  // The occasion, like the date, decides which usage rules let the post through: changing it takes an approval back.
+  const changedFields = (['title', 'caption', 'date', 'time', 'networks', 'design', 'sources', 'calendarEntryId'] as const).filter((k) => {
     if (input[k] === undefined) return false;
     return !sameJson(next[k], k === 'networks' ? post.networks : k === 'design' ? post.design : post[k]);
   });
@@ -94,6 +102,8 @@ export async function patchPost(scope: CompanyScope, deps: Deps, actor: Actor, i
   if (changedFields.includes('time')) data.time = next.time;
   if (changedFields.includes('networks')) data.networks = next.networks as Prisma.InputJsonValue;
   if (changedFields.includes('sources')) data.sources = next.sources;
+  // the scalar id: the composite (calendarEntryId, companyId) key keeps it inside the company
+  if (changedFields.includes('calendarEntryId')) data.calendarEntryId = next.calendarEntryId;
   // the scalar id: the composite (seriesId, companyId) key keeps it inside the company
   if (seriesChanged) Object.assign(data, input.series ? { seriesId: input.series.id, seriesNumber: input.series.number } : { seriesId: null, seriesNumber: null });
   let droppedRenders: MediaEntry[] = [];
@@ -129,17 +139,38 @@ export async function approvePost(scope: CompanyScope, deps: Deps, actor: Actor,
   const post = await loadPost(scope, deps, id);
   if (post.status === 'removed') throw new HttpError(409, 'This post has been removed. Restore it first');
   if (post.status === 'approved') return { ok: true, post };
-  const report = await approvalReport(scope, deps, post);
-  if (report.blockers.length) return { ok: false, blockers: report.blockers };
-  const approved = await markApproved(scope, deps, actor, post, { bulk: false });
-  return { ok: true, post: approved };
+  return approveChecked(scope, deps, actor, post, { bulk: false, refuseWarnings: false });
 }
 
-async function markApproved(scope: CompanyScope, deps: Deps, actor: Actor, post: PostWithBatch, detail: Record<string, unknown>): Promise<Post> {
-  const updated = await dbFor(deps, scope).post.update({ where: { id: post.id }, data: { status: 'approved', approvedById: actor.id, approvedAt: deps.now() } });
-  if (post.batch.status === 'draft') await dbFor(deps, scope).batch.update({ where: { id: post.batchId }, data: { status: 'in_review' } });
-  await audit(scope, deps, actor, 'post.approve', 'post', post.id, { postKey: post.postKey, ...detail });
-  return updated;
+// The class of the company's approval lock: the first key of the two-key advisory lock (the second is the company), so it can never
+// be the same lock as a one-key one (pg-boss takes those). A fixed number, chosen once.
+const APPROVAL_LOCK_CLASS = 52_017_208;
+
+// The one way a post becomes approved (approvePost and approveAll). Everything approvalReport finds is checked first; then, in one
+// transaction holding the company's approval lock, the usage rules are checked again with the uses as they are now (read through the
+// transaction) and the approval is written. Two approvals of the company therefore run their final check one after the other: a rule's
+// last use, or a gap, goes to one post only. The lock is taken before the final check and held until the approval is committed.
+// No role and no setting skips any of it.
+async function approveChecked(scope: CompanyScope, deps: Deps, actor: Actor, post: PostWithBatch, opts: { bulk: boolean; refuseWarnings: boolean }): Promise<ApproveResult> {
+  const report = await approvalReport(scope, deps, post);
+  const reasons = [...report.blockers, ...(opts.refuseWarnings ? report.warnings.map((w) => `Warning: ${w}`) : [])];
+  if (reasons.length) return { ok: false, blockers: reasons };
+  const finalCheck = await prepareRuleCheck(scope, deps, post);
+  return dbFor(deps, scope).$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(${APPROVAL_LOCK_CLASS}::int, hashtext(${scope.companyId}::text))`;
+    // the post as it is now: one changed (or approved) since the report was made is not approved on that report
+    const current = await tx.post.findUnique({ where: { id: post.id } });
+    if (current?.status === 'approved') return { ok: true, post: current };
+    if (!current || current.status !== post.status || current.updatedAt.getTime() !== post.updatedAt.getTime()) {
+      return { ok: false, blockers: ['This post changed while it was being approved. Look at it again, then approve it'] };
+    }
+    const rules = await finalCheck(tx);
+    if (rules.problems.length) return { ok: false, blockers: rules.problems };
+    const updated = await tx.post.update({ where: { id: post.id }, data: { status: 'approved', approvedById: actor.id, approvedAt: deps.now() } });
+    if (post.batch.status === 'draft') await tx.batch.update({ where: { id: post.batchId }, data: { status: 'in_review' } });
+    await tx.auditLog.create({ data: auditRow(scope, actor, 'post.approve', 'post', post.id, { postKey: post.postKey, bulk: opts.bulk }) });
+    return { ok: true, post: updated };
+  }, { maxWait: 30_000, timeout: 60_000 });
 }
 
 export async function unapprovePost(scope: CompanyScope, deps: Deps, actor: Actor, id: string): Promise<Post> {
@@ -153,7 +184,7 @@ export async function unapprovePost(scope: CompanyScope, deps: Deps, actor: Acto
 export async function removePost(scope: CompanyScope, deps: Deps, actor: Actor, id: string): Promise<{ post: Post; inBuffer: number }> {
   const post = await loadPost(scope, deps, id);
   if (post.status === 'removed') return { post, inBuffer: 0 };
-  const inBuffer = await dbFor(deps, scope).delivery.count({ where: { postId: id, status: { in: ['created', 'unknown'] } } });
+  const inBuffer = await dbFor(deps, scope).delivery.count({ where: { postId: id, status: { in: [...REACHED_BUFFER] } } });
   const updated = await dbFor(deps, scope).post.update({ where: { id }, data: { status: 'removed', removedAt: deps.now(), approvedById: null, approvedAt: null } });
   await audit(scope, deps, actor, 'post.remove', 'post', id, { postKey: post.postKey, wasApproved: post.status === 'approved', inBuffer });
   return { post: updated, inBuffer };
@@ -182,11 +213,13 @@ export interface ApproveAllResult {
   skipped: Array<{ id: string; postKey: string; reasons: string[] }>;
 }
 
-// Approves every draft post that has nothing to flag: no blockers, no warnings, images ready.
+// Approves every draft post that has nothing to flag: no blockers, no warnings, images ready. One post at a time, each through
+// approveChecked, so a later post's rules see the earlier ones' approvals.
 export async function approveAll(scope: CompanyScope, deps: Deps, actor: Actor, batchId: string): Promise<ApproveAllResult> {
   const batch = await dbFor(deps, scope).batch.findUnique({ where: { id: batchId }, include: { posts: { orderBy: { position: 'asc' } } } });
   if (!batch) throw new HttpError(404, 'Batch not found');
   const result: ApproveAllResult = { approved: [], skipped: [] };
+  let batchStatus = batch.status;
   for (const p of batch.posts) {
     const mine = { id: p.id, postKey: p.postKey };
     if (p.status === 'removed') continue;
@@ -194,14 +227,14 @@ export async function approveAll(scope: CompanyScope, deps: Deps, actor: Actor, 
       result.skipped.push({ ...mine, reasons: ['Already approved'] });
       continue;
     }
-    const post: PostWithBatch = { ...p, batch: batch as Batch };
-    const report = await approvalReport(scope, deps, post);
-    const reasons = [...report.blockers, ...report.warnings.map((w) => `Warning: ${w}`)];
-    if (reasons.length) {
-      result.skipped.push({ ...mine, reasons });
+    const { posts: _posts, ...header } = batch;
+    const post: PostWithBatch = { ...p, batch: { ...header, status: batchStatus } as Batch };
+    const done = await approveChecked(scope, deps, actor, post, { bulk: true, refuseWarnings: true });
+    if (!done.ok) {
+      result.skipped.push({ ...mine, reasons: done.blockers });
       continue;
     }
-    await markApproved(scope, deps, actor, post, { bulk: true });
+    if (batchStatus === 'draft') batchStatus = 'in_review';
     result.approved.push(mine);
   }
   return result;

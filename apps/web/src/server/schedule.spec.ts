@@ -975,15 +975,45 @@ describe('the run log never holds a key', () => {
 describe('approval going stale', () => {
   const sourced = async (patch: (id: string) => Promise<unknown>) => {
     const w = await world({ posts: [{ key: 'a', status: 'approved' }, { key: 'b', status: 'approved' }] });
-    const item = await t.db.vaultItem.create({ data: { companyId: t.company.id, kind: 'fact', title: 'A fact', body: 'b', status: 'confirmed', createdById: w.owner.user.id } });
+    const item = await t.db.vaultItem.create({ data: { companyId: t.company.id, kind: 'fact', title: 'A fact', body: 'b', status: 'confirmed', createdById: w.owner.user.id, rule: { create: { minGapDays: 30 } } } });
     await t.prisma.post.update({ where: { id: w.posts[0]!.id }, data: { sources: [item.id] } });
     await patch(item.id);
     return { ...w, item };
   };
 
+  it('refuses a post whose usage rule was tightened after approval, in draft and live plans, and leaves its Buffer drafts as they are', async () => {
+    const w = await world({ posts: [{ key: 'a', status: 'approved' }, { key: 'b', status: 'approved' }] });
+    const admin = t.api(await t.signIn(await t.createUser('admin')));
+    const fact = (await admin.post('/api/vault', { kind: 'fact', title: 'Collectors are licensed', body: 'Licensed.' })).body.item;
+    expect((await admin.post(`/api/vault/${fact.id}/confirm`)).status).toBe(200);
+    await t.prisma.post.update({ where: { id: w.posts[0]!.id }, data: { sources: [fact.id] } });
+    await sendAndRun(w.owner.api, w.batch.id, 'draft');
+    const drafts = await t.prisma.delivery.findMany({ where: { postId: w.posts[0]!.id }, orderBy: { network: 'asc' } });
+    expect(drafts).toHaveLength(4);
+
+    // the rule now allows LinkedIn only: no approval is touched (a rule edit never is), the plan refuses the post on every channel
+    expect((await admin.patch(`/api/vault/${fact.id}/rule`, { networks: ['linkedin'] })).status).toBe(200);
+    expect((await t.prisma.post.findUniqueOrThrow({ where: { id: w.posts[0]!.id } })).status).toBe('approved');
+    for (const mode of ['draft', 'live'] as const) {
+      const plan = await planOf(w.owner.api, w.batch.id, mode);
+      const rows = plan.rows.filter((r: any) => r.postKey === 'a');
+      expect(rows).toHaveLength(4);
+      for (const r of rows) {
+        expect(r.willSend, mode).toBe(false);
+        expect(r.problems, `${mode}: ${JSON.stringify(r.problems)}`).toContain('Approval no longer holds: Usage rule: fact "Collectors are licensed" may be posted only to linkedin, and this post also goes to instagram, facebook, x');
+      }
+      expect(plan.rows.filter((r: any) => r.postKey === 'b').every((r: any) => !r.problems.some((p: string) => p.includes('Usage rule'))), mode).toBe(true);
+    }
+    // going live sends only what passes; post a's drafts in Buffer stay exactly as they were
+    const { res } = await send(w.owner.api, w.batch.id, 'live');
+    expect(res.status, JSON.stringify(res.body)).toBe(202);
+    await t.jobs.drain(t.deps);
+    expect(await t.prisma.delivery.findMany({ where: { postId: w.posts[0]!.id }, orderBy: { network: 'asc' } })).toEqual(drafts);
+  });
+
   it('blocks a post whose source went stale after approval, in the plan and in the job, and the token changes', async () => {
     const w = await world({ posts: [{ key: 'a', status: 'approved' }, { key: 'b', status: 'approved' }] });
-    const item = await t.db.vaultItem.create({ data: { companyId: t.company.id, kind: 'fact', title: 'A fact', body: 'b', status: 'confirmed', createdById: w.owner.user.id } });
+    const item = await t.db.vaultItem.create({ data: { companyId: t.company.id, kind: 'fact', title: 'A fact', body: 'b', status: 'confirmed', createdById: w.owner.user.id, rule: { create: { minGapDays: 30 } } } });
     await t.prisma.post.update({ where: { id: w.posts[0]!.id }, data: { sources: [item.id] } });
     const before = await planOf(w.owner.api, w.batch.id, 'draft');
     expect(before.willSend).toBe(8);

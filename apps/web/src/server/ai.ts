@@ -120,3 +120,35 @@ export async function loadRules(): Promise<RulesModule> {
   const { RULE_WHEN, PLACEMENTS, CALENDAR_KINDS, PRIORITIES, RULE_LIMITS, defaultRule, defaultPlacements, validateUsageRule, validateFactFields, validatePictureFields } = m;
   return { RULE_WHEN, PLACEMENTS, CALENDAR_KINDS, PRIORITIES, RULE_LIMITS, defaultRule, defaultPlacements, validateUsageRule, validateFactFields, validatePictureFields };
 }
+
+// The usage-rule checker (packages/ai src/eligibility.ts; pure, never faked). These types are that file's, the same shapes (its
+// UsageRule is UsageRuleInput here): the app cannot import the package's types (its sources are type-stripped .ts), so keep them in
+// step when eligibility.ts changes. The rules-approval spec runs the real checker on what the app builds with them.
+export interface RuleFact { id: string; title: string; tags: string[]; rule: UsageRuleInput; mustInclude: string[]; mustAvoid: string[] }
+export interface RulePicture { id: string; title: string; tags: string[]; placements: Placement[]; topics: string[]; rule: UsageRuleInput }
+/** `ref` is the composition's row id; `variant` its index among the enabled compositions of its kind in the materialised look. */
+export interface RuleTemplate { ref: string; name: string; kind: string; variant: number; rule: UsageRuleInput }
+/** A calendar entry with its occurrences worked out (a yearly entry: one per year asked for); a one-day occurrence has `end` null. */
+export interface CalendarDay { id: string; name: string; kind: string; occurrences: { start: string; end: string | null }[]; leadDays: number }
+export interface Use { postId: string; batchId: string; date: string; factIds: string[]; pictureIds: string[]; templateRefs: string[] }
+export interface PlannedPicture { id: string; placement: Placement | null; fromTemplate?: boolean }
+export interface PlannedPost {
+  id: string | null; batchId: string | null; date: string; networks: string[]; calendarEntryId: string | null;
+  factIds: string[]; pictures: PlannedPicture[]; templateRefs: string[];
+  texts: { where: string; network: string | null; text: string }[]; // every network's caption, then the image text (network null)
+}
+export interface RuleWorld {
+  facts: Map<string, RuleFact>; pictures: Map<string, RulePicture>; templates: Map<string, RuleTemplate>;
+  calendar: Map<string, CalendarDay>; uses: Use[]; // counted uses, excluding the post being checked
+}
+export type RefusalTarget = 'fact' | 'picture' | 'template' | 'wording';
+export type RefusalRule = 'missing' | 'when' | 'networks' | 'maxUses' | 'minGapDays' | 'maxPerBatch' | 'placement' | 'topics' | 'mustInclude' | 'mustAvoid';
+/** `reason` is a plain sentence naming the item and the rule, for people and for the model. */
+export interface Refusal { target: RefusalTarget; id: string | null; rule: RefusalRule; reason: string }
+export interface EligibilityModule {
+  checkPostRules(post: PlannedPost, world: RuleWorld, opts?: { only?: 'design' }): Refusal[];
+}
+export async function loadEligibility(): Promise<EligibilityModule> {
+  const { checkPostRules } = await aiImport<EligibilityModule>();
+  return { checkPostRules };
+}

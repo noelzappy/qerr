@@ -14,7 +14,7 @@ import { pipelineEngine } from '../engine/pipeline.js';
 import { assertInside, safeFileName } from './post-model.js';
 import { brandDirFor } from './brand-settings.js';
 import { screenFraming } from './screen-framing.js';
-import { dbFor, storageOf, type CompanyScope } from '../scope.js';
+import { dbFor, storageOf, type CompanyScope, type ScopedDb } from '../scope.js';
 import type { Storage } from '../storage/types.js';
 
 type Json = Record<string, unknown>;
@@ -60,6 +60,27 @@ function nodeName(design: unknown, node: Json): string {
   if (p >= 0) return `design page ${p + 1}`;
   const at = pages.findIndex((page) => galleryOf(page).includes(node));
   return at >= 0 ? (node === pages[at]!.avatar ? `design page ${at + 1} avatar` : `design page ${at + 1} gallery picture ${galleryOf(pages[at]!).indexOf(node) + 1}`) : 'design';
+}
+
+// Where a node's picture sits, as the engine's picture uses name it (lib/design/placements.ts): the page (null for the post, else a
+// carousel page from 0) and the field ('image', 'avatar' or 'gallery[<index in the gallery>]'). null for a node not in the design.
+export function nodePlace(design: unknown, node: Json): { page: number | null; field: string } | null {
+  if (!isObj(design)) return null;
+  const inPost = (post: Json): string | null => {
+    if (node === post) return 'image';
+    if (post.template !== 'post') return null;
+    if (node === post.avatar) return 'avatar';
+    const g = Array.isArray(post.gallery) ? post.gallery.indexOf(node) : -1;
+    return g >= 0 ? `gallery[${g}]` : null;
+  };
+  const top = inPost(design);
+  if (top) return { page: null, field: top };
+  const pages = pagesOf(design);
+  for (let i = 0; i < pages.length; i++) {
+    const field = inPost(pages[i]!);
+    if (field) return { page: i, field };
+  }
+  return null;
 }
 
 const insideAssets = (file: string): boolean => {
@@ -156,23 +177,31 @@ export interface DesignPhoto {
 
 // The vault photos a design uses: by vaultItemId, or by an image file name that exactly one photo has.
 export async function photosOfDesign(scope: CompanyScope, deps: Pick<Deps, 'prisma'>, design: unknown): Promise<DesignPhoto[]> {
-  const out: DesignPhoto[] = [];
-  const nodes = designNodes(design);
+  return (await photosOfDesigns(dbFor(deps, scope), [design]))[0]!;
+}
+
+// The same for many designs at once, with one query, through `db` (this company's client, or its transaction).
+export async function photosOfDesigns(db: Pick<ScopedDb, 'vaultItem'>, designs: unknown[]): Promise<DesignPhoto[][]> {
+  const nodesOf = designs.map(designNodes);
+  const nodes = nodesOf.flat();
   const names = nodes.filter((n) => typeof n.image === 'string' && !n.vaultItemId).map((n) => path.posix.basename(n.image as string));
   const ids = nodes.map((n) => n.vaultItemId).filter((v): v is string => typeof v === 'string');
-  if (!ids.length && !names.length) return out;
-  const items = await dbFor(deps, scope).vaultItem.findMany({
-    where: { OR: [{ id: { in: ids.filter((i) => /^[0-9a-f-]{36}$/i.test(i)) } }, { kind: { in: ['photo', 'screen'] }, fileName: { in: names }, deletedAt: null }] },
+  if (!ids.length && !names.length) return designs.map(() => []);
+  const items = await db.vaultItem.findMany({
+    where: { OR: [{ id: { in: ids.filter((i) => /^[0-9a-f-]{36}$/i.test(i)) } }, { kind: { in: ['photo', 'screen'] }, fileName: { in: [...new Set(names)] }, deletedAt: null }] },
   });
-  for (const node of nodes) {
-    if (typeof node.vaultItemId === 'string') {
-      out.push({ node, vaultItemId: node.vaultItemId, item: items.find((i) => i.id === node.vaultItemId) });
-    } else if (typeof node.image === 'string') {
-      const matches = items.filter((i) => i.fileName === path.posix.basename(node.image as string) && i.deletedAt === null);
-      if (matches.length === 1) out.push({ node, item: matches[0] });
+  return nodesOf.map((list) => {
+    const out: DesignPhoto[] = [];
+    for (const node of list) {
+      if (typeof node.vaultItemId === 'string') {
+        out.push({ node, vaultItemId: node.vaultItemId, item: items.find((i) => i.id === node.vaultItemId) });
+      } else if (typeof node.image === 'string') {
+        const matches = items.filter((i) => i.fileName === path.posix.basename(node.image as string) && i.deletedAt === null);
+        if (matches.length === 1) out.push({ node, item: matches[0] });
+      }
     }
-  }
-  return out;
+    return out;
+  });
 }
 
 // ---- copying vault files next to a run ---------------------------------------------------------------------------------------

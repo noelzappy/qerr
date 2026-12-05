@@ -21,7 +21,7 @@ import { type RunHandle, enqueueTracked, trackRun } from './activity.js';
 import { approvalProblems, itemsForPosts } from './approval.js';
 import { clientsFor, loadAccountsConfig, type AccountsConfig } from './buffer-accounts.js';
 import { brandDirFor } from './brand-settings.js';
-import { createPersister, stateFromDeliveries, type DeliveryWithPostKey } from './delivery-state.js';
+import { createPersister, reachedBuffer, stateFromDeliveries, type DeliveryWithPostKey } from './delivery-state.js';
 import { assertInside, engineRel, mediaFor, rawBatchForEngine, targetNetworks } from './post-model.js';
 import { dbFor, isCompanyAdmin, type CompanyScope, scopeOf, storageOf } from '../scope.js';
 import { getSetting, setSetting } from './ai-config.js';
@@ -585,7 +585,7 @@ async function refreshCore(scope: CompanyScope, deps: Deps, payload: { batchId: 
   const batch = await dbFor(deps, scope).batch.findUnique({ where: { id: payload.batchId }, include: { posts: { include: { deliveries: true } } } });
   if (!batch) return { checked: 0, unknown: 0 };
   const flat: DeliveryWithPostKey[] = batch.posts.flatMap((p) => p.deliveries.map((d) => ({ ...d, post: { postKey: p.postKey } })));
-  const watching = flat.filter((d) => ['created', 'unknown'].includes(d.status) && d.bufferStatus !== 'sent' && d.bufferStatus !== 'failed');
+  const watching = flat.filter((d) => reachedBuffer(d.status) && d.bufferStatus !== 'sent' && d.bufferStatus !== 'failed');
   if (!watching.length) return { checked: 0, unknown: 0 };
 
   const engine = await pipelineEngine();

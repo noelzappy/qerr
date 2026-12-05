@@ -1,5 +1,7 @@
 // What stops a post being approved (blockers) and what only deserves a look (warnings). One function decides both, so the
-// review page, the approve endpoint and "approve all without warnings" can never disagree.
+// review page, the approve endpoint, "approve all without warnings" and the send plan ("Approval no longer holds") can never
+// disagree. The usage rules are among the blockers (post-rules.ts); approving takes the company's lock and checks them again
+// (posts.ts approveChecked), so two approvals cannot both take a rule's last use.
 import os from 'node:os';
 import path from 'node:path';
 import type { Batch, Post } from '@prisma/client';
@@ -11,6 +13,7 @@ import { brandInfoFor } from '../brand.js';
 import { currencyWarnings } from './currency-check.js';
 import { designProblems, photosOfDesign } from './design-images.js';
 import { POST_KEY_RE, rawBatchForEngine } from './post-model.js';
+import { ruleCheck } from './post-rules.js';
 import { rightsProblems, sourceProblems } from './vault-rules.js';
 import { dbFor, type CompanyScope } from '../scope.js';
 import { getSetting } from './ai-config.js';
@@ -85,6 +88,10 @@ export async function approvalReport(scope: CompanyScope, deps: Deps, post: Post
 
   warnings.push(...(await currencyWarnings(post, brandInfoFor(brand).money)));
 
+  // The usage rules (post-rules.ts): every rule the post breaks, on its planned day, networks and occasion, with the uses that count.
+  const rules = await ruleCheck(scope, deps, post);
+  // A fact the rules refuse for its window is not also called stale ("only valid until ..."): the rule's reason names the window.
+  const windowRefused = new Set(rules.refusals.filter((r) => r.target === 'fact' && r.rule === 'when').map((r) => r.id));
   const staleDays = await staleFigureDays(scope, deps);
   const now = deps.now();
   const sources = post.sources.length ? await dbFor(deps, scope).vaultItem.findMany({ where: { id: { in: post.sources } }, include: { rule: true } }) : [];
@@ -94,8 +101,9 @@ export async function approvalReport(scope: CompanyScope, deps: Deps, post: Post
       blockers.push(`A source (${id}) is no longer in the vault`);
       continue;
     }
-    blockers.push(...sourceProblems(item, item.rule, { now, staleFigureDays: staleDays }), ...rightsProblems(item));
+    blockers.push(...sourceProblems(item, windowRefused.has(id) ? null : item.rule, { now, staleFigureDays: staleDays }), ...rightsProblems(item));
   }
+  blockers.push(...rules.problems);
   for (const photo of post.design ? await photosOfDesign(scope, deps, post.design) : []) {
     // a missing or foreign id is already reported once by designProblems above
     if (photo.item) blockers.push(...rightsProblems(photo.item), ...(photo.item.deletedAt ? [`"${photo.item.title}" was deleted from the vault`] : []));
