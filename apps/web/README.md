@@ -85,7 +85,8 @@ The pages are in `web/src/pages`, the shared pieces in `web/src/components` and 
   `PUT /api/setup/progress` takes `{ step, state: 'done'|'skipped' }`, `{ left: true }` or `{ finished: true }`. An admin with
   no saved brand who has neither left nor finished the setup is sent to it from Home. The first save of the brand keeps none of
   the example brand's words (tagline, description, voice, spellings, currency). The brand step keeps its typing in
-  the tab's sessionStorage across a reload. Its "Fill in from your website" button calls `POST /api/suggest/brand-from-site`
+  the tab's sessionStorage across a reload, under keys that name the person and the company, so one company's typing never
+  fills another company's form. Its "Fill in from your website" button calls `POST /api/suggest/brand-from-site`
   (`{ website, name }` in, `{ descriptor?, tagline?, voice?, colours? }` out) only while the AI is ready, hides itself when the
   route answers 404, 405 or 501, fills only empty fields (or earlier suggestions) and marks what it filled. The logo step reads
   the logo's main colours in the browser with a canvas (`lib/logo-colours.ts`, shared with Brand and look, Colours).

@@ -6,13 +6,14 @@ import { ImageUp, Wand2 } from 'lucide-react';
 import { api } from '../../api';
 import { useLoad } from '../../hooks';
 import { useAppInfo } from '../../app-info';
+import { useSession } from '../../session';
 import { errorMessage } from '../../lib/errors';
 import { BusyButton, ErrorBlock, FormProblem, Notice } from '@/components/kit';
 import { Skeleton } from '@/components/ui/skeleton';
 import { cn } from '@/lib/utils';
 import type { BrandView } from '../settings/brand-types';
 import { measureLogo, simpleLogos } from '../settings/logo-tools';
-import { loadSiteColours, sessionStore } from './flow';
+import { loadSiteColours, scopedStore, sessionStore } from './flow';
 import { coloursOfImage, guessRoles, type Colours } from '@/lib/logo-colours';
 import { markFromLogo } from './logo-mark';
 import { StepActions, StepHeader, SuggestedNote, type StepProps } from './parts';
@@ -44,7 +45,9 @@ export function StepLogo({ reload, mark, next }: StepProps) {
   const [touched, setTouched] = useState<Set<keyof Colours>>(new Set());
   const [role, setRole] = useState<keyof Colours>('primary');
   const [needMark, setNeedMark] = useState(false);
-  const site = loadSiteColours(sessionStore());
+  const { me } = useSession();
+  // The website colours read for this company, by this person (see scopedStore).
+  const site = loadSiteColours(scopedStore(sessionStore(), me));
 
   useEffect(() => { if (view.data && !colours) setColours(view.data.settings.colours); }, [view.data, colours]);
 

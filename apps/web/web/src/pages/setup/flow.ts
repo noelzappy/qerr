@@ -141,6 +141,13 @@ export function loadSiteColours(store: KV | null): string[] {
 export function sessionStore(): KV | null {
   try { return typeof window !== 'undefined' ? window.sessionStorage : null; } catch { return null; }
 }
+// The setup's own corner of a store: one person's typing for one company. Every key is suffixed with both ids, so a draft typed
+// for one company never fills another company's form (or another person's, in a shared tab). Null with no company chosen.
+export function scopedStore(store: KV | null, owner: { id: string; active: { id: string } | null } | null): KV | null {
+  if (!store || !owner?.active) return null;
+  const k = (key: string) => `${key}.${owner.id}.${owner.active!.id}`;
+  return { getItem: (key) => store.getItem(k(key)), setItem: (key, value) => store.setItem(k(key), value), removeItem: (key) => store.removeItem(k(key)) };
+}
 
 // The website as posts print it: no scheme, no "www." kept as typed, no trailing slash.
 export const cleanWebsite = (v: string) => v.trim().replace(/^https?:\/\//i, '').replace(/\/+$/, '');

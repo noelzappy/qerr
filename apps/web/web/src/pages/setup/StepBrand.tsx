@@ -7,6 +7,7 @@ import { toast } from 'sonner';
 import { api, ApiError } from '../../api';
 import { useLoad } from '../../hooks';
 import { useAppInfo } from '../../app-info';
+import { useSession } from '../../session';
 import { errorMessage, fieldErrors } from '../../lib/errors';
 import { BusyButton, ErrorBlock, FilledTag, FormProblem, SelectField, TextAreaField, TextField } from '@/components/kit';
 import { countryName, countryOptions } from '../../lib/countries';
@@ -15,7 +16,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import type { BrandView } from '../settings/brand-types';
 import {
   applySuggestion, brandSettingsFor, clearDraft, countryFromZone, detectZone, withZone, draftFromSettings, emptyDraft, languageFor, LANGUAGES, loadDraft, readSuggestion, saveDraft,
-  saveSiteColours, sessionStore, typeInDraft, type BrandDraft,
+  saveSiteColours, scopedStore, sessionStore, typeInDraft, type BrandDraft,
 } from './flow';
 import { StepActions, StepHeader, SuggestedNote, type StepProps } from './parts';
 import { TimeZonePicker } from '@/components/kit/time-zone-picker';
@@ -29,7 +30,11 @@ let suggestMissing = false;
 export function StepBrand({ status, reload, next }: StepProps) {
   const view = useLoad(() => api.get<BrandView>('/api/settings/brand'), []);
   const appInfo = useAppInfo();
-  const store = sessionStore();
+  const { me } = useSession();
+  // This person's typing for this company only: another company's draft never fills this form.
+  const userId = me?.id;
+  const companyId = me?.active?.id;
+  const store = useMemo(() => scopedStore(sessionStore(), userId && companyId ? { id: userId, active: { id: companyId } } : null), [userId, companyId]);
   const [d, setD] = useState<BrandDraft | null>(null);
   const [changing, setChanging] = useState(false);
   const [saving, setSaving] = useState(false);

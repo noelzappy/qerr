@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   aiDraftBlocker, applySuggestion, brandSettingsFor, clearDraft, cleanWebsite, countryFromZone, withZone, DRAFT_KEY, emptyDraft, initialLook, languageFor, loadDraft, loadSiteColours,
-  nextStep, prevStep, providerBody, readBudget, readSuggestion, resumeStep, saveDraft, saveSiteColours, setupLinkForHomeStep, shouldLandOnSetup, stepStates,
+  nextStep, prevStep, providerBody, readBudget, readSuggestion, resumeStep, saveDraft, saveSiteColours, scopedStore, setupLinkForHomeStep, shouldLandOnSetup, stepStates,
   typeInDraft, type SetupStatus,
 } from '../web/src/pages/setup/flow';
 import { dominantColours, guessRoles } from '../web/src/lib/logo-colours';
@@ -91,6 +91,30 @@ describe('picking up after a reload', () => {
     const store = memory();
     saveSiteColours(store, ['#0A7B4F', 'nope']);
     expect(loadSiteColours(store)).toEqual(['#0A7B4F']);
+  });
+  it('keeps one draft and one set of website colours per company and person, so another company\'s typing never fills the form', () => {
+    const tab = memory();
+    const inA = scopedStore(tab, { id: 'u', active: { id: 'a' } });
+    const inB = scopedStore(tab, { id: 'u', active: { id: 'b' } });
+    const otherPerson = scopedStore(tab, { id: 'v', active: { id: 'a' } });
+    const d = { ...emptyDraft('Europe/Dublin', 'British English'), name: 'Alpha Co', voice: 'Warm', colours: ['#112233'] };
+    saveDraft(inA, d);
+    saveSiteColours(inA, ['#0A7B4F']);
+    expect(loadDraft(inA)).toEqual(d);
+    expect(loadSiteColours(inA)).toEqual(['#0A7B4F']);
+    for (const other of [inB, otherPerson]) {
+      expect(loadDraft(other)).toBeNull();
+      expect(loadSiteColours(other)).toEqual([]);
+    }
+    // Nothing under the bare keys an older page used.
+    expect(tab.getItem(DRAFT_KEY)).toBeNull();
+    clearDraft(inB);
+    expect(loadDraft(inA)).toEqual(d);
+    clearDraft(inA);
+    expect(loadDraft(inA)).toBeNull();
+    // No company chosen: nothing is kept.
+    expect(scopedStore(tab, { id: 'u', active: null })).toBeNull();
+    expect(scopedStore(null, { id: 'u', active: { id: 'a' } })).toBeNull();
   });
 });
 
