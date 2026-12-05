@@ -715,7 +715,8 @@ the batch's claim (company setting `sendlock:<batchId>`, naming the send's run a
 second send that finds it held sends nothing. The running send beats its claim every 30 seconds and after each post. A claim is
 given up only when pg-boss shows its job is no longer active (completed, failed, cancelled, expired or gone) and the claim has not
 beaten for 5 minutes; a claim whose job cannot be told (pg-boss errors included) is kept, unless it has not beaten for an hour.
-`send-batch` jobs expire after 4 hours. On start-up and on every refresh sweep, and when a
+`send-batch` jobs expire after 4 hours. The send's `queued` record is written before its job is queued (a worker may start it at
+once), names the job only while it is still unchanged, and goes back to the previous record if the job cannot be queued. On start-up and on every refresh sweep, and when a
 new send meets a stale claim, the app removes that claim, ends a `running` send record whose job is no longer active as
 interrupted, and ends a `queued` one whose job is gone as refused (nothing was sent). After a crash pg-boss fails the send's job
 once its worker has missed its heartbeat for 2 minutes (the `send-batch` queue's `heartbeatSeconds`), and the claim goes 5 minutes

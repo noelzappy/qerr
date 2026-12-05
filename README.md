@@ -429,7 +429,10 @@ thing that stops a second send from creating a duplicate.
 - **No automatic retry after an uncertain result.** A network error, timeout, 5xx answer, a 200 answer that is not JSON
   or not a recognised result: the delivery is recorded as `unknown`, the run stops, and nothing is retried. The post may
   or may not exist in Buffer. Refresh the status: an `unknown` delivery is resolved only when exactly one Buffer post in
-  that account has the same due time and the same text. Otherwise look in Buffer and resolve it by hand in the app.
+  that account, on the delivery's own channel and listed as the kind it was sent as (draft or scheduled), has the same due
+  time and the same text, and no other delivery of the company holds that post's id. (The channel on Buffer's posts list
+  is unconfirmed against real Buffer: without it nothing is guessed.) Otherwise look in Buffer and resolve it by hand in the
+  app.
 - **A create in flight is already `unknown`.** Before each create is sent, its delivery is stored as `unknown` ("the send
   stopped before Buffer answered"), and the request waits for that write. If the server stops before Buffer's answer is
   stored, the row stays `unknown` and every plan refuses it; once pg-boss shows the send's job is no longer active, the send is

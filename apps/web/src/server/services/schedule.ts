@@ -309,9 +309,10 @@ async function settleSend(scope: CompanyScope, deps: SettleDeps, batchId: string
   return r.count > 0;
 }
 
-// On server start (before the workers run) and on every refresh sweep: settles every company's sends (settleSend). Only sends whose
-// job pg-boss shows as no longer active are touched, so a send another process is running keeps its claim and its record. After a
-// crash pg-boss keeps the job active until it expires (15 minutes for send-batch), so the batch stays claimed until then.
+// On server start (before the workers run) and on every refresh sweep: settles every company's sends (settleSend). A send's claim is
+// cleared only when its job is in a known state that is not active and its heartbeat is older than STALE_BEAT_MS (or, when the job
+// cannot be told, older than ABANDONED_BEAT_MS); a send another process is running keeps its claim and its record. After a crash
+// pg-boss marks the job failed once its own heartbeat (2 minutes) lapses, so the batch is free again a few minutes later.
 export async function endInterruptedSends(deps: SettleDeps, companyIds?: string[]): Promise<number> {
   let ended = 0;
   const ids = companyIds ?? (await deps.prisma.company.findMany({ select: { id: true } })).map((c) => c.id);
