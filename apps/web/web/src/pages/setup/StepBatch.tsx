@@ -1,4 +1,4 @@
-// Step 6, First batch: draft the first month with the AI, or start an empty batch. Either one closes the setup and opens the
+// Step 7, First batch: draft the first month with the AI, or start an empty batch. Either one closes the setup and opens the
 // dialog Create already has (/batches/ai-draft, /batches/new); nothing is drafted or sent from here.
 import { useState } from 'react';
 import { FilePlus2, Sparkles } from 'lucide-react';

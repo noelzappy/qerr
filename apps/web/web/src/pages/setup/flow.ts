@@ -7,11 +7,12 @@ import { isCompanyAdmin } from '../../lib/company';
 import type { CompanyRole } from '../../api';
 
 export const STEPS = [
-  { key: 'brand', title: 'Your brand', skippable: false },
-  { key: 'logo', title: 'Your logo', skippable: true },
-  { key: 'look', title: 'Your look', skippable: false },
-  { key: 'channels', title: 'Channels', skippable: true },
   { key: 'ai', title: 'AI', skippable: true },
+  { key: 'brand', title: 'Your brand', skippable: false },
+  { key: 'templates', title: 'Templates', skippable: false },
+  { key: 'channels', title: 'Channels', skippable: true },
+  { key: 'occasions', title: 'Occasions', skippable: true },
+  { key: 'library', title: 'Facts and pictures', skippable: true },
   { key: 'batch', title: 'First batch', skippable: false },
 ] as const;
 export type StepKey = (typeof STEPS)[number]['key'];
@@ -23,16 +24,17 @@ export const stepOf = (k: StepKey) => STEPS[stepIndex(k)]!;
 export const nextStep = (k: StepKey): StepKey | null => STEPS[stepIndex(k) + 1]?.key ?? null;
 export const prevStep = (k: StepKey): StepKey | null => (stepIndex(k) > 0 ? STEPS[stepIndex(k) - 1]!.key : null);
 
-// GET /api/setup (apps/web/src/server/routes/setup.ts).
+// GET /api/setup (apps/web/src/server/routes/setup.ts, services/setup-status.ts).
 export interface SetupProgress { done: StepKey[]; skipped: StepKey[]; left: boolean; finished: boolean }
 export interface SetupStatus {
   brandSaved: boolean;
   steps: {
-    brand: { done: boolean };
-    logo: { done: boolean };
-    look: { done: boolean; activeRef: string | null };
-    channels: { done: boolean; accounts: number; routes: number };
     ai: { done: boolean; missing: 'provider' | 'budget' | null; providers: number };
+    brand: { done: boolean; logo: boolean };
+    templates: { done: boolean; activeRef: string | null; ownActive: boolean };
+    channels: { done: boolean; accounts: number; routes: number };
+    occasions: { done: boolean; entries: number };
+    library: { done: boolean; facts: number; pictures: number };
     batch: { done: boolean };
   };
   progress: SetupProgress;
@@ -40,11 +42,16 @@ export interface SetupStatus {
 
 export const isComplete = (s: SetupStatus, k: StepKey): boolean => s.steps[k].done;
 
-// Where a person picks up: the first step that is neither done nor put off for later. Nothing works without a brand, so an
-// unsaved brand always comes first. With every step settled, the last one (the first batch) is where the setup ends.
+// Steps that save something of the brand's need the brand saved first; the AI key does not (it comes first so the brand step can read
+// the website with it).
+export const needsBrand = (k: StepKey): boolean => stepIndex(k) > stepIndex('brand');
+
+// Where a person picks up: the first step that is neither done nor put off for later (a new company lands on the AI key). Nothing after
+// the brand can be saved without it, so an unsaved brand comes before any of those. With every step settled, the last one (the first
+// batch) is where the setup ends.
 export function resumeStep(s: SetupStatus): StepKey {
-  if (!s.brandSaved) return 'brand';
-  return STEPS.find((x) => !isComplete(s, x.key) && !s.progress.skipped.includes(x.key))?.key ?? 'batch';
+  const open = STEPS.find((x) => !isComplete(s, x.key) && !s.progress.skipped.includes(x.key))?.key ?? 'batch';
+  return !s.brandSaved && needsBrand(open) ? 'brand' : open;
 }
 
 // After signing in, an admin whose brand was never saved lands on the setup, unless they left it for later or finished it.
@@ -54,9 +61,12 @@ export function shouldLandOnSetup(role: CompanyRole | null | undefined, s: Setup
   return !s.brandSaved && !s.progress.left && !s.progress.finished;
 }
 
-// The steps of Home's checklist that the setup covers open the matching step; the others (facts, team) keep their own page.
-const HOME_TO_SETUP: Record<string, StepKey> = { brand: 'brand', logo: 'logo', channels: 'channels', ai: 'ai', batch: 'batch' };
-export const setupLinkForHomeStep = (key: string, fallback: string): string => (HOME_TO_SETUP[key] ? stepPath(HOME_TO_SETUP[key]) : fallback);
+// The lines of Home's checklist (apps/web/src/server/routes/overview.ts) that the setup covers open the matching step; the logo is part
+// of the brand step. The others (the team) keep their own page.
+const HOME_TO_SETUP: Record<string, StepKey> = {
+  ai: 'ai', brand: 'brand', logo: 'brand', templates: 'templates', channels: 'channels', occasions: 'occasions', library: 'library', batch: 'batch',
+};
+export const setupLinkForHomeStep = (key: string, fallback: string): string => (Object.hasOwn(HOME_TO_SETUP, key) ? stepPath(HOME_TO_SETUP[key]!) : fallback);
 
 // The progress line's state of each step, for the indicator.
 export type StepState = 'done' | 'current' | 'skipped' | 'todo';
@@ -70,10 +80,10 @@ export function stepStates(s: SetupStatus | null, current: StepKey): Record<Step
   return out;
 }
 
-// ---- step 1: the brand ------------------------------------------------------------------------------------------------
+// ---- the brand ------------------------------------------------------------------------------------------------
 
 // What a person types on the first step. `suggested` names the fields the AI filled (and nobody has typed in since), so a later
-// suggestion may replace them and the page can mark them; `colours` are the website's colours, offered on the logo step.
+// suggestion may replace them and the page can mark them; `colours` are the website's colours, offered beside the logo's.
 export interface BrandDraft {
   name: string; website: string; tagline: string; descriptor: string; voice: string; timezone: string; language: string;
   // ISO 3166-1 alpha-2, or empty; filled in from the time zone until the person picks one
@@ -126,7 +136,7 @@ export function clearDraft(store: KV | null): void {
   try { store?.removeItem(DRAFT_KEY); } catch { /* nothing to clear */ }
 }
 
-// The website's colours, kept after the brand is saved so the logo step can offer them beside the logo's own.
+// The website's colours, kept after the brand is saved so the logo and colours part of the step can offer them beside the logo's own.
 export const SITE_COLOURS_KEY = 'qerr.setup.siteColours';
 export function saveSiteColours(store: KV | null, colours: string[]): void {
   try { if (colours.length) store?.setItem(SITE_COLOURS_KEY, JSON.stringify(colours)); } catch { /* optional */ }
@@ -209,16 +219,95 @@ export function languageFor(tag: string | undefined): string {
   return byLang[t.split('-')[0] ?? ''] ?? 'British English';
 }
 
-// ---- step 3: the look ------------------------------------------------------------------------------------------------
+// How the brand step reads the website: with the AI ready, a suggestion of the words (and two colours); without a key, only the colours
+// the page names (POST /api/suggest/site-colours, no AI call).
+export type WebsiteHelp = 'suggest' | 'colours';
+export const websiteHelp = (s: SetupStatus): WebsiteHelp => (s.steps.ai.done ? 'suggest' : 'colours');
 
-export const DEFAULT_LOOK = 'shipped:clean';
-// The look shown as chosen: the one in use (a brand starts on Clean), else Clean, else the first one shipped.
-export function initialLook(activeRef: string | null, shipped: Array<{ ref: string }>): string | null {
-  if (activeRef) return activeRef;
-  return shipped.find((l) => l.ref === DEFAULT_LOOK)?.ref ?? shipped[0]?.ref ?? null;
+// POST /api/suggest/site-colours answers { colours: ['#RRGGBB', ...] }. Read defensively: only #RRGGBB, upper case, each once, at most 8.
+export function readSiteColours(raw: unknown): string[] {
+  const list = raw && typeof raw === 'object' && Array.isArray((raw as { colours?: unknown }).colours) ? (raw as { colours: unknown[] }).colours : [];
+  return [...new Set(list.filter((x): x is string => typeof x === 'string' && HEX.test(x.trim())).map((x) => x.trim().toUpperCase()))].slice(0, 8);
 }
 
-// ---- step 5: AI -------------------------------------------------------------------------------------------------------
+// ---- the templates ---------------------------------------------------------------------------------------------------
+
+// How the templates step starts: with the AI ready, a set drafted from the website; without a key, a look picked by hand.
+export type TemplatesStart = 'draft' | 'pick';
+export const templatesStart = (s: SetupStatus): TemplatesStart => (s.steps.ai.done ? 'draft' : 'pick');
+
+// GET /api/templates/draft/:activityId (apps/web/src/server/services/template-draft.ts).
+export interface TemplateKindReport { kind: string; index: number; source: 'ai' | 'original'; reasons: string[]; tries: number }
+export interface TemplateDraftResult {
+  look: { slug: string; name: string };
+  picked: { from: string; name: string };
+  why: string;
+  kinds: TemplateKindReport[];
+  aiCompositions: number;
+  notPassed: Array<{ kind: string; name: string; reasons: string[] }>;
+}
+export interface TemplateDraftRun {
+  activityId: string; status: 'queued' | 'running' | 'done' | 'failed' | 'cancelled';
+  progress: { step?: string; done?: number; total?: number } | null; error: string | null; result?: TemplateDraftResult;
+}
+
+// A draft that stopped: the sentence that says so, and the drafter's stop reasons (the job joins them with "; " after "nothing was
+// saved."), so the page can list them.
+export function draftFailure(error: string | null): { message: string; reasons: string[] } {
+  const text = (error ?? '').trim();
+  if (!text) return { message: 'The draft stopped without saying why. Try again, or pick a look by hand.', reasons: [] };
+  const cut = text.indexOf('nothing was saved.');
+  if (cut < 0) return { message: text, reasons: [] };
+  const message = text.slice(0, cut + 'nothing was saved.'.length);
+  const reasons = text.slice(cut + 'nothing was saved.'.length).split(/;\s+/).map((r) => r.trim()).filter(Boolean);
+  return { message, reasons };
+}
+
+// The report of a drafted set, per kind of post: whether the AI's design was kept or the look's own one, and why.
+export function kindRows(r: TemplateDraftResult): Array<{ kind: string; ai: boolean; reasons: string[] }> {
+  return r.kinds.filter((k) => k.index === 0).map((k) => ({ kind: k.kind, ai: k.source === 'ai', reasons: k.reasons }));
+}
+
+// The drafting run of this tab, so a reload shows it again (this person and company only; see scopedStore).
+export const TEMPLATE_DRAFT_KEY = 'qerr.setup.templateDraft';
+export function saveDraftRun(store: KV | null, activityId: string | null): void {
+  try { if (activityId) store?.setItem(TEMPLATE_DRAFT_KEY, activityId); else store?.removeItem(TEMPLATE_DRAFT_KEY); } catch { /* optional */ }
+}
+export function loadDraftRun(store: KV | null): string | null {
+  try { const v = store?.getItem(TEMPLATE_DRAFT_KEY) ?? null; return v && /^[0-9a-f-]{36}$/i.test(v) ? v : null; } catch { return null; }
+}
+
+// "Pick another look": the looks Qerr ships, then the looks of every listed pack except the starter pack (a copy of the shipped looks,
+// which would offer each twice). GET /api/settings/looks and GET /api/packs.
+export interface PackSummary { slug: string; name: string; starter: boolean; version: number; looks: Array<{ id: string; name: string; description: string }> }
+export type LookChoice =
+  | { key: string; source: 'shipped'; ref: string; name: string; description: string }
+  | { key: string; source: 'pack'; pack: { slug: string; name: string; version: number }; lookId: string; name: string; description: string };
+export function lookChoices(shipped: Array<{ ref: string; name: string; description: string }>, packs: PackSummary[]): LookChoice[] {
+  return [
+    ...shipped.map((l) => ({ key: l.ref, source: 'shipped' as const, ref: l.ref, name: l.name, description: l.description })),
+    ...packs.filter((p) => !p.starter && p.slug !== 'qerr-starter').flatMap((p) => p.looks.map((l) => ({
+      key: `pack:${p.slug}@${p.version}:${l.id}`, source: 'pack' as const, pack: { slug: p.slug, name: p.name, version: p.version }, lookId: l.id, name: l.name, description: l.description,
+    }))),
+  ];
+}
+// The choice shown as chosen at first: the look in use when it is offered, else Clean, else the first one.
+export function initialChoice(activeRef: string | null, choices: LookChoice[]): string | null {
+  if (activeRef && choices.some((c) => c.key === activeRef)) return activeRef;
+  return choices.find((c) => c.key === 'shipped:clean')?.key ?? choices[0]?.key ?? null;
+}
+
+// ---- the occasions ---------------------------------------------------------------------------------------------------
+
+// The window the step suggests occasions in: today and the year after it.
+export function occasionWindow(today: Date): { from: string; to: string } {
+  const from = today.toISOString().slice(0, 10);
+  const end = new Date(today.getTime());
+  end.setUTCDate(end.getUTCDate() + 364);
+  return { from, to: end.toISOString().slice(0, 10) };
+}
+
+// ---- the AI -------------------------------------------------------------------------------------------------------
 
 // The choices behind "Model": the model id and its prices (US dollars per million tokens) follow the choice, so nobody types
 // them. Exact values stay editable under Fine-tune. One table for the setup and Settings, AI (lib/ai-presets.ts).
@@ -246,7 +335,7 @@ export function readBudget(v: string): number | null {
   return Number.isFinite(n) && n > 0 && n <= 1_000_000 ? Math.round(n * 100) / 100 : null;
 }
 
-// ---- step 6: the first batch ------------------------------------------------------------------------------------------
+// ---- the first batch ------------------------------------------------------------------------------------------
 
 // Why "Draft my first month with AI" cannot run yet, or null when it can.
 export function aiDraftBlocker(missing: 'provider' | 'budget' | null): string | null {

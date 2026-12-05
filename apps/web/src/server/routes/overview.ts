@@ -11,6 +11,7 @@ import { requireCompany } from '../middleware.js';
 import { getSetting, SETTING_BUDGET, spentThisMonth } from '../services/ai-config.js';
 import { NETWORK_NAMES } from '../services/batches.js';
 import { postSummary } from '../services/post-view.js';
+import { setupStatus } from '../services/setup-status.js';
 import { splitNetworks } from '../services/post-model.js';
 import { dbFor, companyScope, storageOf } from '../scope.js';
 import type { Storage } from '../storage/types.js';
@@ -102,33 +103,31 @@ export function overviewRoutes(deps: Deps): Hono<AppEnv> {
     let setup: Array<{ key: string; title: string; detail: string; to: string; done: boolean; missing?: 'provider' | 'budget' | 'account' | 'routes' | null }> = [];
     let spend: { spentUsd: number; monthlyBudgetUsd: number | null } | null = null;
     if (isAdmin) {
-      const [brand, accounts, routes, providers, vault, users, invites, batches, budget, spent] = await Promise.all([
-        dbFor(deps, companyScope(c)).brandProfile.findUnique({ where: { companyId: companyScope(c).companyId }, select: { logoFullKey: true, logoMarkKey: true } }),
-        dbFor(deps, companyScope(c)).bufferAccount.count(),
-        dbFor(deps, companyScope(c)).channelRoute.count(),
-        dbFor(deps, companyScope(c)).aiProvider.count({ where: { enabled: true } }),
-        dbFor(deps, companyScope(c)).vaultItem.count({ where: { deletedAt: null, status: 'confirmed' } }),
+      // The same reading of the setup as the guided setup's (services/setup-status.ts), plus the lines only Home lists (the logo, the team).
+      const [st, users, invites, budget, spent] = await Promise.all([
+        setupStatus(companyScope(c), deps),
         // the company's people, not every account on the platform
         dbFor(deps, companyScope(c)).membership.count({ where: { user: { disabled: false } } }),
         dbFor(deps, companyScope(c)).invite.count(),
-        dbFor(deps, companyScope(c)).batch.count(),
         getSetting<unknown>(companyScope(c), deps, SETTING_BUDGET, null),
         spentThisMonth(companyScope(c), deps),
       ]);
-      const hasBudget = typeof budget === 'number' && budget > 0;
-      // Which half of the AI step is still open: the step is done only with an enabled provider and a monthly budget above zero.
-      const aiMissing = providers === 0 ? 'provider' : !hasBudget ? 'budget' : null;
+      const s = st.steps;
+      // Which half of the AI step is still open: the step is done only with a provider ticked for drafting and a monthly budget above zero.
+      const aiMissing = s.ai.missing;
       // Which half of the channels step is still open: a Buffer account first, then a channel for at least one network.
-      const channelsMissing = accounts === 0 ? 'account' : routes === 0 ? 'routes' : null;
+      const channelsMissing = s.channels.accounts === 0 ? 'account' : s.channels.routes === 0 ? 'routes' : null;
       spend = { spentUsd: spent, monthlyBudgetUsd: typeof budget === 'number' ? budget : null };
       setup = [
-        { key: 'brand', title: 'Set up your brand', detail: 'Name, colours, voice and the look of your posts.', to: '/settings/brand', done: !!brand },
-        { key: 'logo', title: 'Upload your logo', detail: 'Posts carry your logo; images are made once it is here.', to: '/settings/brand#logos', done: !!brand?.logoFullKey && !!brand.logoMarkKey },
-        { key: 'channels', title: 'Connect your channels', detail: channelsMissing === 'account' ? 'Connect Buffer: add the API key of the account that holds your channels.' : 'Buffer is connected - now choose a channel for each network.', to: channelsMissing === 'account' ? '/settings/channels#accounts' : '/settings/channels', done: channelsMissing === null, missing: channelsMissing },
-        { key: 'ai', title: 'Add an AI provider and a monthly budget', detail: 'A model drafts posts from your facts and describes your design references. It does not run until a monthly budget is set.', to: '/settings/ai', done: aiMissing === null, missing: aiMissing },
-        { key: 'vault', title: 'Add your facts', detail: 'Confirmed facts, figures and photos are all the AI may use.', to: '/vault', done: vault > 0 },
+        { key: 'ai', title: 'Add an AI provider and a monthly budget', detail: 'A model drafts your templates and posts from your website and facts. It does not run until a monthly budget is set.', to: '/settings/ai', done: s.ai.done, missing: aiMissing },
+        { key: 'brand', title: 'Set up your brand', detail: 'Name, website, colours and voice.', to: '/settings/brand', done: s.brand.done },
+        { key: 'logo', title: 'Upload your logo', detail: 'Posts carry your logo; images are made once it is here.', to: '/settings/brand#logos', done: s.brand.logo },
+        { key: 'templates', title: 'Choose your templates', detail: 'The designs your posts are drawn with: drafted from your website, or picked by hand.', to: '/templates', done: s.templates.done },
+        { key: 'channels', title: 'Connect your channels', detail: channelsMissing === 'account' ? 'Connect Buffer: add the API key of the account that holds your channels.' : 'Buffer is connected - now choose a channel for each network.', to: channelsMissing === 'account' ? '/settings/channels#accounts' : '/settings/channels', done: s.channels.done, missing: channelsMissing },
+        { key: 'occasions', title: 'Mark the occasions you post about', detail: 'Holidays and dates of your own that the AI plans posts around.', to: '/calendar', done: s.occasions.done },
+        { key: 'library', title: 'Add your facts and pictures', detail: 'Confirmed facts and your pictures are all the AI may use.', to: '/library', done: s.library.done },
         { key: 'team', title: 'Invite your team', detail: 'Editors draft and review; admins also change settings.', to: '/settings/team', done: users > 1 || invites > 0 },
-        { key: 'batch', title: 'Plan your first posts', detail: 'Draft a month of posts with AI or start a batch by hand.', to: '/create', done: batches > 0 },
+        { key: 'batch', title: 'Plan your first posts', detail: 'Draft a month of posts with AI or start a batch by hand.', to: '/create', done: s.batch.done },
       ];
     }
     return c.json({

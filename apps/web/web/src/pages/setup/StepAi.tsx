@@ -1,6 +1,7 @@
-// Step 5, AI: the provider with its model and prices chosen for the person (exact values under Fine-tune), a monthly budget as
+// Step 1, AI: the provider with its model and prices chosen for the person (exact values under Fine-tune), a monthly budget as
 // preset chips, and an optional web search key. Saved with the routes of Settings, AI and search (POST providers, PUT budget,
-// PUT search). Keys are sent once and never shown again; only their last four characters come back. It can wait.
+// PUT search). Keys are sent once and never shown again; only their last four characters come back. It comes first so the brand
+// and templates steps can read the website with it; it can wait, and then those steps work by hand.
 import { useState, type FormEvent } from 'react';
 import { ChevronRight } from 'lucide-react';
 import { api } from '../../api';
@@ -101,7 +102,7 @@ export function StepAi({ reload, mark, next }: StepProps) {
 
   return (
     <form className="flex flex-col gap-5" onSubmit={(e) => void save(e)} noValidate>
-      <StepHeader title="AI">The AI drafts posts from your facts. It only runs within the monthly budget you set.</StepHeader>
+      <StepHeader title="AI">With a key, the AI fills in your brand and drafts your templates from your website, then drafts posts from your facts. It only runs within the monthly budget you set. Without one, you set things up by hand.</StepHeader>
 
       {existing ? (
         <p className="text-[13px]"><span className="font-medium">{existing.name}</span> is added <span className="font-mono text-muted-foreground">({existing.model}, key •••• {existing.keyLast4})</span>. Change it in Settings, AI and search.</p>

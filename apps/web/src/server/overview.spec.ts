@@ -54,7 +54,9 @@ describe('overview', () => {
     const admin = t.api(await t.signIn(await t.createUser('admin')));
     const home = await admin.get('/api/overview/home');
     const steps = Object.fromEntries(home.body.setup.map((s: { key: string; done: boolean }) => [s.key, s.done]));
-    expect(steps).toEqual({ brand: false, logo: false, channels: false, ai: false, vault: false, team: true, batch: true });
+    expect(steps).toEqual({ ai: false, brand: false, logo: false, templates: false, channels: false, occasions: false, library: false, team: true, batch: true });
+    // the same order as the guided setup, the logo and the team on lines of their own
+    expect(home.body.setup.map((s: { key: string }) => s.key)).toEqual(['ai', 'brand', 'logo', 'templates', 'channels', 'occasions', 'library', 'team', 'batch']);
     expect(home.body.spend).toEqual({ spentUsd: 0, monthlyBudgetUsd: null });
   });
 
@@ -87,7 +89,7 @@ describe('overview', () => {
     const admin = t.api(await t.signIn(await t.createUser('admin')));
     const home = async () => (await admin.get('/api/overview/home')).body.setup as Array<{ key: string; title: string; detail: string; to: string; done: boolean; missing?: string | null }>;
     const step = async () => (await home()).find((s) => s.key === 'channels')!;
-    expect((await home()).length).toBe(7);
+    expect((await home()).length).toBe(9);
     expect((await home()).some((s) => s.key === 'buffer')).toBe(false);
 
     expect(await step()).toMatchObject({ title: 'Connect your channels', done: false, missing: 'account', to: '/settings/channels#accounts' });
