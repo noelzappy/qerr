@@ -12,13 +12,16 @@ import { POST_FIELDS, POST_ITEMS, POST_KINDS, POST_LISTS, POST_REQUIRED, seenTex
 import { accentPlan, paletteCss } from './colour.ts';
 import { EMOJI_ALIAS, SYMBOLS_ALIAS, emojiFacesFor, fontAlias, symbolFacesFor } from '../font-library.ts';
 import { fontNeedsFor, tokensFromLook } from './look-tokens.ts';
+import { readPackFile } from '../pack-files.ts';
+import { codepointsOf } from '../font-cmap.ts';
+import { packWeights } from '../look-validate.ts';
 import { fontUsage, renderComposition } from './interpret.ts';
 import { emphasisParts, specHas } from './kit.ts';
 import { pictureUsesOf, type PictureUse } from '../placements.ts';
 import crypto from 'node:crypto';
 import { CHART_UNITS, POST_CHART } from '../chart.ts';
 import { levelsOf } from '../look-static.ts';
-import { LEVELS } from '../look-desc.ts';
+import { LEVELS, packSha } from '../look-desc.ts';
 
 // The variant a post gets when it names none: a hash of its name and words, so a batch varies but a re-render never changes.
 export function chooseVariant(spec, count) {
@@ -69,12 +72,13 @@ function pickVariant(spec, list, id) {
 
 // ---- looks written as data ----
 // resolveLook: validate FIRST (an invalid look never reaches the interpreter), then normalise. Memoised by the content of the look (no state per brand).
+// packFiles: the files of a template pack the brand carries (brand.json packFiles), which the look may name (validateLook's option).
 const memo = new Map();
-export function resolveLook(raw, { shipped = false } = {}) {
+export function resolveLook(raw, { shipped = false, packFiles = undefined }: { shipped?: boolean; packFiles?: any } = {}) {
   let key;
-  try { key = crypto.createHash('sha256').update(`${shipped ? 's' : 'b'}${canonicalJson(raw)}`).digest('hex'); } catch { key = null; }
+  try { key = crypto.createHash('sha256').update(`${shipped ? 's' : 'b'}${canonicalJson(raw)}|${packFiles === undefined ? '-' : canonicalJson(packFiles)}`).digest('hex'); } catch { key = null; }
   if (key && memo.has(key)) return memo.get(key);
-  const problems = validateLook(raw, 'look', { shipped });
+  const problems = validateLook(raw, 'look', { shipped, packFiles });
   const out = problems.length ? { problems } : { problems: [], look: normaliseLook(raw), comps: null };
   if (out.look) out.comps = adapt(out.look);
   deepFreeze(out);
@@ -127,13 +131,15 @@ function bodyOnField(cp) {
 
 // Draws a post with a look written as data. look: the raw look (validated here: a refusal lists the validator's problems and nothing is
 // drawn); opts.shipped: the engine's own shipped looks (origin "shipped") are accepted. The brand's own looks reach this through renderPost.
+// The files of a template pack the look may name are the brand's (ctx.brand.packFiles); the renderer reads them through that list only.
 export function renderPostWithLook(look, spec, ctx, { shipped = false } = {}) {
-  const r = resolveLook(look, { shipped });
+  const packFiles = ctx?.brand?.packFiles;
+  const r = resolveLook(look, { shipped, packFiles });
   if (r.problems.length) throw new DesignError(`this look cannot be drawn: ${r.problems.slice(0, 4).join('; ')}${r.problems.length > 4 ? `; and ${r.problems.length - 4} more` : ''}`);
   // A post's own design (spec.composition): the look's settings with this one composition, validated as the look's own compositions are; it
   // draws the post in place of a variant. Every refusal is a DesignError that says so, so the caller can draw the look's variant instead.
   if (spec.composition !== undefined) {
-    const own = ownDesign(look, spec);
+    const own = ownDesign(look, spec, { packFiles });
     if (own.problem) throw new DesignError(`this post's own design cannot be drawn: ${own.problem}`);
     return draw({ spec, ctx, comp: own.comp, tokens: tokensFromLook(own.look, ctx.brand), direction: own.look.id, used: 0, fellBackFrom: null, look: own.look, own: true });
   }
@@ -145,10 +151,10 @@ export function renderPostWithLook(look, spec, ctx, { shipped = false } = {}) {
 }
 
 // A post's own composition resolved with the look: { look, comp } (the adapted composition), or { problem } (why it cannot draw this post).
-export function ownDesign(look, spec) {
-  const bad = postCompositionProblems(spec.composition, look, spec.kind);
+export function ownDesign(look, spec, { packFiles = undefined }: { packFiles?: any } = {}) {
+  const bad = postCompositionProblems(spec.composition, look, spec.kind, { packFiles });
   if (bad.length) return { problem: `${bad.slice(0, 3).join('; ')}${bad.length > 3 ? `; and ${bad.length - 3} more` : ''}` };
-  const r = resolveLook(lookWithOwnDesign(look, spec.composition), { shipped: false });
+  const r = resolveLook(lookWithOwnDesign(look, spec.composition), { shipped: false, packFiles });
   const comp = r.problems.length ? null : r.comps[spec.kind]?.[0];
   if (!comp) return { problem: r.problems[0] ?? `it is not a ${spec.kind} design` };
   if (typeof comp.accepts === 'function' && !comp.accepts(spec)) return { problem: 'it does not take these words (its accepts rules)' };
@@ -163,11 +169,13 @@ export function ownDesign(look, spec) {
 // fellBackFrom } (the named or hashed variant, then the next that takes the post), or null when none takes it; own is a post's own design
 // (spec.composition) that passes its checks, else null. A post with its own design is drawn with it, and with base when a check on the page
 // refuses it. null when the look is invalid, the spec is not an object, or neither can draw the post. No page is built.
-export function postComposition(look, spec, { shipped = false } = {}) {
-  const r = resolveLook(look, { shipped });
+// opts.packFiles: the brand's pack files (brand.json packFiles), for a look that names files of a template pack.
+type ChooseOpts = { shipped?: boolean; packFiles?: any };
+export function postComposition(look, spec, { shipped = false, packFiles = undefined }: ChooseOpts = {}) {
+  const r = resolveLook(look, { shipped, packFiles });
   if (r.problems.length || !isObjSpec(spec)) return null;
   const base = lookVariant(r, spec.composition === undefined ? spec : { ...spec, composition: undefined });
-  const own = spec.composition === undefined ? null : ownDesign(look, spec);
+  const own = spec.composition === undefined ? null : ownDesign(look, spec, { packFiles });
   const ownComp = own && !own.problem ? own.comp : null;
   if (!base && !ownComp) return null;
   return { kind: spec.kind, base, own: ownComp, look: r.look };
@@ -184,8 +192,8 @@ function lookVariant(r, spec) {
 // The composition of a look written as data that will draw `spec` (a post), with the brand graphics it places: { kind, variant, name, refs }.
 // A post's own design places its own graphics and those of the look's variant it falls back to ({ ..., own: true }). null when the look is
 // invalid or has no composition that takes the post (drawing it is refused then, with the reason). No page is built.
-export function postCompositionGraphics(look, spec, { shipped = false } = {}) {
-  const p = postComposition(look, spec, { shipped });
+export function postCompositionGraphics(look, spec, { shipped = false, packFiles = undefined }: ChooseOpts = {}) {
+  const p = postComposition(look, spec, { shipped, packFiles });
   if (!p) return null;
   const base = p.base ? { kind: p.kind, variant: p.base.variant, name: p.base.comp.name, refs: compositionGraphicRefs(p.base.comp.data) } : null;
   if (p.own) return { kind: p.kind, variant: 0, name: p.own.name, own: true, refs: [...new Set([...compositionGraphicRefs(p.own.data), ...(base?.refs ?? [])])] };
@@ -194,8 +202,8 @@ export function postCompositionGraphics(look, spec, { shipped = false } = {}) {
 const isObjSpec = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 // The device the composition that will draw `spec` (a post) draws round its picture: { kind, variant, name, device: 'phone' | 'tablet' | null }
 // (a post's own design: its own, { ..., own: true }), or null when the look is invalid or has no composition that takes the post. No page is built.
-export function postCompositionDevice(look, spec, { shipped = false } = {}) {
-  const p = postComposition(look, spec, { shipped });
+export function postCompositionDevice(look, spec, { shipped = false, packFiles = undefined }: ChooseOpts = {}) {
+  const p = postComposition(look, spec, { shipped, packFiles });
   if (!p) return null;
   if (p.own) return { kind: p.kind, variant: 0, name: p.own.name, own: true, device: compositionDevice(p.own.data) };
   return p.base ? { kind: p.kind, variant: p.base.variant, name: p.base.comp.name, device: compositionDevice(p.base.comp.data) } : null;
@@ -206,8 +214,8 @@ export function postCompositionDevice(look, spec, { shipped = false } = {}) {
 // judged on the look's variant it falls back to when a check refuses the own design ({ ..., own: true }): usage rules hold for every design
 // that may draw it. null when no composition of the look takes the post (also when only its own design could: it then has no look's design
 // to fall back to). No page is built.
-export function usedComposition(look, spec, { shipped = false } = {}) {
-  const p = postComposition(look, spec, { shipped });
+export function usedComposition(look, spec, { shipped = false, packFiles = undefined }: ChooseOpts = {}) {
+  const p = postComposition(look, spec, { shipped, packFiles });
   if (!p?.base) return null;
   return { kind: p.kind, variant: p.base.variant, name: p.base.comp.name, ...(p.base.fellBackFrom ? { fellBackFrom: p.base.fellBackFrom } : {}), ...(p.own ? { own: true } : {}) };
 }
@@ -216,9 +224,9 @@ export function usedComposition(look, spec, { shipped = false } = {}) {
 // brand graphics the composition places, for every composition that may draw it (its own design and the look's variant it falls back to).
 // Each graphic says which placed it (`from`: 'own' for the post's own design, counted as a use; 'look' for the look's composition, part
 // of its template and not counted). A picture of the post that no composition draws, or every picture when none takes the post, has placement null. No page is built.
-export function pictureUses(look, spec, { shipped = false } = {}): PictureUse[] {
+export function pictureUses(look, spec, { shipped = false, packFiles = undefined }: ChooseOpts = {}): PictureUse[] {
   if (!isObjSpec(spec)) return [];
-  const p = postComposition(look, spec, { shipped });
+  const p = postComposition(look, spec, { shipped, packFiles });
   const comps = [
     ...(p?.own?.data ? [{ data: p.own.data, from: 'own' as const }] : []),
     ...(p?.base?.comp.data ? [{ data: p.base.comp.data, from: 'look' as const }] : []),
@@ -238,7 +246,38 @@ function lookRoot(look, tokens) {
 const tailOf = (fonts) => `${fonts?.emoji ? `'${EMOJI_ALIAS}',` : ''}${fonts?.symbols ? `'${SYMBOLS_ALIAS}',` : ''}`;
 function lookStack(tokens, role, fonts) {
   const f = tokens.fonts[role], e = tailOf(fonts);
+  if (f.pack) return `'${f.family}',${e}${f.fallback.replace(/"/g, "'")}`;
   return f.brandVar ? `var(${f.brandVar}),${e}${f.fallback.replace(/"/g, "'")}` : `'${fontAlias(f.family)}',${e}${f.fallback.replace(/"/g, "'")}`;
+}
+// The faces of a template pack's fonts the look's roles name: each file read through the brand's packFiles by its sha (pack-files.ts: listed as a
+// font, inside the repository, its bytes matching the sha, a woff2), its character map read (the glyph check reads it from the page like any
+// embedded font; a font whose map cannot be read is refused, never trusted), and declared under its alias (VF Pack <n>) for the weights the
+// file covers. Every pack font of the look is read (a missing one refuses the page, naming its sha); only those the composition sets are embedded.
+// usage: the composition's roles and weights (interpret.ts fontUsage). -> { css, files }
+function packFaces(tokens, usage, brand) {
+  const byRef = new Map();
+  for (const role of ['display', 'text', 'label', 'mono']) {
+    const f = tokens.fonts[role];
+    if (!f?.pack) continue;
+    const e = byRef.get(f.pack.ref) ?? { alias: f.family, weights: new Set() };
+    for (const w of usage[role] ?? []) e.weights.add(w);
+    byRef.set(f.pack.ref, e);
+  }
+  let css = '';
+  const files = [];
+  for (const [ref, e] of byRef) {
+    const sha = packSha(ref);
+    const { buf, entry } = readPackFile(brand, sha, 'font');
+    try { codepointsOf(buf); } catch { throw new DesignError(`pack font ${sha} has no character map the engine can read, so the page could not check its glyphs`); }
+    if (entry.style === 'italic') throw new DesignError(`pack font ${sha} is an italic font; a font role takes an upright one`);
+    const [lo, hi] = packWeights(entry);
+    const outside = [...e.weights].filter((w) => w < lo || w > hi);
+    if (outside.length) throw new DesignError(`pack font ${sha} covers the weights ${lo === hi ? lo : `${lo} to ${hi}`}; the page sets it at ${outside.join(', ')}`);
+    if (!e.weights.size) continue;
+    css += `@font-face{font-family:"${e.alias}";src:url("data:font/woff2;base64,${buf.toString('base64')}") format("woff2");font-weight:${lo} ${hi};font-style:normal}`;
+    files.push({ family: e.alias, file: ref, style: 'normal', weight: `${lo} ${hi}`, subset: 'pack', bytes: buf.length });
+  }
+  return { css, files };
 }
 // the colour emoji faces and the currency fallback a page needs, added to its fonts; the page's font stacks then name them
 const withEmoji = (fonts, words) => {
@@ -297,7 +336,8 @@ function draw({ spec, ctx, comp, tokens, direction, used, fellBackFrom, look, ow
   c.dark = bg === 'dark' || bg === 'field';
   const html = numberElements(inner);
   const words = wordsOfPage(spec, brand, (c.folio.n ? tokens.folio(c.folio.n, c.folio.total) : ''));
-  const fonts = withEmoji(fontFacesFor(fontNeedsFor(look, fontUsage(look, comp.data), brand), words), words);
+  const usage = fontUsage(look, comp.data), lib = fontFacesFor(fontNeedsFor(look, usage, brand), words), pack = packFaces(tokens, usage, brand);
+  const fonts = withEmoji({ css: lib.css + pack.css, files: [...lib.files, ...pack.files] }, words);
   const root = `--bg:var(--c-${bg});${paletteCss(pal)};--f-display:${lookStack(tokens, 'display', fonts)};--f-text:${lookStack(tokens, 'text', fonts)};--f-label:${lookStack(tokens, 'label', fonts)};--f-mono:${lookStack(tokens, 'mono', fonts)};--k-grain:${grainUri(tokens.grain)};${lookRoot(look, tokens)}`;
   const sheet = ['kit'], rootClass = 'k-look';
   // a post's own design is named for what it is, never as variant 0 of the look

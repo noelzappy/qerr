@@ -5,7 +5,7 @@ import { ROOT, sha256, sha256File, validTimeZone, zonedToUtcIso } from './core.t
 import { CLASSIC_NETWORKS, LIMITS, MEDIA_LIMITS, NETWORKS } from './networks.ts';
 import { captionLimitFor } from './accounts.ts';
 import { validateBatchDesigns } from './design/batch.ts';
-import { loadEmoji, loadLook } from './design/brand.ts';
+import { loadEmoji, loadLookAndPackFiles } from './design/brand.ts';
 import { seriesRefProblems } from './design/series.ts';
 
 export { NETWORKS, CLASSIC_NETWORKS, LIMITS };
@@ -98,7 +98,7 @@ export function validateBatch(raw, { fallbackName = 'batch', root = ROOT, brandD
       posts.push({ id: p.id, title: p.title ?? p.id, date, time, dueAt: zonedToUtcIso(date, time, raw.timezone), networks });
     }
   });
-  errors.push(...validateBatchDesigns(raw.posts, { emoji: loadEmoji({ root, dir: brandDir }), ownLook: loadLook({ root, dir: brandDir }) ?? undefined }));
+  errors.push(...validateBatchDesigns(raw.posts, { emoji: loadEmoji({ root, dir: brandDir }), ...ownLookOf(loadLookAndPackFiles({ root, dir: brandDir })) }));
   if (errors.length) return { errors };
   const mediaRootRel = raw.mediaRoot;
   return { errors, batch: { name, timezone: raw.timezone, defaultTime: raw.defaultTime, mediaRootRel, mediaRoot: path.resolve(root, mediaRootRel), posts } };
@@ -214,3 +214,5 @@ export function buildInput(item, { draft }) {
 }
 
 export const buildRequest = (item, { draft }) => ({ query: CREATE_POST_QUERY, variables: { input: buildInput(item, { draft }) } });
+// the brand's look for a batch's own designs, with the files of a template pack it may name
+const ownLookOf = ({ look, packFiles }) => ({ ownLook: look ?? undefined, packFiles });

@@ -142,7 +142,13 @@ export const GRAPHIC_SLOTS = ['top-left', 'top', 'top-right', 'left', 'center', 
 export const GRAPHIC_SIZES = Object.freeze({ s: 0.22, m: 0.34, l: 0.5, xl: 0.72 });
 // A vault item named by a look: its id (a UUID, lowercase), nothing else; the file is found by the app and checked when the page is made.
 export const VAULT_REF = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+// A file of a template pack named by a look: `pack:` and the sha256 of the file's bytes (64 lowercase hex), nothing else. It is drawn only when the
+// brand lists that file (brand.json packFiles, validateLook's packFiles option) as the right kind; the renderer reads it by its sha from that list.
+export const PACK_REF = /^pack:[0-9a-f]{64}$/;
+export const packSha = (ref: string): string => ref.slice('pack:'.length);
 export const ref = (label: string, help: string) => d({ kind: 'ref' }, label, help);
+// A font file of a template pack (a font role with source "pack"): a PACK_REF that names a listed font.
+export const packFont = (label: string, help: string) => d({ kind: 'packfile', of: 'font' }, label, help);
 
 // ---- text that crosses the edge of a shape on purpose (an explicit, opt-in pairing) ----
 // A shape a text may cross is named with one of a fixed list of keys (never a free string); the text names that key, or any-shape.

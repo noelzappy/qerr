@@ -122,6 +122,9 @@ const OWN = ['template', 'kind', 'variant', 'sizes', 'name', 'networkSizes', 'im
 // shape; the files are read and checked (type, size, transparency) when the page is made (render.ts preparePage).
 export const POST_GRAPHICS = Object.freeze({ max: 6, exts: ['.png', '.webp'] });
 const GRAPHIC_REF = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+// A picture of a template pack the look names (pack:<sha256>, look-desc.ts PACK_REF) may be listed too, to say whether it is recolourable: the
+// renderer reads its file only through the brand's packFiles by its sha (pack-files.ts), never from the image given here.
+const PACK_GRAPHIC_REF = /^pack:[0-9a-f]{64}$/;
 export function graphicsProblems(list: unknown, where: string) {
   if (list === undefined) return [];
   if (!Array.isArray(list) || list.length > POST_GRAPHICS.max) return [`${where}: graphics must be a list of up to ${POST_GRAPHICS.max} { ref, image, tintable }`];
@@ -130,7 +133,7 @@ export function graphicsProblems(list: unknown, where: string) {
     const w = `${where}: graphics[${i}]`;
     if (!g || typeof g !== 'object' || Array.isArray(g)) return e.push(`${w} must be an object with ref (the vault id), image (the file) and tintable`);
     for (const k of Object.keys(g)) if (!['ref', 'image', 'tintable'].includes(k)) e.push(`${w}: "${clip(k).replace(/[^A-Za-z0-9 ._-]/g, '?')}" is not a setting of a graphic (ref, image, tintable)`);
-    if (typeof g.ref !== 'string' || !GRAPHIC_REF.test(g.ref)) e.push(`${w}: ref must be the id of a vault picture (a lowercase UUID)`);
+    if (typeof g.ref !== 'string' || !(GRAPHIC_REF.test(g.ref) || PACK_GRAPHIC_REF.test(g.ref))) e.push(`${w}: ref must be the id of a vault picture (a lowercase UUID) or a picture of the template pack (pack: and its sha256)`);
     else if (refs.has(g.ref)) e.push(`${w}: the same graphic is listed twice`);
     else refs.add(g.ref);
     if (typeof g.image !== 'string' || !g.image.trim() || g.image.includes('\0')) e.push(`${w}: image must be a file path`);

@@ -9,7 +9,7 @@ import {
   LIMITS, LOOK_SCHEMA, ORIGIN, PAGE, PLACE_FORMS, PLACE_MODIFIERS, POST_FIELDS, POST_ITEMS, POST_REQUIRED, REQUIRED_OWN, SECTIONS, SECTION_NAMES, SIZE_RANGE, TEXT_FIELDS, TOP_ONLY, VALIGNS, descriptorOf, keysOf,
 } from './look-elements.ts';
 import { FILL_ROLES, compositionStaticChecks, gridOf, styleOf } from './look-static.ts';
-import { FROM_PICTURE, LEVELS, OVERLAP_MAX, ROTATE_GROUNDS, SHAPE_KEYS, VAULT_REF } from './look-desc.ts';
+import { FROM_PICTURE, LEVELS, OVERLAP_MAX, PACK_REF, ROTATE_GROUNDS, SHAPE_KEYS, VAULT_REF, packSha } from './look-desc.ts';
 import { INLINE, POST_LISTS } from './post-spec.ts';
 import { POST_CHART } from './chart.ts';
 import { PRIMITIVES } from './look-elements.ts';
@@ -127,13 +127,26 @@ export function check(desc: Descriptor, v: unknown, path: string, ctx: ValidateC
     }
     case 'when': return checkWhen(v, path, ctx, errs);
     case 'ref':
-      if (typeof v !== 'string' || !VAULT_REF.test(v)) bad('must be the id of one of the brand\'s pictures (a lowercase UUID)');
+      if (typeof v === 'string' && PACK_REF.test(v)) return packFileRule(v, 'picture', bad, ctx);
+      if (typeof v !== 'string' || !VAULT_REF.test(v)) bad('must be the id of one of the brand\'s pictures (a lowercase UUID) or a picture of its template pack (pack: and its sha256)');
       return;
+    case 'packfile':
+      if (typeof v !== 'string' || !PACK_REF.test(v)) return bad(`must name a ${desc.of} file of the template pack (pack: and its sha256 in lowercase hex)`);
+      return packFileRule(v, desc.of, bad, ctx);
     // an art path: a list of M, L, Q, C and Z commands of bounded numbers (directions/art-geom.ts pathProblems)
     case 'path': { const p = pathProblems(v); if (p.length) bad(p[0]); return; }
     case 'place': return;
     default: bad('has a setting the engine does not know');
   }
+}
+
+// A file of a template pack a look names (pack:<sha>): drawn only when the brand lists it (opts.packFiles) as the kind the place takes.
+function packFileRule(ref: string, kind: 'picture' | 'font', bad: (t: string) => void, ctx: ValidateContext) {
+  const sha = packSha(ref), files = ctx.packFiles;
+  if (!files) return bad(`names a template pack file, and the brand carries none (${ref})`);
+  const f = files.find((x) => x.sha256 === sha);
+  if (!f) return bad(`names a template pack file the brand does not carry (${ref})`);
+  if (f.kind !== kind) bad(`names a pack ${f.kind}; this takes a ${kind} (${ref})`);
 }
 
 export function checkWhen(v: unknown, path: string, ctx: ValidateContext, errs: string[]) {
@@ -235,7 +248,7 @@ function typeRules(el: Record<string, any>, path: string, ctx: ValidateContext, 
     }
     if (Number.isFinite(el.weight)) {
       const role = textFontRole(el, ctx.look), fonts = isObj(ctx.look?.fonts) ? ctx.look.fonts : {}, f = fonts[role] ?? (role === 'mono' ? fonts.label : undefined);
-      if (isObj(f) && f.source === 'library' && Array.isArray(f.weights) && !f.weights.includes(el.weight)) bad(`is ${el.weight}, which fonts.${role}.weights does not list (${list(f.weights)}); add it there`, 'weight');
+      if (isObj(f) && (f.source === 'library' || f.source === 'pack') && Array.isArray(f.weights) && !f.weights.includes(el.weight)) bad(`is ${el.weight}, which fonts.${role}.weights does not list (${list(f.weights)}); add it there`, 'weight');
     }
     // pills and icons are the headline's inline marks, set in a text the page does not rebuild (a fitted headline keeps its words only)
     for (const k of ['pills', 'icons']) {
@@ -287,7 +300,7 @@ function typeRules(el: Record<string, any>, path: string, ctx: ValidateContext, 
     if ((el.field ?? 'big') === 'meta' && el.format === undefined) bad('reading a date from the meta field needs a format', 'format');
     if (Number.isFinite(el.weight)) {
       const role = el.family ?? 'display', fonts = isObj(ctx.look?.fonts) ? ctx.look.fonts : {}, f = fonts[role] ?? (role === 'mono' ? fonts.label : undefined);
-      if (isObj(f) && f.source === 'library' && Array.isArray(f.weights) && !f.weights.includes(el.weight)) bad(`is ${el.weight}, which fonts.${role}.weights does not list (${list(f.weights)}); add it there`, 'weight');
+      if (isObj(f) && (f.source === 'library' || f.source === 'pack') && Array.isArray(f.weights) && !f.weights.includes(el.weight)) bad(`is ${el.weight}, which fonts.${role}.weights does not list (${list(f.weights)}); add it there`, 'weight');
     }
     if (el.format !== undefined) {
       const date = ['date-dd.mm', 'day', 'month', 'not-date'].includes(el.format);
@@ -636,6 +649,7 @@ function compositionProblems(c: unknown, i: number, ctx: ValidateContext, errs: 
 function fontRules(look: Record<string, any>, ctx: ValidateContext, errs: string[], lib: FontFamily[]) {
   const roles = isObj(look.fonts) ? look.fonts : {};
   for (const [role, spec] of Object.entries<any>(roles)) {
+    if (isObj(spec) && spec.source === 'pack') { packFontRules(spec, `fonts.${role}`, ctx, errs); continue; }
     if (!isObj(spec) || spec.source !== 'library' || typeof spec.family !== 'string') continue;
     const p = `fonts.${role}`, fam = lib.find((f) => f.family === spec.family);
     if (!fam) { push(errs, ctx, `${p}.family`, `${show(spec.family)} is not in the font library (${list(lib.map((f) => f.family))})`); continue; }
@@ -662,9 +676,22 @@ function fontRules(look: Record<string, any>, ctx: ValidateContext, errs: string
   const fontFor = { display: 'display', body: 'text', item: 'text', label: isObj(t.label) && t.label.role === 'mono' ? 'mono' : 'label' };
   for (const [style, role] of Object.entries(fontFor)) {
     const f = roles[role] ?? (role === 'mono' ? roles.label : undefined), w = t[style]?.weight;
-    if (isObj(f) && f.source === 'library' && Array.isArray(f.weights) && Number.isFinite(w) && !f.weights.includes(w)) push(errs, ctx, `type.${style}.weight`, `is ${w}, which fonts.${role}.weights does not list (${list(f.weights)}); add it there`);
+    if (isObj(f) && (f.source === 'library' || f.source === 'pack') && Array.isArray(f.weights) && Number.isFinite(w) && !f.weights.includes(w)) push(errs, ctx, `type.${style}.weight`, `is ${w}, which fonts.${role}.weights does not list (${list(f.weights)}); add it there`);
   }
 }
+
+// A pack font role: its file is one upright font (an italic file cannot be the role's own face), and every weight it lists is within the
+// weights the file covers (the brand's packFiles entry: weights [lighter, heavier], 400 when it gives none), so no weight is faked.
+function packFontRules(spec: Record<string, any>, p: string, ctx: ValidateContext, errs: string[]) {
+  if (typeof spec.file !== 'string' || !PACK_REF.test(spec.file)) return;
+  const f = ctx.packFiles?.find((x) => x.sha256 === packSha(spec.file));
+  if (!f || f.kind !== 'font') return;
+  if (f.style === 'italic') push(errs, ctx, `${p}.file`, 'is an italic font; a font role takes an upright one');
+  const [lo, hi] = packWeights(f);
+  for (const w of Array.isArray(spec.weights) ? spec.weights : []) if (Number.isFinite(w) && (w < lo || w > hi)) push(errs, ctx, `${p}.weights`, `${show(w)} is outside the weights the pack's font has (${lo === hi ? lo : `${lo} to ${hi}`})`);
+}
+// The weights a pack's font file covers: [lighter, heavier], 400 when the entry gives none.
+export const packWeights = (f: LookPackFile): [number, number] => (Array.isArray(f.weights) && f.weights.length === 2 ? [f.weights[0], f.weights[1]] : [400, 400]);
 
 function canvasRules(look: Record<string, any>, ctx: ValidateContext, errs: string[]) {
   const f = look.canvas?.feed;
@@ -689,12 +716,28 @@ const REQUIRED_SECTIONS = ['canvas', 'fonts', 'type', 'colour'];
 
 // What the validator carries while it reads one look: the name it reports under, the look, its page grid, the composition it is in.
 type FontFamily = { family: string; axes?: any; files: { style: string; weight?: unknown; stretch?: string }[] }; // the font library's shape as this file reads it
-interface ValidateContext { W: string; look: any; grid: ReturnType<typeof gridOf> | null; declared: any; comp: any; fillRoles: string[]; [key: string]: any }
-export function validateLook(look: unknown, where = 'look', opts: Record<string, any> = {}) {
+interface ValidateContext { W: string; look: any; grid: ReturnType<typeof gridOf> | null; declared: any; comp: any; fillRoles: string[]; packFiles?: readonly LookPackFile[] | null; [key: string]: any }
+// A file of a template pack the brand carries (brand.json packFiles; a pack's own file entries may be passed as they are): its sha256 (the name a look
+// gives it, pack:<sha256>), its kind, and for a font the weights it covers ([lighter, heavier]) and its style.
+export type LookPackFile = { sha256: string; kind: 'picture' | 'font'; weights?: readonly [number, number]; style?: 'normal' | 'italic' };
+export interface ValidateLookOptions { shipped?: boolean; fontLibrary?: FontFamily[]; packFiles?: readonly LookPackFile[] }
+const SHA = /^[0-9a-f]{64}$/;
+// The pack files of the options, as the validator reads them: only well-formed entries (a sha256 and a kind) count; null when none were given.
+function packFilesOf(v: unknown): LookPackFile[] | null {
+  if (!Array.isArray(v)) return null;
+  return v.filter((f): f is LookPackFile => isObj(f) && typeof f.sha256 === 'string' && SHA.test(f.sha256) && (f.kind === 'picture' || f.kind === 'font')).map((f) => ({
+    sha256: f.sha256, kind: f.kind,
+    ...(Array.isArray(f.weights) && f.weights.length === 2 && f.weights.every((w) => Number.isInteger(w) && w >= 100 && w <= 900) && f.weights[0] <= f.weights[1] ? { weights: [f.weights[0], f.weights[1]] as const } : {}),
+    ...(f.style === 'italic' || f.style === 'normal' ? { style: f.style } : {}),
+  }));
+}
+// opts.packFiles: the files of a template pack the brand carries. Without it, a look that names a pack file (pack:<sha>) is refused; with it,
+// each pack file the look names must be listed, as the kind it is used as (a graphic takes a picture, a font role a font).
+export function validateLook(look: unknown, where = 'look', opts: ValidateLookOptions & Record<string, any> = {}) {
   const { shipped = false } = opts;
   const errs: string[] = [];
   const W0 = String(where).replace(/[^A-Za-z0-9 ._:\-\[\]"]/g, '?').slice(0, 60);
-  const ctx: ValidateContext = { W: W0, look, grid: null, declared: null, comp: null, fillRoles: [] };
+  const ctx: ValidateContext = { W: W0, look, grid: null, declared: null, comp: null, fillRoles: [], packFiles: packFilesOf(opts.packFiles) };
   const g = { n: 0, stop: false };
   guard(look, '', 0, g, errs, W0);
   if (errs.length) return finish(errs);
@@ -739,7 +782,7 @@ export function validateLook(look: unknown, where = 'look', opts: Record<string,
 const finish = (errs: string[]) => errs.map(clipMsg);
 
 // A brand's list of looks: an array of up to MAX looks, ids unique, each valid.
-export function validateLooks(list_: unknown, where = 'looks', opts = {}) {
+export function validateLooks(list_: unknown, where = 'looks', opts: ValidateLookOptions & Record<string, any> = {}) {
   if (list_ === undefined) return [];
   const W = String(where).replace(/[^A-Za-z0-9 ._:\-\[\]"]/g, '?').slice(0, 60);
   if (!Array.isArray(list_) || list_.length > LIMITS.looksPerBrand) return [clipMsg(`${W}: must be a list of up to ${LIMITS.looksPerBrand} looks`)];

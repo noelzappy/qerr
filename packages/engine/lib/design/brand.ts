@@ -7,6 +7,7 @@ import { ROOT, packPath, repoPath } from '../core.ts';
 import { validateLooks } from './look.ts';
 import { lookOfBrand } from './directions/index.ts';
 import { readBrandAsset } from './assets.ts';
+import { packFilesProblems } from './pack-files.ts';
 import { numbersProblems } from './chart.ts';
 import { emojiIn } from './emoji.ts';
 import { isCountryCode } from '../countries.ts';
@@ -42,6 +43,7 @@ const fontWeightOk = (w) => {
 const fontPathOk = (p) => typeof p === 'string' && p.length <= 300 && /^[A-Za-z0-9_][A-Za-z0-9_./-]*\.woff2$/.test(p) && !p.split('/').some((seg) => seg === '..' || seg === '.' || seg === '');
 
 const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+
 const OLD_NAME = Object.fromEntries(Object.entries(GROUND_ALIASES).map(([old, now]) => [now, old]));
 
 // The grounds: one #rrggbb colour for each ground, under its name or its older name (white, tint, mint, gold-pale, ink), never both.
@@ -222,7 +224,10 @@ export function validateBrand(b) {
   // A brand's own layouts are gone: its designs are looks with compositions (below).
   if (b.layouts !== undefined) errors.push('brand.json: "layouts" is no longer read; a brand designs with looks and their compositions ("looks"), so remove "layouts"');
   // The brand's own looks (looks as data, lib/design/look.ts): at most MAX_LOOKS, each checked in full, ids unique; the problems name where they are.
-  errors.push(...validateLooks(b.looks, 'brand.json: looks'));
+  // The files of a template pack the brand's looks may name (pack:<sha256>): each look's pack pictures and fonts must be listed as that kind.
+  const packProblems = packFilesProblems(b.packFiles);
+  errors.push(...packProblems);
+  errors.push(...validateLooks(b.looks, 'brand.json: looks', { packFiles: packProblems.length ? undefined : b.packFiles }));
   return errors;
 }
 
@@ -244,6 +249,23 @@ export function loadDirection(opts: { root?: string; dir?: string; file?: string
 export function loadEmoji(opts: { root?: string; dir?: string; file?: string } = {}) {
   const file = brandJson(opts);
   try { return JSON.parse(fs.readFileSync(file, 'utf8')).emoji === true; } catch { return false; }
+}
+
+// The brand file's packFiles (the files of a template pack its looks may name), or undefined, without validating the whole file (loadBrand does;
+// the validator and the renderer read only well-formed entries of it).
+export function loadPackFiles(opts: { root?: string; dir?: string; file?: string } = {}) {
+  const file = brandJson(opts);
+  try { return packFilesOf(JSON.parse(fs.readFileSync(file, 'utf8'))); } catch { return undefined; }
+}
+const packFilesOf = (raw) => (Array.isArray(raw?.packFiles) ? raw.packFiles : undefined);
+// loadLook and loadPackFiles from one read of the brand file: { look, packFiles }.
+export function loadLookAndPackFiles(opts: { root?: string; dir?: string; file?: string } = {}) {
+  const file = brandJson(opts);
+  let raw;
+  try { raw = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return { look: null, packFiles: undefined }; }
+  let look = null;
+  try { look = lookOfBrand(raw); } catch { look = null; }
+  return { look, packFiles: packFilesOf(raw) };
 }
 
 // The look the brand draws with (directions/index.ts lookOfBrand): the entry of brand.looks style.direction names, as written in the file,

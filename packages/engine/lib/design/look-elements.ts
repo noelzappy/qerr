@@ -29,7 +29,7 @@ import {
   angle, bool, d, en, field, int, length, list, num, obj, oneOf, role, text, tuple,
 } from './look-desc.ts';
 import type { Descriptor } from './look-desc.ts';
-import { GRADIENT_AT, GRADIENT_KINDS, GRADIENT_SHAPES, GRADIENT_STOPS, GRAPHIC_SIZES, GRAPHIC_SLOTS, OVERLAY_FROM, VAULT_REF, gradientDesc, swashDesc, SWASH_SHAPES, SWASH_WORDS, SWASH_WEIGHTS } from './look-desc.ts';
+import { GRADIENT_AT, GRADIENT_KINDS, GRADIENT_SHAPES, GRADIENT_STOPS, GRAPHIC_SIZES, GRAPHIC_SLOTS, OVERLAY_FROM, VAULT_REF, PACK_REF, packFont, gradientDesc, swashDesc, SWASH_SHAPES, SWASH_WORDS, SWASH_WEIGHTS } from './look-desc.ts';
 import { BACKDROP_MASKS, BACKDROP_PATTERNS, FROM_PICTURE, OVERLAP_MAX, OVERLAP_WITH, SHAPE_KEYS } from './look-desc.ts';
 import * as fittedStack from './directions/primitives/fitted-stack.ts';
 import * as numeral from './directions/primitives/numeral.ts';
@@ -93,7 +93,7 @@ export interface PrimitiveModule {
 }
 export const PILL_SHAPES = ['pill', 'soft', 'outline'];
 export { ALIGNS, ANGLE_NAMES, BASELINES, BODY_SIZES, BORDER_STYLES, COLOUR_LOGICS, EDGES, EMPHASES, FIT_MODES, FLOW_ALIGNS, FOLIOS, FORMATS, GLYPHS, GROUNDS, ITEM_SIZES, JUSTIFIES, LABEL_SIZES, LENGTH_TOKENS, LIMITS, METAROW_SOURCES, ORIGINS, PARTS, PHOTO_SHAPES, PHOTO_TREATS, ROW_EACH, ROW_KEYS, ROW_NUMBERS, RULE_WEIGHTS, SHADOWS, SOFT_SHADOWS, CORNERS, ROUND_SHAPES, RULE_STYLES, SHORT_FIELDS, SIZE_RANGE, SOURCES, SPLIT_SEPARATORS, STICKER_SHAPES, STYLES, TEXT_FIELDS, UNIT_AT, VALIGNS, WORDMARK_SEPS, WORDS, BLENDS };
-export { GRADIENT_AT, GRADIENT_KINDS, GRADIENT_SHAPES, GRADIENT_STOPS, GRAPHIC_SIZES, GRAPHIC_SLOTS, OVERLAY_FROM, VAULT_REF, SWASH_SHAPES, SWASH_WORDS, SWASH_WEIGHTS };
+export { GRADIENT_AT, GRADIENT_KINDS, GRADIENT_SHAPES, GRADIENT_STOPS, GRAPHIC_SIZES, GRAPHIC_SLOTS, OVERLAY_FROM, VAULT_REF, PACK_REF, SWASH_SHAPES, SWASH_WORDS, SWASH_WEIGHTS };
 export { BACKDROP_MASKS, BACKDROP_PATTERNS, OVERLAP_MAX, OVERLAP_WITH, SHAPE_KEYS };
 export type { Descriptor };
 export const PRIMITIVES: Readonly<Record<string, PrimitiveModule>> = Object.freeze({ 'fitted-stack': fittedStack, numeral, 'mantra-rows': mantraRows, rows, seam, band, 'meta-row': metaRow, 'wordmark-pattern': wordmarkPattern, scrim, 'punch-hole': punchHole,
@@ -359,8 +359,15 @@ const FONT_PROPS = {
     stretch: num(50, 150, 'Width', 'Font width in percent, for families that have it.', { int: true }), opsz: num(6, 144, 'Optical size', 'For families with an optical size axis (Fraunces): a lower number draws sturdier, softer letters with less contrast between thick and thin strokes; leave out to let the size choose.', { int: true }), italic: bool('Italic', 'Also embeds the italic.', false),
   }, 'Library font', 'A font from the library.', ['source', 'family', 'weights']),
   brand: obj({ source: en(['brand'], 'Source', 'The brand\'s own font.'), role: en(['display', 'label', 'sans', 'mono'], 'Role', 'Which of the brand\'s fonts.') }, 'Brand font', 'The font the brand brought for this role.', ['source', 'role']),
+  // a font a template pack carries: one woff2 file named by its sha (pack:<sha256>), drawn only when the brand lists it as a font (brand.json
+  // packFiles); the page declares it under a fixed alias (VF Pack <n>), never under `family`, which is only the name shown to people
+  pack: obj({
+    source: en(['pack'], 'Source', 'A font the template pack carries.'), file: packFont('File', 'The pack\'s font file (pack: and its sha256).'),
+    family: text(40, 'Family', 'The font\'s name, as people see it (never written into the page).'),
+    weights: list(int(100, 900, 'Weight', 'Font weight.'), 4, 'Weights', 'The weights used (up to four, within the weights the file has).', { min: 1, unique: true }),
+  }, 'Pack font', 'A font from the template pack.', ['source', 'file', 'family', 'weights']),
 };
-const FONT = d({ kind: 'tagged', key: 'source', forms: FONT_PROPS }, 'Font', 'A library font or the brand\'s own.');
+const FONT = d({ kind: 'tagged', key: 'source', forms: FONT_PROPS }, 'Font', 'A library font, the brand\'s own, or one its template pack carries.');
 export const SECTIONS: Readonly<Record<string, Descriptor>> = Object.freeze({
   canvas: obj({
     feed: obj({

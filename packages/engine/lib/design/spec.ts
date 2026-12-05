@@ -58,11 +58,12 @@ export function parseSizes(v: any, { errors, where }: Record<string, any> = {}) 
 
 // A post's own design (its `composition`) is held to the brand's look as one of the look's compositions would be (look.ts postCompositionProblems).
 // opts.ownLook: the brand's look for this only (a batch's validation, which does not hold the post's words to the look's budgets).
-const ownDesignOf = (look: any) => (look ? (comp: unknown, kind: string) => postCompositionProblems(comp, look, kind) : undefined);
+// opts.packFiles: the files of a template pack the brand carries (brand.json packFiles), which the look and the design may name.
+const ownDesignOf = (look: any, packFiles?: any) => (look ? (comp: unknown, kind: string) => postCompositionProblems(comp, look, kind, { packFiles }) : undefined);
 
 // Validates one design block (a post, or a carousel of post pages). Returns a list of problems, empty when fine.
 // opts.look: the brand's look (its brief holds kind, variant and word budgets); opts.direction: the brand's style.direction when it names no look
-// of the brand (post-spec.ts postProblems); opts.emoji: whether the brand turns emoji on.
+// of the brand (post-spec.ts postProblems); opts.emoji: whether the brand turns emoji on; opts.packFiles: the brand's pack files (brand.json packFiles).
 export function validateDesign(d: any, where = 'design', opts: Record<string, any> = {}) {
   const errors: string[] = [];
   if (!d || typeof d !== 'object' || Array.isArray(d)) return [`${where}: must be an object`];
@@ -78,7 +79,7 @@ export function validateDesign(d: any, where = 'design', opts: Record<string, an
       else if (!parseSizes(d.sizes).includes(s)) errors.push(`${where}: networkSizes.${n} is "${s}", which is not in sizes`);
     }
   }
-  const postOpts = { direction: opts.direction, brief: opts.look ? lookBrief(opts.look) : undefined, focalOk: (f: any) => focalToCss(f) !== null, emoji: opts.emoji === true, ownDesign: ownDesignOf(opts.look ?? opts.ownLook) };
+  const postOpts = { direction: opts.direction, brief: opts.look ? lookBrief(opts.look) : undefined, focalOk: (f: any) => focalToCss(f) !== null, emoji: opts.emoji === true, ownDesign: ownDesignOf(opts.look ?? opts.ownLook, opts.packFiles) };
   if (carousel) {
     if (!isPostCarousel(d)) {
       if (!Array.isArray(d.pages) || d.pages.length < 2 || d.pages.length > MAX_PAGES) return [...errors, `${where}: pages needs 2 to ${MAX_PAGES} post pages`];

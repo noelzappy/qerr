@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { ROOT } from './core.ts';
-import { loadBrand, loadDirection, loadEmoji, loadLook } from './design/brand.ts';
+import { loadBrand, loadDirection, loadEmoji, loadLookAndPackFiles } from './design/brand.ts';
 import { stemOf } from './design/batch.ts';
 import { Browser, NO_CHROME, findChrome } from './design/chrome.ts';
 import { detectConverter } from './design/convert.ts';
@@ -19,9 +19,10 @@ import { usesPostTemplate } from './design/post-spec.ts';
 // style.direction names none of its looks, nothing can draw it, and the post is refused saying so.
 // `brandDir` is the brand folder (relative to the root) whose look judges it; every function here takes it per call.
 export function designBlockProblems(design, { root = ROOT, brandDir }: { root?: string; brandDir?: string } = {}) {
-  const look = loadLook({ root, dir: brandDir }) ?? undefined;
+  const { look: found, packFiles } = loadLookAndPackFiles({ root, dir: brandDir });
+  const look = found ?? undefined;
   const direction = look ? undefined : loadDirection({ root, dir: brandDir }) ?? undefined;
-  return validateDesign(design, 'design', { direction, look, emoji: loadEmoji({ root, dir: brandDir }) });
+  return validateDesign(design, 'design', { direction, look, emoji: loadEmoji({ root, dir: brandDir }), packFiles });
 }
 
 // The brand graphics each picture of a design block places: for a post, and each post page of a carousel, drawn with the brand's own look
@@ -29,7 +30,7 @@ export function designBlockProblems(design, { root = ROOT, brandDir }: { root?: 
 // -> [{ page: null (the post) | index from 0 (a carousel page), kind, variant, name, refs }], only the pictures that place a graphic.
 // Empty for a design that cannot be drawn (rendering it says why). No Chrome; reads only brand.json.
 export function designGraphicNeeds(design, { root = ROOT, brandDir }: { root?: string; brandDir?: string } = {}) {
-  const look = loadLook({ root, dir: brandDir });
+  const { look, packFiles } = loadLookAndPackFiles({ root, dir: brandDir });
   if (!usesPostTemplate(design)) return [];
   if (!look) return [];
   let spec;
@@ -38,7 +39,7 @@ export function designGraphicNeeds(design, { root = ROOT, brandDir }: { root?: s
   const out = [];
   for (const [page, s] of pictures) {
     if (!s || s.template !== 'post') continue;
-    const c = postCompositionGraphics(look, s);
+    const c = postCompositionGraphics(look, s, { packFiles });
     if (c?.refs.length) out.push({ page, ...c });
   }
   return out;
@@ -48,7 +49,7 @@ export function designGraphicNeeds(design, { root = ROOT, brandDir }: { root?: s
 // renderer will choose and the device it draws round its picture. -> [{ page: null | index from 0, kind, variant, name, device: 'phone' | 'tablet' }],
 // only the pictures drawn on a device. The app uses it to say, before any render, that a desktop screenshot cannot go on a phone. No Chrome.
 export function designScreenNeeds(design, { root = ROOT, brandDir }: { root?: string; brandDir?: string } = {}) {
-  const look = loadLook({ root, dir: brandDir });
+  const { look, packFiles } = loadLookAndPackFiles({ root, dir: brandDir });
   if (!usesPostTemplate(design)) return [];
   if (!look) return [];
   let spec;
@@ -57,7 +58,7 @@ export function designScreenNeeds(design, { root = ROOT, brandDir }: { root?: st
   const out = [];
   for (const [page, s] of pictures) {
     if (!s || s.template !== 'post' || typeof s.image !== 'string') continue;
-    const c = postCompositionDevice(look, s);
+    const c = postCompositionDevice(look, s, { packFiles });
     if (c?.device) out.push({ page, ...c });
   }
   return out;
@@ -77,18 +78,18 @@ export function designRuleUses(design, { root = ROOT, brandDir }: { root?: strin
 export function designRuleUsesMany(designs, { root = ROOT, brandDir }: { root?: string; brandDir?: string } = {}) {
   if (!brandDir) throw new Error("designRuleUses needs the company's brand folder (brandDir)");
   if (!Array.isArray(designs)) throw new Error('designRuleUsesMany needs a list of designs');
-  let look;
+  let look, packFiles;
   let loaded = false;
   return designs.map((design) => {
     if (!usesPostTemplate(design)) return { pages: [], texts: [] };
     let spec;
     try { spec = normaliseDesign(design); } catch { return { pages: [], texts: [] }; }
-    if (!loaded) { look = loadLook({ root, dir: brandDir }); loaded = true; }
+    if (!loaded) { ({ look, packFiles } = loadLookAndPackFiles({ root, dir: brandDir })); loaded = true; }
     const pictures = spec.template === 'carousel' && Array.isArray(spec.pages) ? spec.pages.map((p, i) => [i, p]) : [[null, spec]];
     const pages = [];
     for (const [page, s] of pictures) {
       if (!s || s.template !== 'post') continue;
-      pages.push({ page, composition: look ? usedComposition(look, s) : null, pictures: pictureUses(look, s) });
+      pages.push({ page, composition: look ? usedComposition(look, s, { packFiles }) : null, pictures: pictureUses(look, s, { packFiles }) });
     }
     return { pages, texts: textFieldsOf(spec).map((f) => f.text).filter((t) => typeof t === 'string' && t !== '') };
   });

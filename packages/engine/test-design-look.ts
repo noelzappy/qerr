@@ -96,7 +96,7 @@ test('the catalogue is JSON, stable and complete', () => {
     assert.equal(e.container !== null, keysOf(t).includes('children'));
   }
   // every descriptor anywhere has a kind the validator knows and a label, and nothing is a function
-  const kinds = new Set(['number', 'enum', 'bool', 'role', 'length', 'angle', 'field', 'text', 'list', 'tuple', 'object', 'oneOf', 'tagged', 'place', 'when', 'ref', 'path']);
+  const kinds = new Set(['number', 'enum', 'bool', 'role', 'length', 'angle', 'field', 'text', 'list', 'tuple', 'object', 'oneOf', 'tagged', 'place', 'when', 'ref', 'packfile', 'path']);
   const seen = (d, where) => {
     if (d && typeof d === 'object' && typeof d.kind === 'string') {
       assert.ok(kinds.has(d.kind), `${where}: kind ${d.kind}`);
