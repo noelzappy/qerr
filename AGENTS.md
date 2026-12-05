@@ -51,8 +51,12 @@ These apply to anyone who changes or runs this repository or a Qerr deployment.
     app's `render-post` job) from the brand and the templates. Each company's brand is the one it saved in Settings, Brand and
     look, which the app writes out as a pack under `state/brands/<companyId>/` and hands to the engine and the AI library on every
     call; until a company first saves one, it draws with the fictional demo pack `brands/demo` (`brand.json`, logos), read-only,
-    and a company whose saved brand cannot be written out is refused, never drawn with another brand. Never let one company
-    render or draft with another's brand folder. `BRAND_DIR` is for the command-line tools and the tests only: the app never
+    and a company whose saved brand cannot be written out keeps drawing with its last good folder, or, without one, is refused,
+    never drawn with another brand. A company's brand is its profile (the settings, logos and fonts it saved), written out for that
+    company alone; never let one company render or draft with another's brand folder. Templates (looks) may come from template
+    packs: a pack is data, validated like any look (`validatePack`, `validateLook`, the gate) and carries no brand values (no
+    colours, logo or brand name); every font it carries is OFL and every picture licensed for commercial use, each with its
+    licence and source recorded in the pack. `BRAND_DIR` is for the command-line tools and the tests only: the app never
     reads or writes it. Change a brand in Settings or in its pack, never as literals
     in the templates, the CSS, the AI library or the web app. Every brand value, from a file or from the Settings forms,
     passes the engine's `validateBrand`; never bypass it. A photo needs a licence that allows commercial use and a record
@@ -109,7 +113,11 @@ These apply to anyone who changes or runs this repository or a Qerr deployment.
     refuses a key of another company as not found. It
     never changes the bucket's policy or ACLs; the public prefix must hold nothing but media meant to be posted. Storage is
     platform wide and configured once, by a staff member in the staff panel (Storage); no environment variable configures it.
-    Never print the S3 secret or put it anywhere but the staff panel, which stores it encrypted in the database.
+    Never print the S3 secret or put it anywhere but the staff panel, which stores it encrypted in the database. The files of
+    template packs live under `packs/<packId>/<version>/...`: shared by every company, read-only, written only by the staff app
+    when it publishes a pack version, never under the public prefix and never copied into a company's vault; the app reads them
+    through its pack storage, checking each file's sha256 and type on every read, and copies them only into a company's brand
+    folder or a render's run folder as render inputs.
 14. **Brand packs.** A brand that lives in files (name, colours, logos, prompts, facts, example batches, known photos)
     lives in its folder under `brands/`. Tests and examples use the fictional demo pack, `brands/demo`. The fictional
     packs, `brands/demo`, `brands/pennyhive` (for trying the app and its looks), `brands/tallyho` (the loud look),
@@ -118,7 +126,11 @@ These apply to anyone who changes or runs this repository or a Qerr deployment.
     copies into a public repository. A private pack holds a company's own data and is never copied into a public repository.
     A pack reaches a company only through Settings, Brand (import) or `apps/web/scripts/seed-company.ts --company <slug> --pack
     brands/<name>`, which seeds that one named company (its keys only with `--secrets`, into a company that holds none); the brand the app writes for a company under `state/brands/<companyId>/`
-    is that company's data, never shared with another company and never committed.
+    is that company's data, never shared with another company and never committed. Template packs (Qerr's packs of looks: the
+    starter pack the app seeds from the shipped looks and the packs staff publish in the staff panel) are not brand packs: they live
+    in the database and storage, never in `brands/` or anywhere in the repository, a published version never changes, and a
+    company takes a look from one only when an owner or admin imports it (Templates); an update is applied only when a person
+    asks for it.
 
 Commit messages: imperative, conventional, one logical change per commit, for example `fix(web): refuse live sends in
 the past`.
