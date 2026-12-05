@@ -8,6 +8,7 @@ import { PREVIEW_REPLACED, PREVIEW_WAITED, previewDesign } from './services/desi
 import { BUSY_MESSAGE, setRenderLimits } from './services/render-limit.js';
 import { pendingRenders, submit } from './services/render-queue.js';
 import { jpegBytes, seedBatch } from './testing-batches.js';
+import { StorageNotConfiguredError, STORAGE_NOT_SET_UP } from './storage/settings.js';
 import { createTestApp, type TestApp } from './testing.js';
 
 let t: TestApp;
@@ -142,6 +143,19 @@ describe('previewDesign', () => {
     expect(calls[0]).toMatchObject({ exists: true, hasVaultId: false });
     expect(String(calls[0]!.used)).toContain('out/design-preview/');
     expect(fs.readdirSync(path.join(root, 'out', 'design-preview'))).toEqual([]);
+  });
+
+  it('says "Storage is not set up yet" when the vault photo cannot be read for that reason, not an unexpected error', async () => {
+    const user = await t.createUser('editor');
+    const key = `${t.company.id}/vault/preview-test.jpg`;
+    const photo = await t.db.vaultItem.create({ data: { companyId: t.company.id, kind: 'photo', title: 'Team', body: '', status: 'confirmed', fileKey: key, fileName: 'team.jpg', contentType: 'image/jpeg', size: 80, licence: 'own', createdById: user.id } });
+    const spy = vi.spyOn(t.storage, 'getObject').mockRejectedValue(new StorageNotConfiguredError());
+    try {
+      const r = await previewDesign(t.scope, t.deps, { ...DESIGN, image: `design/assets/photos/vault-${photo.id}.jpg`, vaultItemId: photo.id }, { userId: 'tester', render: fakeRender([]) });
+      expect(r).toMatchObject({ ok: false, error: STORAGE_NOT_SET_UP });
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it('says so when the vault photo is gone', async () => {

@@ -17,6 +17,7 @@ import type { Deps } from '../deps.js';
 import { pipelineEngine, type RenderResult } from '../engine/pipeline.js';
 import { describeError, logger } from '../log.js';
 import { HttpError } from '../http.js';
+import { StorageNotConfiguredError } from '../storage/settings.js';
 import { problemsOf, type StagedPost } from './batches.js';
 import { brandDirFor } from './brand-settings.js';
 import { attachGraphics, copyVaultFile, notInVault, photosOfDesign, withoutVaultIds } from './design-images.js';
@@ -121,7 +122,7 @@ export async function previewDesign(
       return { ok: true, size, image: images[0], images, warnings: [...new Set(r.warnings)], notes: r.notes };
     } catch (err) {
       logger.error('design.preview_failed', describeError(err));
-      return { ok: false, size, error: 'The preview could not be made because of an unexpected error', warnings: [], notes: [] };
+      return { ok: false, size, error: err instanceof StorageNotConfiguredError ? err.message : 'The preview could not be made because of an unexpected error', warnings: [], notes: [] };
     } finally {
       await fs.rm(runDir, { recursive: true, force: true });
     }

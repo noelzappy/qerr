@@ -11,6 +11,7 @@ import { setLookRenderer } from './services/looks.js';
 import { renderPost } from './services/render.js';
 import { withRenderSlot } from './services/render-limit.js';
 import { addImage, seedBatch } from './testing-batches.js';
+import { StorageNotConfiguredError, STORAGE_NOT_SET_UP } from './storage/settings.js';
 import { createTestApp, type TestApp } from './testing.js';
 
 let t: TestApp;
@@ -220,6 +221,8 @@ describe('a post that changes while its images are written', () => {
     // the render's own file is gone from storage; nothing else was removed
     expect(made).toEqual([]);
     expect(row.renderStatus).toBe('queued');
+    // and a new render of what the post holds now is in line
+    expect(await t.prisma.activityRun.count({ where: { kind: 'render-post', postId: row.id, status: 'queued' } })).toBe(1);
     expect(await t.prisma.auditLog.count({ where: { action: 'post.render.done' } })).toBe(0);
     expect(runDirs()).toEqual([]);
   });
@@ -236,6 +239,29 @@ describe('a post that changes while its images are written', () => {
     expect(media.some((m) => m.source === 'render')).toBe(false);
     expect(t.storage.objects.has(uploaded!.key)).toBe(true);
     expect(made).toEqual([uploaded!.key]);
+  });
+});
+
+describe('a render with no storage set up', () => {
+  afterEach(() => { vi.restoreAllMocks(); resetBrandState(); });
+
+  it('fails with "Storage is not set up yet", not as an unexpected error', async () => {
+    resetBrandState();
+    const engine = await pipelineEngine();
+    vi.spyOn(engine, 'renderDesignBlock').mockImplementation(async (o) => {
+      const dir = path.join(root, String(o.outDir));
+      fs.mkdirSync(dir, { recursive: true });
+      const abs = path.join(dir, 'p1.jpg');
+      fs.writeFileSync(abs, Buffer.from([0xff, 0xd8, 0xff, 0xd9]));
+      return { ok: true, files: [{ abs, file: 'p1.jpg', size: 'feed', slide: 0 }], warnings: [], notes: [] } as never;
+    });
+    vi.spyOn(t.storage, 'putObject').mockRejectedValue(new StorageNotConfiguredError());
+    const { post } = await postWith({ template: 'post', kind: 'statement', headline: 'Fresh bread, *every morning*' });
+    await renderPost(t.deps, { companyId: t.company.id, postId: post.id });
+    const row = await t.prisma.post.findUniqueOrThrow({ where: { id: post.id } });
+    expect(row.renderStatus).toBe('failed');
+    expect(row.renderError).toBe(STORAGE_NOT_SET_UP);
+    expect(runDirs()).toEqual([]);
   });
 });
 

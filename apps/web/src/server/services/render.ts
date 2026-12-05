@@ -15,6 +15,7 @@ import { audit } from '../audit.js';
 import type { Deps } from '../deps.js';
 import { pipelineEngine } from '../engine/pipeline.js';
 import { describeError, logger } from '../log.js';
+import { StorageNotConfiguredError } from '../storage/settings.js';
 import { privateKey } from '../storage/types.js';
 import { enqueueTracked, readableError, trackRun, type RunHandle } from './activity.js';
 import { submit } from './render-queue.js';
@@ -185,7 +186,8 @@ async function renderNow(scope: CompanyScope, deps: Deps, postId: string, handle
     handle.result({ postKey: post.postKey, files: uploaded.length, sizes: [...new Set(uploaded.map((u) => u.renderSize).filter(Boolean))], warnings: result.warnings.length });
   } catch (err) {
     logger.error('render.failed', { postId, ...describeError(err, [deps.config.authSecret]) });
-    await fail(scope, deps, post, 'The images could not be made because of an unexpected error. Try again, and tell an admin if it keeps happening', handle);
+    // Storage not set up (or its settings unusable) is said as it is: a staff member fixes it in the staff panel.
+    await fail(scope, deps, post, err instanceof StorageNotConfiguredError ? err.message : 'The images could not be made because of an unexpected error. Try again, and tell an admin if it keeps happening', handle);
   } finally {
     await fs.rm(runDir, { recursive: true, force: true });
   }
