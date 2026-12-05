@@ -97,6 +97,8 @@ export function elementBox(el: Record<string, any>, parent: Box | null, top: boo
     b = { x, y, w, h };
   }
   if (!b) return null;
+  // a least height on the place (interpret.ts placeBox minH): the box is at least that tall
+  if (num(pl.minH) && pl.minH > b.h) b.h = pl.minH;
   if (num(pl.dx)) b.x += pl.dx;
   if (num(pl.dy)) b.y += pl.dy;
   // bleed: the edges named run past the page edge by a share of the size (a top-level element only)
@@ -118,41 +120,69 @@ export function placeFillsPage(place: unknown, look?: unknown): boolean {
   return !!b && fills(b);
 }
 
-// What an element is placed in: the box in page pixels when it is known (the page at the top; a placed box for its children), and the most
-// width and height it can have in any case (a flowing box is no larger than its parent unless it sets its own size).
-interface Parent { box: Box | null; maxW: number; maxH: number }
-const PAGE_PARENT: Parent = Object.freeze({ box: PAGE_BOX, maxW: PAGE.w, maxH: PAGE.h });
-const sizeOr = (v: number | null | undefined, fallback: number) => (v === undefined ? fallback : v === null ? Infinity : v);
-// the most width and height an element can take in its parent, when its box itself is not known
+// What an element is placed in. box: the frame its px and anchor places are measured from, in page pixels, when it is known (the page at
+// the top; inside a placed box, that box's padding edge, inside its border, with the box's size less its padding, as interpret.ts boxEl
+// hands its children their width and height). maxW, maxH: the most width and height the frame can have (Infinity when nothing in the look
+// fixes it: a flowing box grows with its content and its least height). turned: the frame is turned (a box with `rot`), so where its
+// children land on the page is not known here.
+interface Parent { box: Box | null; maxW: number; maxH: number; turned: boolean }
+const PAGE_PARENT: Parent = Object.freeze({ box: PAGE_BOX, maxW: PAGE.w, maxH: PAGE.h, turned: false });
+const UNKNOWN: Parent = Object.freeze({ box: null, maxW: Infinity, maxH: Infinity, turned: true });
+const padsOf = (p: unknown): [number, number, number, number] => (Array.isArray(p) && p.length === 4 && p.every(num) ? [p[0], p[1], p[2], p[3]] : num(p) ? [p, p, p, p] : [0, 0, 0, 0]);
+const isTurned = (el: Record<string, any>) => el.rot !== undefined && el.rot !== 0;
+// the most width and height an element can take, when its box itself is not known: only what the look fixes counts (a size it gives, or
+// one an anchor works out from a parent whose size is bounded); a flowing element's own height is a least height its content may pass
 function sizeBound(el: Record<string, any>, parent: Parent, top: boolean, look: unknown): { w: number; h: number } {
   const exact = parent.box ? elementBox(el, parent.box, top, look) : null;
   if (exact) return { w: exact.w, h: exact.h };
   const pl = el.place, geo = geoOf(look);
-  if (pl === undefined) return { w: sizeOr(el.w === undefined ? undefined : lenOf(el.w, 'left', geo), parent.maxW), h: sizeOr(el.h === undefined ? undefined : lenOf(el.h, 'top', geo), parent.maxH) };
+  if (pl === undefined) {
+    // flowing: a width it sets holds; its height grows with its content, its least height and a flex share, so it is not bounded
+    const w = el.w === undefined ? null : lenOf(el.w, 'left', geo);
+    return { w: w ?? Infinity, h: Infinity };
+  }
   if (!isObj(pl)) return { w: Infinity, h: Infinity };
-  if (isObj(pl.px)) return { w: num(pl.px.w) ? pl.px.w : Infinity, h: num(pl.px.h) ? pl.px.h : Infinity };
+  const least = num(pl.minH) ? pl.minH : 0;
+  if (isObj(pl.px)) return { w: num(pl.px.w) ? pl.px.w : Infinity, h: num(pl.px.h) ? Math.max(pl.px.h, least) : Infinity };
   if (isObj(pl.anchor)) {
     const a = pl.anchor;
     const one = (s: unknown, e: unknown, n: unknown, max: number, sides: ['left', 'right'] | ['top', 'bottom']) => {
-      if (n !== undefined) return sizeOr(lenOf(n, sides[0], geo), Infinity);
+      if (n !== undefined) return lenOf(n, sides[0], geo) ?? Infinity;
       const x = s === undefined ? null : lenOf(s, sides[0], geo), y = e === undefined ? null : lenOf(e, sides[1], geo);
       return x !== null && y !== null ? max - x - y : Infinity;
     };
-    return { w: one(a.left, a.right, a.w, parent.maxW, ['left', 'right']), h: one(a.top, a.bottom, a.h, parent.maxH, ['top', 'bottom']) };
+    const h = one(a.top, a.bottom, a.h, parent.maxH, ['top', 'bottom']);
+    return { w: one(a.left, a.right, a.w, parent.maxW, ['left', 'right']), h: Math.max(h, least) };
   }
   return { w: Infinity, h: Infinity };
 }
+// the frame a box's children are placed in
+function frameOf(el: Record<string, any>, parent: Parent, top: boolean, look: unknown): Parent {
+  if (el.type !== 'box') return UNKNOWN;
+  const turned = parent.turned || isTurned(el), [pt, pr, pb, pl] = padsOf(el.pad);
+  const bw = isObj(el.border) && num(el.border.w) ? el.border.w : 0;
+  const b = parent.box && !turned ? elementBox(el, parent.box, top, look) : null;
+  const m = sizeBound(el, parent, top, look);
+  const inner = { w: m.w - pr - pl, h: m.h - pt - pb };
+  return { box: b ? { x: b.x + bw, y: b.y + bw, w: inner.w, h: inner.h } : null, maxW: inner.w, maxH: inner.h, turned };
+}
 
 // The placements an element draws its picture in: its type's declaration. A by-place picture is a background when its box fills the page and
-// main when it cannot (its box, or the most it can measure, falls short of the page); when that cannot be known here it may be either, and
-// both are returned, so that a usage rule must allow both. [] for a type that declares none.
+// main when it cannot; when the look does not fix that (a flowing parent, a size left to the content, a turn) it may be either, and both are
+// returned, so that a usage rule must allow both. [] for a type that declares none.
 export function elementPlacements(el: Record<string, any>, parent: Parent, top: boolean, look?: unknown): Placement[] {
   const d = ELEMENTS[el.type]?.picture;
   if (d === 'by-place') {
-    const b = parent.box ? elementBox(el, parent.box, top, look) : null;
+    const turned = parent.turned || isTurned(el);
+    const b = parent.box && !turned ? elementBox(el, parent.box, top, look) : null;
     if (b) return fills(b) ? ['background'] : ['main'];
     const m = sizeBound(el, parent, top, look);
-    return m.w < PAGE.w || m.h < PAGE.h ? ['main'] : ['main', 'background'];
+    // turned at some angle, a box that holds the whole page is at least as wide, either way, as the page's narrower side (every strip that
+    // holds a rectangle is), and its diagonal at least the page's
+    const short = turned
+      ? Math.min(m.w, m.h) < Math.min(PAGE.w, PAGE.h) || Math.hypot(m.w, m.h) < Math.hypot(PAGE.w, PAGE.h)
+      : m.w < PAGE.w || m.h < PAGE.h;
+    return short ? ['main'] : ['main', 'background'];
   }
   return d === 'main' || d === 'background' || d === 'element' ? [d] : [];
 }
@@ -179,11 +209,8 @@ export function compositionPictureUses(comp: unknown, spec: unknown, has: Has, l
         }
       }
       // a box's children are placed in it (px and anchor measured from it); any other container's are not known here
-      const inner: Parent = el.type === 'box'
-        ? (() => { const box = parent.box ? elementBox(el, parent.box, top, look) : null, m = sizeBound(el, parent, top, look); return { box, maxW: m.w, maxH: m.h }; })()
-        : { box: null, maxW: Infinity, maxH: Infinity };
-      walk(el.children, false, inner);
-      if (isObj(el.sticker)) walk([el.sticker], false, { box: null, maxW: Infinity, maxH: Infinity });
+      walk(el.children, false, frameOf(el, parent, top, look));
+      if (isObj(el.sticker)) walk([el.sticker], false, UNKNOWN);
     }
   };
   walk(comp.elements, true, PAGE_PARENT);

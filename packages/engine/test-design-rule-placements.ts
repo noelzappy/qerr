@@ -111,12 +111,35 @@ test('a picture in a box is a background when the box puts it over the whole pag
   assert.deepEqual(placements([box({ px: { x: -40, y: 0, w: 600, h: 1350 } }, [photo({ px: { x: 0, y: 0, w: 1200, h: 1350 } })])]), ['background'], 'a picture wider than its box');
   assert.deepEqual(placements([box({ px: { x: 100, y: 0, w: 980, h: 1350 } }, [photo({ anchor: { left: 0, right: 0, top: 0, bottom: 0 } })])]), ['main'], 'a box short of the left edge');
   assert.deepEqual(placements([box({ inset: 'page' }, [box({ anchor: { left: 0, top: 0, w: 1080, h: 1350 } }, [photo({ anchor: { left: 0, right: 0, top: 0, bottom: 0 } })])])]), ['background'], 'two boxes deep');
-  // in a flowing box: its place is not known here. No larger than its parent: a picture in it cannot reach every edge of a smaller one
-  assert.deepEqual(placements([box({ px: { x: 100, y: 100, w: 800, h: 1100 } }, [box(null, [photo({ anchor: { left: 0, right: 0, top: 0, bottom: 0 } })])])]), ['main']);
-  assert.deepEqual(placements([box({ inset: 'page' }, [box(null, [photo({ px: { x: 0, y: 0, w: 400, h: 400 } })])])]), ['main'], 'a picture smaller than the page');
-  // ... but a flowing box in a box over the whole page may itself be over it: the picture is both, and a rule must allow both
-  assert.deepEqual(placements([box({ inset: 'page' }, [box(null, [photo({ anchor: { left: 0, right: 0, top: 0, bottom: 0 } })])])]), ['main', 'background']);
+  // padding and a border: the children are measured inside them (interpret.ts boxEl), so a picture anchored to the box's edges stops short
+  const full = { anchor: { left: 0, right: 0, top: 0, bottom: 0 } };
+  assert.deepEqual(placements([box({ inset: 'page' }, [photo(full)], { pad: 80 })]), ['main'], 'a full-page box padded 80: the picture spans 0..920 x 0..1190');
+  assert.deepEqual(placements([box({ inset: 'page' }, [photo(full)], { pad: [0, 0, 1, 0] })]), ['main'], 'one pixel of padding at the foot');
+  assert.deepEqual(placements([box({ inset: 'page' }, [photo({ px: { x: 0, y: 0, w: 1080, h: 1350 } })], { border: { w: 4 } })]), ['main'], 'a border moves the picture in');
+  // (left is measured from the box's edge, the width from the box less its padding: 920 + 160 from 0 reaches across)
+  assert.deepEqual(placements([box({ inset: 'page' }, [photo({ anchor: { left: 0, right: -160, top: 0, bottom: -160 } })], { pad: 80 })]), ['background'], 'anchored past the padding');
+  assert.deepEqual(placements([box({ inset: 'page' }, [photo({ anchor: { left: -80, right: -80, top: -80, bottom: -80 } })], { pad: 80 })]), ['main'], 'centred on the padding: -80..1000');
+  // in a flowing box: the look fixes neither its place nor its size (its content and least height grow it past its parent), so a picture
+  // anchored to its edges may or may not fill the page: both, and a rule must allow both
+  assert.deepEqual(placements([box({ px: { x: 100, y: 100, w: 800, h: 1100 } }, [box(null, [photo(full)])])]), ['main', 'background']);
+  assert.deepEqual(placements([box({ inset: 'page' }, [box(null, [photo(full)])])]), ['main', 'background']);
   assert.deepEqual(placements([box({ inset: 'page' }, [box(null, [photo({ px: { x: 0, y: 0, w: 1080, h: 1350 } })])])]), ['main', 'background']);
+  // ... unless what the look does fix keeps it off an edge: a picture smaller than the page, or a flowing box of a set width
+  assert.deepEqual(placements([box({ inset: 'page' }, [box(null, [photo({ px: { x: 0, y: 0, w: 400, h: 400 } })])])]), ['main'], 'a picture smaller than the page');
+  assert.deepEqual(placements([box({ inset: 'page' }, [box(null, [photo(full)], { w: 600 })])]), ['main'], 'a flowing box 600 wide');
+  // turned: where it lands is not fixed, but a box narrower than the page's narrow side can never hold the page
+  assert.deepEqual(placements([{ type: 'photo', place: { inset: 'page' }, rot: 3 }]), ['main', 'background'], 'a full-page picture turned');
+  assert.deepEqual(placements([{ type: 'photo', place: { px: { x: 100, y: 100, w: 600, h: 800 } }, rot: 3 }]), ['main'], 'a small picture turned');
+  assert.deepEqual(placements([box({ inset: 'page' }, [photo(full)], { rot: 2 })]), ['main', 'background'], 'in a turned box over the page');
+  // the re-review's case: a flowing box grown past its 1000 px parent by a 1350 px block, or by its least height, with a picture anchored to it
+  // (the least-height case in studio's "Photo with a dark fade", whose fade lets words sit on the picture)
+  for (const [what, base, v, inner] of [['a tall block', clean, 0, { type: 'box', children: [{ type: 'block', h: 1350, colour: 'ink' }, photo(full)] }], ['a least height', studio, 1, { type: 'box', minH: 1350, children: [photo(full)] }]]) {
+    const grown = clone(base);
+    const c0 = grown.compositions.filter((c) => c.kind === 'photo')[v];
+    c0.elements[c0.elements.findIndex((e) => e.type === 'photo')] = { type: 'box', place: { px: { x: 0, y: 0, w: 1080, h: 1000 } }, children: [inner] };
+    assert.deepEqual(validateLook(grown, 'look', { shipped: true }), [], what);
+    assert.deepEqual(pictureUses(grown, { ...spec, variant: v }, { shipped: true }).map((u) => u.placement), ['main', 'background'], what);
+  }
   // the post's pictures through the chooser follow the same rule (a box of the look's own design)
   const own = clone(studio);
   const comp = own.compositions.filter((c) => c.kind === 'photo')[1]; // "Photo with a dark fade" 
@@ -140,6 +163,7 @@ test('every picture a shipped composition draws has a placement', async () => {
         const mine = uses(comp, spec, r.look).filter((u) => u.field === f || u.field.startsWith(`${f}[`));
         assert.ok(mine.length > 0, `${id}/${comp.kind}/${v} (${comp.name}) draws its ${f}`);
         for (const u of mine) assert.ok(PLACEMENTS.includes(u.placement), `${id}/${comp.kind}/${v} (${comp.name}): ${u.field} has a placement`);
+        assert.equal(new Set(mine.map((u) => u.field)).size, mine.length, `${id}/${comp.kind}/${v} (${comp.name}): each picture has exactly one placement`);
         // the same through the chooser, with the variant named
         const all = pictureUses(raw, { ...spec, variant: v }, { shipped: true });
         for (const u of all) assert.ok(PLACEMENTS.includes(u.placement), `${id}/${comp.kind}/${v} (${comp.name}): ${u.field} has a placement through pictureUses`);
