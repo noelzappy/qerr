@@ -222,6 +222,24 @@ test('an overlap moved to another text counts as added; a field made stricter th
   assert.match(q.reasons.join(' '), /max: 3 is stricter/);
 });
 
+test('a template that shows only part of the words the look\'s own composition shows whole gets one repair round, then the look\'s own is kept', async () => {
+  // the statement's headline drawn only as its emphasised phrase: the post's words would not stand alone
+  const phraseOnly = (kind) => {
+    const c = aiComposition(kind);
+    const walk = (list) => { for (const e of list) { if (e.type === 'text' && e.field === 'headline') e.part = 'phrase'; if (e.type === 'fitted-stack' && (e.field ?? 'headline') === 'headline') { e.type = 'text'; e.field = 'headline'; e.part = 'phrase'; } walk(e.children ?? []); } };
+    walk(c.elements);
+    return { why: 'x', composition: c };
+  };
+  const ai = fake({ pick: [PICK], adapt: [KEEP], compose: (kind) => (kind === 'statement' ? phraseOnly(kind) : COMPOSE(kind)) });
+  const out = await make(ai).draftTemplateSet(input());
+  const st = out.kinds.find((e) => e.kind === 'statement' && e.index === 0);
+  assert.equal(st.source, 'original');
+  assert.equal(st.tries, 2, 'one repair round');
+  assert.match(st.reasons.join(' '), /headline must be shown whole/);
+  assert.deepEqual(out.look.compositions.find((c) => c.kind === 'statement'), firstOf(LOOKS.clean, 'statement'));
+  assert.equal(out.kinds.find((e) => e.kind === 'quote' && e.index === 0).source, 'ai');
+});
+
 test('a provider failure stops the steps after it: the rest keep the look\'s own, with the reason, and no more calls are made', async () => {
   let n = 0;
   const ai = async (url, init: any = {}) => { n++; const step = stepOf(JSON.parse(init.body)).step; return step === 'pick' ? answer(PICK) : step === 'adapt' ? answer(KEEP) : json(401, { error: { type: 'authentication_error', message: 'invalid x-api-key' } }); };

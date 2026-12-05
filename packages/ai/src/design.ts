@@ -134,7 +134,7 @@ function summary(c) {
 // The words stand alone: every main text the post has (its headline, quotation or figure, and its sub line) is shown whole on the page (a text of
 // the field with part all, or its three parts, a fitted headline, a numeral); a design that shows only the emphasised phrase, or drops the sub,
 // is sent back. (The engine draws any part a design asks for; this is the designer's own rule for the AI's designs.)
-const MAIN_FIELDS = ['headline', 'quote', 'big', 'sub'];
+export const MAIN_FIELDS = ['headline', 'quote', 'big', 'sub'];
 export function wordsProblems(comp, design) {
   const shown = new Map();
   const walk = (list) => {

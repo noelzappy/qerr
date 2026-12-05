@@ -21,7 +21,7 @@ import { AIError } from './errors.ts';
 import { brandFolder, readBrand } from './context.ts';
 import { loadPrompt } from './prompts.ts';
 import { reporter } from './progress.ts';
-import { composeComposition, designCatalogue, lookSettings, paletteOf, cleanReason } from './design.ts';
+import { composeComposition, designCatalogue, lookSettings, paletteOf, cleanReason, wordsProblems, MAIN_FIELDS } from './design.ts';
 import { siteAddress, siteSignals } from './suggest.ts';
 
 export type TemplateKindResult = { kind: string; index: number; source: 'ai' | 'original'; reasons: string[]; tries: number };
@@ -346,9 +346,15 @@ export async function draftTemplateSet(rt: Json, input: Json = {}): Promise<Temp
       }
       return out;
     };
+    // The words stand alone, as for a post's own design (design.ts wordsProblems): each main text the look's own composition shows whole
+    // stays whole in the template. Judged against those fields only, so a split the look itself uses is not refused.
+    const wholeInStart: Record<string, string> = {};
+    for (const f of MAIN_FIELDS) if (!wordsProblems(start, { [f]: 'words' }).length) wholeInStart[f] = 'words';
     const judge = async (c: Json) => {
       const bad = postCompositionProblems(c, look, kind, opts);
       if (bad.length) return { stage: 'validation', problems: bad.slice(0, 16) };
+      const words = wordsProblems(c, wholeInStart);
+      if (words.length) return { stage: 'validation', problems: words };
       const trial = lookWith(look, at, c);
       const whole = validateLook(trial, 'look', opts);
       if (whole.length) return { stage: 'validation', problems: whole.slice(0, 16) };
