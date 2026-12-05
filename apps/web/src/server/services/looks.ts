@@ -47,6 +47,15 @@ export interface LookBrief {
 // A file of a template pack a look may draw (`pack:<sha256>`), as the engine's validateLook takes it (`packFiles`, look-validate.ts
 // LookPackFile): the app builds the list from a pack version's manifest, never from a request.
 export interface LookPackFile { sha256: string; kind: 'picture' | 'font'; weights?: readonly [number, number]; style?: 'normal' | 'italic' }
+// THE mapping from a pack version's manifest (its `files`) to the files its looks may draw: import, update and try all validate with it.
+export function packFilesOf(manifest: unknown): LookPackFile[] {
+  const files = isObj(manifest) && Array.isArray(manifest.files) ? (manifest.files as unknown[]) : [];
+  return files.filter(isObj).filter((f) => typeof f.sha256 === 'string' && (f.kind === 'picture' || f.kind === 'font')).map((f) => ({
+    sha256: String(f.sha256), kind: f.kind as LookPackFile['kind'],
+    ...(Array.isArray(f.weights) ? { weights: [Number(f.weights[0]), Number(f.weights[1])] as const } : {}),
+    ...(f.style === 'normal' || f.style === 'italic' ? { style: f.style } : {}),
+  }));
+}
 interface EngineLook {
   validateLook(look: unknown, where?: string, opts?: { shipped?: boolean; packFiles?: readonly LookPackFile[] }): string[];
   lookCatalogue(): Json;
@@ -196,6 +205,21 @@ export const validationGate = (engine: Pick<EngineLook, 'validateLook'>): RunGat
   const problems = engine.validateLook(look, 'look');
   return { engineVersion: engineVersion(), definitionHash, at: new Date().toISOString(), passed: problems.length === 0, checks: [{ name: 'validate', passed: problems.length === 0, ...(problems.length ? { message: problems[0] } : {}) }] };
 };
+
+// Every gate record the gate produced in this process (gateMany, whose checks are the validation, the render checks or an injected runGate).
+// Only these objects become a stored gate when a look is made whole (createOwnLook): a record that went through JSON (an AI answer, a request
+// body, a job payload) or was built by hand is never one, so publish runs the gate again for it.
+const gateMade = new WeakSet<object>();
+const madeByGate = (records: GateRecord[]): GateRecord[] => { for (const r of records) gateMade.add(r); return records; };
+// The gate record a new composition may be stored with: the very object the gate produced in this process, for exactly this definition
+// (its hash), under this engine, of the shape the gate writes; anything else is dropped (null), so the look's publish runs the gate.
+async function trustedGate(gate: unknown, definition: unknown): Promise<GateRecord | null> {
+  if (!isObj(gate) || !gateMade.has(gate)) return null;
+  const g = gate as unknown as GateRecord;
+  if (typeof g.passed !== 'boolean' || !Array.isArray(g.checks) || typeof g.at !== 'string' || typeof g.definitionHash !== 'string') return null;
+  if (g.engineVersion !== engineVersion() || g.definitionHash !== await compositionHash(definition)) return null;
+  return clone(g);
+}
 
 // ---- the renderer --------------------------------------------------------------------------------
 
@@ -614,7 +638,9 @@ export function createLooks(deps: Pick<Deps, 'prisma'>, options: LookOptions = {
   // The checks of `comps` (compositions of `look`, found by identity: the very objects the look holds) as gate records: the look validates,
   // then, when a renderer is connected, each composition is drawn with sample, stress and minimal copy (one Chrome run for all of them).
   // An injected `runGate` (tests) replaces all of it, one call per composition.
-  const gateMany = async (scope: CompanyScope, look: Json, comps: Array<{ kind: string; definition: unknown }>, userId?: string): Promise<GateRecord[]> => {
+  const gateMany = async (scope: CompanyScope, look: Json, comps: Array<{ kind: string; definition: unknown }>, userId?: string): Promise<GateRecord[]> =>
+    madeByGate(await runChecks(scope, look, comps, userId));
+  const runChecks = async (scope: CompanyScope, look: Json, comps: Array<{ kind: string; definition: unknown }>, userId?: string): Promise<GateRecord[]> => {
     const eng = await lookEngine();
     if (options.runGate) {
       return Promise.all(comps.map(async (c) => options.runGate!({ scope, look, kind: c.kind, composition: c.definition as Json, definitionHash: await compHash(c.definition) })));
@@ -752,12 +778,7 @@ export function createLooks(deps: Pick<Deps, 'prisma'>, options: LookOptions = {
   async function packFilesOfVersion(packVersionId: string): Promise<LookPackFile[]> {
     const v = await deps.prisma.packVersion.findUnique({ where: { id: packVersionId }, select: { manifest: true } });
     if (!v) throw notFound('Pack version not found');
-    const files = isObj(v.manifest) && Array.isArray(v.manifest.files) ? (v.manifest.files as unknown[]) : [];
-    return files.filter(isObj).filter((f) => typeof f.sha256 === 'string' && (f.kind === 'picture' || f.kind === 'font')).map((f) => ({
-      sha256: String(f.sha256), kind: f.kind as LookPackFile['kind'],
-      ...(Array.isArray(f.weights) ? { weights: [Number(f.weights[0]), Number(f.weights[1])] as const } : {}),
-      ...(f.style === 'normal' || f.style === 'italic' ? { style: f.style } : {}),
-    }));
+    return packFilesOf(v.manifest);
   }
 
   // A template usage rule as it is stored: the rule given (a pack's rule for the design's slot, or the drafter's), checked by the AI
@@ -788,6 +809,9 @@ export function createLooks(deps: Pick<Deps, 'prisma'>, options: LookOptions = {
   // display data, never parsed as a look reference) and, for a look from a pack, its provenance. The whole look is validated first (with
   // the pack version's files); the look, its compositions and one rule per composition are written in one transaction, as a draft, under a
   // free slug made from the name (`opts.slugBase` instead: the update's `<slug>-2`). Audited.
+  // GATE RECORDS: a caller passes only the gate's own objects, as `gateCompositions` (gateMany) returned them in this process, for exactly
+  // the definition it passes with them; Task 8's drafter passes them straight through. Every other record (one that went through JSON, was
+  // copied or built by hand, names another definition or another engine) is dropped, never stored, so the look's publish runs the gate.
   async function writeOwnLook(scope: CompanyScope, actor: Actor, input: NewOwnLook, opts: { slugBase?: string; action?: string; detail?: Json } = {}) {
     const eng = await lookEngine();
     if (!isObj(input) || !isObj(input.settings)) throw badRequest('The look\'s settings must be an object');
@@ -807,6 +831,7 @@ export function createLooks(deps: Pick<Deps, 'prisma'>, options: LookOptions = {
     if (!name || name.length > eng.LIMITS.name) throw badRequest(`A look's name is 1 to ${eng.LIMITS.name} characters`);
     if (await dbFor(deps, scope).brandLook.count({ where: { companyId: scope.companyId } }) >= eng.MAX_LOOKS) throw conflict(`Keep at most ${eng.MAX_LOOKS} looks; remove one first`);
     const rules = await Promise.all(list.map((c, i) => templateRule(c.rule, `compositions[${i}].rule`)));
+    const gates = await Promise.all(list.map((c) => trustedGate(c.gate, c.definition)));
     const packFiles = input.provenance ? await packFilesOfVersion(input.provenance.packVersionId) : undefined;
     const slug = await freeSlug(scope, opts.slugBase ?? name);
     const definition: Json = { ...clone(input.settings), id: slug, name, origin: input.settings.origin ?? 'starter', schema: eng.LOOK_SCHEMA };
@@ -818,6 +843,8 @@ export function createLooks(deps: Pick<Deps, 'prisma'>, options: LookOptions = {
     let id: string;
     try {
       id = await dbFor(deps, scope).$transaction(async (tx) => {
+        // the limit again, in the write (two imports at once; the early check above spares the work)
+        if (await tx.brandLook.count({ where: { companyId: scope.companyId } }) >= eng.MAX_LOOKS) throw conflict(`Keep at most ${eng.MAX_LOOKS} looks; remove one first`);
         const row = await tx.brandLook.create({
           data: {
             companyId: scope.companyId, slug, name, definition: definition as Prisma.InputJsonValue, origin: input.rowOrigin, engineSchema: eng.LOOK_SCHEMA, status: 'draft',
@@ -826,7 +853,7 @@ export function createLooks(deps: Pick<Deps, 'prisma'>, options: LookOptions = {
             compositions: {
               create: list.map((c, i) => ({
                 kind: c.kind, position: (next[c.kind] = (next[c.kind] ?? -1) + 1), name: String(c.definition.name ?? c.kind).slice(0, eng.LIMITS.name), definition: clone(c.definition) as Prisma.InputJsonValue,
-                enabled: c.enabled, ...(isObj(c.gate) ? { gate: clone(c.gate) as Prisma.InputJsonValue } : {}), rule: { create: rules[i]! },
+                enabled: c.enabled, ...(gates[i] ? { gate: gates[i] as unknown as Prisma.InputJsonValue } : {}), rule: { create: rules[i]! },
               })),
             },
           },
@@ -922,7 +949,8 @@ export function createLooks(deps: Pick<Deps, 'prisma'>, options: LookOptions = {
         else adds.push({ kind, definition: c.definition, rule: await templateRule(c.rule, `rules.${kind}/${i}`), position: Math.max(-1, ...mine.map((m) => m.position)) + 1 + (i - mine.length) });
       }
     }
-    if (current.length + adds.length > eng.LIMITS.compositions) return asNew(`The new version would give the look more than ${eng.LIMITS.compositions} compositions, so it is a new look beside it`);
+    // (No separate count limit: a slot is added only where the version has more designs of a kind than the look, so each kind ends with
+    // the larger of the two counts, each at most the engine's per-kind limit; the whole look is validated with its drafts below anyway.)
     // the look as drawn now under the new settings, and as it will be once every draft is published, must both validate
     const asDrawn = { ...settings, compositions: current.map((c) => c.definition) };
     if ((await problemsOf(asDrawn, packFiles)).length) return asNew('The new version\'s settings do not fit the look\'s designs as they are, so it is a new look beside it');
@@ -932,21 +960,34 @@ export function createLooks(deps: Pick<Deps, 'prisma'>, options: LookOptions = {
       for (const a of adds.filter((x) => x.kind === kind)) withDrafts.push(a.definition);
     }
     await checked({ ...settings, compositions: withDrafts }, 'The new version does not fit this look', packFiles);
-    await dbFor(deps, scope).$transaction(async (tx) => {
-      await tx.brandLook.update({
-        where: { id: row.id },
-        data: { name: String(settings.name), definition: settings as Prisma.InputJsonValue, engineSchema: eng.LOOK_SCHEMA, origin: input.rowOrigin, packVersionId: input.provenance.packVersionId, packLookId: input.provenance.packLookId, updatedById: actor.id, ...stale },
+    // Checked again in the write: a person's edit (a saved draft, a rule) or the look made the one in use since it was read above sends the
+    // version to a new look beside it instead, so neither is overwritten.
+    class Meanwhile extends Error {}
+    try {
+      await dbFor(deps, scope).$transaction(async (tx) => {
+        const now = await tx.brandLook.findFirst({ where: { id: row.id, companyId: scope.companyId }, include: WITH_COMPOSITIONS });
+        if (!now || (await importedHashOf(now)) !== row.importedHash) throw new Meanwhile('The look was changed since it was imported, so the new version is a new look beside it');
+        if (settingsChanged && (await tx.brandProfile.findUnique({ where: { companyId: scope.companyId }, select: { activeLookRef: true } }))?.activeLookRef === formatRef('own', row.slug)) {
+          throw new Meanwhile('The look is in use and the new version changes its settings, so the new version is a new look beside it');
+        }
+        await tx.brandLook.update({
+          where: { id: row.id },
+          data: { name: String(settings.name), definition: settings as Prisma.InputJsonValue, engineSchema: eng.LOOK_SCHEMA, origin: input.rowOrigin, packVersionId: input.provenance.packVersionId, packLookId: input.provenance.packLookId, updatedById: actor.id, ...stale },
+        });
+        for (const c of current) {
+          const d = drafts.get(c.id) ?? null;
+          if (eng.canonicalJson(d) !== eng.canonicalJson(c.draft ?? null)) await tx.brandLookComposition.update({ where: { id: c.id }, data: { draft: d ? (clone(d) as Prisma.InputJsonValue) : Prisma.DbNull } });
+        }
+        for (const a of adds) {
+          await tx.brandLookComposition.create({ data: { lookId: row.id, companyId: scope.companyId, kind: a.kind, position: a.position, name: String(a.definition.name ?? a.kind).slice(0, eng.LIMITS.name), definition: clone(a.definition) as Prisma.InputJsonValue, enabled: false, rule: { create: a.rule } } });
+        }
+        const fresh = await tx.brandLook.findFirstOrThrow({ where: { id: row.id, companyId: scope.companyId }, include: WITH_COMPOSITIONS });
+        await tx.brandLook.update({ where: { id: row.id }, data: { importedHash: await importedHashOf(fresh) } });
       });
-      for (const c of current) {
-        const d = drafts.get(c.id) ?? null;
-        if (eng.canonicalJson(d) !== eng.canonicalJson(c.draft ?? null)) await tx.brandLookComposition.update({ where: { id: c.id }, data: { draft: d ? (clone(d) as Prisma.InputJsonValue) : Prisma.DbNull } });
-      }
-      for (const a of adds) {
-        await tx.brandLookComposition.create({ data: { lookId: row.id, companyId: scope.companyId, kind: a.kind, position: a.position, name: String(a.definition.name ?? a.kind).slice(0, eng.LIMITS.name), definition: clone(a.definition) as Prisma.InputJsonValue, enabled: false, rule: { create: a.rule } } });
-      }
-      const fresh = await tx.brandLook.findFirstOrThrow({ where: { id: row.id, companyId: scope.companyId }, include: WITH_COMPOSITIONS });
-      await tx.brandLook.update({ where: { id: row.id }, data: { importedHash: await importedHashOf(fresh) } });
-    });
+    } catch (e) {
+      if (e instanceof Meanwhile) return asNew(e.message);
+      throw e;
+    }
     await audit(scope, deps, actor, 'look.pack_update', 'look', row.id, { look: row.slug, ...detail, mode: 'in-place', drafts: [...drafts.values()].filter(Boolean).length, added: adds.length });
     return { mode: 'in-place' as const, look: await ownView((await findRow(scope, row.slug))!, true) };
   }
@@ -1200,6 +1241,8 @@ export function createLooks(deps: Pick<Deps, 'prisma'>, options: LookOptions = {
     resolveLook, activeLook, previewTarget, compositionPreviewTarget, draftProblems, listLooks, getLook, lookBriefs, lookForPack,
     duplicateLook, updateLookSettings, deleteLook,
     createOwnLook, importLook, importedLooks, importedRow, updateImportedLook,
+    // the gate (validation, then the render checks) of compositions of `look`, as records createOwnLook keeps (see writeOwnLook)
+    gateCompositions: gateMany,
     saveCompositionDraft, discardCompositionDraft, publishComposition, addCompositionFrom, addBlankComposition, createBlankLook, addDesignPlan, addDesignToActive,
     setCompositionEnabled, reorderCompositions, moveComposition, removeComposition,
     publishLook, gateLook, setActiveLook,

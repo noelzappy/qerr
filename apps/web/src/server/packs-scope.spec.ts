@@ -2,6 +2,7 @@
 // alike; an imported look is its company's own. Company B cannot see, update or draw company A's imported look (404, as a look that does
 // not exist); a company that is not active is refused on every /api/packs route; an editor reads the library but cannot try, import or
 // update (403, on the server).
+import { createHmac } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -116,8 +117,17 @@ describe('pack files in storage', () => {
     const waiting = await t.makeCompany({ status: 'waiting' });
     const asWaiting = await app.request(url.pathname + url.search, { headers: { cookie: await t.asMember(await t.createUser('owner', { company: waiting }), waiting) } });
     expect(asWaiting.status).toBe(403);
-    // a key that only looks like a pack key does not climb out
-    const sneaky = new URL(await local.presignGet(`packs/../${t.company.id}/vault/x`, 60).catch(() => 'http://localhost:3000/api/_local-storage/packs%2F..%2Fx?exp=1&sig=x'));
-    expect((await app.request(sneaky.pathname + sneaky.search, { headers: { cookie: await t.signIn(await t.createUser('editor')) } })).status).not.toBe(200);
+    // a key that starts like a pack key but climbs out of packs/, signed properly so that only the key check stands in the way
+    await local.putObject(`${t.company.id}/vault/x`, Buffer.from('a-private'), 'text/plain');
+    const signed = (key: string) => {
+      const exp = Math.floor(t.now().getTime() / 1000) + 60;
+      return `/api/_local-storage/${encodeURIComponent(key)}?exp=${exp}&sig=${createHmac('sha256', 'k').update(`local-storage\n${key}\n${exp}`).digest('base64url')}`;
+    };
+    const cookie = await t.asMember(await t.createUser('editor', { company: other }), other);
+    // the same way of writing a link reaches a real pack key (so the refusal below is the key check, not the signature)
+    expect((await app.request(signed(key), { headers: { cookie } })).status).toBe(200);
+    const sneaky = await app.request(signed(`packs/../${t.company.id}/vault/x`), { headers: { cookie } });
+    expect(sneaky.status).toBe(404);
+    expect(await sneaky.json()).toEqual({ error: 'Not found' });
   });
 });

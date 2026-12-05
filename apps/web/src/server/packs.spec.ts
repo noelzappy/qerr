@@ -7,12 +7,14 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import { engineImport } from './engine/root.js';
 import { dbFor } from './scope.js';
 import { seedStarterPack, STARTER_SLUG } from './services/packs.js';
-import { createLooks, setLookRenderer, type LookRenderer } from './services/looks.js';
+import { compositionHash, createLooks, setLookRenderer, type GateRecord, type LookRenderer } from './services/looks.js';
+import { currentSettings } from './services/brand-settings.js';
 import { createTestApp, type TestApp } from './testing.js';
 
 type Json = Record<string, any>;
 interface PackEngine { shippedPack(): Json; packHash(doc: Json): string }
 const pe = await engineImport<PackEngine>('design/pack');
+const { validateLook } = await engineImport<{ validateLook(look: unknown, where?: string): string[] }>('design/look');
 
 let t: TestApp;
 beforeAll(async () => { t = await createTestApp(); });
@@ -271,14 +273,15 @@ describe('importing a pack look', () => {
 });
 
 describe('createOwnLook', () => {
-  it('writes one usage rule per design, the given gate records, and refuses a rule naming calendar entries', async () => {
+  const loud = () => structuredClone(pe.shippedPack().looks.find((l: Json) => l.id === 'loud'));
+
+  it('writes one usage rule per design and the enabled flags, and refuses a rule naming calendar entries', async () => {
     const looks = createLooks(t.deps);
     const actor = await t.createUser('admin');
-    const { compositions, ...settings } = structuredClone(pe.shippedPack().looks.find((l: Json) => l.id === 'loud'));
-    const gate = { engineVersion: 'x', definitionHash: 'h', at: new Date().toISOString(), passed: true, checks: [] };
-    const made = await looks.createOwnLook(t.scope, { ...actor, role: 'admin' } as never, {
+    const { compositions, ...settings } = loud();
+    const made = await looks.createOwnLook(t.scope, actor, {
       settings: { ...settings, name: 'Drafted' },
-      compositions: compositions.map((c: Json, i: number) => ({ kind: c.kind, definition: c, enabled: i !== 1, ...(i === 0 ? { rule: { maxUses: 4 }, gate } : {}) })),
+      compositions: compositions.map((c: Json, i: number) => ({ kind: c.kind, definition: c, enabled: i !== 1, ...(i === 0 ? { rule: { maxUses: 4 } } : {}) })),
       rowOrigin: 'drafted',
     });
     expect(made.slug).toBe('drafted');
@@ -290,12 +293,49 @@ describe('createOwnLook', () => {
     expect(row!.importedHash).toBeNull();
     const first = row!.compositions.find((c) => c.kind === compositions[0].kind && c.position === 0)!;
     expect(first.rule).toMatchObject({ maxUses: 4, minGapDays: 0 });
-    expect(first.gate).toEqual(gate);
     expect(row!.compositions.filter((c) => !c.enabled)).toHaveLength(1);
-    await expect(looks.createOwnLook(t.scope, actor as never, {
+    await expect(looks.createOwnLook(t.scope, actor, {
       settings: { ...settings, name: 'Other' }, compositions: [{ kind: compositions[0].kind, definition: compositions[0], enabled: true, rule: { when: 'occasions', calendarEntryIds: ['00000000-0000-4000-8000-000000000001'] } }], rowOrigin: 'drafted',
     })).rejects.toMatchObject({ status: 400 });
     expect(await dbFor(t.deps, t.scope).brandLook.count()).toBe(1);
+  });
+
+  it('keeps a gate record only when the gate made it in this process for that very design; any other is dropped and publish runs the gate again', async () => {
+    const actor = await t.createUser('admin');
+    const looks = createLooks(t.deps); // the real gate (validation; no renderer in tests)
+    const gated: string[] = [];
+    const counting = createLooks(t.deps, { runGate: async ({ definitionHash }) => { gated.push(definitionHash); return { engineVersion: 'another-engine', definitionHash, at: new Date().toISOString(), passed: true, checks: [{ name: 'validate', passed: true }] }; } });
+    const { compositions, ...settings } = loud();
+    const [record] = await looks.gateCompositions(t.scope, { ...settings, compositions }, [{ kind: compositions[0].kind, definition: compositions[0] }]);
+    expect(record!.passed).toBe(true);
+    const [otherEngine] = await counting.gateCompositions(t.scope, { ...settings, compositions }, [{ kind: compositions[0].kind, definition: compositions[0] }]);
+    const make = (name: string, gates: Array<GateRecord | Json | undefined>) => looks.createOwnLook(t.scope, actor, {
+      settings: { ...settings, name }, rowOrigin: 'drafted',
+      compositions: compositions.map((c: Json, i: number) => ({ kind: c.kind, definition: c, enabled: true, ...(gates[i] ? { gate: gates[i] as GateRecord } : {}) })),
+    });
+    // the gate's own record for design 0 (kept), given also to design 1 (another definition: dropped)
+    const kept = await make('Kept', [record, record]);
+    // a copy with every field right, the same through JSON (an AI answer, a job payload), and the gate's record under another engine
+    const forged = await make('Forged', [structuredClone(record)]);
+    const viaJson = await make('Via json', [JSON.parse(JSON.stringify(record))]);
+    const other = await make('Other engine', [otherEngine]);
+    const firstOf = async (slug: string) => {
+      const row = (await lookRows()).find((r) => r.slug === slug)!;
+      const at = (k: string, p: number) => row.compositions.find((c) => c.kind === k && c.position === p)!;
+      return { first: at(compositions[0].kind, 0), second: at(compositions[1].kind, compositions[1].kind === compositions[0].kind ? 1 : 0) };
+    };
+    expect((await firstOf(kept.slug)).first.gate).toEqual(record);
+    expect((await firstOf(kept.slug)).second.gate).toBeNull();
+    for (const l of [forged, viaJson, other]) expect((await firstOf(l.slug)).first.gate, l.slug).toBeNull();
+    // publishing: the forged look's first design is gated again; the kept record is reused
+    const firstHash = await compositionHash(compositions[0]);
+    gated.length = 0;
+    await counting.publishLook(t.scope, actor, forged.slug);
+    expect(gated).toContain(firstHash);
+    gated.length = 0;
+    await counting.publishLook(t.scope, actor, kept.slug);
+    expect(gated).not.toContain(firstHash);
+    expect(gated.length).toBeGreaterThan(0);
   });
 });
 
@@ -393,6 +433,72 @@ describe('imports and updates', () => {
     const loud = (await lookRows()).find((r) => r.slug === other)!.compositions[0]!;
     expect((await api.patch(`/api/settings/looks/${other}/compositions/${loud.id}`, { enabled: false })).status).toBe(200);
     expect((await api.get('/api/packs/imports')).body.imports.find((i: Json) => i.slug === other).edited).toBe(true);
+  });
+
+  // the look in use: published and made active (a saved brand first)
+  async function inUse(api: Api, slug: string) {
+    await dbFor(t.deps, t.scope).brandProfile.create({ data: { companyId: t.company.id, settings: currentSettings(null) as object } });
+    expect((await api.post(`/api/settings/looks/${slug}/publish`)).status).toBe(200);
+    await createLooks(t.deps).setActiveLook(t.scope, await t.createUser('admin'), `own:${slug}`);
+  }
+  const activeRef = async () => (await dbFor(t.deps, t.scope).brandProfile.findUniqueOrThrow({ where: { companyId: t.company.id } })).activeLookRef;
+
+  it('never changes what the look in use draws: a version that changes its settings becomes a new look beside it', async () => {
+    await publish(testPack());
+    const api = await admin();
+    const slug = await imported(api);
+    await inUse(api, slug);
+    const before = JSON.stringify((await lookRows()).find((r) => r.slug === slug));
+    await publish(testPack((d) => { d.looks[0].description = 'Version two says otherwise'; }));
+    const res = await api.post(`/api/packs/imports/${slug}/update`, { confirm: true });
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    expect(res.body.mode).toBe('new');
+    expect(res.body.reason).toMatch(/in use/);
+    expect(res.body.look.slug).toBe(`${slug}-2`);
+    expect(JSON.stringify((await lookRows()).find((r) => r.slug === slug))).toBe(before);
+    expect(await activeRef()).toBe(`own:${slug}`);
+  });
+
+  it('updates the look in use in place when only its designs change: drafts only, nothing drawn changes', async () => {
+    await publish(testPack());
+    const api = await admin();
+    const slug = await imported(api);
+    await inUse(api, slug);
+    const before = (await lookRows())[0]!;
+    await publish(v2());
+    const res = await api.post(`/api/packs/imports/${slug}/update`, { confirm: true });
+    expect(res.body.mode).toBe('in-place');
+    const after = (await lookRows())[0]!;
+    expect(after.definition).toEqual(before.definition);
+    const drawn = (r: typeof before) => r.compositions.filter((c) => c.enabled).map((c) => c.definition);
+    expect(drawn(after)).toEqual(drawn(before));
+    expect(await activeRef()).toBe(`own:${slug}`);
+  });
+
+  it('makes a new look when the new version\'s settings do not fit the look\'s designs as they are', async () => {
+    const swiss = () => structuredClone(pe.shippedPack().looks.find((l: Json) => l.id === 'swiss'));
+    await publish(testPack((d) => { d.looks = [swiss()]; d.rules = {}; }));
+    const api = await admin();
+    const slug = (await api.post('/api/packs/test-pack/versions/1/import', { lookId: 'swiss' })).body.look.slug;
+    const before = JSON.stringify((await lookRows())[0]);
+    // version 2: the text face loses its 500 weight, and the designs that set 500 drop it; the old designs do not fit those settings
+    const next = swiss();
+    next.fonts.text.weights = [400];
+    next.type.item.weight = 400;
+    for (let n = 0; n < 20; n++) {
+      const found = validateLook(next, 'look').map((p) => /compositions\[(\d+)\]\.elements\[(\d+)\]\.weight/.exec(p)).filter((m): m is RegExpExecArray => !!m);
+      if (!found.length) break;
+      for (const [, i, j] of found) delete next.compositions[Number(i)].elements[Number(j)].weight;
+    }
+    expect(validateLook(next, 'look')).toEqual([]);
+    const { compositions: _c, ...nextSettings } = next;
+    expect(validateLook({ ...nextSettings, compositions: swiss().compositions }, 'look').length).toBeGreaterThan(0);
+    await publish(testPack((d) => { d.looks = [next]; d.rules = {}; }));
+    const res = await api.post(`/api/packs/imports/${slug}/update`, { confirm: true });
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    expect(res.body.mode).toBe('new');
+    expect(res.body.reason).toMatch(/do not fit/);
+    expect(JSON.stringify((await lookRows()).find((r) => r.slug === slug))).toBe(before);
   });
 
   it('refuses an update with nothing newer, and for a look that was not imported', async () => {

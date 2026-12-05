@@ -19,7 +19,7 @@ import { conflict, HttpError, notFound } from '../http.js';
 import { describeError, logger } from '../log.js';
 import type { CompanyScope } from '../scope.js';
 import { packStorage, type PackStorage } from '../storage/types.js';
-import { lookEngine, lookRenderer, looksFor, type Json, type Looks, type LookPackFile, type PreviewSample } from './looks.js';
+import { lookEngine, lookRenderer, looksFor, packFilesOf, type Json, type Looks, type PreviewSample } from './looks.js';
 
 export const STARTER_SLUG = 'qerr-starter';
 // How long a signed link to a stored preview lasts.
@@ -110,10 +110,6 @@ const kindCounts = (look: Json) => {
   return out;
 };
 const text = (v: unknown) => (typeof v === 'string' ? v : '');
-// The files a look of this version may draw, from its manifest, as validateLook takes them.
-const packFilesOf = (doc: unknown): LookPackFile[] => (isObj(doc) && Array.isArray(doc.files) ? doc.files.filter(isObj) : [])
-  .filter((f) => typeof f.sha256 === 'string' && (f.kind === 'picture' || f.kind === 'font'))
-  .map((f) => ({ sha256: String(f.sha256), kind: f.kind as LookPackFile['kind'], ...(Array.isArray(f.weights) ? { weights: [Number(f.weights[0]), Number(f.weights[1])] as const } : {}), ...(f.style === 'normal' || f.style === 'italic' ? { style: f.style } : {}) }));
 
 export function packsFor(deps: Pick<Deps, 'prisma' | 'storage'>, opts: { looks?: Looks } = {}) {
   const looks = opts.looks ?? looksFor(deps);
@@ -227,20 +223,18 @@ export function packsFor(deps: Pick<Deps, 'prisma' | 'storage'>, opts: { looks?:
     return looks.importLook(scope, actor, { look: lookOf(doc, lookId), rules: isObj(doc.rules?.[lookId]) ? doc.rules[lookId] : undefined, rowOrigin: rowOrigin(pack.slug, v.version), provenance: { packVersionId: v.id, packLookId: lookId } });
   }
 
-  // The newest listed version, after `after`, of each pack asked for that still holds `lookId`, by pack.
+  // The listed versions of each pack asked for that are newer than the oldest version imported from it (with the look ids each holds),
+  // newest first: one query per pack, so one pack's many versions never hide another's.
   async function newerVersions(items: Array<{ packId: string; version: number; lookId: string }>) {
-    const packIds = [...new Set(items.map((i) => i.packId))];
-    if (!packIds.length) return new Map<string, Array<{ version: number; lookIds: string[]; id: string }>>();
-    const oldest = Math.min(...items.map((i) => i.version));
-    const rows = await deps.prisma.packVersion.findMany({
-      where: { packId: { in: packIds }, version: { gt: oldest }, pack: { status: 'listed' } },
-      select: { id: true, packId: true, version: true, manifest: true }, orderBy: { version: 'desc' }, take: 500,
-    });
     const byPack = new Map<string, Array<{ version: number; lookIds: string[]; id: string }>>();
-    for (const r of rows) {
-      const list = byPack.get(r.packId) ?? [];
-      list.push({ id: r.id, version: r.version, lookIds: lookList(r.manifest).map((l) => text(l.id)) });
-      byPack.set(r.packId, list);
+    const oldest = new Map<string, number>();
+    for (const i of items) oldest.set(i.packId, Math.min(oldest.get(i.packId) ?? i.version, i.version));
+    for (const [packId, after] of oldest) {
+      const rows = await deps.prisma.packVersion.findMany({
+        where: { packId, version: { gt: after }, pack: { status: 'listed' } },
+        select: { id: true, version: true, manifest: true }, orderBy: { version: 'desc' }, take: 100,
+      });
+      byPack.set(packId, rows.map((r) => ({ id: r.id, version: r.version, lookIds: lookList(r.manifest).map((l) => text(l.id)) })));
     }
     return byPack;
   }
