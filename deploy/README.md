@@ -49,8 +49,8 @@ openssl rand -base64 32   # run once each for BETTER_AUTH_SECRET, STAFF_AUTH_SEC
 
 **Private files rely on unguessable URLs.** The bucket is publicly readable, so `<companyId>/vault/` and `<companyId>/renders/` objects are not access-controlled. What protects them is the key: every new private object gets a random 43-character segment (32 random bytes, base64url) in its path, for example `<companyId>/vault/<random>/<id>/<sha>-<name>`, kept in the database and never shown to the browser; the app hands out short-lived signed URLs only. Bucket listing is denied, so an object can be reached only by someone who was given its exact URL. Anyone who obtains a URL (a log, a screenshot, a forwarded link) can read that file until it is deleted, so treat the URLs as secrets and do not put anything in the vault that must stay confidential. Every private key also starts with the company's id; a key without it (written before companies) answers as not found. Moving private files to a bucket that is not publicly readable would remove this limit; that is not set up.
 
-**Storage is set in the staff app, not here.** No variable configures it. After the first staff sign-in, open Storage in the
-staff app and enter the S3-compatible bucket (Hetzner Object Storage was the target): endpoint (for example
+**Storage is set in the staff app, not here.** No variable configures it. After the first staff sign-in (the first staff
+account is a staff admin, the only kind that can change storage), open Storage in the staff app and enter the S3-compatible bucket (Hetzner Object Storage was the target): endpoint (for example
 `https://fsn1.your-objectstorage.com`), region (`fsn1`, the location; found from a Hetzner endpoint when left empty),
 bucket (for example `example-bucket`), public base URL (for example `https://example-bucket.fsn1.your-objectstorage.com`),
 the public prefix (for example `public/`; it must end with `/` and must not start with `packs/`, `_probe/` or a company id),
@@ -60,7 +60,7 @@ four characters. Both apps (company and staff) use the same row; the company app
 Set it before the deployment is in use: a later change of endpoint, bucket or prefix moves no file, so every picture, render
 and template pack already stored stays in the old place and can no longer be found (copy the files across first).
 Until storage is saved, the company app answers every upload, render and send with "Storage is not set up yet. A staff
-member sets it in the staff panel, Storage." Allow public read on the public prefix only (each company's media sits in
+admin sets it in the staff panel, Storage." Allow public read on the public prefix only (each company's media sits in
 `<public prefix><companyId>/`), in the bucket policy: the apps never change the bucket's policy or ACLs. Nothing has been
 sent to a real bucket yet.
 
@@ -107,8 +107,20 @@ npm run create-staff --workspace @qerr/staff -- --email ops@example.com --name "
 ```
 
 It asks for the password twice without showing it (at least 12 characters), or reads the first line of a pipe; it never
-takes the password from the command line or the environment, and prints only the email of the account it made. A company
+takes the password from the command line or the environment, and prints only the email of the account it made and its role. A company
 account cannot sign in to the staff app, and a staff account cannot sign in to the company app.
+
+A staff account is a staff admin or a member. Only a staff admin can change the storage settings (Storage page: save and
+test the connection); a member sees them, with the keys masked, and everything else in the staff app works the same for
+both. The first staff account made is an admin; every later one is a member. Make an account an admin, or a member again:
+
+```sh
+npm run set-staff-role --workspace @qerr/staff -- --email ops@example.com --role admin
+```
+
+The last enabled admin can be neither made a member nor disabled: make another account an admin first. Each role change is
+written to the staff audit log. The new role counts from the account's next request. Accounts that existed before roles
+were added became admins.
 
 To take a staff account away, disable it (`--enable` turns it back on):
 
@@ -116,7 +128,7 @@ To take a staff account away, disable it (`--enable` turns it back on):
 npm run disable-staff --workspace @qerr/staff -- --email ops@example.com
 ```
 
-Disabling ends every session the account has at once. The staff app also refuses, on every request (its own routes and
+Disabling ends every session the account has at once. The last enabled staff admin cannot be disabled. The staff app also refuses, on every request (its own routes and
 the sign-in library's, such as changing the password), a session whose account is disabled however it was disabled, and
 ends that account's sessions when it sees one.
 

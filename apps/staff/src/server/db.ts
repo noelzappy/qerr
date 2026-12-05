@@ -1,5 +1,5 @@
 // The Prisma client for the shared database, and a read-only check that the company app has migrated it. The staff app never
-// migrates: apps/web owns the schema and its one migration.
+// migrates: apps/web owns the schema and its migrations.
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '@prisma/client';
 

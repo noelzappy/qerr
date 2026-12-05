@@ -1,4 +1,4 @@
-// Storage is configured once, here: a staff member saves it in the Storage page, it is stored encrypted in the one PlatformStorage
+// Storage is configured once, here: a staff admin saves it in the Storage page, it is stored encrypted in the one PlatformStorage
 // row, and both apps build their driver from that row. No storage environment variable is read.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -223,7 +223,7 @@ describe('the Storage page\'s routes', () => {
     // a secret this deployment's APP_ENCRYPTION_KEY cannot decrypt (as after a key change)
     await s.prisma.platformStorage.update({ where: { id: PLATFORM_STORAGE_ID }, data: { secretAccessKeyEnc: 'v1:AAAAAAAAAAAAAAAA:AAAAAAAAAAAAAAAAAAAAAA==:AAAA' } });
     const res = await api().post('/api/storage/test');
-    expect(res.body).toEqual({ ok: false, error: 'The storage settings cannot be used. A staff member checks them in the staff panel, Storage.' });
+    expect(res.body).toEqual({ ok: false, error: 'The storage settings cannot be used. A staff admin checks them in the staff panel, Storage.' });
     expect(bucket.calls.length).toBe(before);
   });
 

@@ -3,6 +3,8 @@ export interface Staff {
   id: string;
   email: string;
   name: string;
+  // Only an admin may change the storage settings.
+  role: 'admin' | 'member';
 }
 
 async function call(method: 'GET' | 'POST' | 'PUT', path: string, body?: unknown): Promise<Response> {

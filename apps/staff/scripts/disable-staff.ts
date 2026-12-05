@@ -2,17 +2,21 @@
 //   npm run disable-staff --workspace @qerr/staff -- --email ops@example.com [--enable]
 // Disabling also ends every session the account has, in the same transaction, so a session already open cannot go on using
 // the staff app (or Better Auth's own endpoints, such as change-password). The staff app refuses a disabled account's session
-// on every request as well (middleware.ts, staffSessionGuard), for an account disabled any other way.
+// on every request as well (middleware.ts, staffSessionGuard), for an account disabled any other way. The last enabled staff admin
+// cannot be disabled (make another account an admin first, with set-staff-role).
 import { pathToFileURL } from 'node:url';
 import type { PrismaClient } from '@prisma/client';
 import { argValue } from './create-staff.js';
+import { LAST_ADMIN, lockStaff } from './set-staff-role.js';
 
 // Sets the account's disabled flag; disabling deletes all its sessions. Returns how many sessions were ended.
 export async function setStaffDisabled(prisma: PrismaClient, email: string, disabled: boolean): Promise<{ email: string; sessionsEnded: number }> {
   const normalised = email.trim().toLowerCase();
   return prisma.$transaction(async (tx) => {
-    const user = await tx.staffUser.findUnique({ where: { email: normalised }, select: { id: true, email: true } });
+    await lockStaff(tx);
+    const user = await tx.staffUser.findUnique({ where: { email: normalised }, select: { id: true, email: true, role: true, disabled: true } });
     if (!user) throw new Error('There is no staff account with that email');
+    if (disabled && !user.disabled && user.role === 'admin' && (await tx.staffUser.count({ where: { role: 'admin', disabled: false } })) <= 1) throw new Error(LAST_ADMIN);
     await tx.staffUser.update({ where: { id: user.id }, data: { disabled } });
     const ended = disabled ? await tx.staffSession.deleteMany({ where: { userId: user.id } }) : { count: 0 };
     return { email: user.email, sessionsEnded: ended.count };

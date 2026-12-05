@@ -5,7 +5,7 @@ import { createSettingsStorage, type SettingsStorage } from './settings.js';
 export * from './types.js';
 export { isSettingsStorage, pinStorage, StorageNotConfiguredError, STORAGE_NOT_SET_UP, type SettingsStorage } from './settings.js';
 
-// The deployment's storage: the settings a staff member saved in the staff panel (Storage), read from the database (settings.ts).
+// The deployment's storage: the settings a staff admin saved in the staff panel (Storage), read from the database (settings.ts).
 // No environment variable configures storage.
 export function createPlatformStorage(deps: { prisma: Pick<PrismaClient, 'platformStorage'>; config: AppConfig; fetchImpl?: typeof fetch; now?: () => Date }): SettingsStorage {
   return createSettingsStorage({

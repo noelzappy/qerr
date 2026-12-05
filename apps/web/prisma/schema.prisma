@@ -823,6 +823,9 @@ model StaffUser {
   createdAt     DateTime @default(now())
   updatedAt     DateTime @default(now()) @updatedAt
   disabled      Boolean  @default(false)
+  // 'admin' | 'member' (CHECK in migration 0002_staff_roles). Only an admin changes the storage settings; existing accounts became
+  // admins in that migration, a new one is a member unless it is the first (apps/staff/scripts/create-staff.ts).
+  role          String   @default("member")
 
   sessions StaffSession[]
   accounts StaffAccount[]

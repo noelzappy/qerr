@@ -31,10 +31,10 @@ export function App() {
           {tab('packs', 'Template packs')}
           {tab('storage', 'Storage')}
         </nav>
-        <span className="who">{staff.name} ({staff.email})</span>
+        <span className="who">{staff.name} ({staff.email}){staff.role === 'admin' ? ' · staff admin' : ''}</span>
         <button type="button" onClick={() => signOut().then(() => setStaff(null))}>Sign out</button>
       </header>
-      {page === 'companies' ? <Companies /> : page === 'packs' ? <Packs /> : <Storage />}
+      {page === 'companies' ? <Companies /> : page === 'packs' ? <Packs /> : <Storage canChange={staff.role === 'admin'} />}
     </div>
   );
 }

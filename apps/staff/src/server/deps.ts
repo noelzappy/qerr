@@ -13,7 +13,7 @@ export interface StaffDeps {
   now: () => Date;
   // Approve and decline email the company's owners through it.
   mailer: Mailer;
-  // Pack files and previews: the storage a staff member saved in the Storage page (storage/settings.ts), as the company app reads it.
+  // Pack files and previews: the storage a staff admin saved in the Storage page (storage/settings.ts), as the company app reads it.
   storage: Storage;
   // The checks a pack's compositions must pass before it is published (render.ts gatePack: drawn over brands/demo with sample, stress
   // and minimal copy). Tests inject their own.
@@ -27,11 +27,16 @@ export interface StaffDeps {
 
 export type StaffAppDeps = Omit<StaffDeps, 'auth' | 'limits' | 'packGateCache'> & Partial<Pick<StaffDeps, 'limits'>>;
 
+// A staff account's role: an admin may change the storage settings; a member may view them. Read from the table on every request.
+export const STAFF_ROLES = ['admin', 'member'] as const;
+export type StaffRole = (typeof STAFF_ROLES)[number];
+
 // A signed-in member of Qerr staff (a StaffUser). Never a company user.
 export interface StaffMember {
   id: string;
   email: string;
   name: string;
+  role: StaffRole;
 }
 
 // Hono context variables set by the middleware.
