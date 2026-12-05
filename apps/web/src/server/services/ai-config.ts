@@ -67,7 +67,7 @@ const finite = (v: unknown): number | null => (typeof v === 'number' && Number.i
 // The budget is always passed: with no budget saved the limit is 0, so nothing is spent until an admin sets one.
 // `log` saves one ai_calls row per call the library reports (its cost is what month-to-date spend adds up); await
 // `flush()` after the calls so the last row is saved.
-export async function getAiConfig(scope: CompanyScope, deps: Pick<Deps, 'prisma' | 'config' | 'now'> & Partial<Pick<Deps, 'fetchImpl'>>, run: AiRunContext = {}): Promise<AiConfig> {
+export async function getAiConfig(scope: CompanyScope, deps: Pick<Deps, 'prisma' | 'config' | 'now' | 'fetchImpl'>, run: AiRunContext = {}): Promise<AiConfig> {
   const [providers, search, limit, spent] = await Promise.all([
     dbFor(deps, scope).aiProvider.findMany({ where: { enabled: true }, orderBy: { createdAt: 'asc' } }),
     dbFor(deps, scope).searchSetting.findUnique({ where: { companyId: scope.companyId } }),
@@ -83,8 +83,8 @@ export async function getAiConfig(scope: CompanyScope, deps: Pick<Deps, 'prisma'
     })),
     search: search ? { kind: search.kind as 'brave' | 'tavily' | 'exa', apiKey: decrypt(search.keyCipher, deps.config.keyring) } : null,
     budget: { monthlyLimitUsd: typeof limit === 'number' ? limit : 0, spentUsd: spent },
-    // The app's outbound fetch (the real one in production; in tests a fake, or one that refuses anything not faked).
-    ...(deps.fetchImpl ? { fetch: deps.fetchImpl } : {}),
+    // Every provider and search call goes through the app's fetch (the tests' fake one in tests), never the global one.
+    fetch: deps.fetchImpl,
     log: (record) => {
       const at = typeof record.at === 'string' && !Number.isNaN(Date.parse(record.at)) ? new Date(record.at) : deps.now();
       const row = {

@@ -3,13 +3,16 @@
 // up with the real AI library, nothing mocked: its calls go to the app's fetch, which refuses them, and even a call that skips the
 // app's fetch is blocked, as is every other way out (a socket, SMTP, a name lookup). Real keys never reach a test.
 import dns from 'node:dns';
+import fs from 'node:fs';
+import path from 'node:path';
 import net from 'node:net';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { aiImport } from './engine/root.js';
+import { aiImport, appRoot } from './engine/root.js';
 import { handlerFor } from './jobs/handlers.js';
 import { createMailer } from './mail.js';
 import { getAiConfig } from './services/ai-config.js';
 import { BLOCKED, scrubEnv } from './test-env.js';
+import { seedBatch } from './testing-batches.js';
 import { createTestApp, testConfig, type TestApp } from './testing.js';
 
 let t: TestApp;
@@ -36,6 +39,27 @@ describe('an AI provider set up in a test, with the real AI library', () => {
     await expect(handlerFor('analyse-reference')(t.deps, job.payload as never)).rejects.toThrow(/Unexpected outbound request in a test/);
     expect(t.fetchCalls.map((c) => new URL(c.url).hostname)).toContain('api.anthropic.com');
     expect((await t.db.designReference.findFirstOrThrow()).status).not.toBe('ready');
+  }, 30_000);
+
+  it("an AI job's provider call shows in the app's fetch log (a rewrite job)", async () => {
+    const api = await adminWithProvider();
+    const owner = (await t.prisma.user.findFirstOrThrow()).id;
+    const { posts } = await seedBatch(t, { id: owner }, { posts: [{ key: 'p1', status: 'draft', date: '2027-06-01' }] });
+    const fact = (await t.db.vaultItem.create({ data: { companyId: t.company.id, kind: 'fact', title: 'A fact', body: 'Savings grew.', status: 'confirmed' } })).id;
+    await t.db.post.update({ where: { id: posts[0]!.id }, data: { sources: [fact] } });
+    expect((await api.post(`/api/posts/${posts[0]!.id}/rewrite`, { instruction: 'Shorter' })).status).toBeLessThan(300);
+    const job = t.jobs.enqueued.at(-1)!;
+    await handlerFor(job.name as never)(t.deps, job.payload as never).catch(() => undefined);
+    expect(t.fetchCalls.map((c) => new URL(c.url).hostname)).toContain('api.anthropic.com');
+  }, 30_000);
+
+  it("a suggestion's provider call shows in the app's fetch log", async () => {
+    const api = await adminWithProvider();
+    const form = new FormData();
+    form.set('file', new File([new Uint8Array(fs.readFileSync(path.join(appRoot()!, '..', '..', 'brands', 'demo', 'logos', 'logo-mark.png')))], 'mark.png', { type: 'image/png' }));
+    const res = await api.post('/api/suggest/picture-description', form);
+    expect(res.status).toBeGreaterThanOrEqual(500);
+    expect(t.fetchCalls.map((c) => new URL(c.url).hostname)).toContain('api.anthropic.com');
   }, 30_000);
 
   it("is given the app's fetch", async () => {

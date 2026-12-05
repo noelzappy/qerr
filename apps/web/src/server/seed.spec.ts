@@ -215,7 +215,7 @@ describe('seed: secrets', () => {
       x: { account: 'second', channelId: 'chan-x' }, linkedin: { account: 'main', channelId: 'chan-li' },
       facebook: { account: 'main', channelId: 'chan-fb' }, instagram: { account: 'main', channelId: 'chan-ig' },
     });
-    const ai = await getAiConfig(t.scope, deps());
+    const ai = await getAiConfig(t.scope, { ...deps(), fetchImpl: t.deps.fetchImpl });
     expect(ai.providers).toHaveLength(1);
     expect(ai.providers[0]).toMatchObject({ kind: 'anthropic', baseUrl: 'https://api.anthropic.com', model: 'claude-sonnet-5-5', apiKey: AI_KEY, tasks: ['draft', 'research', 'rewrite'] });
     expect(ai.providers[0]!.prices).toEqual({ 'claude-sonnet-5-5': { inputPerMTok: 3, outputPerMTok: 15 } });
