@@ -608,6 +608,43 @@ root, and `apps/web/.data/` with the local storage driver. None of them is in gi
 `RENDER_CONCURRENCY` (one by default) is machine-wide, `qerr-chrome.lock` in the system's temporary folder, with one more file
 per further slot (`QERR_CHROME_LOCK` moves it).
 
+## Usage rules and the company calendar
+
+Every fact, every picture in the vault and every design of a company's own look has one usage rule. A rule says when the item
+may be used (any time, between two days, or only for chosen occasions or kinds of occasion), how many times in all, how many
+days must pass between two uses, how many times in one batch (designs only) and on which networks. A picture's rule also says
+where it may be drawn (main picture, behind the text, or placed in a design), and may name topics: it then goes only with a
+fact that carries one of them. A fact may carry wording for the AI too (how to present it, preferred kinds of post, phrases it
+must include or avoid). A new item starts with a default rule: any time, with a 30-day gap for a fact or picture and no gap for
+a design. A shipped look has no design rules; they apply to a company's own looks only (a copy of a shipped look is an own look).
+
+Occasions come from the company calendar (page Calendar). An owner or admin marks occasions of the brand's country, adds the
+company's own days (which may repeat every year) or adds an occasion found on the web. A post can name the occasion it is for.
+Removing an entry that a rule needs is refused.
+
+The rules are checked, with no override and for every role, at five points:
+
+1. **The offer.** The AI is shown only the facts, pictures and designs whose rule leaves at least one day open in the period and
+   for the batch's networks. An item limited to some networks is therefore never drafted into a post that goes to all of them;
+   it can be used only in a post a person writes.
+2. **The post check.** Each drafted post is held to the rules, uses already taken in the same draft included. A refused post goes
+   back to the AI with the reason. A fact the AI finds on the web has no rule yet, so it skips this check and waits at approval.
+3. **Approval.** A broken rule is a blocker (`Usage rule: ...`). The check runs again inside the approval's own transaction, so
+   two approvals cannot both take a rule's last use.
+4. **Render.** Only what the design itself decides is checked: where a picture is drawn, a picture's topics, and the design's days
+   and networks.
+5. **Before every send.** A rule that is broken now (tightened, or its last use taken by another post) stops the send with
+   `Approval no longer holds`. Nothing already in Buffer is changed because a rule changed.
+
+Uses are counted from the posts each time, never stored: an approved post, or one with a delivery in Buffer or without a clear
+answer, counts once for each fact, chosen picture and design it uses. A change to a rule never edits an approved post; the checks
+above catch it. Do not edit rules, dates or deliveries in the database to make a post pass: change the rule in the app (each
+change is audited) and have the post checked again.
+
+The details: the routes, fields and refusals are in "Usage rules" and "The company calendar" in
+[apps/web/README.md](apps/web/README.md); what the AI is offered and what its post check refuses is in "Usage rules" in
+[docs/ai.md](docs/ai.md); a post's `calendarEntryId` is not a batch-file field ([docs/batch-format.md](docs/batch-format.md)).
+
 ## Documentation
 
 - [apps/web/README.md](apps/web/README.md): the web app: install, commands, environment variables, the brand, seeding,
