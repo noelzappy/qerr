@@ -417,6 +417,9 @@ CREATE TABLE "brand_looks" (
     "updatedById" TEXT,
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "packVersionId" TEXT,
+    "packLookId" TEXT,
+    "importedHash" TEXT,
 
     CONSTRAINT "brand_looks_pkey" PRIMARY KEY ("id")
 );
@@ -578,6 +581,50 @@ CREATE TABLE "staff_audit_logs" (
     CONSTRAINT "staff_audit_logs_pkey" PRIMARY KEY ("id")
 );
 
+-- CreateTable
+CREATE TABLE "packs" (
+    "id" TEXT NOT NULL,
+    "slug" TEXT NOT NULL,
+    "name" TEXT NOT NULL,
+    "description" TEXT NOT NULL,
+    "status" TEXT NOT NULL DEFAULT 'hidden',
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "packs_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "pack_versions" (
+    "id" TEXT NOT NULL,
+    "packId" TEXT NOT NULL,
+    "version" INTEGER NOT NULL,
+    "hash" TEXT NOT NULL,
+    "manifest" JSONB NOT NULL,
+    "publishedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "publishedByStaffId" TEXT,
+    "previews" JSONB NOT NULL,
+
+    CONSTRAINT "pack_versions_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "pack_files" (
+    "id" TEXT NOT NULL,
+    "versionId" TEXT NOT NULL,
+    "sha256" TEXT NOT NULL,
+    "kind" TEXT NOT NULL,
+    "name" TEXT NOT NULL,
+    "mediaType" TEXT NOT NULL,
+    "size" INTEGER NOT NULL,
+    "licence" TEXT NOT NULL,
+    "source" TEXT NOT NULL,
+    "credit" TEXT NOT NULL,
+    "storageKey" TEXT NOT NULL,
+
+    CONSTRAINT "pack_files_pkey" PRIMARY KEY ("id")
+);
+
 -- CreateIndex
 CREATE UNIQUE INDEX "users_email_key" ON "users"("email");
 
@@ -696,6 +743,9 @@ CREATE INDEX "activity_runs_postId_idx" ON "activity_runs"("postId");
 CREATE INDEX "design_references_companyId_createdAt_idx" ON "design_references"("companyId", "createdAt");
 
 -- CreateIndex
+CREATE INDEX "brand_looks_packVersionId_idx" ON "brand_looks"("packVersionId");
+
+-- CreateIndex
 CREATE INDEX "brand_looks_companyId_position_idx" ON "brand_looks"("companyId", "position");
 
 -- CreateIndex
@@ -766,6 +816,18 @@ CREATE INDEX "staff_audit_logs_at_idx" ON "staff_audit_logs"("at");
 
 -- CreateIndex
 CREATE INDEX "staff_audit_logs_companyId_idx" ON "staff_audit_logs"("companyId");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "packs_slug_key" ON "packs"("slug");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "pack_versions_packId_version_key" ON "pack_versions"("packId", "version");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "pack_versions_packId_hash_key" ON "pack_versions"("packId", "hash");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "pack_files_versionId_sha256_key" ON "pack_files"("versionId", "sha256");
 
 -- AddForeignKey
 ALTER TABLE "sessions" ADD CONSTRAINT "sessions_userId_fkey" FOREIGN KEY ("userId") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE CASCADE;
@@ -858,6 +920,9 @@ ALTER TABLE "design_references" ADD CONSTRAINT "design_references_companyId_fkey
 ALTER TABLE "brand_looks" ADD CONSTRAINT "brand_looks_companyId_fkey" FOREIGN KEY ("companyId") REFERENCES "companies"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
+ALTER TABLE "brand_looks" ADD CONSTRAINT "brand_looks_packVersionId_fkey" FOREIGN KEY ("packVersionId") REFERENCES "pack_versions"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
 ALTER TABLE "brand_look_compositions" ADD CONSTRAINT "brand_look_compositions_companyId_fkey" FOREIGN KEY ("companyId") REFERENCES "companies"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
@@ -884,11 +949,17 @@ ALTER TABLE "staff_sessions" ADD CONSTRAINT "staff_sessions_userId_fkey" FOREIGN
 -- AddForeignKey
 ALTER TABLE "staff_accounts" ADD CONSTRAINT "staff_accounts_userId_fkey" FOREIGN KEY ("userId") REFERENCES "staff_users"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
+-- AddForeignKey
+ALTER TABLE "pack_versions" ADD CONSTRAINT "pack_versions_packId_fkey" FOREIGN KEY ("packId") REFERENCES "packs"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
--- Added by hand from here on (CHECK constraints, then four foreign keys): Prisma's schema language cannot state them. When the
+-- AddForeignKey
+ALTER TABLE "pack_files" ADD CONSTRAINT "pack_files_versionId_fkey" FOREIGN KEY ("versionId") REFERENCES "pack_versions"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+
+-- Added by hand from here on (CHECK constraints, four foreign keys, then the pack tables' checks and triggers): Prisma's schema language cannot state them. When the
 -- baseline is regenerated with `prisma migrate diff --from-empty`, append this block again, in step with the comments in
 -- prisma/schema.prisma (Company.status, Membership.role, Invite.role, UsageRule; Post.series, Post.calendarEntry,
--- ActivityRun.batch, ActivityRun.post).
+-- ActivityRun.batch, ActivityRun.post, Pack.status, PackFile.kind and licence).
 ALTER TABLE "companies" ADD CONSTRAINT "companies_status_check" CHECK ("status" IN ('waiting', 'active', 'declined', 'disabled'));
 ALTER TABLE "memberships" ADD CONSTRAINT "memberships_role_check" CHECK ("role" IN ('owner', 'admin', 'editor'));
 ALTER TABLE "invites" ADD CONSTRAINT "invites_role_check" CHECK ("role" IN ('admin', 'editor'));
@@ -908,3 +979,16 @@ ALTER TABLE "activity_runs" DROP CONSTRAINT "activity_runs_batchId_companyId_fke
 ALTER TABLE "activity_runs" ADD CONSTRAINT "activity_runs_batchId_companyId_fkey" FOREIGN KEY ("batchId", "companyId") REFERENCES "batches"("id", "companyId") ON DELETE SET NULL ("batchId") ON UPDATE RESTRICT;
 ALTER TABLE "activity_runs" DROP CONSTRAINT "activity_runs_postId_companyId_fkey";
 ALTER TABLE "activity_runs" ADD CONSTRAINT "activity_runs_postId_companyId_fkey" FOREIGN KEY ("postId", "companyId") REFERENCES "posts"("id", "companyId") ON DELETE SET NULL ("postId") ON UPDATE RESTRICT;
+
+-- Template packs. A published version and its files never change (the app only ever inserts them).
+ALTER TABLE "packs" ADD CONSTRAINT "packs_status_check" CHECK ("status" IN ('listed', 'hidden'));
+ALTER TABLE "pack_files" ADD CONSTRAINT "pack_files_kind_check" CHECK ("kind" IN ('picture', 'font'));
+ALTER TABLE "pack_files" ADD CONSTRAINT "pack_files_licence_check" CHECK ("licence" IN ('OFL-1.1', 'CC0-1.0', 'CC-BY-4.0', 'own-drawn'));
+
+CREATE FUNCTION "pack_immutable"() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  RAISE EXCEPTION 'A published pack version is immutable';
+END;
+$$;
+CREATE TRIGGER "pack_versions_immutable" BEFORE UPDATE ON "pack_versions" FOR EACH ROW EXECUTE FUNCTION "pack_immutable"();
+CREATE TRIGGER "pack_files_immutable" BEFORE UPDATE ON "pack_files" FOR EACH ROW EXECUTE FUNCTION "pack_immutable"();
