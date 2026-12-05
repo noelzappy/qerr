@@ -1118,6 +1118,57 @@ content file (the shipped looks are drawn as a brand's own copy). Tests: `test-d
 style grammar, class and attribute sets, validation first, no Chrome), `test-design-look-equivalence.ts` (Chrome: all 119 shipped compositions through every check, from three copies in three sets of colours, and two
 retail pages that once failed), `test-design-look-hooks.ts` (the engine hooks, no Chrome).
 
+## Packs
+
+A pack is a portable set of looks that the Qerr library offers every company: one JSON document (no archive), versioned by the
+library, imported by a company as its own looks. It is untrusted data (AGENTS.md rule 11): it reaches a company only through
+`validatePack` (`packages/engine/lib/design/pack.ts`), `validateLook` and the interpreter. Nothing in a pack is written into HTML,
+CSS, a URL or a script, and a file is stored and found by its sha256, never by the name the pack gives it. The staff app's publish,
+the web app's import and the starter pack's seeding call the AI library's `validatePackWithRules`, which is `validatePack` plus each
+rule checked as a template usage rule (`validateUsageRule(rule, 'template')`, "Usage rules" in [ai.md](ai.md)).
+
+**The document** has exactly these keys, `format, slug, name, description, looks, rules, files` (`rules` may be left out); any other
+key is refused:
+
+| Key | What it holds |
+|-----|---------------|
+| `format` | `"qerr-pack/1"` (`PACK_FORMAT`) |
+| `slug` | lowercase letters, digits and `-`, up to 40, starting with a letter or digit; `qerr-starter` is the starter pack's |
+| `name`, `description` | plain words on one line: up to 60 and 400 characters, no `<` or `>`, no `url(`, no control or text-direction characters (they reach the library's pages and the AI's pick prompt) |
+| `looks` | 1 to 12 looks, ids unique, each passing `validateLook` with the pack's files (`packFiles`). A look's `origin` is `starter` or `copy:shipped:<id>`, never `shipped` and never a copy of a company's own look. Look and composition `name`, `description` and `describe` are held to the same plain words. No look names a vault picture (a UUID anywhere in a look is refused): a pack's graphics are its own files, `pack:<sha256>` |
+| `rules` | optional: `{ <look id>: { "<kind>/<index>": <template usage rule> } }`, keyed by a look of the pack and an existing composition of it. Rules name kinds of occasion (`occasionKinds`), windows, `always`, `maxUses`, `minGapDays`, `maxPerBatch` and networks; never calendar entries (`calendarEntryIds` must be absent or empty: entries are one company's data) |
+| `files` | up to 64 files, each `{ sha256, kind, name, mediaType, licence, source, credit, weights?, style?, data? }` |
+
+A pack has **no `version`** (the library numbers the versions it stores) and **no brand**: `colours`, `logos`, `logo`, `brand` and
+`palette` are refused at the top, and a look holds palette roles, never colours, by its own schema. A look's `logo` section only says
+where the importing company's own logo goes.
+
+**Files.** `data` is the file's bytes in base64; `validatePack(doc, { withData: true })` (an upload) requires it on every file, and
+without `withData` (a stored document whose files live in storage) it may be left out, but bytes that are present are always checked.
+Each file is sniffed by its bytes, its sha256 recomputed and compared, and:
+
+- a **picture** (`kind: "picture"`) is a PNG or WebP with an alpha channel (a graphic or cut-out on a transparent background; the
+  engine draws a graphic only from such a file), at most 4 MB and 4096 px on each side, `mediaType` matching its bytes. A JPEG is
+  refused: there are no photographs in packs. Licence `CC0-1.0`, `CC-BY-4.0` or `own-drawn`;
+- a **font** (`kind: "font"`) is a woff2 file (the engine embeds woff2 only; TrueType and OpenType files are refused), at most 2 MB,
+  under the SIL Open Font License (`OFL-1.1`, nothing else), with a character map the engine reads (`font-cmap.ts`; a font without
+  one is refused, since every character a page draws is checked against it), its weight range `weights: [min, max]` (100 to 900) and
+  `style` (`normal` or `italic`);
+- `name` is a plain file name (`[A-Za-z0-9._-]`, up to 80, not starting with `.`); `source` says where the file came from (plain words,
+  up to 300); `credit` (up to 200) is required for `OFL-1.1` and `CC-BY-4.0`.
+
+The whole document is at most 24 MB of JSON (`PACK_LIMITS`). Allowances (`overlap`, `backdrop`, `levels`) in a pack look are design
+decisions of the person who made it and are measured on every page like any look's; an import copies the look as it is and adds none.
+
+**`packHash(doc)`** is the sha256 of the canonical JSON (`canonicalJson`, sorted keys) of the document without its files' `data`: the
+same looks, rules and files give the same hash whether or not the bytes travel with the document, and one changed composition gives a
+new hash. **`shippedPack()`** is the engine's shipped looks as the starter pack (`slug: "qerr-starter"`), each a copy
+(`origin: "copy:shipped:<id>"`), with no rules and no files.
+
+Tests: `packages/engine/test-design-pack.ts` (the starter pack passes; each attack and each limit is refused with its path; the hash),
+the pack case in `test-design-security.ts` (hostile names and an SVG posing as a picture, never echoed) and
+`packages/ai/test-pack-rules.ts` (the rules).
+
 ## Packs: pictures and fonts a look carries
 
 A look may draw with files a template pack carries: a `graphic` whose `ref` is `pack:<sha256>` (a picture) and a font role with

@@ -1,5 +1,5 @@
 // The AI interface of Qerr (see docs/ai.md).
-//   createAI({ providers, search, budget, log, prices }) -> { draftBatch, research, rewrite, analyseReference, suggestBrandFromSite, describePicture, findOccasions, designBatch }
+//   createAI({ providers, search, budget, log, prices }) -> { draftBatch, research, rewrite, analyseReference, suggestBrandFromSite, describePicture, findOccasions, designBatch, draftTemplateSet }
 //   Every task's input takes `brandDir`, the brand folder it works for (relative to the repository root, e.g. brands/demo): its brand.json
 //   and its own prompts/. It is required: the library has no brand of its own, so one process can work for several brands.
 //   occasionsFor({ country, from, to }) -> the calendar's occasions in a window (no AI, no network)
@@ -11,6 +11,7 @@ import { describePicture, suggestBrandFromSite } from './suggest.ts';
 import { createRuntime } from './runtime.ts';
 import { findOccasions } from './find-occasions.ts';
 import { designBatch } from './design.ts';
+import { draftTemplateSet } from './template-set.ts';
 
 // Extra seams for tests and the app: fetch, pageTransport, sleep, lookup (DNS), now, root.
 export function createAI({ providers, search, budget, log, prices, ...seams }: any = {}) {
@@ -24,6 +25,7 @@ export function createAI({ providers, search, budget, log, prices, ...seams }: a
     describePicture: (input) => describePicture(rt, input),
     findOccasions: (input) => findOccasions(rt, input),
     designBatch: (input) => designBatch(rt, input),
+    draftTemplateSet: (input) => draftTemplateSet(rt, input),
     spentUsd: () => rt.spentUsd(),
   };
 }
@@ -37,9 +39,11 @@ export { BRAND_SITE_SCHEMA, BRAND_SITE_LIMITS, PICTURE_SCHEMA, PICTURE_LIMITS, s
 export { VAULT_KINDS, RESEARCH_KINDS } from './vault.ts';
 export { occasionsFor, cleanOccasions, OCCASION_COUNTRIES, OCCASION_KINDS, OCCASION_LIMITS } from './occasions.ts';
 export { DESIGN_SCHEMA, designCatalogue } from './design.ts';
+export { TEMPLATE_PICK_SCHEMA, TEMPLATE_ADAPT_SCHEMA } from './template-set.ts';
+export type { TemplateSetDraft, TemplateKindResult, TemplateFont } from './template-set.ts';
 export {
   RULE_WHEN, PLACEMENTS, CALENDAR_KINDS, PRIORITIES, RULE_LIMITS, defaultRule, defaultPlacements, validateUsageRule, validateFactFields,
-  validatePictureFields,
+  validatePictureFields, validatePackWithRules,
 } from './rules.ts';
 export type { RuleWhen, Placement, CalendarKind, Priority, UsageRule, RuleTarget, RuleProblem, FactFields, PictureFields } from './rules.ts';
 export { checkPostRules, itemOpenOn, openDays, wordingProblems, occasionMatches, dayDiff } from './eligibility.ts';

@@ -36,7 +36,7 @@ export function NewLookDialog({ data, onClose }: { data: LooksAnswer; onClose: (
     setBusy(true); setError('');
     try {
       const look = start === 'blank' ? await lookApi.blank(name.trim()) : await lookApi.duplicate(source, name.trim());
-      withoutGuard(() => navigate(`/settings/looks/${look.slug}`));
+      withoutGuard(() => navigate(`/templates/advanced/${look.slug}`));
     } catch (err) { setError(errorMessage(err)); setBusy(false); }
   }
 
@@ -48,7 +48,7 @@ export function NewLookDialog({ data, onClose }: { data: LooksAnswer; onClose: (
       </>}>
       <form id="new-look" onSubmit={(e) => void create(e)} className="flex flex-col gap-3" noValidate>
         <TextField label="Name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Spring campaign" maxLength={max + 10} required autoFocus error={nameProblem} />
-        <p className="-mt-1.5 text-[12.5px] text-muted-foreground" aria-live="polite">{slug ? <>Its address: <span className="font-mono">/settings/looks/{slug}</span></> : 'Its address comes from the name.'}</p>
+        <p className="-mt-1.5 text-[12.5px] text-muted-foreground" aria-live="polite">{slug ? <>Its address: <span className="font-mono">/templates/advanced/{slug}</span></> : 'Its address comes from the name.'}</p>
         <SegmentedField<Start> label="Start" value={start} onValueChange={setStart} fill
           options={[{ value: 'blank', label: 'Blank' }, { value: 'look', label: 'From a look' }]} />
         {start === 'blank'

@@ -68,7 +68,7 @@ function useStaticEntries(): Entry[] {
     ];
     if (isAdmin) {
       out.push({ id: 'a-invite', group: 'Actions', label: 'Invite someone', icon: UserPlus, to: '/settings/team?invite=1' });
-      out.push({ id: 'a-ref', group: 'Actions', label: 'Add a design reference', icon: Lightbulb, to: '/settings/looks/inspiration' });
+      out.push({ id: 'a-ref', group: 'Actions', label: 'Add a design reference', icon: Lightbulb, to: '/templates/advanced/inspiration' });
     }
     for (const i of MAIN) out.push({ id: `p-${i.to}`, group: 'Go to', label: i.label, icon: i.icon, to: i.to });
     for (const s of visibleSettings(isAdmin)) {

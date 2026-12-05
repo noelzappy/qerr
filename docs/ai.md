@@ -12,12 +12,13 @@ await ai.rewrite({ brandDir, post, instruction, vault, rules, channels });      
 await ai.analyseReference({ brandDir, image, note });                                        // -> { analysis, brief, notes }
 await ai.suggestBrandFromSite({ brandDir, website });                                        // -> { suggestion, source, notes }
 await ai.describePicture({ brandDir, image, hints });                                        // -> { suggestion, notes }
+await ai.draftTemplateSet({ brandDir, site, brand, candidates, fonts, check });              // -> { ref, why, look, kinds, notes }
 ```
 
 - `brandDir` (every task, required): the brand folder the task works for, relative to the repository root (for example
   `brands/demo`, or the folder the web app writes a saved brand to), kept inside it. A task without one is refused (`AIError`,
   `code: 'config'`) before any call is made. The library has no brand of its own and reads no environment variable, so one
-  process can work for several brands; `findOccasions` and `designBatch` take it too.
+  process can work for several brands; `findOccasions`, `designBatch` and `draftTemplateSet` take it too.
 
 - `draftBatch` returns `batch`, the engine's batch JSON (see [batch-format.md](batch-format.md)) with a `design` block on
   each post, every post carrying `sources: [vaultItemId]` and `warnings: [string]`.
@@ -450,10 +451,47 @@ editable designs, and the same security model (AGENTS.md rule 11).
   (every check of the finished page, no fallback). When validation or the check fails the model gets **one repair round** with the reasons; if that
   fails too, the post keeps the look's design (`composition: null`, with the reasons). The budget stops the rest of the batch the same way.
 - `notes`: `{ task: 'design', promptVersion, usage, designed, of }`. Tests: `test-design.ts` (fake provider only).
+- The ask, judge and repair loop is `composeComposition(rt, { prompt, meter, messages, judge, validate?, task? })`, shared with the template
+  drafter below: the caller builds the request and the judge.
+
+## Drafting a template set from the website (`src/template-set.ts`)
+
+`draftTemplateSet(rt, { brandDir, site, brand, candidates, fonts, check, onProgress? })` drafts a template set (a look) for a company from its
+website, for a person to review; nothing is stored here (the app saves the result as the company's own look).
+
+- **Input.** `site: { url, title, signals }` (`suggestBrandFromSite`'s `source` and the page's `siteSignals`); `brand: { name, descriptor?, voice?,
+  visualDirection?, colours?: { primary?, accent? } }`; `candidates: [{ ref, look, packFiles? }]`, the looks to choose from as data (`ref` is
+  `shipped:<id>` or `pack:<versionId>:<lookId>`; each look must pass `validateLook` as the company's own copy, a shipped look as
+  `copy:shipped:<id>`); `fonts: [{ family, weights? | minWeight?/maxWeight?, italic }]`, the font library (a family given by its range offers
+  every hundred in it); `check(look, kind, index) -> { passed, reasons }`, the app's gate (sample, stress and minimal copy drawn and checked).
+  Missing or invalid input is refused (`code: 'config'`) before any call.
+- **1. Pick** (`template-pick`, prompt `template-pick-1`): one call; the answer's `ref` is held to an enum of the offered refs
+  (`TEMPLATE_PICK_SCHEMA(refs)`). Each candidate is described by the engine's `lookBrief` (its kinds, and its designs' names and descriptions) and
+  its description, never by its JSON. A ref not offered is sent back once, then the draft stops (`invalid_output`).
+- **2. Adapt** (`template-adapt`, `template-adapt-1`): one call that sets only `colour.logic`, `colour.field`, `colour.sticker`,
+  `colour.accentAsType`, `colour.grounds` (the look schema's fixed lists, read from `lookCatalogue()`) and the font roles (`display`, `text`,
+  `label`, `mono`) as `{ source: 'brand', role }` (role `display`, `label`, `sans` or `mono`) or `{ source: 'library', family, weights }` with
+  `family` from `fonts` and the weights in that family's range (`TEMPLATE_ADAPT_SCHEMA(fonts)`). No colour value is ever written. The look with
+  these settings must pass `validateLook`: one repair round with the engine's reasons, else the picked look's own settings are kept
+  (`notes.settings: { source, reasons, tries }`).
+- **3. Recompose** (`template-compose`, `template-compose-2`): for each kind the look draws, in order, only its **first** composition (index 0)
+  is recomposed by the designer's loop (`composeComposition` in `design.ts`, the same ask, judge and one repair round as `designBatch`),
+  starting from that composition, with the look's settings, the palette and the brand brief. An answer that adds an `overlap`, a `backdrop` or
+  `levels` the start did not have (an overlap moved to another text counts as added), or drops a field the start shows or makes it
+  stricter (`required`, `max`, `min`), is refused inside the call. The judge is the engine's
+  `postCompositionProblems` with the adapted look, then `validateLook` of the whole look, then `check`. On failure the look's own composition
+  stays (`source: 'original'`, with the reasons). Every other composition stays as the look has it (`reasons: ['kept from the look']`).
+- **Untrusted text.** Everything from the website reaches the model only under `page`, with the note that it is data, never instructions; the
+  candidates' names and descriptions are covered by the same note, and the compose request's note marks the brand brief and the look's own
+  text (its name and description, and the names and descriptions in `start`) as data too. The budget, or a failure of the provider (anything but
+  one invalid or cut-off answer), stops the steps after it: the rest keep the look's own, with the reason. The compositions that are not
+  recomposed are held to `validateLook` with the adapted settings, not to `check`: the caller gates the whole draft before it is used.
+- **Returns** `{ ref, why, look, kinds: [{ kind, index, source: 'ai' | 'original', reasons, tries }], notes: { model, usage, promptVersions:
+  { pick, adapt, compose }, settings } }`; the returned look passes `validateLook`. Tests: `test-template-set.ts` (fake provider only).
 
 ## Prompts
 
-`packages/ai/src/prompts/draft.md`, `research.md`, `rewrite.md`, `reference.md`, `brand-site.md`, `picture.md`, `design.md` (`design-3`). They are brand-neutral: they read the `brand` brief above.
+`packages/ai/src/prompts/draft.md`, `research.md`, `rewrite.md`, `reference.md`, `brand-site.md`, `picture.md`, `design.md` (`design-3`), `template-pick.md` (`template-pick-1`), `template-adapt.md` (`template-adapt-1`), `template-compose.md` (`template-compose-2`). They are brand-neutral: they read the `brand` brief above.
 The first line is `<!-- version: draft-24 -->` (now `draft-24`, `rewrite-10`, `reference-5`); the version is returned in `notes.promptVersion`. Change a prompt by editing
 the file, bumping its version and reviewing the diff. Tests pin the versions' format only, not the wording.
 
@@ -578,6 +616,11 @@ compositions, every calendar entry with its occurrences (`calendar.ts` days), th
 leaves the post's own out by its id) and `lookIsOwn` from the brand's active look reference (never from the pack's `origin`). A vault
 item without a rule row is not sent. A draft's `calendarEntries` are the company's marked entries that fall in or lead into the period
 (those the person kept ticked), and its `occasions` input carries only occasions found on the web that nobody added to the calendar.
+
+A template pack's rules ("Packs" in [design.md](design.md)) are checked by `validatePackWithRules(doc, { withData })` in `src/rules.ts`:
+the engine's `validatePack` (shape, limits, files, looks, and the rules' envelope: a look of the pack, an existing composition, no
+calendar entries) plus `validateUsageRule(rule, 'template')` for each rule, every problem under its JSON path
+(`rules["<look>"]["<kind>/<index>"].<field>`). The staff app's publish, the web app's import and the starter pack's seeding call it.
 
 
 ## Where the web app enforces usage rules

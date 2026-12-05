@@ -149,7 +149,7 @@ export function DesignsTab({ look, list, onLook, canAddToActive = false }: Props
             {full && <p className="-mt-1 text-[12.5px] text-muted-foreground">Up to {list.limits.perKind} designs for each kind.</p>}
             {designs.length === 0 ? <p className="text-[13px] text-muted-foreground">No designs: posts of this kind cannot be made with this look.</p> : (
               <ul className="divide-y rounded-lg border">
-                {designs.map((c) => <Row key={c.id} c={c} index={designIndex(look.compositions, c)} designs={designs} look={look} catalogue={cat} onLook={onLook} onEdit={() => navigate(`/settings/looks/${look.slug}/designs/${c.id}`)}
+                {designs.map((c) => <Row key={c.id} c={c} index={designIndex(look.compositions, c)} designs={designs} look={look} catalogue={cat} onLook={onLook} onEdit={() => navigate(`/templates/advanced/${look.slug}/designs/${c.id}`)}
                   onAddToActive={canAddToActive ? () => navigate(addDesignHref(look.ref, c.kind, designIndex(look.compositions, c))) : undefined} />)}
               </ul>
             )}

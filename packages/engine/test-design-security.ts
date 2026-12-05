@@ -17,6 +17,8 @@ import { esc, fmt, fmtE } from './lib/design/html.ts';
 import { pngBytes } from './testlib/png.ts';
 import { renderPost, renderPostWithLook, shippedLooks } from './lib/design/directions/index.ts';
 import { testBrandDir } from './testlib/brand.ts';
+import { shippedPack, validatePack } from './lib/design/pack.ts';
+import crypto from 'node:crypto';
 
 const brand = loadBrand({ dir: testBrandDir() });
 const PIXEL = 'data:image/png;base64,iVBORw0KGgo=';
@@ -332,4 +334,21 @@ test('a post\'s own design: hostile values are refused before drawing and never 
   }
   // without a look there is nothing to draw it with
   assert.ok(validateDesign(post(base()), 'design').some((m) => /drawn with the brand's look/.test(m)));
+});
+
+test('a template pack: hostile look names and an SVG posing as a picture are refused, with paths, and never echoed', () => {
+  const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" onload="window.__pwn=7"><script>window.__pwn=8</script></svg>');
+  const file = { sha256: crypto.createHash('sha256').update(svg).digest('hex'), kind: 'picture', name: 'leaf.png', mediaType: 'image/png', licence: 'own-drawn', source: 'Drawn by hand', credit: '', data: svg.toString('base64') };
+  for (const h of HOSTILE) {
+    const doc = shippedPack() as any; // any: hostile values written into the document
+    doc.name = h;
+    doc.looks[0].name = h.slice(0, 40);
+    doc.looks[0].compositions[0].describe = h;
+    doc.files = [file];
+    const problems = validatePack(doc, { withData: true });
+    assert.ok(problems.some((m) => m.startsWith('files[0].data') && /not a PNG or WebP/.test(m)), h);
+    // markup and CSS are refused in every name; other words are plain text that never reaches a tag
+    if (/[<>]|url\(/.test(h)) for (const path of ['name', 'looks[0].name', 'looks[0].compositions[0].describe']) assert.ok(problems.some((m) => m.startsWith(`${path}:`)), `${h}: ${path}`);
+    for (const m of problems) assert.ok(!/<script|<svg|<img|onerror|onload|javascript:|url\(http/i.test(m), `${h}: echoed (${m})`);
+  }
 });

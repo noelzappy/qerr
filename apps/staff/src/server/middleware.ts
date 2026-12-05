@@ -65,11 +65,25 @@ export const originCheck = (deps: Pick<StaffDeps, 'config'>): MiddlewareHandler<
 };
 
 const JSON_LIMIT = 1024 * 1024;
+// A pack upload or publish carries a document of up to 24 MB plus multipart overhead.
+export const PACK_BODY_LIMIT = 32 * 1024 * 1024;
 
-export const requestBodyLimit: MiddlewareHandler<StaffEnv> = bodyLimit({
-  maxSize: JSON_LIMIT,
+// The only routes with a larger body limit, by path (POST only). Every other /api route keeps JSON_LIMIT. The pack routes (task 7b)
+// are mounted under these paths; nothing else is added here without a reason.
+export const BODY_LIMITS: Readonly<Record<string, number>> = Object.freeze({
+  '/api/packs/upload': PACK_BODY_LIMIT,
+  '/api/packs/publish': PACK_BODY_LIMIT,
+});
+
+const limiterFor = (maxSize: number): MiddlewareHandler<StaffEnv> => bodyLimit({
+  maxSize,
   onError: (ctx) => ctx.json({ error: 'The request is too large' }, 413),
 });
+const defaultLimit = limiterFor(JSON_LIMIT);
+const routeLimits = new Map(Object.entries(BODY_LIMITS).map(([path, size]) => [path, limiterFor(size)]));
+
+export const requestBodyLimit: MiddlewareHandler<StaffEnv> = (c, next) =>
+  (c.req.method === 'POST' ? routeLimits.get(new URL(c.req.url).pathname) : undefined)?.(c, next) ?? defaultLimit(c, next);
 
 // Runs before every /api route, Better Auth's own included (sign-in aside, which the session hook in auth.ts already refuses
 // for a disabled account). A request carrying the session of a disabled staff account is refused with 401, and every session of

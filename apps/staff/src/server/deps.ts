@@ -4,6 +4,7 @@ import type { StaffAuth } from './auth.js';
 import type { StaffConfig } from './config.js';
 import type { Mailer } from './mail.js';
 import type { StaffLimits } from './rate-limit.js';
+import type { Storage } from './storage/types.js';
 
 export interface StaffDeps {
   prisma: PrismaClient;
@@ -11,6 +12,8 @@ export interface StaffDeps {
   now: () => Date;
   // Approve and decline email the company's owners through it.
   mailer: Mailer;
+  // Pack files and previews (7b); built from the same STORAGE_DRIVER and S3_* variables as the company app's.
+  storage: Storage;
   // Built by createStaffApp; callers do not pass these.
   auth: StaffAuth;
   limits: StaffLimits;

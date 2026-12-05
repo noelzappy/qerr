@@ -1,13 +1,15 @@
 // Routes only. Each page file under pages/ is one screen; the shell supplies the frame and the route guards.
-import { Navigate, Route, Routes } from 'react-router-dom';
+import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { AppInfoProvider } from './app-info';
 import { SessionProvider } from './session';
 import { Shell } from './shell/Shell';
 import { CompanyMovedNotice } from './shell/CompanyMovedNotice';
 import { SettingsShell } from './shell/SettingsShell';
 import { Home } from './pages/Home';
+import { BatchesHome } from './pages/BatchesHome';
+import { LibraryHome } from './pages/LibraryHome';
+import { Templates } from './pages/Templates';
 import { CalendarPage } from './pages/Calendar';
-import { Publish } from './pages/Publish';
 import { BrandSettingsPage } from './pages/settings/Brand';
 import { AddDesignPage } from './pages/settings/looks/AddDesignPage';
 import { DesignRoute, LookRoute } from './pages/settings/looks/LookRoutes';
@@ -32,13 +34,17 @@ import { Waitlist } from './pages/Waitlist';
 import { SetupPage } from './pages/setup/SetupPage';
 import { ResetPassword } from './pages/ResetPassword';
 import { Team } from './pages/settings/Team';
-import { Library } from './pages/Library';
 import { LibraryItemPage } from './pages/library/LibraryItemPage';
 import { UploadPage } from './pages/library/UploadPage';
-import { Vault } from './pages/Vault';
 import { VaultItemPage } from './pages/vault/VaultItemPage';
 import { ErrorBoundary } from './shell/ErrorBoundary';
 import { UnsavedGuardHost } from '@/hooks/use-unsaved-guard';
+
+// /settings/looks, /settings/looks/series, /settings/looks/mine/designs/x ... keep working at their new address.
+function LooksRedirect() {
+  const { pathname, search } = useLocation();
+  return <Navigate to={`/templates/advanced${pathname.replace(/^\/settings\/looks/, '')}${search}`} replace />;
+}
 
 export function App() {
   return (
@@ -62,10 +68,11 @@ export function App() {
             <Route path="/setup/:step?" element={<SetupPage />} />
             <Route element={<Shell />}>
               <Route path="/home" element={<Home />} />
-              <Route path="/create" element={<Batches />} />
-              <Route path="/publish" element={<Publish />} />
+              <Route path="/create" element={<Navigate to="/batches" replace />} />
+              <Route path="/publish" element={<Navigate to="/batches?tab=publish" replace />} />
+              <Route path="/templates" element={<Templates />} />
               <Route path="/calendar" element={<CalendarPage />} />
-              <Route path="/batches" element={<Navigate to="/create" replace />} />
+              <Route path="/batches" element={<BatchesHome />} />
               <Route path="/batches/new" element={<Batches />} />
               <Route path="/batches/ai-draft" element={<Batches />} />
               <Route path="/batches/:id" element={<BatchReview />} />
@@ -73,9 +80,9 @@ export function App() {
               <Route path="/batches/:id/posts/new" element={<PostPage />} />
               <Route path="/batches/:id/posts/:postId" element={<PostPage />} />
               <Route path="/batches/:id/posts/:postId/design" element={<PostDesignPage />} />
-              <Route path="/vault" element={<Vault />} />
+              <Route path="/vault" element={<Navigate to="/library?tab=facts" replace />} />
               <Route path="/vault/:id" element={<VaultItemPage />} />
-              <Route path="/library" element={<Library />} />
+              <Route path="/library" element={<LibraryHome />} />
               <Route path="/library/upload" element={<UploadPage />} />
               <Route path="/library/:id" element={<LibraryItemPage />} />
               <Route path="/activity" element={<Activity />} />
@@ -84,21 +91,25 @@ export function App() {
             <Route element={<SettingsShell />}>
               <Route path="/settings/preferences" element={<PreferencesPage />} />
             </Route>
+            {/* The look editor, for owners and admins: Templates, Advanced. */}
+            <Route element={<Shell admin />}>
+              <Route path="/templates/advanced" element={<LooksPage />} />
+              <Route path="/templates/advanced/inspiration" element={<LooksPage tab="inspiration" />} />
+              <Route path="/templates/advanced/series" element={<LooksPage tab="series" />} />
+              <Route path="/templates/advanced/add-design" element={<AddDesignPage />} />
+              <Route path="/templates/advanced/:slug" element={<LookRoute />} />
+              <Route path="/templates/advanced/:slug/designs/:id" element={<DesignRoute />} />
+            </Route>
             <Route element={<SettingsShell admin />}>
               <Route path="/settings/brand/:section?" element={<BrandSettingsPage />} />
-              <Route path="/settings/looks" element={<LooksPage />} />
-              <Route path="/settings/looks/inspiration" element={<LooksPage tab="inspiration" />} />
-              <Route path="/settings/looks/series" element={<LooksPage tab="series" />} />
-              <Route path="/settings/looks/add-design" element={<AddDesignPage />} />
-              <Route path="/settings/looks/:slug" element={<LookRoute />} />
-              <Route path="/settings/looks/:slug/designs/:id" element={<DesignRoute />} />
               <Route path="/settings/team" element={<Team />} />
               <Route path="/settings/channels" element={<ChannelsPage />} />
               <Route path="/settings/ai" element={<AiSettings />} />
               <Route path="/settings/audit" element={<Audit />} />
             </Route>
-            {/* Design references moved into Looks (Inspiration); Buffer accounts into Channels. */}
-            <Route path="/settings/references" element={<Navigate to="/settings/looks/inspiration" replace />} />
+            {/* Design references moved into Templates, Advanced (Inspiration); Buffer accounts into Channels; the old Looks pages into Advanced. */}
+            <Route path="/settings/references" element={<Navigate to="/templates/advanced/inspiration" replace />} />
+            <Route path="/settings/looks/*" element={<LooksRedirect />} />
             <Route path="/settings/accounts" element={<Navigate to="/settings/channels#accounts" replace />} />
             <Route path="/settings" element={<Navigate to="/settings/preferences" replace />} />
             {/* The old addresses of the admin pages. */}

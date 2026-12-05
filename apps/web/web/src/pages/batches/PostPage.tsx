@@ -44,11 +44,11 @@ export function PostPage() {
   useDocumentTitle(detail.data?.post.title ?? (postId ? 'Post' : 'New post'));
 
   const back = (
-    <Button asChild variant="outline" className="max-sm:min-h-11"><Link to={batch.data ? `/batches/${id}` : '/create'}>{batch.data ? 'Back to the batch' : 'Back to Create'}</Link></Button>
+    <Button asChild variant="outline" className="max-sm:min-h-11"><Link to={batch.data ? `/batches/${id}` : '/batches'}>{batch.data ? 'Back to the batch' : 'Back to Batches'}</Link></Button>
   );
   if ((batch.loading && !batch.data) || (!!postId && detail.loading && !detail.data)) return <LoadingBlock label="Loading the post" />;
   if (batch.error || !batch.data) {
-    return <EmptyBlock title="This batch was not found" action={<Button asChild variant="outline"><Link to="/create">Back to Create</Link></Button>}>{batch.error || 'It may have been deleted.'}</EmptyBlock>;
+    return <EmptyBlock title="This batch was not found" action={<Button asChild variant="outline"><Link to="/batches">Back to Batches</Link></Button>}>{batch.error || 'It may have been deleted.'}</EmptyBlock>;
   }
   const missing = !!postId && (!detail.data || detail.data.post.id !== postId || detail.data.post.batchId !== id);
   if (missing) {
@@ -240,7 +240,7 @@ function PostEditor({ batch, detail, setDetail, reload, deliveries }: { batch: B
       <div className="sticky top-0 z-20 -mx-4 -mt-4 mb-5 border-b bg-background/95 px-4 pt-4 backdrop-blur md:-mx-6 md:px-6">
         <PageHeader
           className="mb-0 pb-3"
-          crumbs={[{ label: 'Create', to: '/create' }, { label: batch.title, to: backTo }, { label: shownTitle }]}
+          crumbs={[{ label: 'Batches', to: '/batches' }, { label: batch.title, to: backTo }, { label: shownTitle }]}
           title={shownTitle}
           description={post ? <PostChips flow={flow} problem={problem} /> : undefined}
           actions={(

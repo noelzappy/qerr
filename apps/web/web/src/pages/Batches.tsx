@@ -72,7 +72,7 @@ function Board({ rows, onNew }: { rows: BatchView[]; onNew: () => void }) {
 }
 
 export function Batches() {
-  useDocumentTitle('Create');
+  useDocumentTitle('Batches');
   const navigate = useNavigate();
   const creating = !!useMatch('/batches/new');
   const drafting = !!useMatch('/batches/ai-draft');
@@ -102,14 +102,14 @@ export function Batches() {
   ];
 
   const data = list.data;
-  const closeSheet = () => navigate('/create', { replace: true });
+  const closeSheet = () => navigate('/batches', { replace: true });
   return (
     <>
       <PageHeader
-        title="Create"
+        title="Batches"
         actions={(
           <>
-            <Hint about="Create">A batch is a month or a campaign of posts. Review each post, approve it, then send the approved ones to Buffer.</Hint>
+            <Hint about="Batches">A batch is a month or a campaign of posts. Review each post, approve it, then send the approved ones to Buffer.</Hint>
             <div className="flex rounded-md border p-0.5" role="group" aria-label="View">
               <Button size="sm" variant={view === 'board' ? 'secondary' : 'ghost'} aria-pressed={view === 'board'} onClick={() => pick('board')}><Kanban aria-hidden="true" /> Board</Button>
               <Button size="sm" variant={view === 'list' ? 'secondary' : 'ghost'} aria-pressed={view === 'list'} onClick={() => pick('list')}><List aria-hidden="true" /> List</Button>

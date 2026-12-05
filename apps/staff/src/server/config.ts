@@ -29,6 +29,12 @@ const schema = z.object({
   SMTP_PORT: z.coerce.number().int().min(1).max(65535).default(587),
   SMTP_USER: optional,
   SMTP_PASS: optional,
+  // Storage, read the same way as the company app's (apps/web/src/server/config.ts): 'local' (a directory, development only) or 's3'.
+  // The S3_* values (S3_SECRET_ACCESS_KEY included) are read only from the environment and handed to the engine's loadS3Config.
+  STORAGE_DRIVER: z.enum(['local', 's3']).default('local'),
+  LOCAL_STORAGE_DIR: z.string().default('.data/storage'),
+  // The Chrome the preview renderer starts; the engine finds one itself when this is not set.
+  CHROME_PATH: optional,
 });
 
 export interface StaffConfig {
@@ -48,6 +54,17 @@ export interface StaffConfig {
   appName: string;
   zepto: { apiKey: string; from: string; fromName: string } | null;
   smtp: { host: string; port: number; user?: string; pass?: string; from: string } | null;
+  storageDriver: 'local' | 's3';
+  localStorageDir: string;
+  // The S3_* variables, passed to the engine's loadS3Config. Kept apart so secrets never sit in named fields.
+  s3Env: Record<string, string>;
+  chromePath?: string;
+}
+
+/** Every secret value in the config, for the log to mask (describeError's `secrets`): never written out, only compared. */
+export function logSecretsOf(config: StaffConfig): string[] {
+  return [config.authSecret, config.zepto?.apiKey, config.smtp?.pass, config.s3Env.S3_SECRET_ACCESS_KEY, config.s3Env.S3_ACCESS_KEY_ID]
+    .filter((s): s is string => typeof s === 'string' && s.length >= 6);
 }
 
 const unusable = (lines: string[]) => new Error(`The environment is not usable:\n  - ${lines.join('\n  - ')}`);
@@ -74,6 +91,8 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     }
     if (appOrigin === staffOrigin) throw unusable(['STAFF_URL must be another origin than APP_URL: the staff app is served on an address of its own']);
   }
+  const s3Env: Record<string, string> = {};
+  for (const [k, v] of Object.entries(env)) if (k.startsWith('S3_') && v) s3Env[k] = v;
   const appName = e.APP_NAME ?? 'Qerr';
   const mailFrom = e.MAIL_FROM ?? 'no-reply@localhost';
   const mailFromName = e.MAIL_FROM_NAME ?? appName;
@@ -91,6 +110,10 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     appUrl: e.APP_URL ? e.APP_URL.replace(/\/+$/, '') : null,
     appName,
     zepto: e.ZEPTOMAIL_API_KEY ? { apiKey: e.ZEPTOMAIL_API_KEY.trim().replace(/^Zoho-enczapikey\s+/i, ''), from: mailFrom, fromName: mailFromName } : null,
+    storageDriver: e.STORAGE_DRIVER,
+    localStorageDir: e.LOCAL_STORAGE_DIR,
+    s3Env,
+    chromePath: e.CHROME_PATH,
     smtp: e.SMTP_HOST ? { host: e.SMTP_HOST, port: e.SMTP_PORT, user: e.SMTP_USER, pass: e.SMTP_PASS, from: mailFrom } : null,
   };
 }
