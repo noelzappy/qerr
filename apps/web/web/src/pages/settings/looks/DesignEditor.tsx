@@ -23,6 +23,7 @@ import { Breadcrumbs, BusyButton, ConfirmAction, FormPanel, Lines, MoreMenu, Not
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
+import { TemplateRule } from './TemplateRule';
 import { useSwatches } from './design-colours';
 import { Segmented } from './design-controls';
 import { designHealth, mergeServer } from './design-health';
@@ -313,6 +314,8 @@ export function DesignEditor({ initialLook, designId, list }: { initialLook: Own
             : <DesignSettings comp={comp} look={settings} cat={cat} readOnly={false} apply={apply} problems={problems} />
         ), 'lg:sticky lg:top-36 lg:max-h-[calc(100dvh-11rem)] lg:overflow-y-auto lg:pr-1')}
       </div>
+
+      <TemplateRule look={look} design={design} onLook={setLook} />
 
       <FormPanel open={jsonOpen} variant="dialog" size="lg" title="Advanced: JSON" onClose={() => setJsonOpen(false)} dismissOnOutside
         footer={<><Button type="button" variant="outline" onClick={() => setJsonOpen(false)}>Close</Button><Button type="button" disabled={false} onClick={applyJson}>Apply the JSON</Button></>}>

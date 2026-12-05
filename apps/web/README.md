@@ -93,6 +93,10 @@ The pages are in `web/src/pages`, the shared pieces in `web/src/components` and 
   marks one. Marking an occasion again after the brand's country changed makes a new entry for the new country (the old one stays);
   the page says so. Own occasions have a first and last day, days of notice and may repeat yearly; found ones need a kind and a source
   address. Removing an entry that a usage rule needs answers 409; the page shows the reason and offers a reload.
+- **Template usage rules.** The design editor (`/settings/looks/:slug/designs/:id`) ends with "When to use this template", the shared
+  rule editor with "most in one batch". Owners and admins save it (`PATCH /api/settings/looks/:slug/compositions/:id/rule`, the whole
+  rule; field problems come back as 400 `details`); editors see it as sentences. It saves apart from the design's draft and does not
+  publish the design.
 - **Navigation.** The sidebar is Home, Create, Facts (`/vault`), Pictures (`/library`), Calendar (`/calendar`), Publish and Activity. Create has no
   tabs. Settings has a "Back to the app" link. Ctrl/Cmd+K opens a palette that searches pages, actions, batches, facts and
   pictures. The router is `createBrowserRouter` with one catch-all route.
