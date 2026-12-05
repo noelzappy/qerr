@@ -13,7 +13,8 @@ import { accentPlan, paletteCss } from './colour.ts';
 import { EMOJI_ALIAS, SYMBOLS_ALIAS, emojiFacesFor, fontAlias, symbolFacesFor } from '../font-library.ts';
 import { fontNeedsFor, tokensFromLook } from './look-tokens.ts';
 import { fontUsage, renderComposition } from './interpret.ts';
-import { emphasisParts } from './kit.ts';
+import { emphasisParts, specHas } from './kit.ts';
+import { pictureUsesOf, type PictureUse } from '../placements.ts';
 import crypto from 'node:crypto';
 import { CHART_UNITS, POST_CHART } from '../chart.ts';
 import { levelsOf } from '../look-static.ts';
@@ -156,42 +157,68 @@ export function ownDesign(look, spec) {
   return { look: r.look, comp };
 }
 
-// The composition of a look written as data that will draw `spec` (a post), chosen as renderPostWithLook chooses it (the named or hashed
-// variant, then the next that accepts the words), with the brand graphics it places: { kind, variant, name, refs }. null when the look is
+// ---- which composition draws a post ----
+// The one chooser behind postCompositionGraphics, postCompositionDevice, usedComposition and pictureUses: the compositions that may draw `spec`
+// (a post), chosen as renderPostWithLook chooses them (the same pickVariant). { kind, base, own }: base is the look's variant { variant, comp,
+// fellBackFrom } (the named or hashed variant, then the next that takes the post), or null when none takes it; own is a post's own design
+// (spec.composition) that passes its checks, else null. A post with its own design is drawn with it, and with base when a check on the page
+// refuses it. null when the look is invalid, the spec is not an object, or neither can draw the post. No page is built.
+export function postComposition(look, spec, { shipped = false } = {}) {
+  const r = resolveLook(look, { shipped });
+  if (r.problems.length || !isObjSpec(spec)) return null;
+  const base = lookVariant(r, spec.composition === undefined ? spec : { ...spec, composition: undefined });
+  const own = spec.composition === undefined ? null : ownDesign(look, spec);
+  const ownComp = own && !own.problem ? own.comp : null;
+  if (!base && !ownComp) return null;
+  return { kind: spec.kind, base, own: ownComp, look: r.look };
+}
+function lookVariant(r, spec) {
+  const list = Object.hasOwn(r.comps, spec.kind) ? r.comps[spec.kind] : [];
+  if (!list.length) return null;
+  try {
+    const { used, fellBackFrom } = pickVariant(spec, list, r.look.id);
+    return { variant: used, comp: list[used], fellBackFrom };
+  } catch (e) { if (e instanceof DesignError) return null; throw e; }
+}
+
+// The composition of a look written as data that will draw `spec` (a post), with the brand graphics it places: { kind, variant, name, refs }.
+// A post's own design places its own graphics and those of the look's variant it falls back to ({ ..., own: true }). null when the look is
 // invalid or has no composition that takes the post (drawing it is refused then, with the reason). No page is built.
 export function postCompositionGraphics(look, spec, { shipped = false } = {}) {
-  const r = resolveLook(look, { shipped });
-  if (r.problems.length || !isObjSpec(spec)) return null;
-  // a post's own design places its own graphics, and those of the look's variant it falls back to when a check refuses it
-  if (spec.composition !== undefined) {
-    const own = ownDesign(look, spec), base = postCompositionGraphics(look, { ...spec, composition: undefined }, { shipped });
-    if (own.problem) return base;
-    return { kind: spec.kind, variant: 0, name: own.comp.name, own: true, refs: [...new Set([...compositionGraphicRefs(own.comp.data), ...(base?.refs ?? [])])] };
-  }
-  const list = r.comps[spec.kind] ?? [];
-  if (!list.length) return null;
-  let used;
-  try { ({ used } = pickVariant(spec, list, r.look.id)); } catch (e) { if (e instanceof DesignError) return null; throw e; }
-  const comp = list[used];
-  return { kind: spec.kind, variant: used, name: comp.name, refs: compositionGraphicRefs(comp.data) };
+  const p = postComposition(look, spec, { shipped });
+  if (!p) return null;
+  const base = p.base ? { kind: p.kind, variant: p.base.variant, name: p.base.comp.name, refs: compositionGraphicRefs(p.base.comp.data) } : null;
+  if (p.own) return { kind: p.kind, variant: 0, name: p.own.name, own: true, refs: [...new Set([...compositionGraphicRefs(p.own.data), ...(base?.refs ?? [])])] };
+  return base;
 }
 const isObjSpec = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
-// The device the composition that will draw `spec` (a post) draws round its picture, chosen as renderPostWithLook chooses it: { kind, variant, name,
-// device: 'phone' | 'tablet' | null }, or null when the look is invalid or has no composition that takes the post. No page is built.
+// The device the composition that will draw `spec` (a post) draws round its picture: { kind, variant, name, device: 'phone' | 'tablet' | null }
+// (a post's own design: its own, { ..., own: true }), or null when the look is invalid or has no composition that takes the post. No page is built.
 export function postCompositionDevice(look, spec, { shipped = false } = {}) {
-  const r = resolveLook(look, { shipped });
-  if (r.problems.length || !isObjSpec(spec)) return null;
-  if (spec.composition !== undefined) {
-    const own = ownDesign(look, spec);
-    if (!own.problem) return { kind: spec.kind, variant: 0, name: own.comp.name, own: true, device: compositionDevice(own.comp.data) };
-    return postCompositionDevice(look, { ...spec, composition: undefined }, { shipped });
-  }
-  const list = r.comps[spec.kind] ?? [];
-  if (!list.length) return null;
-  let used;
-  try { ({ used } = pickVariant(spec, list, r.look.id)); } catch (e) { if (e instanceof DesignError) return null; throw e; }
-  const comp = list[used];
-  return { kind: spec.kind, variant: used, name: comp.name, device: compositionDevice(comp.data) };
+  const p = postComposition(look, spec, { shipped });
+  if (!p) return null;
+  if (p.own) return { kind: p.kind, variant: 0, name: p.own.name, own: true, device: compositionDevice(p.own.data) };
+  return p.base ? { kind: p.kind, variant: p.base.variant, name: p.base.comp.name, device: compositionDevice(p.base.comp.data) } : null;
+}
+
+// The look's composition that draws `spec` (a post), as the renderer picks it: { kind, variant, name, fellBackFrom? } (fellBackFrom: the id
+// of the variant named or hashed, when another was drawn in its place, as the page's post.fellBackFrom says). A post with its own design is
+// judged on the look's variant it falls back to when a check refuses the own design ({ ..., own: true }): usage rules hold for every design
+// that may draw it. null when no composition of the look takes the post (also when only its own design could: it then has no look's design
+// to fall back to). No page is built.
+export function usedComposition(look, spec, { shipped = false } = {}) {
+  const p = postComposition(look, spec, { shipped });
+  if (!p?.base) return null;
+  return { kind: p.kind, variant: p.base.variant, name: p.base.comp.name, ...(p.base.fellBackFrom ? { fellBackFrom: p.base.fellBackFrom } : {}), ...(p.own ? { own: true } : {}) };
+}
+
+// The pictures `spec` (a post) uses and where each is drawn (placements.ts PictureUse): the post's image, avatar and gallery pictures and the
+// brand graphics the composition places, for every composition that may draw it (its own design and the look's variant it falls back to).
+// A picture of the post that no composition draws, or every picture when none takes the post, has placement null. No page is built.
+export function pictureUses(look, spec, { shipped = false } = {}): PictureUse[] {
+  if (!isObjSpec(spec)) return [];
+  const p = postComposition(look, spec, { shipped });
+  return pictureUsesOf([p?.own?.data, p?.base?.comp.data].filter(Boolean), spec, (f) => specHas(spec, f), p?.look);
 }
 
 const num4 = (v) => +Number(v).toFixed(4);

@@ -183,6 +183,14 @@ function inlineMarks(html, o) {
   out = out.replace(/\{\{([a-z][a-z-]{0,19})\}\}/g, (all, name) => (!Object.hasOwn(ICONS, name) ? all : !o.icons ? '' : badge ? `<span class="k-icb" style="background:${badge}">${iconSvg(name, { colour: o.icons.colour })}</span>` : iconSvg(name, { colour: o.icons.colour })));
   return out.replace(/ {2,}/g, ' ');
 }
+// Whether a post fills a field, as an element's `when` reads it: a list with an entry, a chart that passes its checks, a portrait picture
+// with its file, or words. The kit's c.has and the picture placements (directions/index.ts pictureUses) both ask this.
+export function specHas(spec, f) {
+  if (f === 'items' || f === 'info' || f === 'gallery') return Array.isArray(spec[f]) && spec[f].length > 0;
+  if (f === 'chart') return chartOf(spec.chart) !== null;
+  if (f === 'avatar') return !!spec.avatar && typeof spec.avatar === 'object' && typeof spec.avatar.image === 'string' && spec.avatar.image !== '';
+  return typeof spec[f] === 'string' && spec[f] !== '';
+}
 // ---- a post's chart (chart.ts): the data checked again here, as numbers and escaped labels ----
 // The chart of a spec, or null: { kind (the post's, or undefined), values (finite numbers), labels (escaped strings, '' for none), unit, highlight,
 // total }. Anything chartProblems refuses is no chart at all (the post was checked before; this holds whatever reaches the page).
@@ -283,7 +291,7 @@ export function makeContext(args) {
       return { lefts: [...lefts, ...(tokens.extraLines ?? [])], rights, centre: W / 2 };
     },
     // ---- the words (the only way spec text reaches the page)
-    has: (f) => (f === 'items' || f === 'info' || f === 'gallery' ? Array.isArray(spec[f]) && spec[f].length > 0 : f === 'chart' ? chartOf(spec.chart) !== null : f === 'avatar' ? c.hasAvatar : typeof spec[f] === 'string' && spec[f] !== ''),
+    has: (f) => (f === 'avatar' ? c.hasAvatar : specHas(spec, f)),
     chars: (f) => (typeof spec[f] === 'string' ? [...visible(spec[f])].length : 0),
     wordCount: (f) => (typeof spec[f] === 'string' ? visible(spec[f]).trim().split(/\s+/).filter(Boolean).length : 0),
     // plain escaped text (no emphasis, one line)
