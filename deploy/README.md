@@ -128,7 +128,7 @@ active without review.
 
 Template packs are the looks every company can browse and import from the library. Staff publish them in the staff app,
 page **Template packs**; nothing else writes one (the company app only seeds its own starter pack, whose slug
-`qerr-starter` staff cannot use). Set up storage in the staff panel (**Storage**) first: publishing writes the pack's
+`qerr-starter` staff cannot use; nor can a pack take the slug `imports`, a word of the company app's pack routes). Set up storage in the staff panel (**Storage**) first: publishing writes the pack's
 files and pictures there.
 
 1. **Upload** one `.json` pack file (format `qerr-pack/1`, at most 24 MB, its pictures and fonts inside it in base64) and
@@ -140,11 +140,11 @@ files and pictures there.
    Nothing is stored.
 2. **Publish** sends the same file again (and asks first). It is refused unless the pack has no problems and every
    composition passed. The files go to storage first, under `packs/<packId>/<version>/files/<sha256>.<ext>` and the sample
-   pictures under `packs/<packId>/<version>/previews/`, then the version's rows are written; the version number is the
-   pack's last one plus one. Publishing the same document again is refused, as is a publish that loses the race for a
+   pictures under `packs/<packId>/<version>/previews/`, then the rows (the pack itself, for a new slug, the version and its files) are written together; the version number is the
+   pack's last one plus one. Publishing the same document again is refused before anything is drawn, as is a publish that loses the race for a
    version number to another staff member's (reload and look). A published version never changes. Each publish writes a
    row in the staff audit log with the staff member's id.
-3. A new pack starts **hidden**. **List** offers it to companies; **Hide** takes it out of the library again. Both are audited.
+3. A new pack starts **hidden**. **List** offers it to companies (a pack with no version cannot be listed); **Hide** takes it out of the library again. Both are audited.
 
 Publishing writes only the pack's own rows and files: it changes no company's looks.
 

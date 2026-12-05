@@ -62,6 +62,7 @@ export function packRoutes(deps: StaffDeps): Hono<StaffEnv> {
     const staff = c.get('staff');
     const pack = await packs.setStatus(staff, slug, parsed.data.status);
     if (!pack) throw new HttpError(404, 'Not found');
+    if (pack === 'empty') throw new HttpError(409, 'This pack has no published version, so there is nothing to list');
     logger.info('pack.status_changed', { requestId: c.get('requestId'), staffId: staff.id, slug, status: pack.status });
     return c.json({ slug: pack.slug, status: pack.status });
   });

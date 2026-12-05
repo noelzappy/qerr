@@ -7,15 +7,15 @@
 //   publish(staff, doc)   check again; refuses unless every composition passed. Files first, rows last: the pack's files go to storage
 //                         under packs/<packId>/<version>/files/<sha256>.<ext> and the sample pictures under .../previews/<sha256>.jpg
 //                         (named by their bytes, so a publish that loses a race can only write the same bytes over a file), then, in one
-//                         transaction, the PackVersion (version = max + 1), its PackFile rows and the staff audit row. Publishing the
+//                         transaction, the Pack (for a new slug), the PackVersion (version = max + 1), its PackFile rows and the staff audit row. Publishing the
 //                         same document again (same packHash) is a conflict; two publishes racing for one version number meet the
 //                         [packId, version] unique key and the loser is a conflict.
-//   setStatus             listed (offered to companies) or hidden; audited.
+//   setStatus             listed (offered to companies; refused for a pack with no version) or hidden; audited.
 //
 // A pack is untrusted data (AGENTS rule 11): it reaches the renderer only through validatePack/validateLook and the interpreter, and
 // nothing here writes markup. Each file's bytes are checked against its sha256 and sniffed (validatePack, then again before they are
 // copied into a render run); a stored preview is sniffed again when it is read back.
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import type { Prisma } from '@prisma/client';
 import type { StaffDeps, StaffMember } from '../deps.js';
 import { aiImport, engineImport } from '../engine.js';
@@ -24,8 +24,9 @@ import { gatePack, type CompositionGate, type GateFile, type GateRequest } from 
 
 type Json = Record<string, unknown>;
 
-// The slug the company app seeds its starter pack under (the engine's shippedPack()); staff never publish to it.
-export const RESERVED_SLUGS: readonly string[] = Object.freeze(['qerr-starter']);
+// Slugs staff never publish to: `qerr-starter`, the company app's seeded starter pack (the engine's shippedPack()), and `imports`, a
+// segment of the company app's own pack routes (/api/packs/imports/...), which a pack's slug would collide with.
+export const RESERVED_SLUGS: readonly string[] = Object.freeze(['qerr-starter', 'imports']);
 export const PACK_STATUSES = ['listed', 'hidden'] as const;
 export type PackStatus = (typeof PACK_STATUSES)[number];
 // How long, and how many, gate answers are kept for a publish that follows an upload.
@@ -87,38 +88,62 @@ export function createPackPublisher(deps: Pick<StaffDeps, 'prisma' | 'storage' |
   const runGate: PackGate = deps.packGate ?? gatePack;
   const cache = deps.packGateCache;
 
+  // Gate runs in progress by packHash: a second upload of the same pack (a retry, a double click) joins the run instead of queuing
+  // another one behind it on the one Chrome.
+  const running = new Map<string, Promise<CompositionGate[]>>();
+
   async function gateOf(hash: string, doc: PackDoc): Promise<CompositionGate[]> {
     const now = deps.now().getTime();
     for (const [k, v] of cache) if (now - v.at > GATE_CACHE_MS) cache.delete(k);
     const hit = cache.get(hash);
     if (hit) return hit.gates;
+    const inFlight = running.get(hash);
+    if (inFlight) return inFlight;
     const files: GateFile[] = doc.files.map((f) => ({
       sha256: f.sha256, kind: f.kind, mediaType: f.mediaType, bytes: Buffer.from(f.data ?? '', 'base64'),
       ...(f.weights ? { weights: f.weights } : {}), ...(f.style ? { style: f.style } : {}),
     }));
-    const gates = await runGate({ looks: doc.looks, files });
-    // Only a whole answer is kept (one per composition); a run Chrome could not finish is drawn again next time.
-    if (gates.length && !gates.some((g) => g.checks.some((c) => !c.passed && /chrome/i.test(c.message ?? '')))) {
-      if (cache.size >= GATE_CACHE_MAX) cache.delete(cache.keys().next().value!);
-      cache.set(hash, { at: now, gates });
+    const run = runGate({ looks: doc.looks, files }).then((gates) => {
+      // Only a whole answer is kept; a run the renderer could not finish (no Chrome, a file that lies) is drawn again next time.
+      if (gates.length && !gates.some((g) => g.incomplete)) {
+        if (cache.size >= GATE_CACHE_MAX) cache.delete(cache.keys().next().value!);
+        cache.set(hash, { at: deps.now().getTime(), gates });
+      }
+      return gates;
+    });
+    running.set(hash, run);
+    try {
+      return await run;
+    } finally {
+      running.delete(hash);
     }
-    return gates;
+  }
+
+  // validatePackWithRules (with the files' bytes) and the reserved slug. -> the problems, and the packHash when there are none.
+  async function validate(doc: unknown): Promise<{ problems: string[]; hash: string | null }> {
+    const ai = await aiImport<AiMod>();
+    const problems = ai.validatePackWithRules(doc, { withData: true });
+    const d = doc as PackDoc;
+    if (d && typeof d === 'object' && RESERVED_SLUGS.includes(d.slug)) problems.push(`slug: "${d.slug}" is reserved (${d.slug === 'qerr-starter' ? 'the pack the app seeds from its own looks' : 'a word of the company app\'s own routes'}); choose another slug`);
+    if (problems.length) return { problems, hash: null };
+    return { problems, hash: (await engineImport<PackMod>('design/pack')).packHash(d) };
+  }
+
+  // The gate of a valid pack: problems for every composition that failed (empty when all passed).
+  async function gated(hash: string, d: PackDoc): Promise<{ problems: string[]; gates: CompositionGate[] }> {
+    const gates = await gateOf(hash, d);
+    if (gates.length !== d.looks.reduce((n, l) => n + (Array.isArray(l.compositions) ? l.compositions.length : 0), 0)) {
+      return { problems: ['gate: not every composition was drawn; upload the pack again'], gates };
+    }
+    return { problems: gates.filter((g) => !g.passed).map(gateProblem), gates };
   }
 
   // -> { problems, gates, hash }. problems is empty only when the pack is sound and every composition passed the gate. The gate runs only
   // for a pack that validates (it draws nothing that validatePack refuses).
   async function check(doc: unknown): Promise<{ problems: string[]; gates: CompositionGate[]; hash: string | null }> {
-    const ai = await aiImport<AiMod>();
-    const problems = ai.validatePackWithRules(doc, { withData: true });
-    const d = doc as PackDoc;
-    if (d && typeof d === 'object' && RESERVED_SLUGS.includes(d.slug)) problems.push(`slug: "${d.slug}" is reserved for the pack the app seeds from its own looks; choose another slug`);
-    if (problems.length) return { problems, gates: [], hash: null };
-    const hash = (await engineImport<PackMod>('design/pack')).packHash(d);
-    const gates = await gateOf(hash, d);
-    if (gates.length !== d.looks.reduce((n, l) => n + (Array.isArray(l.compositions) ? l.compositions.length : 0), 0)) {
-      return { problems: ['gate: not every composition was drawn; upload the pack again'], gates, hash };
-    }
-    return { problems: gates.filter((g) => !g.passed).map(gateProblem), gates, hash };
+    const v = await validate(doc);
+    if (!v.hash) return { problems: v.problems, gates: [], hash: null };
+    return { ...(await gated(v.hash, doc as PackDoc)), hash: v.hash };
   }
 
   const view = (g: CompositionGate): PreviewView => ({
@@ -126,71 +151,73 @@ export function createPackPublisher(deps: Pick<StaffDeps, 'prisma' | 'storage' |
     ...(g.preview ? { image: `data:image/jpeg;base64,${g.preview.toString('base64')}` } : {}),
   });
 
-  // The pack row for a slug, made (hidden) when there is none; two publishes making it at once read the winner's row.
-  async function packFor(doc: PackDoc) {
-    const found = await deps.prisma.pack.findUnique({ where: { slug: doc.slug } });
-    if (found) return found;
-    try {
-      return await deps.prisma.pack.create({ data: { slug: doc.slug, name: doc.name, description: doc.description } });
-    } catch (e) {
-      if (!isUniqueViolation(e)) throw e;
-      return deps.prisma.pack.findUniqueOrThrow({ where: { slug: doc.slug } });
-    }
-  }
+  const raced = (slug: string) => ({ ok: false as const, status: 409 as const, problems: [`Another publish of "${slug}" got there first; reload and check the versions before publishing again`] });
 
   async function publish(staff: StaffMember, doc: unknown) {
-    const checked = await check(doc);
-    if (checked.problems.length) return { ok: false as const, status: 422 as const, problems: checked.problems, previews: checked.gates.map(view) };
+    const valid = await validate(doc);
+    if (!valid.hash) return { ok: false as const, status: 422 as const, problems: valid.problems, previews: [] };
     const d = doc as PackDoc;
-    const hash = checked.hash!;
-    const pack = await packFor(d);
-    const same = await deps.prisma.packVersion.findUnique({ where: { packId_hash: { packId: pack.id, hash } }, select: { version: true } });
-    if (same) return { ok: false as const, status: 409 as const, problems: [`This document is already published as version ${same.version} of "${d.slug}"`] };
-    const top = await deps.prisma.packVersion.aggregate({ where: { packId: pack.id }, _max: { version: true } });
-    const version = (top._max.version ?? 0) + 1;
+    const hash = valid.hash;
+    // The same document again is answered before anything is drawn.
+    const existing = await deps.prisma.pack.findUnique({ where: { slug: d.slug } });
+    if (existing) {
+      const same = await deps.prisma.packVersion.findUnique({ where: { packId_hash: { packId: existing.id, hash } }, select: { version: true } });
+      if (same) return { ok: false as const, status: 409 as const, problems: [`This document is already published as version ${same.version} of "${d.slug}"`] };
+    }
+    const checked = await gated(hash, d);
+    if (checked.problems.length) return { ok: false as const, status: 422 as const, problems: checked.problems, previews: checked.gates.map(view) };
+    // A new pack's id is chosen here and its row written last, with the version: a publish that fails while writing files leaves no Pack.
+    const packId = existing?.id ?? randomUUID();
+    const top = existing ? await deps.prisma.packVersion.aggregate({ where: { packId }, _max: { version: true } }) : null;
+    const version = (top?._max.version ?? 0) + 1;
 
     // Files first: the pack's files and the sample pictures, each named by the sha256 of its bytes.
     const files: Prisma.PackFileCreateManyVersionInput[] = [];
     for (const f of d.files) {
       const bytes = Buffer.from(f.data!, 'base64');
       if (sha256(bytes) !== f.sha256) throw new HttpError(400, 'A pack file does not match its sha256');
-      const storageKey = packKey(pack.id, version, 'files', `${f.sha256}.${EXT[f.mediaType]}`);
+      const storageKey = packKey(packId, version, 'files', `${f.sha256}.${EXT[f.mediaType]}`);
       await deps.storage.putObject(storageKey, bytes, f.mediaType);
       files.push({ sha256: f.sha256, kind: f.kind, name: f.name, mediaType: f.mediaType, size: bytes.length, licence: f.licence, source: f.source, credit: f.credit, storageKey });
     }
     const previews: Array<{ lookId: string; kind: string; index: number; key: string }> = [];
     for (const g of checked.gates) {
       if (!g.preview) continue;
-      const key = packKey(pack.id, version, 'previews', `${sha256(g.preview)}.jpg`);
+      const key = packKey(packId, version, 'previews', `${sha256(g.preview)}.jpg`);
       await deps.storage.putObject(key, g.preview, 'image/jpeg');
       previews.push({ lookId: g.lookId, kind: g.kind, index: g.index, key });
     }
 
-    // Rows last, in one transaction.
+    // Rows last, in one transaction: the Pack (made, or its name and description brought up to date), the version, its files, the audit.
     const manifest = { ...d, files: d.files.map(({ data: _data, ...rest }) => rest) };
     try {
-      const row = await deps.prisma.$transaction(async (tx) => {
-        const v = await tx.packVersion.create({
+      const { pack, row } = await deps.prisma.$transaction(async (tx) => {
+        const pack = existing
+          ? await tx.pack.update({ where: { id: packId }, data: { name: d.name, description: d.description } })
+          : await tx.pack.create({ data: { id: packId, slug: d.slug, name: d.name, description: d.description } });
+        const row = await tx.packVersion.create({
           data: {
-            packId: pack.id, version, hash, manifest: manifest as unknown as Prisma.InputJsonValue, previews: previews as unknown as Prisma.InputJsonValue,
+            packId, version, hash, manifest: manifest as unknown as Prisma.InputJsonValue, previews: previews as unknown as Prisma.InputJsonValue,
             publishedByStaffId: staff.id, publishedAt: deps.now(), files: { createMany: { data: files } },
           },
         });
-        await tx.pack.update({ where: { id: pack.id }, data: { name: d.name, description: d.description } });
-        await tx.staffAuditLog.create({ data: { staffId: staff.id, action: 'pack.publish', detail: { slug: d.slug, packId: pack.id, version, hash } } });
-        return v;
+        await tx.staffAuditLog.create({ data: { staffId: staff.id, action: 'pack.publish', detail: { slug: d.slug, packId, version, hash } } });
+        return { pack, row };
       });
       return { ok: true as const, pack: { slug: pack.slug, status: pack.status }, version: row.version, hash };
     } catch (e) {
+      // the slug taken by a pack made meanwhile, or the version number by another publish
       if (!isUniqueViolation(e)) throw e;
-      return { ok: false as const, status: 409 as const, problems: [`Another publish of "${d.slug}" got there first; reload and check the versions before publishing again`] };
+      return raced(d.slug);
     }
   }
 
+  // -> the pack, null when there is none, or 'empty' when it would be listed with no version to import.
   async function setStatus(staff: StaffMember, slug: string, status: PackStatus) {
     return deps.prisma.$transaction(async (tx) => {
-      const pack = await tx.pack.findUnique({ where: { slug } });
+      const pack = await tx.pack.findUnique({ where: { slug }, include: { _count: { select: { versions: true } } } });
       if (!pack) return null;
+      if (status === 'listed' && pack._count.versions === 0) return 'empty' as const;
       const changed = await tx.pack.update({ where: { id: pack.id }, data: { status } });
       await tx.staffAuditLog.create({ data: { staffId: staff.id, action: 'pack.status', detail: { slug, packId: pack.id, from: pack.status, to: status } } });
       return changed;

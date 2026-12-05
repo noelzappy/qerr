@@ -119,6 +119,8 @@ export interface CompositionGate {
   passed: boolean;
   checks: GateCheck[];
   preview?: Buffer;
+  // The renderer could not judge the composition (no Chrome, a pack file that does not match its sha256): not an answer to keep.
+  incomplete?: boolean;
 }
 // A pack file the looks may draw with, with its bytes (from the uploaded document, already checked by validatePack).
 export interface GateFile {
@@ -177,7 +179,7 @@ async function gateAll(req: GateRequest): Promise<CompositionGate[]> {
     }
   }
   const failAll = (why: string): CompositionGate[] => targets.map((t) => ({
-    lookId: String(t.look.id), kind: t.kind, index: t.index, name: t.name, passed: false, checks: SCENARIOS.map((s) => ({ name: `render:${s}`, passed: false, message: why })),
+    lookId: String(t.look.id), kind: t.kind, index: t.index, name: t.name, passed: false, incomplete: true, checks: SCENARIOS.map((s) => ({ name: `render:${s}`, passed: false, message: why })),
   }));
   if (!targets.length) return [];
   const chromePath = req.chromePath ?? chrome.findChrome();

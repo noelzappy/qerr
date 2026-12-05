@@ -28,9 +28,13 @@ let shippedPack: () => Json;
 // What the stand-in gate was asked, and which compositions it fails ("<lookId>/<kind>/<index>").
 const gateCalls: GateRequest[] = [];
 let failing = new Set<string>();
+// When set, the stand-in gate waits for it before answering, and marks its answer incomplete (so it is not cached).
+let hold: Promise<void> | null = null;
 
 async function standInGate(req: GateRequest): Promise<CompositionGate[]> {
   gateCalls.push(req);
+  const incomplete = hold !== null;
+  if (hold) await hold;
   const out: CompositionGate[] = [];
   for (const look of req.looks) {
     const seen: Record<string, number> = {};
@@ -41,6 +45,7 @@ async function standInGate(req: GateRequest): Promise<CompositionGate[]> {
         lookId: String(look.id), kind: c.kind, index, name: c.name ?? c.kind, passed: !bad,
         checks: [{ name: 'render:sample', passed: true }, { name: 'render:stress', passed: !bad, ...(bad ? { message: 'Stress copy: The text does not fit' } : {}) }],
         preview: Buffer.concat([JPEG, Buffer.from(`${look.id}/${c.kind}/${index}`)]),
+        ...(incomplete ? { incomplete: true } : {}),
       });
     }
   }
@@ -60,6 +65,7 @@ beforeEach(async () => {
   s.reset();
   gateCalls.length = 0;
   failing = new Set();
+  hold = null;
   const staff = await s.createStaff({ name: 'Ops' });
   staffId = staff.id;
   cookies = await s.signIn(staff);
@@ -157,10 +163,13 @@ describe('POST /api/packs/upload', () => {
     expect(res.status).toBe(400);
   });
 
-  it('refuses the slug reserved for the seeded starter pack', async () => {
-    const res = await upload(pack({ slug: 'qerr-starter' }));
-    expect(res.body.problems).toEqual([expect.stringMatching(/^slug: "qerr-starter" is reserved/)]);
-    expect((await publish(pack({ slug: 'qerr-starter' }))).status).toBe(422);
+  it('refuses the reserved slugs: the seeded starter pack and the company app\'s imports route', async () => {
+    for (const slug of ['qerr-starter', 'imports']) {
+      const res = await upload(pack({ slug }));
+      expect(res.body.problems).toEqual([expect.stringMatching(new RegExp(`^slug: "${slug}" is reserved`))]);
+      expect((await publish(pack({ slug }))).status).toBe(422);
+    }
+    expect(gateCalls).toHaveLength(0);
     expect(await rows()).toEqual({ packs: 0, versions: 0, files: 0 });
   });
 });
@@ -215,6 +224,66 @@ describe('POST /api/packs/publish', () => {
     expect(audit).toEqual([expect.objectContaining({ staffId, companyId: null, detail: expect.objectContaining({ slug: 'autumn-market', version: 1, hash: v.hash }) })]);
     // the publish used the upload's gate answer when there was one; here it ran once
     expect(gateCalls).toHaveLength(1);
+  });
+
+  it('joins a gate run already in progress for the same pack instead of drawing it twice', async () => {
+    let release!: () => void;
+    hold = new Promise<void>((r) => { release = r; });
+    const first = upload(pack());
+    const second = upload(pack());
+    // both requests reach the gate while the first run is still drawing
+    await new Promise((r) => setTimeout(r, 500));
+    release();
+    const [a, b] = await Promise.all([first, second]);
+    expect([a.status, b.status]).toEqual([200, 200]);
+    expect(b.body.previews).toHaveLength(a.body.previews.length);
+    expect(gateCalls).toHaveLength(1);
+    // the run marked itself incomplete, so it was not kept: the next upload draws again
+    hold = null;
+    await upload(pack());
+    expect(gateCalls).toHaveLength(2);
+  });
+
+  it('answers a published document with 409 before drawing anything, even when the gate answer is no longer kept', async () => {
+    expect((await publish(pack())).status).toBe(201);
+    s.deps.packGateCache.clear();
+    const calls = gateCalls.length;
+    expect((await publish(pack())).status).toBe(409);
+    expect(gateCalls).toHaveLength(calls);
+  });
+
+  it('leaves no Pack row when writing the files fails, so there is no empty pack to list', async () => {
+    const put = s.storage.putObject.bind(s.storage);
+    s.storage.putObject = async () => { throw new Error('storage is down'); };
+    try {
+      expect((await publish(pack())).status).toBe(500);
+    } finally {
+      s.storage.putObject = put;
+    }
+    expect(await rows()).toEqual({ packs: 0, versions: 0, files: 0 });
+    expect((await s.api(cookies).get('/api/packs')).body).toEqual([]);
+    expect(await s.prisma.staffAuditLog.count({ where: { action: 'pack.publish' } })).toBe(0);
+  });
+
+  it('a new pack whose slug is taken while its files are written is a 409, and the other pack stands', async () => {
+    const put = s.storage.putObject.bind(s.storage);
+    let raced = false;
+    s.storage.putObject = async (key, body, type) => {
+      if (!raced) {
+        raced = true;
+        await s.prisma.pack.create({ data: { slug: 'autumn-market', name: 'The other one', description: '' } });
+      }
+      return put(key, body, type);
+    };
+    try {
+      const res = await publish(pack());
+      expect(res.status).toBe(409);
+      expect(res.body.error).toMatch(/got there first/);
+    } finally {
+      s.storage.putObject = put;
+    }
+    expect(await s.prisma.pack.findMany({ select: { name: true } })).toEqual([{ name: 'The other one' }]);
+    expect(await s.prisma.packVersion.count()).toBe(0);
   });
 
   it('draws nothing again when the same document was just uploaded', async () => {
@@ -307,6 +376,15 @@ describe('listing, hiding and the stored previews', () => {
     expect((await s.api(cookies).post('/api/packs/nope/status', { status: 'listed' })).status).toBe(404);
     const audit = await s.prisma.staffAuditLog.findMany({ where: { action: 'pack.status' }, orderBy: { at: 'asc' } });
     expect(audit.map((a) => [a.staffId, (a.detail as Json).to])).toEqual([[staffId, 'listed'], [staffId, 'hidden']]);
+  });
+
+  it('refuses to list a pack that has no version (nothing to import), and hides one', async () => {
+    await s.prisma.pack.create({ data: { slug: 'empty-pack', name: 'Empty', description: '' } });
+    const res = await s.api(cookies).post('/api/packs/empty-pack/status', { status: 'listed' });
+    expect(res.status).toBe(409);
+    expect(res.body.error).toMatch(/no published version/);
+    expect((await s.prisma.pack.findUniqueOrThrow({ where: { slug: 'empty-pack' } })).status).toBe('hidden');
+    expect((await s.api(cookies).post('/api/packs/empty-pack/status', { status: 'hidden' })).status).toBe(200);
   });
 
   it('does not serve a stored preview that is not a JPEG', async () => {
