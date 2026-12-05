@@ -524,7 +524,7 @@ If both are set, ZeptoMail is used.
 | `ZEPTOMAIL_API_KEY` | ZeptoMail send-mail token. Sent as `Authorization: Zoho-enczapikey <key>` to `https://api.zeptomail.com/v1.1/email`. Never logged. |
 | `MAIL_FROM` | Sender address, for example `noreply@example.com`. Required with `ZEPTOMAIL_API_KEY`, also used by SMTP. Without it the sender is `no-reply@localhost`. |
 | `MAIL_FROM_NAME` | Sender name. Default: the app's name (`APP_NAME`, default `Qerr`). Mail is the platform's, not one company's, so no company's brand name is used. |
-| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` | The SMTP alternative; port defaults to 587 |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` | The SMTP alternative; port defaults to 587. A send fails after 30 seconds at most (10 to connect or to be greeted, 15 of silence on the socket: `SMTP_LIMITS` in `mail.ts`) |
 
 When an invite's send fails, the invite link is still created and returned. The response has `emailed: false` and
 `emailFailed: true`, so the page can show "email not sent" next to the link. `emailed: false` without `emailFailed`
@@ -673,6 +673,7 @@ company's audit log shows. Accounts come from sign-up (below) or from an invite 
   in. Signing up again with an unconfirmed address sends a fresh link; with a confirmed one it sends an "you already have an
   account" email and changes nothing. Sign-in with an unconfirmed email is refused (403, code `EMAIL_NOT_VERIFIED`). Without a
   mail transport sign-up answers 503. Invited people are confirmed by their invite. Unconfirmed accounts are not deleted.
+  Better Auth's own email confirmation is not used: `/api/auth/verify-email` and `/api/auth/send-verification-email` answer 404.
 - **Creating a company** (`/companies/new`, `POST /api/companies` `{ name, website? }`, signed in with a confirmed email): makes
   the company (its `slug` from the name, made unique with `-2`, `-3`...), the caller its `owner`, sets it as the session's active
   company and answers 201 `{ company: { id, name, slug, role, status } }`. The status is `waiting`, or `active` when the
@@ -681,7 +682,9 @@ company's audit log shows. Accounts come from sign-up (below) or from an invite 
   that the request arrived; the company audit log records `company.create`.
 - **The waiting page** (`/waiting`): for a session whose company is waiting, declined or disabled. It shows the company, its
   state and what happens next (`GET /api/waitlist` → `{ status }` of the active company, 404 with none), and offers only the
-  company switcher, creating another company and signing out. Such a company gets nothing else from the server (above).
+  company switcher, creating another company and signing out. When the person has active companies besides (one was approved
+  while they work in another that waits), it lists them under "Ready to use" to open. Such a company gets nothing else from the
+  server (above).
   The approved and declined emails (`waitlistApprovedEmail`, `waitlistDeclinedEmail` in `mail.ts`) are sent by the staff app.
 
 ## Jobs
