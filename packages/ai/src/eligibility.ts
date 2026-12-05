@@ -202,11 +202,16 @@ function pictureDesignRefusals(p: RulePicture, uses: PlannedPicture[], factIds: 
     }
   }
   if (p.topics.length) {
-    const topics = new Set(p.topics.map((t) => t.trim().toLowerCase()));
-    const cited = factIds.some((id) => world.facts.get(id)?.tags.some((t) => topics.has(t.trim().toLowerCase())));
+    const cited = factIds.some((id) => { const f = world.facts.get(id); return !!f && carriesTopic(f, p.topics); });
     if (!cited) out.push({ rule: 'topics', reason: `${name} is only for posts citing a fact about ${p.topics.join(' or ')}, and this post cites none` });
   }
   return out;
+}
+
+/** Whether a fact's tags hold one of a picture's topics (trimmed, case ignored): a post with that picture must cite such a fact. */
+export function carriesTopic(fact: { tags: string[] }, topics: string[]): boolean {
+  const wanted = new Set(topics.map((t) => t.trim().toLowerCase()));
+  return fact.tags.some((t) => wanted.has(t.trim().toLowerCase()));
 }
 
 function compareRefusals(a: Refusal, b: Refusal): number {

@@ -11,7 +11,7 @@ import { directionBrief, directionOf, lookDrawsDevice, seriesBrief } from './dir
 import { planSeries, seriesMark, seriesProblems } from '@qerr/engine/design/series';
 import { MEDIA_KINDS, forPrompt, forPromptMedia, rank, usableItems, usableMedia } from './vault.ts';
 import { cleanOccasions, distinctiveWords } from './occasions.ts';
-import { DRAFT_BATCH_ID, briefForPeriod, occasionsOfCalendar, rulesContext, useOf, usableOn, wholePeriod } from './offering.ts';
+import { DRAFT_BATCH_ID, briefForPeriod, occasionsOfCalendar, offerDays, rulesContext, useOf, wholePeriod } from './offering.ts';
 import { FOUND_SCHEMA, MAX_DRAFT_TOOL_CALLS, acceptFound, draftTools, newToolState } from './draft-tools.ts';
 
 const POST_SCHEMA = {
@@ -84,8 +84,8 @@ export async function draftBatch(rt, input: any = {}) {
   const ranked = rank(offered, opts);
   // On top of that, each item's usage rule (offering.ts): an item with no day of the period it may be used on, in a post to this batch's
   // channels, is not offered; one that is carries its days (usableOn) and its network limits. Worked out again for every AI call, as the
-  // posts already accepted use items up.
-  const daysOf = (i) => usableOn(MEDIA_KINDS.includes(i.kind) ? 'picture' : 'fact', i.id, per, chans, rc);
+  // posts already accepted use items up. A picture with topics is offered only on days one of the offered facts carrying a topic is.
+  const daysOf = (i) => offerDays(MEDIA_KINDS.includes(i.kind) ? 'picture' : 'fact', i.id, per, chans, rc, usableFacts.map((f) => f.id));
   const ruleNotes = (i, days) => {
     const f = rc.world.facts.get(i.id), p = rc.world.pictures.get(i.id), rule = (f ?? p)?.rule;
     return { ...(wholePeriod(days, per) ? {} : { usableOn: days }), ...(rule?.networks.length ? { networks: rule.networks } : {}), ...(f ? { mustInclude: f.mustInclude, mustAvoid: f.mustAvoid } : {}), ...(p ? { placements: p.placements, topics: p.topics } : {}) };

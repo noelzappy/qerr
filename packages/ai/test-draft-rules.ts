@@ -108,6 +108,33 @@ test('rules: a picture allowed only as a background is rejected as a post\'s mai
   assert.deepEqual(asked(f).vault.find((i) => i.id === 'ph-1').placements, ['background']);
 });
 
+test('rules: a picture with topics is offered only on the days an offered fact carrying one of them is', async () => {
+  // fact-1 carries "agents" and is open only from 1 to 10 December: the picture is offered on those days only
+  const f = script({ posts: [] });
+  await draft(f, { rules: world({ pictures: { 'ph-1': { topics: [' Agents'] } }, facts: { 'fact-1': { rule: { when: 'window', windowFrom: '2026-12-01', windowUntil: '2026-12-10' } } } }) }).catch(() => {});
+  assert.deepEqual(asked(f).vault.find((i) => i.id === 'ph-1').usableOn, [{ from: '2026-12-01', to: '2026-12-10' }]);
+  // no offered fact carries the topic: the picture is not offered at all
+  const g = script({ posts: [] });
+  await draft(g, { rules: world({ pictures: { 'ph-1': { topics: ['harvest'] } } }) }).catch(() => {});
+  assert.ok(!asked(g).vault.some((i) => i.id === 'ph-1'), 'a picture no post could carry is not offered');
+  // the carrier fact used up: the picture goes with it
+  const h = script({ posts: [] });
+  await draft(h, { rules: world({ pictures: { 'ph-1': { topics: ['agents'] } }, facts: { 'fact-1': { rule: { maxUses: 1 } } }, uses: [{ postId: 'old', batchId: 'b0', date: '2026-10-01', factIds: ['fact-1'], pictureIds: [], templateRefs: [] }] }) }).catch(() => {});
+  assert.ok(!asked(h).vault.some((i) => i.id === 'ph-1'));
+});
+
+test('rules: a rewrite shows a picture with topics only when a fact it shows carries one of them on the post\'s date', async () => {
+  const run = async (rules) => {
+    const f = script(post());
+    await libraryAI({ providers: [anthropic], fetch: f, now: NOW, sleep: async () => {} })
+      .rewrite({ brandDir: 'brands/demo', post: post(), instruction: 'Shorter', vault: VAULT, rules, channels: ['instagram'] }).catch(() => {});
+    return asked(f).vault.find((i) => i.id === 'ph-1');
+  };
+  assert.deepEqual((await run(world({ pictures: { 'ph-1': { topics: ['agents'] } } }))).usableOn, [{ from: '2026-12-05', to: '2026-12-05' }]);
+  assert.equal(await run(world({ pictures: { 'ph-1': { topics: ['harvest'] } } })), undefined);
+  assert.equal(await run(world({ pictures: { 'ph-1': { topics: ['agents'] } }, facts: { 'fact-1': { rule: { when: 'window', windowUntil: '2026-11-30' } } } })), undefined);
+});
+
 test('rules: two posts of one draft citing a fact with a 30-day gap 5 days apart: the second is rejected', async () => {
   const rules = world({ facts: { 'fact-1': { rule: { minGapDays: 30 } } } });
   const second = post({ id: '02-agents', date: '2026-12-10', design: statement({ label: 'Deposits', headline: 'Every deposit, *on record*' }) });

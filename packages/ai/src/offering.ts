@@ -8,7 +8,7 @@
 // (dropping it would loosen a count).
 import { AIError } from './errors.ts';
 import { PLACEMENTS, RULE_LIMITS, isDay, validateUsageRule, type RuleTarget } from './rules.ts';
-import { openDays, type CalendarDay, type PlannedPicture, type PlannedPost, type RuleFact, type RulePicture, type RuleTemplate, type RuleWorld, type Use } from './eligibility.ts';
+import { carriesTopic, openDays, type CalendarDay, type PlannedPicture, type PlannedPost, type RuleFact, type RulePicture, type RuleTemplate, type RuleWorld, type Use } from './eligibility.ts';
 import { OCCASION_LIMITS } from './occasions.ts';
 import { lookOfBrand, pictureUses, usedComposition } from '@qerr/engine/design/directions/index';
 import { normaliseDesign } from '@qerr/engine/design/spec';
@@ -119,6 +119,44 @@ export function usableOn(target: RuleTarget, id: string, period: { from: string;
   for (const entryId of occasionsOnly) {
     const name = rc.world.calendar.get(entryId)?.name ?? entryId;
     for (const x of openDays(target, id, period, { ...context, calendarEntryId: entryId }, rc.world).ranges) out.push({ ...x, onlyFor: { calendarEntryId: entryId, name } });
+  }
+  return out;
+}
+
+/** The days an item is offered on: its own (usableOn) and, for a picture with topics, only those on which one of `facts` (the facts the
+ * offer itself offers) that carries one of its topics is offered too, for the same entry: the check refuses a post with that picture and
+ * no such fact. The picture's days and its carriers' days are intersected; a picture left with none is not offered. */
+export function offerDays(target: RuleTarget, id: string, period: { from: string; to: string }, networks: string[], rc: RulesContext, facts: Iterable<string>): UsableRange[] {
+  const own = usableOn(target, id, period, networks, rc);
+  const pic = target === 'picture' ? rc.world.pictures.get(id) : undefined;
+  if (!pic || !pic.topics.length || !own.length) return own;
+  const carriers = [...new Set(facts)].filter((f) => { const fact = rc.world.facts.get(f); return !!fact && carriesTopic(fact, pic.topics); });
+  return intersectRanges(own, carriers.flatMap((f) => usableOn('fact', f, period, networks, rc)), period);
+}
+
+// The days open in both lists, judged per entry a post may name: a day is open for an entry when a plain range or a range only for that
+// entry holds it. Plain ranges are the days open with no entry named (then open for any entry); the rest go to their entry.
+function intersectRanges(a: UsableRange[], b: UsableRange[], period: { from: string; to: string }): UsableRange[] {
+  const openFor = (list: UsableRange[], d: string, e: string | null) => list.some((r) => r.from <= d && d <= r.to && (!r.onlyFor || r.onlyFor.calendarEntryId === e));
+  const names = new Map<string, string>();
+  for (const r of [...a, ...b]) if (r.onlyFor) names.set(r.onlyFor.calendarEntryId, r.onlyFor.name);
+  const days: string[] = [];
+  for (let d = period.from; d <= period.to; d = new Date(Date.parse(`${d}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10)) days.push(d);
+  const plain = days.filter((d) => openFor(a, d, null) && openFor(b, d, null));
+  const out = toRanges(plain);
+  for (const e of [...names.keys()].sort()) {
+    for (const x of toRanges(days.filter((d) => !plain.includes(d) && openFor(a, d, e) && openFor(b, d, e)))) out.push({ ...x, onlyFor: { calendarEntryId: e, name: names.get(e) as string } });
+  }
+  return out;
+}
+
+// Days in order as ranges of consecutive days.
+function toRanges(days: string[]): UsableRange[] {
+  const out: UsableRange[] = [];
+  for (const d of days) {
+    const last = out[out.length - 1];
+    if (last && new Date(Date.parse(`${last.to}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10) === d) last.to = d;
+    else out.push({ from: d, to: d });
   }
   return out;
 }
