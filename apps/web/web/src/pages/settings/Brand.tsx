@@ -69,7 +69,7 @@ export function BrandSettingsPage() {
 
   // An old address: `/settings/brand#logos` (the setup checklist) opens that section.
   // The Design direction tab moved to Settings, Looks.
-  if (sectionParam === 'direction' || (!sectionParam && location.hash === '#direction')) return <Navigate to="/settings/looks" replace />;
+  if (sectionParam === 'direction' || (!sectionParam && location.hash === '#direction')) return <Navigate to="/templates/advanced" replace />;
   if (!sectionParam && location.hash) {
     const target = sectionFromHash(location.hash);
     if (target) return <Navigate to={sectionPath(target)} replace />;

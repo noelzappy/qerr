@@ -1,4 +1,4 @@
-// The design editor: one composition of a look, edited visually, at /settings/looks/:slug/designs/:id.
+// The design editor: one composition of a look, edited visually, at /templates/advanced/:slug/designs/:id.
 //
 //   header   crumbs, the design's name, whether it is ready to save (and what to fix, each problem a link to the piece it is about), the unsaved
 //            indicator, and the actions: Undo and Redo, Save draft (the one primary button), Publish, and a menu (Discard draft, Advanced JSON,
@@ -176,7 +176,7 @@ export function DesignEditor({ initialLook, designId, list }: { initialLook: Own
   }
   async function duplicateLook() {
     setCopying(true);
-    try { navigate(`/settings/looks/${(await lookApi.duplicate(look.ref)).slug}?tab=designs`); } catch (e) { toast.error(errorMessage(e)); setCopying(false); }
+    try { navigate(`/templates/advanced/${(await lookApi.duplicate(look.ref)).slug}?tab=designs`); } catch (e) { toast.error(errorMessage(e)); setCopying(false); }
   }
   async function askReset() {
     const id = shippedIdOf(look.origin);
@@ -227,7 +227,7 @@ export function DesignEditor({ initialLook, designId, list }: { initialLook: Own
   return (
     <div className="mx-auto flex w-full min-w-0 max-w-[92rem] flex-col gap-4 pb-10" onKeyDown={onKey}>
       <header className="sticky top-0 z-30 -mx-1 flex flex-col gap-2 border-b bg-background px-1 pb-2 pt-1">
-        <Breadcrumbs items={[{ label: 'Settings', to: '/settings/preferences' }, { label: 'Looks', to: '/settings/looks' }, { label: look.name, to: `/settings/looks/${look.slug}?tab=designs` }, { label: String(comp.name ?? design.name) }]} />
+        <Breadcrumbs items={[{ label: 'Templates', to: '/templates' }, { label: 'Advanced', to: '/templates/advanced' }, { label: look.name, to: `/templates/advanced/${look.slug}?tab=designs` }, { label: String(comp.name ?? design.name) }]} />
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
           <Input aria-label="Name of the design" value={String(comp.name ?? '')} maxLength={cat.limits.name} onChange={(e) => { const v = e.target.value; const why = apply((c) => setTop(c, 'name', v, cat), 'name'); if (why) setNotice(why); }}
             className="-ml-2 h-9 min-w-40 flex-1 border-transparent bg-transparent px-2 text-[19px] font-semibold tracking-tight shadow-none hover:border-input focus-visible:border-ring sm:max-w-md md:text-[19px]" />

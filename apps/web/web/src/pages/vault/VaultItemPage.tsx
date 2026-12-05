@@ -57,13 +57,16 @@ function validate(f: FactForm, file: File | null): Record<string, string> {
   return e;
 }
 
+// The facts list: the Facts tab of the Library.
+const FACTS = '/library?tab=facts';
+
 export function VaultItemPage() {
   const { id = 'new' } = useParams();
   const navigate = useNavigate();
   const location = useLocation();
   // The list the person came from, with its filters and page; a link from elsewhere falls back to the plain list.
   const cameFrom = (location.state as { back?: unknown } | null)?.back;
-  const backTo = typeof cameFrom === 'string' && cameFrom.startsWith('/vault') ? cameFrom : '/vault';
+  const backTo = typeof cameFrom === 'string' && (cameFrom.startsWith(FACTS) || cameFrom.startsWith('/vault')) ? cameFrom : FACTS;
   const isNew = id === 'new';
   const state = useLoad(() => (isNew ? Promise.resolve(null) : api.get<{ item: VaultItem }>(`/api/vault/${encodeURIComponent(id)}`).then((r) => r.item)), [id]);
   const item = !isNew && state.data?.id === id ? state.data : null;

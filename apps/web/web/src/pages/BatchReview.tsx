@@ -63,7 +63,7 @@ export function BatchReview() {
   if (state.error || !state.data) {
     return (
       <>
-        <PageHeader crumbs={[{ label: 'Create', to: '/create' }, { label: 'Batch' }]} title="Batch" actions={<Button asChild variant="outline"><Link to="/create"><ArrowLeft aria-hidden="true" />Back to Create</Link></Button>} />
+        <PageHeader crumbs={[{ label: 'Batches', to: '/batches' }, { label: 'Batch' }]} title="Batch" actions={<Button asChild variant="outline"><Link to="/batches"><ArrowLeft aria-hidden="true" />Back to Batches</Link></Button>} />
         <Card className="gap-0 p-0"><ErrorBlock message={state.error || 'This batch was not found.'} onRetry={() => void state.reload()} title="This batch could not be opened" /></Card>
       </>
     );
@@ -99,7 +99,7 @@ export function BatchReview() {
     <>
       <PageHeader
         className="mb-3"
-        crumbs={[{ label: 'Create', to: '/create' }, { label: batch.title }]}
+        crumbs={[{ label: 'Batches', to: '/batches' }, { label: batch.title }]}
         title={batch.title}
         description={(
           <span className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[12.5px] max-md:whitespace-normal">
@@ -126,7 +126,7 @@ export function BatchReview() {
         onConfirm={async () => {
           await api.delete(`/api/batches/${encodeURIComponent(batch.id)}`);
           toast.success(`Deleted "${batch.title}"`);
-          navigate('/create');
+          navigate('/batches');
         }}
       />
       <BatchFlow steps={steps} viewed={viewed} onStep={openStep} action={action} onAct={act} blockedBy={blockedBy} summary={batchCountBadges(batch.counts).map((b) => b.label).join(', ')} />

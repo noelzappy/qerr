@@ -27,7 +27,7 @@ Licence: MIT, see [LICENSE](LICENSE).
 - **Usage rules.** When and how often each fact, picture and design may be used, checked from drafting to sending.
 - **Publish.** Every planned post on a calendar or a list, per channel, and the sends to Buffer.
 - **Activity.** The background work: AI drafts, renders, sends.
-- **Settings.** Brand and look, Looks, the team, Buffer accounts and channels, AI providers with a monthly budget, and the
+- **Settings.** Brand and look, the team, Buffer accounts and channels, AI providers with a monthly budget, and the
   audit log.
 - **Several Buffer accounts.** Each network is routed to one Buffer account and channel. Instagram, LinkedIn, Facebook and
   X are supported.

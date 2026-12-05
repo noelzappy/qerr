@@ -53,7 +53,7 @@ export function PublishDialog({ look, inUse = false, onClose, onPublished }: { l
                 <li key={`${r.name}-${i}`} className="flex items-start gap-2.5 px-3 py-2">
                   {r.passed ? <Check className="mt-0.5 size-4 text-primary" aria-label="Passed" /> : <X className="mt-0.5 size-4 text-destructive" aria-label="Failed" />}
                   <div className="min-w-0 flex-1">
-                    <div className="font-medium">{comp ? <Link to={`/settings/looks/${look.slug}/designs/${comp.id}`} className="underline-offset-2 hover:underline">{label(r.name)}</Link> : label(r.name)}</div>
+                    <div className="font-medium">{comp ? <Link to={`/templates/advanced/${look.slug}/designs/${comp.id}`} className="underline-offset-2 hover:underline">{label(r.name)}</Link> : label(r.name)}</div>
                     {!r.passed && r.message && <p className="text-[12.5px] text-destructive [overflow-wrap:anywhere]">{r.message}</p>}
                   </div>
                 </li>

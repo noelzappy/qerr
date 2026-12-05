@@ -41,7 +41,7 @@ export function CheckTab({ look, catalogue, onReload }: { look: OwnDetail; catal
                 <li key={c.id} className="flex items-start gap-3 px-3 py-2.5">
                   {state === 'passed' ? <Check className="mt-0.5 size-4 text-primary" aria-label="Passed" /> : state === 'failed' ? <X className="mt-0.5 size-4 text-destructive" aria-label="Failed" /> : <Minus className="mt-0.5 size-4 text-muted-foreground" aria-label="Not checked yet" />}
                   <div className="min-w-0 flex-1">
-                    <Link to={`/settings/looks/${look.slug}/designs/${c.id}`} className="text-[14px] font-medium underline-offset-2 hover:underline">{c.name}</Link>
+                    <Link to={`/templates/advanced/${look.slug}/designs/${c.id}`} className="text-[14px] font-medium underline-offset-2 hover:underline">{c.name}</Link>
                     <p className="text-[12.5px] text-muted-foreground">
                       {state === 'none' ? 'Not checked yet' : state === 'passed' ? `Passed${c.gate?.at ? `, ${whenText(c.gate.at)}` : ''}` : 'Failed'}
                       {designStatus(c) === 'draft-pending' ? ' · a draft is waiting' : ''}{!c.enabled ? ' · switched off' : ''}

@@ -109,7 +109,7 @@ export function InspirationPanel({ looks }: { looks: LooksAnswer | null }) {
   }
   async function customise(ref: string) {
     setCopying(true); setCopyError('');
-    try { navigate(`/settings/looks/${(await lookApi.duplicate(ref)).slug}`); } catch (e) { setCopyError(errorMessage(e)); setCopying(false); }
+    try { navigate(`/templates/advanced/${(await lookApi.duplicate(ref)).slug}`); } catch (e) { setCopyError(errorMessage(e)); setCopying(false); }
   }
   const list = useLoad(() => api.get<{ references: DesignReference[]; max: number }>('/api/settings/brand/references'), []);
   const [items, setItems] = useState<DesignReference[]>([]);

@@ -95,13 +95,22 @@ The pages are in `web/src/pages`, the shared pieces in `web/src/components` and 
   until it is removed; marking it again is refused (409) until then, and the page says to remove it first. Own occasions have a
   first and last day, days of notice and may repeat yearly; found ones need a kind and a source address. Removing an entry that a
   usage rule needs answers 409; the page shows the server's reason under "That could not be done" and offers a reload.
-- **Template usage rules.** The design editor (`/settings/looks/:slug/designs/:id`) ends with "When to use this template", the shared
+- **Template usage rules.** The design editor (`/templates/advanced/:slug/designs/:id`) ends with "When to use this template", the shared
   rule editor with "most in one batch". Owners and admins save it (`PATCH /api/settings/looks/:slug/compositions/:id/rule`, the whole
   rule; field problems come back as 400 `details`); editors see it as sentences. It saves apart from the design's draft and does not
   publish the design.
-- **Navigation.** The sidebar is Home, Create, Facts (`/vault`), Pictures (`/library`), Calendar (`/calendar`), Publish and Activity. Create has no
-  tabs. Settings has a "Back to the app" link. Ctrl/Cmd+K opens a palette that searches pages, actions, batches, facts and
-  pictures. The router is `createBrowserRouter` with one catch-all route.
+- **Navigation.** The sidebar holds five pages (`web/src/shell/nav.ts`, `MAIN`): Home, **Batches** (`/batches`), **Library** (`/library`),
+  **Templates** (`/templates`) and Calendar (`/calendar`); Settings is the shell's own entry (the account menu). Home lists the week's
+  planned posts first. Batches has two tabs, Batches and Publish (`/batches?tab=publish`, with `&network=` as the one-channel filter); Library has
+  Pictures and Facts (`/library?tab=facts`; a fact's page stays `/vault/:id`, a picture's `/library/:id` and `/library/upload`). Templates
+  has "In use" and "Library" tabs (their content comes later) and, for owners and admins only, an **Advanced** link to the look editor at
+  `/templates/advanced` (tabs Looks, Series `/templates/advanced/series`, Inspiration `/templates/advanced/inspiration`; the pages
+  `/templates/advanced/add-design`, `/templates/advanced/:slug` and `/templates/advanced/:slug/designs/:id`), guarded for admins
+  (`isAdvancedPath`). Settings groups: You (Preferences), Brand (Brand and look), Organisation (Team, Channels, AI and search) and
+  Records (Activity, for every role, at `/activity` and `/activity/:id`; Audit log, admins only). Old addresses redirect inside the app:
+  `/create` to `/batches`, `/publish` to `/batches?tab=publish`, `/vault` to `/library?tab=facts`, `/settings/looks...` to
+  `/templates/advanced...`, `/settings/references` to `/templates/advanced/inspiration`. Settings has a "Back to the app" link. Ctrl/Cmd+K opens a
+  palette that searches pages, actions, batches, facts and pictures. The router is `createBrowserRouter` with one catch-all route.
 - **Unsaved changes.** Editors use `useUnsavedGuard` and `confirmDiscard` from `web/src/hooks/use-unsaved-guard.tsx`: leaving
   or closing with edits that are not saved asks first; a save that succeeds does not.
 - **The guided setup** (`web/src/pages/setup/`, routes `/setup/brand|logo|look|channels|ai|batch`; `/setup` opens the step to
@@ -272,11 +281,11 @@ An admin sets the brand in **Settings, Brand and look** (`/api/settings/brand`, 
   is the shared picker (`components/kit/time-zone-picker.tsx`, over the one list of zones in `lib/time-zones.ts`): the zone with its
   offset and time now, a short list of likely zones (the one chosen, this browser's, places on the same clock, UTC) and a search over
   every zone by city or offset; "From this browser" marks the zone the browser is in.
-- **Design direction:** the old "Design direction" tab is gone: choosing how kinds of post are drawn is **Settings, Looks** (below). The
+- **Design direction:** the old "Design direction" tab is gone: choosing how kinds of post are drawn is **Templates, Advanced** (below). The
   brand settings hold no direction: the pack's `style.direction` is written by the app only to name the active look, and a stored or
   imported `direction` or `series` is dropped. `GET /api/posts/post-kinds` (every member) tells the post editor the brand's look,
   each kind's fields and required fields, the names of the look's designs of each kind, and the field limits, all read from the engine's
-  looks; the editor also reads `GET /api/looks/brief` (see Settings, Looks). The limits also give the counted lists (`items`, `info`,
+  looks; the editor also reads `GET /api/looks/brief` (see Templates, Advanced). The limits also give the counted lists (`items`, `info`,
   `gallery`: `{ min, max, chars }`), the fixed `infoKeys`, the `icons` a headline may name and the `chart` limits (`{ min, max, chars, kinds,
   units }`). The post editor then shows only what the look's designs draw: Pill and Icon on the headline (stored as `[[words]]` and
   `{{name}}`), the Button words (`cta`), Info rows (a fixed label, added by tapping it, and a short line each), Round pictures (2 to 5 from the Pictures page, each
@@ -321,11 +330,11 @@ An admin sets the brand in **Settings, Brand and look** (`/api/settings/brand`, 
 - **Voice and visual direction:** in the team's own words, with names to spell exactly, and the switch for emoji in post images
   (off by default; on, each text on an image may carry up to three standard emoji, never the brand name).
 
-The page has seven sections, each with its own address: `/settings/brand/<identity|logos|colours|type|surfaces|voice|advanced>` (`/settings/brand#logos`, used by the setup checklist, still opens Logos; `#series` and `#post-types`, the removed post types section's old addresses, open Colours: the brand file has no `series` any more (the engine's brand check refuses one, and so do the brand settings: a request that sends one is refused, and a stored brand that still carries one is not read); `/settings/brand/direction` and `#direction` go to Settings, Looks). Uploads (logos, fonts) and Advanced save the moment they are done; everything else is one form that waits for Save, and asks before it is left with changes. "Other currencies to flag" is a list of words; a stored pattern that the list cannot show is edited under Advanced. Type and Surfaces and photos open on one line, "Your look lays out the posts", pointing to Settings, Looks, and show what a look reads: each role's font and font file (a look such as Clean takes its fonts from the brand), the photo treatment and the logo's place.
+The page has seven sections, each with its own address: `/settings/brand/<identity|logos|colours|type|surfaces|voice|advanced>` (`/settings/brand#logos`, used by the setup checklist, still opens Logos; `#series` and `#post-types`, the removed post types section's old addresses, open Colours: the brand file has no `series` any more (the engine's brand check refuses one, and so do the brand settings: a request that sends one is refused, and a stored brand that still carries one is not read); `/settings/brand/direction` and `#direction` go to Templates, Advanced). Uploads (logos, fonts) and Advanced save the moment they are done; everything else is one form that waits for Save, and asks before it is left with changes. "Other currencies to flag" is a list of words; a stored pattern that the list cannot show is edited under Advanced. Type and Surfaces and photos open on one line, "Your look lays out the posts", pointing to Templates, Advanced, and show what a look reads: each role's font and font file (a look such as Clean takes its fonts from the brand), the photo treatment and the logo's place.
 - **Advanced:** a `brand.json` fragment merged over the rest, and "Import a brand pack", which moves a pack's
   `brand.json` and logos in at once and keeps its exact colours and rules.
 
-**Settings, Looks, Inspiration** (the design references; `/settings/looks/inspiration`, and `/settings/references` redirects there) takes pictures the team likes. A background job (`analyse-reference`) sends each one to
+**Templates, Advanced, Inspiration** (the design references; `/templates/advanced/inspiration`, and `/settings/references` redirects there) takes pictures the team likes. A background job (`analyse-reference`) sends each one to
 the drafting provider's model with the versioned `reference` prompt. The model writes a style brief (summary, palette,
 type, layout, imagery, mood, what to avoid) that people can edit or switch off. The briefs that are switched on reach
 every draft and rewrite as `brand.references`, next to `brand.voice` and `brand.visualDirection`. The drafting model must
@@ -385,7 +394,7 @@ file, declared for every weight.
 `fonts.gstatic.com` (HTTPS). A deployment with an egress allowlist must allow both for the feature; nothing else needs them,
 and rendering never does. Uploading a woff2 file needs no outbound access.
 
-**Settings, Looks** (`/api/settings/looks`, `src/server/routes/looks.ts`, `src/server/services/looks.ts`, owners and admins) holds the
+**Templates, Advanced** (`/api/settings/looks`, `src/server/routes/looks.ts`, `src/server/services/looks.ts`, owners and admins) holds the
 brand's looks: whole ways of composing a post, as data the engine's look module checks (`packages/engine/lib/design/look.ts`;
 `validateLook`, `lookBrief`, `lookHash`). Every post is drawn by the active look; a brand has no layouts of its own.
 A look is named by a reference everywhere: `shipped:<id>` (the engine's own looks: global, read only, never rows; loaded by one
@@ -455,7 +464,7 @@ highest `seriesNumber` of a live post of the series, or `firstNumber`. A post li
 (`PATCH /api/posts/:id { series: { id, number } | null }`, also on new posts; a change does not take an approval back, since the reader sees
 only the design's own label); deleting a series keeps its posts and drops the link. An imported batch links a post's `series: { slug, number }`
 by slug and warns about a slug the brand has none of. The AI draft job passes the enabled series with their next numbers (`forDrafting`) to
-`draftBatch` as `recurring`, and a rewrite of a series post keeps its mark. In Settings, Looks, Series a series is added and edited in a centred
+`draftBatch` as `recurring`, and a rewrite of a series post keeps its mark. In Templates, Advanced, Series a series is added and edited in a centred
 dialog (with the unsaved-changes guard); its mark is chosen from No mark, Tip #12, No. 12 and Part 12 (`looks/series-marks.ts`), or
 Custom for a mark typed with `{n}`; where the mark goes and the first number are under Fine-tune.
 
@@ -497,7 +506,7 @@ New Year is never missed.
 | `PATCH /api/calendar/:id` | owners and admins: a catalogue entry's `leadDays` and `note`; an own entry's `name`, `startDate`, `endDate`, `yearly`, `leadDays`, `note`; a found entry's `name`, `kind`, `startDate`, `endDate`, `leadDays`, `note`, `sourceUrl` |
 | `DELETE /api/calendar/:id` | owners and admins: removes it and takes it out of the rules that name it (409 when a rule would be left with no occasion) |
 
-**The design editor** (`/settings/looks/:slug/designs/:id`, `apps/web/web/src/pages/settings/looks/`; see `web/README-ui.md`) edits one composition
+**The design editor** (`/templates/advanced/:slug/designs/:id`, `apps/web/web/src/pages/templates/advanced/`; see `web/README-ui.md`) edits one composition
 visually: the layers and a library of pieces, a canvas, and the settings of the selected piece, with the JSON under Advanced. Every control edits the
 composition through `design-model.ts` (pure; `src/web-design-editor.spec.ts` loads, edits and checks every composition of every shipped look). It checks the
 draft as it is edited with the `validate` route, draws it with `preview-design` and falls back to a sketch drawn in the browser while that answers 501, saves
@@ -991,7 +1000,7 @@ Details: [../../docs/ai.md](../../docs/ai.md).
 
 ### The Looks pages (web)
 
-`/settings/looks` has three tabs, **Looks**, **Series** (`/settings/looks/series`) and **Inspiration** (`/settings/looks/inspiration`).
+`/templates/advanced` has three tabs, **Looks**, **Series** (`/templates/advanced/series`) and **Inspiration** (`/templates/advanced/inspiration`).
 Series sits in Looks because a series is drawn by the look in use: its list shows each series with a one-line summary ("Statement · weekly
 on Tuesdays · next Tip #15"), an On switch (only switched-on series are planned into AI drafts), a flag when its designs belong to another
 look or the look cannot draw it, and Edit and Delete; Add and Edit open a side panel of visual choices (kind, the look's designs, how often,
@@ -1001,7 +1010,7 @@ posts already made keep theirs, and **Customise**, which duplicates into the bra
 has a small **+** and its enlarged view **Add to my look**) and "Your looks" (**New look**: a dialog with the name, its derived address and the
 start, **Blank** or **From a look**; the new look opens on its page; status Draft,
 Ready or Needs attention with the first problem, origin, last changed; Open, Use when Ready, and a menu with Duplicate and Delete, whose
-refusal while active shows the server's reason). `/settings/looks/:slug` is a wide page, crumbs `Settings / Looks / <name>`, with the name
+refusal while active shows the server's reason). `/templates/advanced/:slug` is a wide page, crumbs `Templates / Advanced / <name>`, with the name
 editable in the header, a status chip, Save (with "You have changes that are not saved" and the unsaved guard), **Publish** (a dialog listing the
 check of every design, with a link to each failing design) and, when Ready and not active, **Use this look**. A look that is ACTIVE can be
 edited: the page says that saved changes reach posts drawn from then on while images already made stay as they are, shows Publish when
@@ -1009,8 +1018,8 @@ the edits have not been checked, and **Duplicate** still offers a copy to try ch
 Tabs: **Settings** (drawn from `lookCatalogue().sections`, so a setting the engine adds appears without UI work: Dials, Typefaces, Type,
 Page, Colour, Devices, Pictures, Logo; numbers show their range and an inline error, never clamped; server problems are mapped to the control
 by path), **Designs** (per kind: reorder, On/Off, status, Edit, which opens the design editor, Duplicate within this look, Remove, **Add to my look** while
-another look is in use, "Add a design": a blank one ("Start blank") or one from any shipped or own look, at most three per kind) and **Check** (the stored gate records; "Run the checks" draws every design with sample, stress and minimal copy and shows what each check said). `/settings/looks/:slug/designs/:id` is the design editor (see "The design editor" above).
-`/settings/looks/add-design?source=<ref>&kind=<kind>&index=<n>` is **Add a design** (crumbs `Settings / Looks / Add a design`), reached from
+another look is in use, "Add a design": a blank one ("Start blank") or one from any shipped or own look, at most three per kind) and **Check** (the stored gate records; "Run the checks" draws every design with sample, stress and minimal copy and shows what each check said). `/templates/advanced/:slug/designs/:id` is the design editor (see "The design editor" above).
+`/templates/advanced/add-design?source=<ref>&kind=<kind>&index=<n>` is **Add a design** (crumbs `Templates / Advanced / Add a design`), reached from
 any "Add to my look" (also in the enlarged sample pictures of a look's own page while another look is in use): the design as its own look draws
 it beside the same design in the look in use (both through `/preview-design`), a plain line saying it takes that look's fonts, colours and type,
 a choice of the design to replace when the kind is full, and for a shipped look in use the sentence "Clean is a shipped look, so we'll make your
@@ -1023,5 +1032,5 @@ also says which of the headline's marks it draws (`marks: { pills, icons }`), so
 kind draws them. `GET /api/looks/designs/:kind` (any signed-in person) draws each design of a kind of the active look with sample copy, one
 Chrome run in the render queue's `preview` class, cached like the samples; `{ ref: null, designs: [] }` with no look and 501 without a
 renderer, when the Design cards are named instead. Logic that needs no
-browser is in `web/src/pages/settings/looks/look-model.ts` (specs `src/web-look-model.spec.ts`, `web-look-brief.spec.ts`,
+browser is in `web/src/pages/templates/advanced/look-model.ts` (specs `src/web-look-model.spec.ts`, `web-look-brief.spec.ts`,
 `web-inspiration-fit.spec.ts`, `web-nav.spec.ts`).

@@ -87,7 +87,7 @@ export function LookPage({ initial, list, activeRef, onActive }: { initial: OwnD
   }
   async function duplicate() {
     setCopying(true);
-    try { navigate(`/settings/looks/${(await lookApi.duplicate(look.ref)).slug}`); } catch (e) { toast.error(errorMessage(e)); setCopying(false); }
+    try { navigate(`/templates/advanced/${(await lookApi.duplicate(look.ref)).slug}`); } catch (e) { toast.error(errorMessage(e)); setCopying(false); }
   }
   async function reload() { try { const l = await lookApi.get(look.ref); if (isOwn(l)) apply(l, dirty); } catch { /* the page keeps what it has */ } }
 
@@ -96,7 +96,7 @@ export function LookPage({ initial, list, activeRef, onActive }: { initial: OwnD
   return (
     <div className="flex flex-col gap-4 pb-10">
       <header className="flex flex-col gap-1.5">
-        <Breadcrumbs items={[{ label: 'Settings', to: '/settings/preferences' }, { label: 'Looks', to: '/settings/looks' }, { label: look.name }]} />
+        <Breadcrumbs items={[{ label: 'Templates', to: '/templates' }, { label: 'Advanced', to: '/templates/advanced' }, { label: look.name }]} />
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
           <div className="flex min-w-0 flex-1 basis-64 items-center gap-2.5">
             <Input aria-label="Name of the look" value={name} maxLength={cat.limits.name} aria-invalid={nameProblem ? true : undefined}
