@@ -725,7 +725,9 @@ const SHA = /^[0-9a-f]{64}$/;
 // The pack files of the options, as the validator reads them: only well-formed entries (a sha256 and a kind) count; null when none were given.
 function packFilesOf(v: unknown): LookPackFile[] | null {
   if (!Array.isArray(v)) return null;
-  return v.filter((f): f is LookPackFile => isObj(f) && typeof f.sha256 === 'string' && SHA.test(f.sha256) && (f.kind === 'picture' || f.kind === 'font')).map((f) => ({
+  // each sha once (the first entry counts): a checked list never repeats one, an unchecked one cannot list a file twice as two kinds
+  const seen = new Set<string>();
+  return v.filter((f): f is LookPackFile => isObj(f) && typeof f.sha256 === 'string' && SHA.test(f.sha256) && (f.kind === 'picture' || f.kind === 'font') && !seen.has(f.sha256) && !!seen.add(f.sha256)).map((f) => ({
     sha256: f.sha256, kind: f.kind,
     ...(Array.isArray(f.weights) && f.weights.length === 2 && f.weights.every((w) => Number.isInteger(w) && w >= 100 && w <= 900) && f.weights[0] <= f.weights[1] ? { weights: [f.weights[0], f.weights[1]] as const } : {}),
     ...(f.style === 'italic' || f.style === 'normal' ? { style: f.style } : {}),

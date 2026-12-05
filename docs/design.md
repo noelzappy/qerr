@@ -271,7 +271,7 @@ fit loop) and the photo treatment (`--ph-*`).
 - **`packFiles`** (optional): the files of a template pack the brand's looks may name, at most 64:
   `[{ "sha256", "kind": "picture" | "font", "file", "weights"?: [lighter, heavier], "style"?: "normal" | "italic" }]` (`packFilesProblems` in
   `lib/design/pack-files.ts`). `file` is relative to the repository root and inside it, in a folder named `pack-files`, named by the sha and the
-  extension of its kind (`.png`, `.webp` or `.jpg` for a picture, `.woff2` for a font); `weights` and `style` are for a font only (400 and
+  extension of its kind (`.png` or `.webp` for a picture, which must be transparent, `.woff2` for a font); `weights` and `style` are for a font only (400 and
   upright when left out). The looks are validated with this list (`validateLooks(looks, where, { packFiles })`), so a look that names a pack
   file the brand does not list, or as the wrong kind, is refused. See "Packs: pictures and fonts a look carries".
 - **`timezone`** (optional): an IANA time zone such as `Europe/London`. The AI drafts in it and the web app shows it; a batch
@@ -1135,7 +1135,7 @@ it is never written into a page). A pack file is named by the sha256 of its byte
   and `resolveLook` take `{ packFiles }` too; `lib/design-render.ts`, the batch validator and the AI library pass the brand file's.
 - **Drawing.** The renderer finds a pack file only through the brand's `packFiles` (`brand.packFiles` of the loaded brand), by its sha
   (`readPackFile` in `lib/design/pack-files.ts`): the listed path is checked again (relative, in a `pack-files` folder, named by the sha,
-  inside the repository after links are followed), the bytes must hash to the sha and sniff as the kind (a PNG, WebP or JPEG picture; a woff2
+  inside the repository after links are followed), the bytes must hash to the sha and sniff as the kind (a PNG or WebP picture; a woff2 of at most 4 MB
   font). A pack picture placed as a graphic must be a PNG or WebP with transparency; it reaches the page through `ctx.image()` as a checked
   `data:` URI like any graphic, and the enlargement, emptiness and contrast checks read it. A pack font is embedded as one `@font-face` under a
   fixed alias, `VF Pack <n>` (n counting the look's pack font files in role order from 1), declared for the weights the file covers, and the

@@ -21,7 +21,7 @@ const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 // `file` is relative to the repository root and stays inside it, in a folder named pack-files, named by its sha and its type's extension.
 export const MAX_PACK_FILES = 64;
 const PACK_SHA = /^[0-9a-f]{64}$/;
-export const PACK_EXTS = Object.freeze({ picture: ['png', 'webp', 'jpg'], font: ['woff2'] });
+export const PACK_EXTS = Object.freeze({ picture: ['png', 'webp'], font: ['woff2'] });
 const PACK_FILE_KEYS = ['sha256', 'kind', 'file', 'weights', 'style'];
 const packFilePathOk = (p, sha, kind) => {
   if (typeof p !== 'string' || p.length > 300 || !/^[A-Za-z0-9_][A-Za-z0-9_./-]*$/.test(p) || p.split('/').some((seg) => seg === '..' || seg === '.' || seg === '')) return false;
@@ -47,8 +47,10 @@ export function packFilesProblems(list) {
   });
   return e;
 }
-export const PACK_TYPES = Object.freeze({ picture: ['image/png', 'image/webp', 'image/jpeg'], font: ['font/woff2'] });
-const EXT_OF = { 'image/png': 'png', 'image/webp': 'webp', 'image/jpeg': 'jpg', 'font/woff2': 'woff2' };
+export const PACK_TYPES = Object.freeze({ picture: ['image/png', 'image/webp'], font: ['font/woff2'] });
+// A pack font is embedded in the page as base64: far smaller than a picture may be.
+export const MAX_PACK_FONT_BYTES = 4 * 1024 * 1024;
+const EXT_OF = { 'image/png': 'png', 'image/webp': 'webp', 'font/woff2': 'woff2' };
 
 export type BrandPackFile = LookPackFile & { file: string };
 
@@ -77,7 +79,7 @@ export function readPackFile(brand: Record<string, any>, sha: string, kind: 'pic
   if (!inside || inside.startsWith('..') || path.isAbsolute(inside)) throw new DesignError(`pack file ${sha} is outside the repository`);
   const st = fs.statSync(real);
   if (!st.isFile()) throw new DesignError(`pack file ${sha} is not a file`);
-  if (st.size > MAX_IMAGE_BYTES) throw new DesignError(`pack file ${sha} is too large`);
+  if (st.size > (kind === 'font' ? MAX_PACK_FONT_BYTES : MAX_IMAGE_BYTES)) throw new DesignError(`pack file ${sha} is too large`);
   const buf = fs.readFileSync(real);
   if (crypto.createHash('sha256').update(buf).digest('hex') !== sha) throw new DesignError(`pack file ${sha} does not match its sha256 (its bytes changed)`);
   const type = sniff(buf);

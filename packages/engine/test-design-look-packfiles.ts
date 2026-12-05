@@ -8,6 +8,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { ROOT, ENGINE_DIR } from './lib/core.ts';
 import { loadBrand, validateBrand } from './lib/design/brand.ts';
@@ -152,6 +153,8 @@ test('brand.json packFiles: well-formed entries pass and let the looks name them
   bad({ ...p0, file: `${rel(tmp)}/other/${PIC_SHA}.png` }, /\.file must be/);
   bad({ ...p0, file: `${rel(filesDir)}/${'c'.repeat(64)}.png` }, /\.file must be/);
   bad({ ...p0, file: `${rel(filesDir)}/${PIC_SHA}.svg` }, /\.file must be/);
+  // a pack picture is a transparent PNG or WebP: a JPEG is refused by the brand file already
+  bad({ ...p0, file: `${rel(filesDir)}/${PIC_SHA}.jpg` }, /\.file must be/);
   bad({ ...p0, file: `${rel(filesDir)}/${PIC_SHA}.woff2` }, /\.file must be/);
   bad({ ...p0, weights: [400, 700] }, /weights must be, for a font/);
   bad({ ...p0, extra: 1 }, /unknown entries/);
@@ -203,12 +206,21 @@ test('the renderer refuses, naming the sha, a pack file that is missing, unliste
     writeFixtures();
     // a brand whose packFiles do not list the file: the look itself is refused (validateLook), naming the ref
     assert.throws(() => preparePage(brandFor(look, PACK_FILES.filter((f) => f.kind === 'font')), job()), (e) => e instanceof DesignError && e.message.includes(PIC));
+    // a font far larger than a font should be (it is embedded in the page as base64) is refused before it is hashed
+    const big = Buffer.concat([Buffer.from('wOF2'), Buffer.alloc(5 * 1024 * 1024)]), bigSha = sha256(big), bigFile = path.join(filesDir, `${bigSha}.woff2`);
+    fs.writeFileSync(bigFile, big);
+    try {
+      const bigLook = packLook({ graphic: null, font: `pack:${bigSha}` });
+      refuse(brandFor(bigLook, [...PACK_FILES, { sha256: bigSha, kind: 'font', file: rel(bigFile), weights: [100, 900] }]), new RegExp(`pack file ${bigSha} is too large`));
+    } finally { fs.rmSync(bigFile, { force: true }); }
     // a picture without transparency cannot be a graphic
     refuse(brandFor(packLook({ graphic: `pack:${OPAQUE_SHA}` })), new RegExp(`pack picture ${OPAQUE_SHA} has no transparency`));
     // a link out of the repository is not followed
     fs.rmSync(picFile);
-    fs.symlinkSync('/etc/hostname', picFile);
-    refuse(brandFor(look), new RegExp(`pack file ${PIC_SHA} (is outside the repository|is missing)`));
+    const outsideDir = fs.mkdtempSync(path.join(os.tmpdir(), 'qerr-packfiles-'));
+    fs.writeFileSync(path.join(outsideDir, 'x.png'), PICTURE);
+    fs.symlinkSync(path.join(outsideDir, 'x.png'), picFile);
+    try { refuse(brandFor(look), new RegExp(`pack file ${PIC_SHA} is outside the repository`)); } finally { fs.rmSync(outsideDir, { recursive: true, force: true }); }
   } finally { fs.rmSync(picFile, { force: true }); writeFixtures(); }
 });
 
