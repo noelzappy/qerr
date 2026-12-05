@@ -48,7 +48,7 @@ describe('the look in use, for every role', () => {
     const res = await editor.get('/api/looks/in-use');
     expect(res.status).toBe(200);
     const look = res.body.look;
-    expect(look).toMatchObject({ ref: 'shipped:clean', source: 'shipped', name: 'Clean', origin: 'shipped', pack: null });
+    expect(look).toMatchObject({ ref: 'shipped:clean', source: 'shipped', name: 'Clean', origin: 'shipped', pack: null, basedOn: null });
     expect(look.compositions.length).toBeGreaterThan(6);
     expect(look.compositions[0]).toEqual({ id: null, kind: 'statement', position: 0, name: expect.any(String), enabled: true, hasDraft: false, rule: null });
     expect(JSON.stringify(res.body)).not.toContain('"definition"');
@@ -75,7 +75,7 @@ describe('the look in use, for every role', () => {
     const res = await editor.get('/api/looks/in-use');
     expect(res.status).toBe(200);
     const look = res.body.look;
-    expect(look).toMatchObject({ ref: `own:${slug}`, source: 'own', slug, origin: 'pack:test-pack@1', pack: { slug: 'test-pack', name: 'Test pack', version: 1 } });
+    expect(look).toMatchObject({ ref: `own:${slug}`, source: 'own', slug, origin: 'pack:test-pack@1', pack: { slug: 'test-pack', name: 'Test pack', version: 1 }, basedOn: null });
     const statements = look.compositions.filter((c: Json) => c.kind === 'statement');
     expect(statements[0]).toMatchObject({ id: first.id, hasDraft: true, enabled: true });
     expect(statements[1].rule).toMatchObject({ when: 'occasions', occasionKinds: ['holiday'] });
@@ -92,7 +92,8 @@ describe('the look in use, for every role', () => {
     expect(made.status).toBe(201);
     expect((await admin.post(`${BASE}/house/publish`)).status).toBe(200);
     expect((await admin.put(`${BASE}/active`, { ref: 'own:house' })).status).toBe(200);
-    expect((await admin.get('/api/looks/in-use')).body.look).toMatchObject({ ref: 'own:house', name: 'House look' });
+    // a copy names the look it was copied from, so the tab can say "Based on Loud"
+    expect((await admin.get('/api/looks/in-use')).body.look).toMatchObject({ ref: 'own:house', name: 'House look', origin: 'shipped:loud', basedOn: { ref: 'shipped:loud', name: 'Loud' } });
 
     const b = await t.makeCompany({ name: 'Company B' });
     const bApi = t.api(await t.asMember(await t.createUser('editor', { company: b }), b));

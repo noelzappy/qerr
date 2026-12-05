@@ -494,7 +494,7 @@ try changes without touching posts.
 | `POST /api/settings/looks/:slug/publish` | the look is `ready`: it validates and every enabled composition has a passing gate record for its current definition (the checks are run now for any that has none, in one Chrome run; a failure names the design and the reason) |
 | `DELETE /api/settings/looks/:slug` | refused while active (the only change that is) |
 | `GET /api/looks/brief` | any signed-in person: `{ look }`, the active look's kinds, variants, fields and budgets (`lookBrief`), or `{ look: null }` |
-| `GET /api/looks/in-use` | any member: `{ look }`, the look in use for the Templates page, or `{ look: null }` (no reference names a look): `{ ref, source, slug, name, origin, status, needsAttention, pack: { slug, name, version } \| null, compositions: [{ id, kind, position, name, enabled, hasDraft, rule }] }` in drawing order (`rule` as `publicRule` gives it; a shipped look's designs have `id: null` and no rule; `origin` is the row's display origin, `shipped` for a shipped look). Never a definition or a draft; only the caller's company |
+| `GET /api/looks/in-use` | any member: `{ look }`, the look in use for the Templates page, or `{ look: null }` (no reference names a look): `{ ref, source, slug, name, origin, status, needsAttention, pack: { slug, name, version } \| null, basedOn: { ref, name } \| null, compositions: [{ id, kind, position, name, enabled, hasDraft, rule }] }` in drawing order (`rule` as `publicRule` gives it; a shipped look's designs have `id: null` and no rule; `origin` is the row's display origin, `shipped` for a shipped look; `basedOn` names the look a copy or a website draft started from, its origin `<ref>`, `copy:<ref>` or `ai-draft:<ref>`). Never a definition or a draft; only the caller's company |
 | `GET /api/looks/designs/:kind` | any member: a picture of each switched-on design of one kind of the look in use (sample copy), `{ ref, designs: [{ index, ok, image?, error? }] }` (`index` among the kind's switched-on designs); 501 without a renderer |
 
 **The template library** (`/api/packs`, `src/server/routes/packs.ts`, `src/server/services/packs.ts`; docs/design.md, "Packs in the
@@ -533,7 +533,7 @@ a set of ready-made looks from the template library. Every role reads both tabs;
 below to them, and the page shows them no control for it).
 
 - **In use** (`InUse.tsx`): the look in use from `GET /api/looks/in-use`: its name, where it came from (`originText`: "From the Starter
-  pack, version 2", "Based on Clean", "Drafted from your website"), and per kind of post each design with a sample picture
+  pack, version 2", "Based on Clean" for a copy, "Drafted from your website, starting from Clean"), and per kind of post each design with a sample picture
   (`GET /api/looks/designs/:kind`), whether it is switched off or has a draft waiting, and its "when to use it" rule as sentences. Owners
   and admins also get: **Tweak** (`SimpleTweaks`, as in the setup: the brand's colours by role, colour logic, typeface, designs on or off)
   for an own look; **Make a copy to tweak** for a shipped look (`POST /api/settings/looks/duplicate`, then the copy's samples, tweaks and

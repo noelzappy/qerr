@@ -19,7 +19,9 @@ export interface InUseDesign {
 }
 export interface InUseLook {
   ref: string; source: 'shipped' | 'own'; slug: string | null; name: string; origin: string; status: string; needsAttention: boolean;
-  pack: { slug: string; name: string; version: number } | null; compositions: InUseDesign[];
+  pack: { slug: string; name: string; version: number } | null;
+  basedOn: { ref: string; name: string } | null; // the look a copy or a website draft started from ("Based on Clean")
+  compositions: InUseDesign[];
 }
 export interface DesignPicture { index: number; ok: boolean; image?: string; error?: string }
 export interface PackLook { id: string; name: string; description: string; kinds: Record<string, number> }

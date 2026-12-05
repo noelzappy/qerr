@@ -119,7 +119,7 @@ export function InUseView({ look, isAdmin, pictures, kinds, entries = [], busy =
   }
   const groups = designsByKind(look.compositions, kinds ?? kindOrder(null));
   const counts = Object.fromEntries(groups.map((g) => [g.kind, g.designs.filter((d) => d.enabled).length]));
-  const from = originText(look.origin, (r) => (look.pack && r === `pack:${look.pack.slug}` ? look.pack.name : null));
+  const from = originText(look.origin, (r) => (look.pack && r === `pack:${look.pack.slug}` ? look.pack.name : look.basedOn?.ref === r ? look.basedOn.name : null));
   const waiting = look.compositions.filter((c) => c.hasDraft);
   const off = !!busy;
   return (

@@ -319,7 +319,11 @@ export interface OwnDetail { definition: unknown; gateRecord: unknown; compositi
 export interface InUseComposition { id: string | null; kind: string; position: number; name: string; enabled: boolean; hasDraft: boolean; rule: ReturnType<typeof publicRule> }
 export interface InUseLook {
   ref: string; source: 'shipped' | 'own'; slug: string | null; name: string; origin: string; status: string; needsAttention: boolean;
-  pack: { slug: string; name: string; version: number } | null; compositions: InUseComposition[];
+  pack: { slug: string; name: string; version: number } | null;
+  // The look a copy or a website draft started from (its origin `<ref>`, `copy:<ref>` or `ai-draft:<ref>`), named so the page can say
+  // "Based on Clean"; null for any other origin, or when that look is gone.
+  basedOn: { ref: string; name: string } | null;
+  compositions: InUseComposition[];
 }
 
 // Whether a design can bring its typefaces with it: no. A composition names the look's font roles (display, text, label, mono) and palette
@@ -567,7 +571,7 @@ export function createLooks(deps: Pick<Deps, 'prisma'>, options: LookOptions = {
         at.set(kind, position + 1);
         return { id: null, kind, position, name: typeof c.name === 'string' ? c.name : kind, enabled: true, hasDraft: false, rule: null };
       });
-      return { ref, source: 'shipped', slug: null, name: String(l.name), origin: 'shipped', status: 'ready', needsAttention: false, pack: null, compositions: list };
+      return { ref, source: 'shipped', slug: null, name: String(l.name), origin: 'shipped', status: 'ready', needsAttention: false, pack: null, basedOn: null, compositions: list };
     }
     const row = await findRow(scope, p.id);
     if (!row) return null;
@@ -578,8 +582,19 @@ export function createLooks(deps: Pick<Deps, 'prisma'>, options: LookOptions = {
     return {
       ref, source: 'own', slug: row.slug, name: row.name, origin: row.origin, status: row.status, needsAttention: problems.length > 0,
       pack: version ? { slug: version.pack.slug, name: version.pack.name, version: version.version } : null,
+      basedOn: await basedOnOf(scope, row.origin),
       compositions: (await sorted(row.compositions)).map((c) => ({ id: c.id, kind: c.kind, position: c.position, name: c.name, enabled: c.enabled, hasDraft: c.draft !== null, rule: publicRule(c.rule) })),
     };
+  }
+
+  // The look a row's origin names (see InUseLook.basedOn): a shipped look, or one of this company's own looks.
+  async function basedOnOf(scope: CompanyScope, origin: string): Promise<{ ref: string; name: string } | null> {
+    const ref = origin.replace(/^ai-draft:/, '').replace(/^copy:/, '');
+    const p = parseRef(ref);
+    if (!p) return null;
+    if (p.source === 'shipped') { const l = await shippedById(p.id); return l ? { ref, name: String(l.name) } : null; }
+    const row = await findRow(scope, p.id);
+    return row ? { ref, name: row.name } : null;
   }
 
   // What goes into the brand pack's brand.json "looks": the active look, whole, or null (see packWithLook).

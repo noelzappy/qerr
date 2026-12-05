@@ -37,7 +37,7 @@ afterEach(() => { calls.post = []; session.role = 'editor'; });
 const rule = { when: 'always' as const, windowFrom: null, windowUntil: null, calendarEntryIds: [], occasionKinds: [], maxUses: null, minGapDays: 0, maxPerBatch: 2, networks: [] };
 const look: InUseLook = {
   ref: 'own:clean', source: 'own', slug: 'clean', name: 'Clean', origin: 'pack:qerr-starter@2', status: 'ready', needsAttention: false,
-  pack: { slug: 'qerr-starter', name: 'Starter', version: 2 },
+  pack: { slug: 'qerr-starter', name: 'Starter', version: 2 }, basedOn: null,
   compositions: [
     { id: 'c1', kind: 'statement', position: 0, name: 'Big words', enabled: true, hasDraft: false, rule },
     { id: 'c2', kind: 'statement', position: 1, name: 'Holiday words', enabled: true, hasDraft: true, rule: { ...rule, when: 'occasions', occasionKinds: ['holiday'] } },
@@ -113,6 +113,13 @@ describe('what an owner or admin sees', () => {
     expect(shipped).toContain('Make a copy to tweak');
     expect(shipped).not.toContain('Edit rule');
     expect(shipped).toContain('Any post of this kind may use it.');
+  });
+
+  it('names the look a copy or a website draft in use started from', () => {
+    const copied = { ...look, ref: 'own:clean-copy', slug: 'clean-copy', name: 'Clean (copy)', origin: 'shipped:clean', pack: null, basedOn: { ref: 'shipped:clean', name: 'Clean' } };
+    expect(inUse(false, copied)).toContain('Based on Clean');
+    expect(inUse(false, { ...copied, origin: 'copy:shipped:clean' })).toContain('Based on Clean');
+    expect(inUse(false, { ...copied, origin: 'ai-draft:shipped:clean' })).toContain('Drafted from your website, starting from Clean');
   });
 
   it('gets try, import and update in the library; drawing it sends nothing', () => {
