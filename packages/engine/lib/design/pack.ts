@@ -169,6 +169,8 @@ function lookProblems(look: unknown, i: number, packFiles: readonly PackFileEntr
   const words = (v: unknown, path: string) => { if (typeof v === 'string' && UNSAFE_TEXT.test(v)) errs.push(`${path}: must be plain words on one line (no < or >, no url(, no control characters)`); };
   words(look.name, `${p}.name`);
   words(look.description, `${p}.description`);
+  // a font role's family name is read by the AI too (the template drafter's requests), never drawn: plain words as well
+  if (isObj(look.fonts)) for (const [role, f] of Object.entries(look.fonts)) if (isObj(f)) words(f.family, `${p}.fonts.${role}.family`);
   if (Array.isArray(look.compositions)) look.compositions.forEach((c: unknown, j: number) => {
     if (!isObj(c)) return;
     words(c.name, `${p}.compositions[${j}].name`);

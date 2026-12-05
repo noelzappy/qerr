@@ -161,6 +161,9 @@ test('looks: held by validateLook, with pack origins, plain words and no vault p
   refused(validatePack(pack({ looks: l })), 'looks[0].compositions[1].name', /plain words/);
   l = looks(); l[0].compositions[0].describe = 'Big <img src=x onerror=1> words';
   refused(validatePack(pack({ looks: l })), 'looks[0].compositions[0].describe', /plain words/);
+  // markup in a pack font's family name (it reaches the AI's requests, never the page)
+  l = looks(); l[0].fonts.display = { source: 'pack', file: `pack:${sha(FONT)}`, family: 'Pack <b>Sans', weights: [400] };
+  refused(validatePack(pack({ looks: l, files: [font()] })), 'looks[0].fonts.display.family', /plain words/);
   // a vault picture (some company's) named in a pack look
   l = looks(); l[0].compositions[0].elements.push({ type: 'graphic', ref: '0f8fad5b-d9cb-469f-a165-70867728950e', at: 'bottom-right', size: 'm' });
   refused(validatePack(pack({ looks: l })), `looks[0].compositions[0].elements[${l[0].compositions[0].elements.length - 1}].ref`, /vault id/);

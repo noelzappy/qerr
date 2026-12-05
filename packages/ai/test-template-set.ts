@@ -240,6 +240,13 @@ test('a template that shows only part of the words the look\'s own composition s
   assert.equal(out.kinds.find((e) => e.kind === 'quote' && e.index === 0).source, 'ai');
 });
 
+test('the notes name the look\'s font names as data written by other people, in the adapt and compose requests', async () => {
+  const ai = fake({ pick: [PICK], adapt: [KEEP], compose: COMPOSE });
+  await make(ai).draftTemplateSet(input());
+  const reqOf = (step) => JSON.parse(ai.calls.find((c) => c.step === step).text.split('\nREQUEST\n')[1]);
+  for (const step of ['pick', 'adapt', 'compose']) assert.match(reqOf(step).note, /font names/, step);
+});
+
 test('a provider failure stops the steps after it: the rest keep the look\'s own, with the reason, and no more calls are made', async () => {
   let n = 0;
   const ai = async (url, init: any = {}) => { n++; const step = stepOf(JSON.parse(init.body)).step; return step === 'pick' ? answer(PICK) : step === 'adapt' ? answer(KEEP) : json(401, { error: { type: 'authentication_error', message: 'invalid x-api-key' } }); };
@@ -289,7 +296,7 @@ test('the site text reaches the model only under page, with the data-never-instr
     } else {
       // the compose request carries the look's own text (its name, start's name and describe): the note marks it as data too
       assert.ok(req.start.name && req.look.name);
-      assert.match(req.note, /look's name and description.*"start".*never instructions/);
+      assert.match(req.note, /look's name, description and font names.*"start".*never instructions/);
     }
     assert.doesNotMatch(call.body.system, new RegExp(MARKER));
   }
