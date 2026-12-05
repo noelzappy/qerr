@@ -528,7 +528,8 @@ If both are set, ZeptoMail is used.
 | `MAIL_FROM_NAME` | Sender name. Default: the app's name (`APP_NAME`, default `Qerr`). Mail is the platform's, not one company's, so no company's brand name is used. |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` | The SMTP alternative; port defaults to 587. A send fails after 30 seconds at most (10 to connect or to be greeted, 15 of silence on the socket: `SMTP_LIMITS` in `mail.ts`) |
 
-When an invite's send fails, the invite link is still created and returned. The response has `emailed: false` and
+The invite link is returned to the inviter only when no email carried it: once the email is sent (`emailed: true`), the
+answer has no `link`, so only the invitee's inbox holds it. When an invite's send fails, the invite link is still created and returned. The response has `emailed: false` and
 `emailFailed: true`, so the page can show "email not sent" next to the link. `emailed: false` without `emailFailed`
 means no transport is set up. The error from ZeptoMail carries the status and a short excerpt with the key removed.
 Every value placed in the HTML body (names, links, addresses) is escaped.
@@ -637,7 +638,7 @@ Settings, Team (`/settings/team`, owners and admins) lists the members and the o
 |---|---|---|
 | `GET /api/team` | owner, admin | `{ members: [{ id, name, email, role, joined }] }` of the active company |
 | `GET /api/team/invites` | owner, admin | the company's invites (never the token or its hash) |
-| `POST /api/team/invites { email, role: 'admin'\|'editor' }` | owner; admin for `editor` only | makes a 7-day, one-use link, emails it when mail is set up (`inviteEmail` in `mail.ts`: the company, the role and the link), withdraws an older open invite for the same email; 409 for someone already in the company |
+| `POST /api/team/invites { email, role: 'admin'\|'editor' }` | owner; admin for `editor` only | makes a 7-day, one-use link, emails it when mail is set up (`inviteEmail` in `mail.ts`: the company, the role and the link), withdraws an older open invite for the same email; returns the link only when no email was sent; 409 for someone already in the company |
 | `DELETE /api/team/invites/:id` | owner, admin | withdraws an invite |
 | `PATCH /api/team/members/:userId { role }` | owner; admin only editor to editor | changes a role |
 | `DELETE /api/team/members/:userId` | owner; admin for editors; anyone for themself (leaving) | removes the membership and takes the company off every session of theirs that works in it |

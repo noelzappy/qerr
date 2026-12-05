@@ -3,6 +3,7 @@ import { loadConfig } from './config.js';
 import { CLIENT_IP_HEADER, clientIp } from './middleware.js';
 import { RateLimiter } from './rate-limit.js';
 import { createTestApp, TEST_ORIGIN, testConfig, type TestApp } from './testing.js';
+import { inviteTokenOf } from './testing-team.js';
 
 let t: TestApp;
 beforeAll(async () => { t = await createTestApp({ config: { RATE_LIMIT: 'on' } }); });
@@ -156,7 +157,7 @@ describe('invites', () => {
   it('does not count successful lookups', async () => {
     const admin = await t.createUser('admin');
     const inv = await t.api(await t.signIn(admin)).post('/api/team/invites', { email: 'x@example.test', role: 'editor' });
-    const token = new URL(inv.body.link).searchParams.get('token')!;
+    const token = inviteTokenOf(t, inv, 'x@example.test');
     for (let i = 0; i < 25; i++) expect((await t.app.request(`/api/invites/${token}`, { headers: { 'x-forwarded-for': TRUSTED } })).status).toBe(200);
   });
 });

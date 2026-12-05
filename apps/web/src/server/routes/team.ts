@@ -134,7 +134,11 @@ export function teamRoutes(deps: Deps): Hono<AppEnv> {
     }
     // emailed: false with emailFailed: true means mail is set up but the send failed; emailed: false alone means no mail is set up.
     await audit(scope, deps, actor, 'invite.create', 'invite', invite.id, { email: body.email, role: body.role, emailed, emailFailed, replaced: older.count });
-    return c.json({ invite: publicInvite(invite, deps.now()), link, emailed, emailFailed }, 201);
+    // The link goes back to the inviter only when no email carried it. Once it is in the invitee's inbox, the inviter must not hold
+    // it too: accepting it as a new account proves the inbox, so an inviter with the link could make a verified account for any
+    // address (auth review I1).
+    const answer = { invite: publicInvite(invite, deps.now()), emailed, emailFailed };
+    return c.json(emailed ? answer : { ...answer, link }, 201);
   });
 
   app.delete('/invites/:id', manage, async (c) => {
