@@ -196,14 +196,15 @@ The pages are in `web/src/pages`, the shared pieces in `web/src/components` and 
   checker's input (`packages/ai/src/eligibility.ts`): the networks it really goes to (after skips), every one of its sources (a fact the AI found on the web is judged too: unconfirmed, it
   is refused for that as well; once confirmed, by its rule like any other; a photo or screen cited
   as a source is judged only where its design shows it), each vault picture its design shows in each placement the engine names, the
-  brand graphics the drawing design places (checked, not counted), the active own look's design that draws each page (for a post's
+  brand graphics the drawing design places (checked; counted only when the post's own design places one), the active own look's design that draws each page (for a post's
   own design, the look's design it falls back to), every caption and every text of the image (as the page shows it, its inline
   marks taken out), and its occasion (`calendarEntryId`).
   Uses are counted from the posts every time, never stored: a post approved, or with a delivery in Buffer or whose answer was unknown
   (even once removed), counts once as a use of each of its facts, chosen pictures and designs; another company's posts never count.
   A past post's designs are worked out with today's look, like everything derived: a design it was drawn with that the look no longer
-  has does not count. A brand graphic a design places is checked (where it is drawn, its days and networks) but never counted, so a
-  graphic's count, gap and per-batch limit refuse nothing. The count reads only the posts that count and can use what is asked (those
+  has does not count. A brand graphic a look's own design places is part of that template: it is checked (where it is drawn, its
+  days and networks) but never counted. One a post's own design (`design.composition`) places is counted like a picture the post
+  chose, so its count and gap hold. The count reads only the posts that count and can use what is asked (those
   citing the facts, and those with a design when pictures or designs are asked), their ids, dates, sources and designs only, and reads
   the brand's look once per count.
   - **Approval** (`POST /api/posts/:id/approve`, `POST /api/posts/batches/:batchId/approve-all`, every role): each broken rule is a

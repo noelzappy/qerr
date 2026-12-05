@@ -14,6 +14,7 @@ import { photosOfDesign, withoutVaultIds } from './services/design-images.js';
 import { MISSING_RULE, pageTemplates, prepareRuleCheck } from './services/post-rules.js';
 import { CHANGED_MEANWHILE, CHANGED_WHILE_APPROVED } from './services/posts.js';
 import { lookInForce, templateOf, usesFor } from './services/usage-history.js';
+import { aiRulesFor } from './services/ai-rules.js';
 import { createVaultItemFromSystem } from './services/vault.js';
 import { jpegBytes, seedBatch, seedBufferAccounts } from './testing-batches.js';
 import { createTestApp, type TestApp } from './testing.js';
@@ -432,6 +433,27 @@ describe('fail closed: what cannot be checked is refused', () => {
     expect(r.status, JSON.stringify(r.body)).toBe(200);
     const again = await editor.api.post(`/api/posts/${posts[0]!.id}/approve`);
     expect(JSON.stringify(again.body)).not.toContain('Usage rule: picture');
+  });
+});
+
+describe('a brand graphic a post\'s own design places', () => {
+  it('is a use like a picture the post chose: counted, and refused once its rule\'s uses are spent (the look\'s own design placing it is not)', async () => {
+    const { admin, editor } = await people();
+    const comps = await activeOwnLook(admin.api) as Array<{ id: string; kind: string; name: string; definition: { elements: unknown[] } }>;
+    const stack = comps.find((c) => c.kind === 'statement' && c.name === 'Stack')!;
+    const sticker = await t.db.vaultItem.create({ data: { companyId: t.company.id, kind: 'photo', role: 'graphic', title: 'Sticker', body: '', status: 'confirmed', placements: ['element'], rule: { create: { maxUses: 1, minGapDays: 0 } } } });
+    const graphic = { type: 'graphic', ref: sticker.id, at: 'bottom-right', size: 's', z: 2 };
+    const ownDesign = { ...STATEMENT, composition: { ...stack.definition, elements: [...stack.definition.elements, graphic] } };
+    const { posts } = await seed(editor.user, [
+      { key: 'a', design: ownDesign, images: [], date: '2027-06-01', status: 'approved' },
+      { key: 'b', design: ownDesign, images: [], date: '2027-09-01' },
+      { key: 'c', design: STATEMENT, images: [], date: '2027-10-01', status: 'approved' },
+    ]);
+    // the approved post whose own design places it counts; one drawn with the look's design alone does not
+    expect((await usesFor(t.scope, t.deps, { factIds: [], pictureIds: [sticker.id], templateRefs: [] })).map((u) => [u.postId, u.pictureIds])).toEqual([[posts[0]!.id, [sticker.id]]]);
+    expect((await aiRulesFor(t.scope, t.deps, { vaultIds: [], entries: [], years: [2027] })).uses.filter((u) => u.pictureIds.includes(sticker.id)).map((u) => u.postId)).toEqual([posts[0]!.id]);
+    // so a second post placing it through its own design is refused for the spent use
+    expect(await blockersOf(editor.api, posts[1]!.id)).toContain('Usage rule: picture "Sticker" may be used at most 1 time and is already used 1 time (posts on 2027-06-01)');
   });
 });
 

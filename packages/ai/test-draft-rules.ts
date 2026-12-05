@@ -10,6 +10,8 @@ import { ROOT } from '@qerr/engine/core';
 import { shippedLooks } from '@qerr/engine/design/directions/index';
 import { lookBrief } from '@qerr/engine/design/look';
 import { AIError, createAI as libraryAI, defaultRule } from './src/index.ts';
+import { checkPostRules } from './src/eligibility.ts';
+import { DRAFT_BATCH_ID, plannedPost, rulesContext, useOf } from './src/offering.ts';
 import { loadPrompt } from './src/prompts.ts';
 import { openWorld } from './testlib/rules.ts';
 
@@ -291,4 +293,28 @@ test('rules: a post that names a marked occasion only by its name is recorded wi
   const { batch, notes } = await draft(f, { rules });
   assert.equal(batch.posts[0].calendarEntryId, null);
   assert.deepEqual(notes.seasonal.used, [{ postId: '01-agents', occasion: 'Christmas', date: '2026-12-25' }]);
+});
+
+test('rules: a brand graphic a post\'s own design places is counted as a use; one the look\'s own design places is not', () => {
+  const brand = JSON.parse(fs.readFileSync(path.join(ROOT, 'brands/demo/brand.json'), 'utf8'));
+  const G = '16fd2706-8baf-433b-82eb-8c7fada847da';
+  const sticker = { id: G, title: 'Sticker', tags: [], placements: ['element'], topics: [], rule: { ...defaultRule('picture'), maxUses: 1, minGapDays: 0 } };
+  const raw = { ...open, pictures: [...open.pictures, sticker], lookIsOwn: false, uses: [{ postId: 'old-post', batchId: 'b0', date: '2026-11-01', factIds: [], pictureIds: [G], templateRefs: [] }] };
+  const rc = rulesContext(raw, { brand, batchId: DRAFT_BATCH_ID });
+  const graphic = { type: 'graphic', ref: G, at: 'bottom-right', size: 's', z: 2 };
+  const base = structuredClone(rc.look.compositions.filter((c) => c.kind === 'statement')[0]);
+  const planOf = (look, design) => plannedPost({ id: '01-new', date: '2026-12-05', calendarEntryId: null, factIds: [], design, captions: [], imageTexts: [], idOfRef: () => null }, ['linkedin'], { ...rc, look });
+  const stmt = { template: 'post', kind: 'statement', variant: 0, headline: 'Agents record *each deposit*' };
+  // the post's own design places it: a use like a picture the post chose, so its one use is spent
+  const own = planOf(rc.look, { ...stmt, composition: { ...base, elements: [...base.elements, graphic] } });
+  assert.deepEqual(own.pictures.filter((p) => p.id === G), [{ id: G, placement: 'element' }]);
+  assert.match(checkPostRules(own, rc.world).map((r) => r.reason).join('\n'), /picture "Sticker" may be used at most 1 time and is already used 1 time/);
+  assert.deepEqual(useOf(own, '01-new').pictureIds, [G]);
+  // the look's own composition places it: part of its template, checked but not counted
+  const look = structuredClone(rc.look);
+  look.compositions.filter((c) => c.kind === 'statement')[0].elements.push(graphic);
+  const fromLook = planOf(look, stmt);
+  assert.deepEqual(fromLook.pictures.filter((p) => p.id === G), [{ id: G, placement: 'element', fromTemplate: true }]);
+  assert.deepEqual(checkPostRules(fromLook, rc.world).filter((r) => r.id === G), []);
+  assert.deepEqual(useOf(fromLook, '01-new').pictureIds, []);
 });

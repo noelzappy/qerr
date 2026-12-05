@@ -8,8 +8,9 @@
 //
 // What counts as a use (rules.ts, owner's ruling 2026-12-05): a post uses every fact it cites, every vault picture it chooses
 // itself, and its templates (a carousel draws each page with its own composition; one post is one use of each). A graphic placed by
-// the template's own definition (`fromTemplate`) is held to its picture's rules except `maxUses` and `minGapDays`, and the caller
-// does not list it in `Use.pictureIds`. A post counts once whatever its networks. `world.uses` are the counted uses (approved, sent
+// a look composition's own definition (`fromTemplate`) is held to its picture's rules except `maxUses` and `minGapDays`, and the
+// caller does not list it in `Use.pictureIds`. A graphic a post's own design places (design.composition) is not the template's: it
+// is a use like a picture the post chose (owner's ruling, final review), never `fromTemplate`. A post counts once whatever its networks. `world.uses` are the counted uses (approved, sent
 // or in Buffer); a use whose `postId` is the checked post's own id is ignored.
 //
 // Kinds and words: a `when` outside RULE_WHEN refuses; an occasion kind outside CALENDAR_KINDS, on a rule or on a calendar entry,

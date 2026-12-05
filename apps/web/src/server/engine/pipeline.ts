@@ -105,8 +105,9 @@ export interface RenderResult {
 export interface PictureProbe { w: number; h: number; thumb: { mediaType: string; data: string }; edge: { rgb: number[] | null; plain: boolean; auto: boolean; picture: boolean; share: number } }
 
 // One picture of a design and where it is drawn (packages/engine lib/design/placements.ts PictureUse): field 'image', 'avatar',
-// 'gallery[<i>]' or 'graphic:<vault id>' (a brand graphic the composition places).
-export interface DesignPictureUse { field: string; ref: string; vaultId: string | null; placement: 'main' | 'background' | 'element' | null }
+// 'gallery[<i>]' or 'graphic:<vault id>' (a brand graphic the composition places; `from` says which: 'look', the look's own composition,
+// not counted, or 'own', the post's own design, counted).
+export interface DesignPictureUse { field: string; ref: string; vaultId: string | null; placement: 'main' | 'background' | 'element' | null; from?: 'look' | 'own' }
 export interface DesignRuleUses {
   pages: Array<{ page: number | null; composition: { kind: string; variant: number; name: string; fellBackFrom?: string; own?: true } | null; pictures: DesignPictureUse[] }>;
   texts: string[];

@@ -200,7 +200,9 @@ export function plannedPost({ id, date, calendarEntryId, factIds, design, captio
     for (const u of rc.look ? pictureUses(rc.look, page) : []) {
       const graphic = u.field.startsWith('graphic:');
       const vid = graphic ? u.vaultId : idOfRef(u.ref);
-      if (vid) pictures.push({ id: vid, placement: u.placement, ...(graphic ? { fromTemplate: true } : {}) });
+      // a graphic the look's own composition places is part of its template (checked, not counted); one the post's own design places
+      // is counted like a picture the post chose (the engine says which, `from`)
+      if (vid) pictures.push({ id: vid, placement: u.placement, ...(graphic && u.from === 'look' ? { fromTemplate: true } : {}) });
     }
     if (rc.ownLook) {
       const used = usedComposition(rc.ownLook, page);
@@ -213,7 +215,7 @@ export function plannedPost({ id, date, calendarEntryId, factIds, design, captio
   };
 }
 
-/** The use an accepted post makes, for the later posts of the same draft. Pictures a composition places itself are not counted. */
+/** The use an accepted post makes, for the later posts of the same draft. Graphics a look's composition places itself are not counted. */
 export const useOf = (p: PlannedPost, postId: string): Use => ({
   postId, batchId: p.batchId ?? DRAFT_BATCH_ID, date: p.date, factIds: [...new Set(p.factIds)],
   pictureIds: [...new Set(p.pictures.filter((x) => !x.fromTemplate).map((x) => x.id))], templateRefs: [...new Set(p.templateRefs)],

@@ -214,11 +214,16 @@ export function usedComposition(look, spec, { shipped = false } = {}) {
 
 // The pictures `spec` (a post) uses and where each is drawn (placements.ts PictureUse): the post's image, avatar and gallery pictures and the
 // brand graphics the composition places, for every composition that may draw it (its own design and the look's variant it falls back to).
-// A picture of the post that no composition draws, or every picture when none takes the post, has placement null. No page is built.
+// Each graphic says which placed it (`from`: 'own' for the post's own design, counted as a use; 'look' for the look's composition, part
+// of its template and not counted). A picture of the post that no composition draws, or every picture when none takes the post, has placement null. No page is built.
 export function pictureUses(look, spec, { shipped = false } = {}): PictureUse[] {
   if (!isObjSpec(spec)) return [];
   const p = postComposition(look, spec, { shipped });
-  return pictureUsesOf([p?.own?.data, p?.base?.comp.data].filter(Boolean), spec, (f) => specHas(spec, f), p?.look);
+  const comps = [
+    ...(p?.own?.data ? [{ data: p.own.data, from: 'own' as const }] : []),
+    ...(p?.base?.comp.data ? [{ data: p.base.comp.data, from: 'look' as const }] : []),
+  ];
+  return pictureUsesOf(comps, spec, (f) => specHas(spec, f), p?.look);
 }
 
 const num4 = (v) => +Number(v).toFixed(4);

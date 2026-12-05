@@ -216,7 +216,7 @@ test('a picture filling the page is a background, a framed one a main picture, a
   const withGraphic = clone(clean);
   withGraphic.compositions[0].elements.push({ type: 'graphic', ref: GRAPHIC_ID, at: 'bottom-right', size: 's', z: 2 });
   const stmt = { template: 'post', kind: 'statement', variant: 0, headline: 'Words' };
-  assert.deepEqual(pictureUses(withGraphic, stmt, { shipped: true }), [{ field: `graphic:${GRAPHIC_ID}`, ref: GRAPHIC_ID, vaultId: GRAPHIC_ID, placement: 'element' }]);
+  assert.deepEqual(pictureUses(withGraphic, stmt, { shipped: true }), [{ field: `graphic:${GRAPHIC_ID}`, ref: GRAPHIC_ID, vaultId: GRAPHIC_ID, placement: 'element', from: 'look' }]);
   // a graphic left out by its `when` is not drawn
   withGraphic.compositions[0].elements.at(-1).when = { present: 'sub' };
   assert.deepEqual(pictureUses(withGraphic, stmt, { shipped: true }), []);
@@ -313,4 +313,24 @@ test('a post with its own design is judged on the look\'s design it falls back t
   assert.equal((postCompositionGraphics(studio, spec, { shipped: true }) as any).own, true);
   assert.equal(postCompositionDevice(studio, spec, { shipped: true }).own, true);
   assert.equal(postCompositionGraphics(studio, bad, { shipped: true }).variant, 0);
+});
+
+test('a brand graphic says which composition placed it: the look\'s (not counted) or the post\'s own design (counted)', () => {
+  const graphic = { type: 'graphic', ref: GRAPHIC_ID, at: 'bottom-right', size: 's', z: 2 };
+  const stmt = { template: 'post', kind: 'statement', variant: 0, headline: 'Words' };
+  // placed only by the post's own design: from 'own'
+  const own = clone(clean.compositions.filter((c) => c.kind === 'statement')[0]);
+  own.elements.push(graphic);
+  const mine = { ...stmt, composition: own };
+  assert.equal((postCompositionGraphics(clean, mine, { shipped: true }) as any).own, true, 'the own design draws the post');
+  assert.deepEqual(pictureUses(clean, mine, { shipped: true }).filter((u) => u.field.startsWith('graphic:')), [{ field: `graphic:${GRAPHIC_ID}`, ref: GRAPHIC_ID, vaultId: GRAPHIC_ID, placement: 'element', from: 'own' }]);
+  // placed only by the look's composition the post falls back to: from 'look'
+  const withGraphic = clone(clean);
+  withGraphic.compositions.filter((c) => c.kind === 'statement')[0].elements.push(graphic);
+  const plain = { ...stmt, composition: clone(clean.compositions.filter((c) => c.kind === 'statement')[0]) };
+  assert.deepEqual(pictureUses(withGraphic, plain, { shipped: true }).filter((u) => u.field.startsWith('graphic:')).map((u) => u.from), ['look']);
+  // placed by both: the post's own design names it, so it is counted
+  assert.deepEqual(pictureUses(withGraphic, mine, { shipped: true }).filter((u) => u.field.startsWith('graphic:')).map((u) => u.from), ['own']);
+  // and with no own design at all, the look's
+  assert.deepEqual(pictureUses(withGraphic, stmt, { shipped: true }).map((u) => u.from), ['look']);
 });

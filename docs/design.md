@@ -401,8 +401,10 @@ or only for chosen occasions), most uses, days between uses, most in one batch a
 template" in the design editor and does not change the design or its checks. Only an own look has these rules; the engine's
 shipped looks have none, and a copy of one is an own look. `usedComposition` names the design that draws each page, and that
 design's rule is judged for the post. A look's rule never reaches the page: it decides whether a design may be chosen, not how it
-is drawn, so no render changes. A brand graphic or cut-out a design places is held to its own item's rule (where, days, networks,
-topics) but is not counted as a use. The rules and where they are checked: "Usage rules" in [ai.md](ai.md).
+is drawn, so no render changes. A brand graphic or cut-out a look's own design places is held to its own item's rule (where,
+days, networks, topics) but is not counted as a use; one a post's own design (`design.composition`) places is counted like a picture
+the post chose. `pictureUses` marks each graphic with the composition that placed it (`from: 'look'` or `'own'`; placed by both, it
+is `'own'`). The rules and where they are checked: "Usage rules" in [ai.md](ai.md).
 
 ### Carousels of post pages
 

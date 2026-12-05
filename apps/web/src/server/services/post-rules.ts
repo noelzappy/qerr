@@ -91,7 +91,9 @@ async function prepare(scope: CompanyScope, deps: RuleDeps, post: PostWithBatch,
     templateRefs.push(...drawn.refs);
     for (const m of drawn.missing) logger.error('rules.template_missing', { companyId: scope.companyId, postId: post.id, kind: m.kind, variant: m.variant, name: m.name });
     for (const p of uses.pages) {
-      for (const u of p.pictures) if (u.field.startsWith('graphic:') && u.vaultId) pictures.push({ id: u.vaultId, placement: u.placement, fromTemplate: true });
+      // a graphic the look's own composition places is part of its template (checked, not counted); one the post's own design places is
+      // counted like a picture the post chose (the engine says which, `from`)
+      for (const u of p.pictures) if (u.field.startsWith('graphic:') && u.vaultId) pictures.push({ id: u.vaultId, placement: u.placement, ...(u.from === 'look' ? { fromTemplate: true } : {}) });
     }
     for (const photo of await photosOfDesign(scope, deps, post.design)) {
       const id = photo.item?.id ?? photo.vaultItemId;

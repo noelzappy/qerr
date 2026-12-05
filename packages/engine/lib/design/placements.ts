@@ -15,7 +15,10 @@ export type Placement = (typeof PLACEMENTS)[number];
 // graphic the composition places); ref: the picture as written (a file path or "vault:<id>" for the post's own, the vault id for a graphic);
 // vaultId: the vault item's id when the ref names one, else null; placement: where it is drawn, or null when no element of the design draws
 // it (a usage rule then refuses it).
-export interface PictureUse { field: string; ref: string; vaultId: string | null; placement: Placement | null }
+// `from` (on a brand graphic, field graphic:<id>, through pictureUsesOf): which composition places it. 'look': one of the look's own
+// compositions (part of its template: checked, not counted); 'own': a post's own design (counted like a picture the post chose).
+export type GraphicSource = 'look' | 'own';
+export interface PictureUse { field: string; ref: string; vaultId: string | null; placement: Placement | null; from?: GraphicSource }
 
 type Has = (field: string) => boolean;
 interface SpecPicture { field: string; ref: string; source: 'image' | 'avatar' | 'gallery' }
@@ -216,13 +219,21 @@ export function compositionPictureUses(comp: unknown, spec: unknown, has: Has, l
   return out;
 }
 
-// The pictures a post uses across the compositions that may draw it (a post's own design and the look's design it falls back to): every
-// placement any of them draws a picture in, then every picture of the post none of them draws, with placement null. In the post's order
-// (image, avatar, gallery), the graphics after them.
-export function pictureUsesOf(comps: unknown[], spec: unknown, has: Has, look?: unknown): PictureUse[] {
+// The pictures a post uses across the compositions that may draw it (a post's own design, from 'own', and the look's design it falls back
+// to, from 'look'): every placement any of them draws a picture in, then every picture of the post none of them draws, with placement
+// null. In the post's order (image, avatar, gallery), the graphics after them. Each graphic carries `from`, the composition that places
+// it; one placed by both is 'own' (it is counted: the post's own design names it, whatever its fallback does).
+export function pictureUsesOf(comps: Array<{ data: unknown; from: GraphicSource }>, spec: unknown, has: Has, look?: unknown): PictureUse[] {
   if (!isObj(spec)) return [];
   const pics = specPictures(spec), drawn: PictureUse[] = [];
-  for (const comp of comps) for (const u of compositionPictureUses(comp, spec, has, look)) if (!drawn.some((o) => sameUse(o, u))) drawn.push(u);
+  for (const { data, from } of comps) {
+    for (const found of compositionPictureUses(data, spec, has, look)) {
+      const u = found.field.startsWith('graphic:') ? { ...found, from } : found;
+      const had = drawn.find((o) => sameUse(o, u));
+      if (!had) drawn.push(u);
+      else if (u.from === 'own') had.from = 'own';
+    }
+  }
   const out: PictureUse[] = [];
   for (const p of pics) {
     const mine = drawn.filter((u) => u.field === p.field);
