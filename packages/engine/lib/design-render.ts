@@ -11,7 +11,7 @@ import { detectConverter } from './design/convert.ts';
 import { lintText, textFieldsOf } from './design/lint.ts';
 import { DesignError, renderImage, renderPdf } from './design/render.ts';
 import { normaliseDesign, outputFiles, pdfFile, validateDesign } from './design/spec.ts';
-import { postCompositionDevice, postCompositionGraphics } from './design/directions/index.ts';
+import { pictureUses, postCompositionDevice, postCompositionGraphics, usedComposition } from './design/directions/index.ts';
 import { usesPostTemplate } from './design/post-spec.ts';
 
 // Every problem with a design block, as the batch validator would list them. No Chrome needed.
@@ -61,6 +61,26 @@ export function designScreenNeeds(design, { root = ROOT, brandDir }: { root?: st
     if (c?.device) out.push({ page, ...c });
   }
   return out;
+}
+
+// What the usage rules judge in a design block drawn with the brand's look: for the post, and each post page of a carousel, the look's
+// composition that draws it (usedComposition: for a post's own design, the look's variant it falls back to; null when none can draw it)
+// and every picture with the placement it is drawn in (pictureUses: placement null where nothing draws it). `texts`: every text the image
+// shows (lint.ts textFieldsOf). A design that is not a post (or cannot be normalised) has no pages; with no look, every page has a null
+// composition and every picture a null placement. No Chrome; reads only brand.json.
+export function designRuleUses(design, { root = ROOT, brandDir }: { root?: string; brandDir?: string } = {}) {
+  if (!brandDir) throw new Error("designRuleUses needs the company's brand folder (brandDir)");
+  if (!usesPostTemplate(design)) return { pages: [], texts: [] };
+  let spec;
+  try { spec = normaliseDesign(design); } catch { return { pages: [], texts: [] }; }
+  const look = loadLook({ root, dir: brandDir });
+  const pictures = spec.template === 'carousel' && Array.isArray(spec.pages) ? spec.pages.map((p, i) => [i, p]) : [[null, spec]];
+  const pages = [];
+  for (const [page, s] of pictures) {
+    if (!s || s.template !== 'post') continue;
+    pages.push({ page, composition: look ? usedComposition(look, s) : null, pictures: pictureUses(look, s) });
+  }
+  return { pages, texts: textFieldsOf(spec).map((f) => f.text).filter((t) => typeof t === 'string' && t !== '') };
 }
 
 const brandWarnings =(spec, brand) => [...new Set(spec.sizes.flatMap((s) => lintText(textFieldsOf(spec), s, brand)))];
