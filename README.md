@@ -68,12 +68,15 @@ In short:
 1. Generate `POSTGRES_PASSWORD`, `BETTER_AUTH_SECRET`, `STAFF_AUTH_SECRET` and `APP_ENCRYPTION_KEY`
    (`openssl rand -base64 32` each). Keep a copy of `APP_ENCRYPTION_KEY` off the server: without it the stored keys cannot
    be read.
-2. Set them in the platform's environment with `APP_URL`, `STAFF_URL`, `STORAGE_DRIVER=s3`, the `S3_*` values and mail
+2. Set them in the platform's environment with `APP_URL`, `STAFF_URL` and mail
    (`ZEPTOMAIL_API_KEY` and `MAIL_FROM`, or `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` and `MAIL_FROM`), then deploy.
    Without mail, nobody can sign up.
 3. In the `staff` container, from `/srv/qerr`, make a staff account
    (`npm run create-staff --workspace @qerr/staff -- --email <you> --name "<name>"`) and sign in at `STAFF_URL`.
-4. Sign up in the company app, create a company and approve it in the staff app (or turn the waitlist off there first).
+4. In the staff app, open Storage and enter the bucket (endpoint, region, bucket, public base URL, public prefix, access key
+   id and secret key), save, and test the connection. Until then a production server answers every upload, render and send
+   with "Storage is not set up yet".
+5. Sign up in the company app, create a company and approve it in the staff app (or turn the waitlist off there first).
    Then follow the guided setup.
 
 ### Local development
@@ -91,7 +94,6 @@ export DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5432/qerr
 export APP_URL=http://localhost:3000
 export BETTER_AUTH_SECRET=$(openssl rand -hex 24)
 export APP_ENCRYPTION_KEY=$(openssl rand -base64 32)   # keep it: stored keys cannot be read without it
-export STORAGE_DRIVER=local
 npm run build && npm run migrate && npm start      # or `npm run dev` with `npm run dev:web` for Vite
 ```
 
@@ -130,6 +132,13 @@ Its Companies page lists the companies waiting for approval, then the others. St
 written to the staff audit log and to the company's own audit log. Disabling a company leaves its posts in Buffer as they
 are and refuses its requests and jobs from then on.
 
+Its Storage page sets the deployment's storage, once, for both apps: an S3-compatible bucket (endpoint, region, bucket,
+path-style addressing, public base URL, public prefix, access key id and secret key). The keys are stored encrypted with
+`APP_ENCRYPTION_KEY` and shown afterwards only by their last four characters; leaving them empty on a later save keeps the
+saved ones. The public prefix must end with `/` and must not start with `packs/`, `_probe/` or a company id. "Test the
+connection" writes, reads back and deletes one file under `_probe/`. Each save and test is written to the staff audit log
+(who, and which fields changed, never a value). The company app follows a save within a few seconds.
+
 To run it locally, after the company app has migrated the database:
 
 ```sh
@@ -138,6 +147,7 @@ export DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5432/qerr
 export STAFF_URL=http://localhost:3001 APP_URL=http://localhost:3000
 export STAFF_AUTH_SECRET=$(openssl rand -hex 24)
 export BETTER_AUTH_SECRET=<the company app's secret>   # read only to refuse an equal STAFF_AUTH_SECRET
+export APP_ENCRYPTION_KEY=<the company app's key>      # the same key: both apps read the storage keys staff save
 npm run build && npm start
 ```
 
@@ -154,14 +164,14 @@ message that names the variable, never its value. The main ones:
 | `DATABASE_URL` | Postgres connection string. The app and its pg-boss jobs share the database. |
 | `APP_URL` | The company app's public address, for links in emails and the origin check. |
 | `BETTER_AUTH_SECRET` | The company app's session secret. |
-| `APP_ENCRYPTION_KEY` | 32 random bytes, base64. Encrypts the stored Buffer and AI keys. Rotation: `APP_ENCRYPTION_KEY_VERSION` and `APP_ENCRYPTION_KEY_OLD`. |
-| `STORAGE_DRIVER`, `S3_*` | `local` (a folder, for development and tests) or `s3` with `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_PUBLIC_BASE_URL` and `S3_PREFIX` (default `public/`). |
+| `APP_ENCRYPTION_KEY` | 32 random bytes, base64. Encrypts the stored Buffer and AI keys and the storage keys. Rotation: `APP_ENCRYPTION_KEY_VERSION` and `APP_ENCRYPTION_KEY_OLD`. Both apps need the same values. |
 | `CHROME_PATH` | The Chrome or Chromium binary the engine renders with. |
 | `RENDER_CONCURRENCY` | How many images are drawn at once, 1 to 16, default 1. Each render runs its own Chrome (300 to 500 MB). |
 | `RENDER_QUEUE_MAX`, `RENDER_QUEUE_MAX_PER_COMPANY` | How many previews may wait for a render, in all and per company, before the app answers "busy". |
 | `APP_NAME` | The app's name in titles, emails and the sign-in page. Default `Qerr`. |
 | `ZEPTOMAIL_API_KEY`, `MAIL_FROM` or `SMTP_*` | Mail for sign-up, the waitlist, invites and password resets. Without it nobody can sign up. |
-| `STAFF_URL`, `STAFF_AUTH_SECRET` | The staff app only: its public address (another origin than `APP_URL`) and its own session secret, never the same as `BETTER_AUTH_SECRET`. |
+| `STAFF_URL`, `STAFF_AUTH_SECRET` | The staff app only: its public address (another origin than `APP_URL`) and its own session secret, never the same as `BETTER_AUTH_SECRET`. The staff app also needs the company app's `APP_ENCRYPTION_KEY` (and `APP_ENCRYPTION_KEY_VERSION`, `APP_ENCRYPTION_KEY_OLD` when set). |
+| Storage | Not an environment variable: a staff member sets it once in the staff panel, Storage (an S3-compatible bucket: endpoint, region, bucket, public base URL, public prefix, access key id and secret key, stored encrypted). With nothing saved, development and tests use the folder `apps/web/.data/storage` and production refuses every storage call with "Storage is not set up yet". |
 | `BRAND_DIR` | The engine's command-line tools and tests only. Default `brands/demo`. The apps never read it. |
 
 The full list, including rate limits, proxies and seeding, is in "Environment variables" in
@@ -253,8 +263,8 @@ deleting from Buffer is for an admin or the person who made the batch. Every cha
   locked-down Chrome page. See "Untrusted text" in [docs/design.md](docs/design.md) and "Safety rules" in
   [docs/ai.md](docs/ai.md).
 - **Secrets and storage.** Keys are encrypted at rest and masked in errors and logs. Private files live under keys that
-  start with the company's id; only files about to be sent are copied to `<S3_PREFIX><companyId>/`. The app never
-  changes the bucket's policy or ACLs.
+  start with the company's id; only files about to be sent are copied to `<public prefix><companyId>/`. Storage and its keys are
+  entered once in the staff panel and stored encrypted. The app never changes the bucket's policy or ACLs.
 
 [AGENTS.md](AGENTS.md) has the rules for anyone who changes or runs Qerr.
 

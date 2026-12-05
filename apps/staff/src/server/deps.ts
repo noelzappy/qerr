@@ -13,7 +13,7 @@ export interface StaffDeps {
   now: () => Date;
   // Approve and decline email the company's owners through it.
   mailer: Mailer;
-  // Pack files and previews (7b); built from the same STORAGE_DRIVER and S3_* variables as the company app's.
+  // Pack files and previews (7b): the storage a staff member saved in the Storage page (storage/settings.ts), as the company app reads it.
   storage: Storage;
   // The checks a pack's compositions must pass before it is published (render.ts gatePack: drawn over brands/demo with sample, stress
   // and minimal copy). Tests inject their own.

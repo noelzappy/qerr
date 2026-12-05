@@ -1181,7 +1181,8 @@ and `routes/packs.ts` (`/api/packs`, see `apps/web/README.md`), and the own-look
   company may read them, they never change, and they hold no company's data, so unlike a company's private keys they carry no random
   segment. The company app reaches them only through `packStorage` (`storage/types.ts`: read, check and sign keys under `packs/`; no
   write, no delete), and the local driver's signed link serves a `packs/` key to a member of any active company. They are never under
-  the public prefix: the start refuses an `S3_PREFIX` that starts with `packs/`.
+  the public prefix: the staff panel's Storage page refuses to save a public prefix that starts with `packs/`, and so does the
+  database (a CHECK on `platform_storage`).
 - **Reading a file.** Every time a stored file is read (`readPackFile`), its sha256 is recomputed and its bytes sniffed against the
   kind and type its row records; a file changed in storage is refused, naming the pack and the file's hash, never its key.
 - **Import.** The whole version is checked again first: the stored manifest against the hash it was published with, every file read

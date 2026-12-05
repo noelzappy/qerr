@@ -11,6 +11,7 @@ import { createLimits, refundAll, reserveAll, type RateLimiter } from './rate-li
 import { companyRoutes } from './routes/companies.js';
 import { packRoutes } from './routes/packs.js';
 import { platformRoutes } from './routes/platform.js';
+import { storageRoutes } from './routes/storage.js';
 import { spaHandler } from './static.js';
 
 export function buildStaffDeps(input: StaffAppDeps): StaffDeps {
@@ -76,6 +77,7 @@ export function createStaffApp(input: StaffAppDeps, options: { webDir?: string }
   app.get('/api/me', (c) => c.json({ staff: c.get('staff') }));
   app.route('/api/companies', companyRoutes(deps));
   app.route('/api/platform', platformRoutes(deps));
+  app.route('/api/storage', storageRoutes(deps));
   app.route('/api/packs', packRoutes(deps));
 
   app.all('/api/*', (c) => c.json({ error: 'Not found' }, 404));

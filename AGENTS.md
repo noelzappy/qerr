@@ -6,9 +6,10 @@ These apply to anyone who changes or runs this repository or a Qerr deployment.
    secret access key, `APP_ENCRYPTION_KEY`, `BETTER_AUTH_SECRET`, `STAFF_AUTH_SECRET` (the staff app's own session secret), the
    mail keys and `SEED_SECRETS_B64`. Buffer and AI keys
    live encrypted in the database: an owner or admin enters them in Settings (Buffer accounts; AI and search), and the app shows
-   only their last four characters. Never put a key in a file git tracks, a command line, a message, a test, a log line,
-   a batch or a document, and never return one to the browser. Errors and logs are masked by the app
-   and the engine; keep it that way.
+   only their last four characters. The storage access key id and S3 secret access key live encrypted in the database too: a
+   staff member enters them once in the staff panel (Storage), and the staff panel shows only their last four characters. Never put a
+   key in a file git tracks, a command line, a message, a test, a log line, a batch or a document, and never return one to the
+   browser. Errors and logs are masked by the app and the engine; keep it that way.
 2. **Never send a batch live without the owner's explicit go-ahead in the conversation.** An earlier "yes" for drafts is
    not a go-ahead for live. Going live schedules real posts on real accounts. The same goes for turning on direct live
    sends (`allowDirectLive`), which skips the drafts step.
@@ -104,10 +105,11 @@ These apply to anyone who changes or runs this repository or a Qerr deployment.
 13. **Several accounts and storage.** Each post goes only through the Buffer account its network is routed to (Settings,
     Channels); never route around a missing key or route. Buffer fetches media only from storage's public prefix: the app
     keeps vault files and renders under private keys that start with the company's id (`<companyId>/<area>/<random>/...`), and
-    copies only the files about to be sent under `<S3_PREFIX><companyId>/...`; every read, signed link and delete of a private key
+    copies only the files about to be sent under `<public prefix><companyId>/...`; every read, signed link and delete of a private key
     refuses a key of another company as not found. It
-    never changes the bucket's policy or ACLs; the public prefix must hold nothing but media meant to be posted. Never print the
-    S3 secret or put it anywhere but the deployment's environment.
+    never changes the bucket's policy or ACLs; the public prefix must hold nothing but media meant to be posted. Storage is
+    platform wide and configured once, by a staff member in the staff panel (Storage); no environment variable configures it.
+    Never print the S3 secret or put it anywhere but the staff panel, which stores it encrypted in the database.
 14. **Brand packs.** A brand that lives in files (name, colours, logos, prompts, facts, example batches, known photos)
     lives in its folder under `brands/`. Tests and examples use the fictional demo pack, `brands/demo`. The fictional
     packs, `brands/demo`, `brands/pennyhive` (for trying the app and its looks), `brands/tallyho` (the loud look),

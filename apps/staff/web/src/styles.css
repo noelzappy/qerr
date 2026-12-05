@@ -69,6 +69,11 @@ button.danger { background: var(--destructive); border-color: var(--destructive)
 .confirm { margin-top: 1rem; padding: 1rem; border: 1px solid var(--input); border-radius: var(--radius); background: var(--muted); display: grid; gap: 0.75rem; }
 .confirm p { margin: 0; font-weight: 500; }
 
+.storage-form { display: grid; gap: 0.9rem; max-width: 36rem; margin-top: 1.25rem; }
+.storage-form fieldset { border: 1px solid var(--border); border-radius: var(--radius); padding: 0.75rem 1rem; display: grid; gap: 0.4rem; margin: 0; }
+.storage-form legend { font-weight: 500; padding: 0 0.25rem; }
+.storage-form label span { font-weight: 400; font-size: 0.85rem; }
+label.inline { display: flex; gap: 0.5rem; align-items: center; font-weight: 400; }
 nav.tabs { display: flex; gap: 0.25rem; }
 nav.tabs button { background: transparent; color: var(--foreground); border-color: transparent; }
 nav.tabs button[aria-current='page'] { background: var(--background); border-color: var(--border); }

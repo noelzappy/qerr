@@ -1,6 +1,7 @@
 // Environment, parsed once. Failing here is deliberate: a half-configured server must not start.
 import { z } from 'zod';
 import { createKeyring, parseOldKeys, type Keyring } from './crypto.js';
+import { storageSecrets } from './storage/secrets.js';
 
 const optional = z.string().trim().optional().transform((v) => (v ? v : undefined));
 
@@ -28,8 +29,6 @@ const schema = z.object({
   TRUSTED_PROXY_HOPS: z.coerce.number().int().min(0).max(10).default(1),
   // 'on' | 'off'. Default: on in production, off elsewhere (so local work and most specs are not throttled).
   RATE_LIMIT: z.enum(['on', 'off']).optional(),
-  STORAGE_DRIVER: z.enum(['local', 's3']).default('local'),
-  LOCAL_STORAGE_DIR: z.string().default('.data/storage'),
   CHROME_PATH: optional,
   // Images drawn at the same time, each in its own Chrome (about 300 to 500 MB of memory each). Raise it on a server with the memory.
   RENDER_CONCURRENCY: z.coerce.number({ message: 'RENDER_CONCURRENCY must be a whole number from 1 to 16' }).int('RENDER_CONCURRENCY must be a whole number from 1 to 16').min(1, 'RENDER_CONCURRENCY must be a whole number from 1 to 16').max(16, 'RENDER_CONCURRENCY must be a whole number from 1 to 16').default(1),
@@ -56,27 +55,24 @@ export interface AppConfig {
   mailFrom: string;
   mailFromName: string;
   appName: string;
-  storageDriver: 'local' | 's3';
-  localStorageDir: string;
   chromePath?: string;
   // RENDER_CONCURRENCY and RENDER_QUEUE_MAX (services/render-limit.ts).
   renderConcurrency: number;
   renderQueueMax: number;
   renderQueueMaxPerCompany: number | null;
-  // The S3_* variables, passed to the engine's loadS3Config. Kept apart so secrets never sit in named fields.
-  s3Env: Record<string, string>;
   // APP_ENCRYPTION_KEY and each key of APP_ENCRYPTION_KEY_OLD exactly as written, for the log to mask (logSecretsOf); never used
   // to encrypt (the keyring is).
   encryptionKeyTexts?: string[];
 }
 
-/** Every secret value in the config, for the log to mask (log.ts registerLogSecrets): never written out, only compared. */
+/** Every secret value in the config, and the storage key id and secret the staff panel saved (storage/secrets.ts, once read), for
+ * the log to mask (log.ts registerLogSecrets): never written out, only compared. */
 export function logSecretsOf(config: AppConfig): string[] {
   // Each key as written in the environment (current and old), and in every form it may be printed in: base64 with and without its
   // padding, base64url and hex.
   const keys = [...(config.keyring?.keys.values() ?? [])].flatMap((k) => [k.toString('base64'), k.toString('base64').replace(/=+$/, ''), k.toString('base64url'), k.toString('hex')]);
   const written = (config.encryptionKeyTexts ?? []).flatMap((t) => [t, t.trim(), t.trim().replace(/=+$/, '')]);
-  return [config.authSecret, config.zepto?.apiKey, config.smtp?.pass, config.s3Env?.S3_SECRET_ACCESS_KEY, ...keys, ...written]
+  return [config.authSecret, config.zepto?.apiKey, config.smtp?.pass, ...storageSecrets(), ...keys, ...written]
     .filter((s): s is string => typeof s === 'string' && s.length >= 6);
 }
 
@@ -101,8 +97,6 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
   const appName = e.APP_NAME ?? 'Qerr';
   // The platform sends mail for every company, so its sender is the app, never one company's brand.
   const mailFromName = e.MAIL_FROM_NAME ?? appName;
-  const s3Env: Record<string, string> = {};
-  for (const [k, v] of Object.entries(env)) if (k.startsWith('S3_') && v) s3Env[k] = v;
   return {
     nodeEnv: e.NODE_ENV,
     isProduction: e.NODE_ENV === 'production',
@@ -121,13 +115,10 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     mailFrom,
     mailFromName,
     appName,
-    storageDriver: e.STORAGE_DRIVER,
-    localStorageDir: e.LOCAL_STORAGE_DIR,
     chromePath: e.CHROME_PATH,
     renderConcurrency: e.RENDER_CONCURRENCY,
     renderQueueMax: e.RENDER_QUEUE_MAX,
     renderQueueMaxPerCompany: e.RENDER_QUEUE_MAX_PER_COMPANY ?? null,
-    s3Env,
     encryptionKeyTexts: [e.APP_ENCRYPTION_KEY, ...parseOldKeys(e.APP_ENCRYPTION_KEY_OLD).map((k) => k.key)],
   };
 }

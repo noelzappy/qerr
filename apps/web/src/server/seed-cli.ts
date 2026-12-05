@@ -13,7 +13,7 @@ import { assertMigrated, createPrisma } from './db.js';
 import { describeError, logger } from './log.js';
 import { scopeOf } from './scope.js';
 import { seedCompany } from './seed.js';
-import { createStorage } from './storage/index.js';
+import { createPlatformStorage } from './storage/index.js';
 
 const arg = (argv: string[], name: string): string | null => {
   const i = argv.indexOf(name);
@@ -35,7 +35,9 @@ export async function main(argv: string[]): Promise<void> {
     await assertMigrated(prisma);
     const company = await prisma.company.findFirst({ where: { OR: [{ slug: wanted }, { id: wanted }] }, select: { id: true, slug: true } });
     if (!company) throw new Error('There is no company with that slug or id');
-    const storage = await createStorage(config);
+    // The storage a staff member saved in the staff panel (Storage); refused in production until they have.
+    const storage = createPlatformStorage({ prisma, config });
+    await storage.current();
     const counts = await seedCompany({ prisma, config, now: () => new Date(), storage }, scopeOf(company.id), pack, process.env, logger.info, { secrets: secretsArg(argv) });
     logger.info('seed.company', { company: company.slug, pack, ...(counts ?? { nothing: true }) });
   } finally {

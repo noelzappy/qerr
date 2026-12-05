@@ -123,6 +123,8 @@ async function fill(company: TestCompany, tag: string, packLook: string): Promis
   ids.calendarEntry = ok(await api.post('/api/calendar', { origin: 'own', name: `Open day ${tag}`, startDate: '2027-06-01' }), 'calendar entry').entry.id;
   // an activity run (a queued research run)
   ids.run = ok(await api.post('/api/settings/research/run'), 'research run').activityId;
+  // a template draft asked for (its run, queued; the job is not run here)
+  ids.templateDraft = ok(await api.post('/api/templates/draft', { website: `${tag}.example` }), 'template draft').activityId;
   return { company, owner, member, api, tag, ids };
 }
 
@@ -151,6 +153,7 @@ afterAll(() => { setLookRenderer(null); resetBrandState(); return t.close(); });
 // missing one. A parameter that is not a row id (a fixed list, a token found by its secret) is listed with why it is not swept.
 const ROW_PARAMS: Record<string, (s: Side) => string> = {
   'activity/:id': (s) => s.ids.run!,
+  'draft/:activityId': (s) => s.ids.templateDraft!,
   'batches/:id': (s) => s.ids.batch!,
   'batches/:batchId': (s) => s.ids.batch!,
   'buffer-accounts/:id': (s) => s.ids.bufferAccount!,

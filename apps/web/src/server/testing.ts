@@ -115,7 +115,6 @@ export function testConfig(overrides: Record<string, string | undefined> = {}): 
     BETTER_AUTH_SECRET: 'test-secret-test-secret-test-secret-123456',
     // 32 bytes of 0x01..: a fixed key so values encrypted in one test file read back in another
     APP_ENCRYPTION_KEY: Buffer.from(Array.from({ length: 32 }, (_, i) => i + 1)).toString('base64'),
-    STORAGE_DRIVER: 'local',
     // Off unless a spec asks for it (RATE_LIMIT: 'on'), so specs that sign in a lot are not throttled.
     RATE_LIMIT: 'off',
     ...overrides,

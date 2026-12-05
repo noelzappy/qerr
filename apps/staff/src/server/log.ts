@@ -1,5 +1,7 @@
 // One JSON line per event on stdout/stderr. Callers pass plain fields; nothing here is meant for secrets.
 // Copied from apps/web/src/server/log.ts (the staff app imports nothing from apps/web).
+import { storageSecrets } from './storage/secrets.js';
+
 export type LogFn = (event: string, fields?: Record<string, unknown>) => void;
 
 const write = (stream: NodeJS.WriteStream, level: string): LogFn => (event, fields = {}) => {
@@ -14,7 +16,8 @@ export function describeError(err: unknown, secrets: string[] = [], options: { m
   const e = err as { name?: string; code?: unknown; message?: unknown };
   // Cut long text first (only the first 300 characters are kept anyway): the masking below must never be slow on a huge message.
   let message = String(e?.message ?? err ?? '').slice(0, 4000);
-  for (const s of [...secrets].sort((a, b) => b.length - a.length)) if (s && s.length >= 6) message = message.split(s).join('[hidden]');
+  // The storage key id and secret saved in the Storage page are always masked (storage/secrets.ts), whatever the caller passes.
+  for (const s of [...new Set([...storageSecrets(), ...secrets])].sort((a, b) => b.length - a.length)) if (s && s.length >= 6) message = message.split(s).join('[hidden]');
   if (options.mail) {
     for (const s of secrets) if (s && s.length >= 6) message = message.replace(new RegExp(escapeRegExp(s), 'gi'), '[hidden]');
     message = message.replace(EMAIL_ADDRESS, '[address]');

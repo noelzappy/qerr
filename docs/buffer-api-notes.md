@@ -88,9 +88,9 @@ as an uncertain answer and recorded as `unknown`.
 
 Buffer takes media by public URL only. There is no upload endpoint in the API, so Qerr sends the file's URL and
 Buffer fetches it. Just before a send, the app copies each file the batch is about to send to the bucket's public prefix
-(`<S3_PREFIX><batch>/<hash>-<file>`) and gives Buffer that URL. Before sending, it checks each URL itself with a HEAD
-request. If the host answers HEAD differently from GET, that check can fail while Buffer could still fetch the file; the
-post is refused in that case.
+(`<public prefix><companyId>/<batch>/<hash>-<file>`, the prefix a staff member set in the staff panel, Storage) and gives
+Buffer that URL. Before sending, it checks each URL itself with a HEAD request. If the host answers HEAD differently from
+GET, that check can fail while Buffer could still fetch the file; the post is refused in that case.
 
 ### Rate limits (free plan)
 

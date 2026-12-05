@@ -48,7 +48,7 @@ export function assertCompanyKey(scope: { companyId: string }, key: string): voi
   if (!key.startsWith(`${scope.companyId}/`)) throw new StorageError('Object not found', 'not_found');
 }
 
-// What a company may put under the public prefix: `<S3_PREFIX><companyId>/`. Only media about to be posted goes there.
+// What a company may put under the public prefix: `<public prefix><companyId>/`. Only media about to be posted goes there.
 export function publicPrefixFor(scope: { companyId: string }, publicConfig: { prefix: string }): string {
   return `${publicConfig.prefix}${scope.companyId}/`;
 }
@@ -60,8 +60,8 @@ export function publicKeyFor(scope: { companyId: string }, publicConfig: { prefi
 }
 
 // The storage one company's code uses: every read, write, presign and delete of a private key goes through assertCompanyKey. Writes,
-// heads and deletes also reach the company's own public prefix (`<S3_PREFIX><companyId>/`, where a send copies the files about to be
-// posted), never another company's public prefix and never the bare S3_PREFIX. Reads and signed links stay private-only, and
+// heads and deletes also reach the company's own public prefix (`<public prefix><companyId>/`, where a send copies the files about to be
+// posted), never another company's public prefix and never the bare public prefix. Reads and signed links stay private-only, and
 // publicUrl only names keys under the company's own public prefix.
 export function storageForCompany(storage: Storage, scope: { companyId: string }): Storage {
   const ownPrefix = publicPrefixFor(scope, storage.publicConfig);
@@ -89,7 +89,8 @@ export function storageForCompany(storage: Storage, scope: { companyId: string }
 
 // Template pack files and previews (the Qerr library, shared by every company): `packs/<packId>/<version>/<sha>.<ext>`, written only by
 // the staff app when it publishes a version. They are not secret (every active company may read them) and never change, so their keys
-// carry no random segment; they never sit under the public prefix (startup refuses an S3_PREFIX that starts with `packs/`).
+// carry no random segment; they never sit under the public prefix (the staff panel and the database refuse a public prefix that
+// starts with `packs/`).
 export const PACK_PREFIX = 'packs/';
 export const isPackKey = (key: string): boolean => key.startsWith(PACK_PREFIX);
 

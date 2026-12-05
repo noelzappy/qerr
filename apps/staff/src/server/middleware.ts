@@ -8,7 +8,7 @@ import { bodyLimit } from 'hono/body-limit';
 import type { StaffDeps, StaffEnv } from './deps.js';
 
 export class HttpError extends Error {
-  constructor(public status: 400 | 401 | 403 | 404 | 409 | 413 | 429 | 500, message: string) {
+  constructor(public status: 400 | 401 | 403 | 404 | 409 | 413 | 429 | 500 | 503, message: string) {
     super(message);
     this.name = 'HttpError';
   }

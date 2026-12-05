@@ -36,7 +36,6 @@ export DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5432/qerr
 export APP_URL=http://localhost:3000
 export BETTER_AUTH_SECRET=$(openssl rand -hex 24)
 export APP_ENCRYPTION_KEY=$(openssl rand -base64 32)   # keep it: stored Buffer keys cannot be read without it
-export STORAGE_DRIVER=local
 export CHROME_PATH="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"   # macOS
 
 npm run build
@@ -79,9 +78,25 @@ Then, as an admin, go through the guided setup. After the first sign-in an admin
 
 Brand, logo, channels and AI can also be done in Settings (Brand and look, Channels, AI and search), as before.
 
-With `STORAGE_DRIVER=local` the files are written under `LOCAL_STORAGE_DIR` (default `apps/web/.data/storage`, git-ignored).
-Private files are opened through signed, expiring app URLs; the public prefix is served unsigned at `/_local-public/`,
-like a public bucket. Local storage is for development and tests only. Production uses `s3`.
+Storage is not set by an environment variable: a staff member sets it once in the staff app's Storage page (the one
+`platform_storage` row, its key id and secret encrypted with `APP_ENCRYPTION_KEY`). The server reads that row
+(`src/server/storage/settings.ts`), builds the S3 or local driver from it and looks at the row again at most every five
+seconds, so a staff save reaches it within a few seconds. With nothing saved, development and tests write the files under
+`apps/web/.data/storage` (git-ignored, public prefix `public/`); in production every storage call is refused with 503 and
+"Storage is not set up yet. A staff member sets it in the staff panel, Storage." (an upload, a render or a send stops with
+that message; nothing has reached Buffer). With local storage, private files are opened through signed, expiring app URLs;
+the public prefix is served unsigned at `/_local-public/`, like a public bucket. Local storage is for development and tests
+only: the staff panel refuses to save it in production.
+
+The public prefix (default `public/`) holds only what is about to be sent, copied in the company's own folder
+(`<public prefix><companyId>/<batch>/...`); Buffer is given URLs under the public base URL. Vault files, renders and brand
+files stay private. The bucket is publicly readable, so private objects are protected only by an unguessable key:
+`<companyId>/vault/<random>/<id>/<name>` and `<companyId>/renders/<random>/<batchId>/<postKey>/<sha>-<name>` (every key
+starts with the company id; a read, signed link or delete of another company's key answers as not found, and the
+local-storage route needs the session's active company), where `<random>` is 32 random bytes in base64url (43 characters)
+drawn per object and stored in the database. The template library's files and previews sit under `packs/<packId>/<version>/` (shared by every
+company, read only in this app, written only by the staff app), so the Storage page refuses a public prefix that starts
+with `packs/` (and the database refuses such a row).
 
 ## The web app
 
@@ -487,6 +502,28 @@ rowOrigin, provenance? })` in `services/looks.ts` is the one creator of an own l
 | `GET /api/packs/imports` | any member: `{ imports: [{ slug, name, status, pack: { slug, name }, version, lookId, edited, updateAvailable, latestVersion }] }`: `updateAvailable` when a newer listed version of the pack holds the same look |
 | `POST /api/packs/imports/:slug/update` | owner or admin: `{ confirm: true }`: `{ mode: 'in-place' \| 'new', look, reason? }` (above); 409 when nothing newer holds the look or the look was not imported; 404 for a look the company does not have |
 
+**Templates drafted from the website** (`/api/templates`, `src/server/routes/templates.ts`, `src/server/services/template-draft.ts`,
+`src/server/services/template-candidates.ts`; docs/ai.md, "Drafting a template set from the website"). An owner or admin gives the
+company's website and the `draft-template-set` job asks the AI library's template drafter to pick one of the **candidates** (the engine's
+shipped looks, then the latest version of each listed pack's looks, never the starter pack `qerr-starter`, which copies the shipped looks; a
+pack look that draws a pack file is left out until pack files reach every render path), adapt its colour and font settings to the brand
+(fonts from the font library, the palette from the company's saved brand) and recompose the first composition of each kind. Each recomposed
+composition is held to the looks service's gate (validation, then sample, stress and minimal copy drawn and checked); a kind that fails keeps
+the look's own composition, and the report says why. The job then gates every composition of the look as it is stored (an AI composition that
+fails there goes back to the look's own) and saves it with those gate records as an **own look**, a **draft**, named "<Company> draft" (the
+company's name cut to fit 40 characters), row `origin` `ai-draft:shipped:<id>` or `ai-draft:pack:<slug>@<version>`, one usage rule per
+composition (a pack look's rule for that slot, `<kind>/<index>`, else the template default) and no pack provenance. It is never made the look
+in use: a person publishes it (the gate) and makes it active. A draft with no AI composition left saves nothing and fails with the
+reasons. Refused before any AI call: a company that is not active (every route, and the job again), an editor (403), no provider ticked for
+drafting or no budget (409), and a company already holding 20 looks (409; the job checks these again, and that the person is still an owner or
+admin). The AI calls go through the company's provider and budget and are logged in `ai_calls` with the company, the run and the person.
+Audited `ai.template_draft_requested`, `ai.draft_template_set` and `ai.draft_template_set.failed`.
+
+| Route | Does |
+|---|---|
+| `POST /api/templates/draft` | owner or admin: `{ website }` (an address such as `example.com`, at most 300 characters): `202 { queued, alreadyQueued, activityId }` (one waiting draft per company); 409 with the reason when no provider or budget is ready or the company holds 20 looks |
+| `GET /api/templates/draft/:activityId` | owner or admin: `{ activityId, status, progress, error, createdAt, finishedAt, result? }`; when `done`, `result` is `{ look: { slug, name }, picked: { from, name }, why, settings, kinds: [{ kind, index, source: 'ai' \| 'original', reasons, tries }], aiCompositions, notPassed, model, promptVersions, usage }`; 404 for another company's run, another kind of run or none |
+
 **Named series** (`/api/settings/series`, `src/server/routes/series.ts`, `src/server/services/series.ts`, owners and admins; table `brand_series`,
 in the baseline migration `0001_baseline`). A series is a recurring format of the brand ("Tip of the week"): a `kind` of post, up to three of the
 active look's designs of that kind (`variants`, remembered with the look they were chosen in, `lookRef`, and ignored while another look is in
@@ -635,7 +672,7 @@ that names the variable, never its value.
 | `DATABASE_URL` | Postgres connection string |
 | `APP_URL` | Public address, used for invite and reset links and the origin check |
 | `BETTER_AUTH_SECRET` | Session secret, 32 or more random characters |
-| `APP_ENCRYPTION_KEY` | Base64 of 32 random bytes; encrypts stored Buffer and AI keys |
+| `APP_ENCRYPTION_KEY` | Base64 of 32 random bytes; encrypts stored Buffer and AI keys and the storage keys staff save (the staff app needs the same key) |
 | `APP_ENCRYPTION_KEY_VERSION`, `APP_ENCRYPTION_KEY_OLD` | Key rotation: the current key's version (default 1) and older keys as `version:base64,version:base64` |
 | `BRAND_DIR` | Not read by the web app. Only the engine's command-line tools and tests read it (a folder under `brands/`, default `brands/demo`). A company that has never saved a brand draws with `brands/demo`; a saved brand is written to `state/brands/<companyId>/<hash>/`. |
 | `APP_NAME` | The name in page titles, emails and the sign-in page. Default: `Qerr`. |
@@ -643,12 +680,6 @@ that names the variable, never its value.
 | `TRUSTED_ORIGINS` | Extra origins allowed to make changes, comma separated (for the Vite dev server) |
 | `TRUSTED_PROXY_HOPS` | How many proxies in front of the app append to `X-Forwarded-For`, default 1 (Traefik on Dokploy). The client address is the Nth entry from the end; everything before it is caller-written and ignored. With no header the socket address is used. |
 | `RATE_LIMIT` | `on` or `off`. Default: on in production, off elsewhere. Set `on` to try the limits locally or in a spec. |
-| `STORAGE_DRIVER` | `local` (a directory, `LOCAL_STORAGE_DIR`) or `s3` (uses the `S3_*` variables). Default `local`. |
-| `LOCAL_STORAGE_DIR` | Directory for the `local` driver, default `.data/storage` (relative to `apps/web/`) |
-| `S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_PUBLIC_BASE_URL` | Required with `STORAGE_DRIVER=s3` (the engine's `loadS3Config`). `S3_PUBLIC_BASE_URL` is the public address of the bucket; Buffer is given URLs under it. |
-| `S3_REGION` | Region, for Hetzner the location (`fsn1`, `nbg1`, `hel1`). Taken from the endpoint when it is a Hetzner `*.your-objectstorage.com` host; required otherwise. |
-| `S3_PREFIX` | The public prefix, default `public/`. Vault files, renders and brand files stay private; only what is about to be sent is copied under this prefix, in the company's own folder (`<S3_PREFIX><companyId>/<batch>/...`). The bucket is publicly readable, so private objects are protected only by an unguessable key: `<companyId>/vault/<random>/<id>/<name>` and `<companyId>/renders/<random>/<batchId>/<postKey>/<sha>-<name>` (every key starts with the company id; a read, signed link or delete of another company's key answers as not found, and the local-storage route needs the session's active company), where `<random>` is 32 random bytes in base64url (43 characters) drawn per object and stored in the database. The template library's files and previews sit under `packs/<packId>/<version>/` (shared by every company, read only in this app, written only by the staff app), so the start refuses an `S3_PREFIX` that starts with `packs/`. |
-| `S3_PATH_STYLE` | `false` for virtual-hosted style addressing; default is path style |
 | `CHROME_PATH` | Path to the Chrome or Chromium executable, read by the design engine. Unset, it looks for Chrome, then Chromium, in the usual places. Without either, rendering fails with a message that says so. |
 | `RENDER_CONCURRENCY` | How many images are drawn at the same time, each in its own Chrome: a whole number from 1 to 16, default 1. It caps every render together, through the render queue (`services/render-queue.ts`, `services/render-limit.ts`): the render-post job, the AI designer's trial drawings, the post and design editors' previews, the Looks pages' pictures and the look checks. The job runner holds up to eight times that many render-post jobs, at most that many of one company (a pg-boss group per company), so the others of a busy company wait in the database while another company's are taken; the queue then hands them out company by company, and the engine's machine-wide lock has as many slots. Allow about 300 to 500 MB of memory for each. Any other value stops the server at start with a message that names the variable. |
 | `RENDER_QUEUE_MAX` | How many previews may wait for a free render: 0 to 10000, default 50. A preview that would be one more is refused at once with 503 and "The server is busy drawing other pictures. Try again in a moment", and a Looks page picture or check shows that message; post renders are never refused. |
@@ -892,7 +923,7 @@ company's audit log shows. Accounts come from sign-up (below) or from an invite 
 Background work runs in pg-boss, started with the server (`src/server/jobs/`). Payloads hold ids only, never secrets; every payload but `refresh-sweep`'s carries the `companyId` the work belongs to, and
 the handler works through that company's scope. Each handler first checks that company again, from the database: the company
 must still exist and be `active`; the person who started the job (`actorId`) must still be a member of it with an account that
-is not disabled (`send-batch`, `draft-batch` and `redesign-batch` must name one; `rewrite-post`, `research-run` and
+is not disabled (`send-batch`, `draft-batch`, `redesign-batch` and `draft-template-set` must name one; `rewrite-post`, `research-run` and
 `analyse-reference` are checked when they do; `render-post`, `refresh-delivery` and the `refresh-sweep` timer have no actor and
 skip this check); and the row the job names (the post, batch or design reference) must be that company's. A job
 that fails the check does nothing: its run ends as failed with the reason ("Refused: the company is not active (disabled)",
@@ -902,7 +933,7 @@ post's queued render as failed. Only records the job's own company holds are cha
 the person confirmed (`planToken`), and a `live` one is checked again for the right to go live (an owner or admin, or the
 batch's own author): a person demoted while the send waited sends nothing live ("Refused: the person who started this is no
 longer allowed to send this batch live").
-`send-batch`, `draft-batch`, `research-run`, `rewrite-post`, `analyse-reference` and `redesign-batch` are sent in a pg-boss group
+`send-batch`, `draft-batch`, `research-run`, `rewrite-post`, `analyse-reference`, `redesign-batch` and `draft-template-set` are sent in a pg-boss group
 per company: the process works four companies' jobs of each queue at once and one job of a company at a time, so one company's
 long redesigns or sends never hold another company's; in one process two sends of one batch never run at once. A send also takes
 the batch's claim (company setting `sendlock:<batchId>`, naming the send's run and so its pg-boss job) before it reads the plan, and a
@@ -928,6 +959,7 @@ handlers are plain functions (`src/server/jobs/handlers.ts`), so tests call them
 | `draft-batch` | `{ actorId, brief }` | Asks the AI for a batch and imports it as a draft batch owned by `actorId`, marked as an AI draft, with a render queued for each design (see AI, below). Queued by `POST /api/batches/ai-draft`. |
 | `research-run` | `{ actorId?, topics? }` | Calls the AI adapter (below). |
 | `redesign-batch` | `{ batchId, actorId, postIds? }` | The AI designer (below): composes a new design for each single post of the batch (or the ones named), keeping the words; one at a time per batch. Queued by `POST /api/batches/:id/redesign`, and run inside `draft-batch` when the brief's `design` is `ai`. |
+| `draft-template-set` | `{ actorId, website }` | The AI drafts a template set from the website and saves it as a draft own look (see "Templates drafted from the website"); one waiting per company. Queued by `POST /api/templates/draft`. |
 | `rewrite-post` | `{ postId, instruction, apply?, actorId? }` | Asks the AI to rewrite one post from its linked facts, with the usage rules on the post's day (`services/ai-rules.ts`: the rules of its sources, the calendar entries of that day and the one it names, the post's batch, and the counted uses of every other post). With `apply` (what `POST /api/posts/:id/rewrite` sets) the answer is saved as an edit by `actorId` through the same checks as `PATCH /api/posts/:id`: title, caption, per-network captions, date, time, design, sources and occasion (`calendarEntryId`); approval is taken off and a changed design is made again. The run keeps the caption before and after. Without `apply` it only returns the answer. |
 
 ## Rewrite a post with AI
@@ -1005,7 +1037,7 @@ characters are ever shown.
 
 ## Known limits
 
-- Local storage is for development; use `s3` in production. Private files are copied to the public prefix only when sent.
+- Local storage is for development; production uses an S3 bucket set in the staff panel. Private files are copied to the public prefix only when sent.
 - Single instance. Rate-limit buckets and the channel-list cache are in memory and clear on restart.
 - Buffer's API is not fully documented. The post delete mutation (`deletePost`) and the `draft` status filter are
   assumptions that have only run against a fake Buffer (see `docs/buffer-api-notes.md`); try them with one real draft
