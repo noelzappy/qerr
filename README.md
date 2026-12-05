@@ -176,8 +176,9 @@ Qerr staff work in a separate app, `apps/staff` (`@qerr/staff`), on an address a
 by default). It shares the database with the company app and nothing else: staff accounts (`StaffUser`) and their sessions
 are their own tables, signed with their own secret (`STAFF_AUTH_SECRET`) and kept in their own cookie (`qerr-staff.*`).
 A company account cannot sign in there, a company session is not accepted there and a staff session is not accepted in the
-company app. The staff app has no sign-up: a staff account is made on the server, and the password is typed at the prompt
-(nothing is shown) or piped in, never put on the command line:
+company app. Of Better Auth's endpoints the staff app mounts only sign-in and sign-out (`POST /api/auth/sign-in/email`,
+`/api/auth/sign-out`); every other `/api/auth/` path answers 404. The staff app has no sign-up: a staff account is made on the
+server, and the password is typed at the prompt (nothing is shown) or piped in, never put on the command line:
 
 ```sh
 npm run create-staff --workspace @qerr/staff -- --email ops@example.com --name "Ops person"   # after npm run build
