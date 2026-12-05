@@ -23,7 +23,7 @@ import { clientsFor, loadAccountsConfig, type AccountsConfig } from './buffer-ac
 import { brandDirFor } from './brand-settings.js';
 import { createPersister, stateFromDeliveries, type DeliveryWithPostKey } from './delivery-state.js';
 import { assertInside, engineRel, mediaFor, rawBatchForEngine, targetNetworks } from './post-model.js';
-import { dbFor, isCompanyAdmin, type CompanyScope, scopeOf } from '../scope.js';
+import { dbFor, isCompanyAdmin, type CompanyScope, scopeOf, storageOf } from '../scope.js';
 import { getSetting, setSetting } from './ai-config.js';
 
 // Network names as people read them, for the plan's notes.
@@ -106,7 +106,7 @@ export async function buildPlan(scope: CompanyScope, deps: Deps, batchId: string
   const emptyPlan: Plan = { batchId, mode, rows: [], count: 0, willSend: 0, approvedPosts: approved.length, notApproved: batch.posts.filter((p) => p.status === 'draft').length, token: '', allowDirectLive };
   if (!approved.length) return { batch, approved, cfg, engine, state: { batch: batch.name, posts: {} }, engineRows: [], items: [], plan: emptyPlan };
 
-  const { errors, items } = await itemsForPosts(scope, { prisma: deps.prisma, storage: deps.storage }, batch, approved);
+  const { errors, items } = await itemsForPosts(scope, { prisma: deps.prisma, storage: storageOf(deps, scope) }, batch, approved);
   if (errors.length) throw new HttpError(409, 'An approved post is no longer valid. Open it in review to fix it', errors);
   const flat: DeliveryWithPostKey[] = batch.posts.flatMap((p) => p.deliveries.map((d) => ({ ...d, post: { postKey: p.postKey } })));
   const state = stateFromDeliveries(batch.name, flat);
@@ -282,7 +282,7 @@ async function sendNow(scope: CompanyScope, deps: Deps, payload: { batchId: stri
     }
     for (const [rel, f] of files) {
       assertCompanyKey(scope, f.key); // the plan already refuses a foreign key; this stops a copy even if it did not
-      const body = await deps.storage.getObject(f.key);
+      const body = await storageOf(deps, scope).getObject(f.key);
       if (createHash('sha256').update(body).digest('hex') !== f.sha256) throw new Error(`A stored file changed since it was approved (${rel}). Nothing was sent`);
       const dest = assertInside(tmp, path.join(tmp, rel));
       await fs.mkdir(path.dirname(dest), { recursive: true });
@@ -293,7 +293,9 @@ async function sendNow(scope: CompanyScope, deps: Deps, payload: { batchId: stri
     const { errors, batch: valid } = engine.validateBatch(raw, { fallbackName: ctx.batch.name, root: engine.root, brandDir: (await brandDirFor(deps, scope)).dir });
     if (errors.length || !valid) throw new Error(`The approved posts are not valid: ${errors.join('; ')}`);
     const { routing } = ctx.cfg;
-    const publicConfig = deps.storage.publicConfig;
+    // The company's storage: its own private keys, and only its own public prefix for the copies Buffer fetches.
+    const storage = storageOf(deps, scope);
+    const publicConfig = storage.publicConfig;
 
     const first = engine.resolveItems(valid, { routing, accounts: ctx.cfg.accounts });
     const wanted = first.filter((i) => sendable.has(`${i.postId}|${i.network}`));
@@ -302,7 +304,7 @@ async function sendNow(scope: CompanyScope, deps: Deps, payload: { batchId: stri
     if (wanted.length) {
       handle.progress({ step: 'Uploading the images', done: 0, total: sendable.size });
       const plan = engine.planUploads({ batch: valid, items: wanted, prefix: publicPrefixFor(scope, publicConfig), publicBaseUrl: publicConfig.publicBaseUrl });
-      const uploaded = await engine.runUpload({ plan, s3: deps.storage, config: publicConfig, state: uploadState, saveState: () => {}, fetchImpl: deps.fetchImpl, log, now: () => deps.now().getTime() });
+      const uploaded = await engine.runUpload({ plan, s3: storage, config: publicConfig, state: uploadState, saveState: () => {}, fetchImpl: deps.fetchImpl, log, now: () => deps.now().getTime() });
       uploadStopped = uploaded.stopped;
     }
     if (uploadStopped) {
