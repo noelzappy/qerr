@@ -380,8 +380,9 @@ padding edge, inside its border, with the box's size less its padding, as the in
 `background` when that box covers the whole page, else `main`. Where the look does not fix its box (it sits in a flowing box, which
 grows with its content and least height, or it or a box round it is turned), it counts as both, so a rule must allow both, unless
 what the look does fix keeps it off the page's edges (a set width or height smaller than the page; turned, a box narrower than the
-page's narrow side). A `card` or `print` picture whose box fills the page stops short of the edges inside its mount, so it counts
-as both. Every picture of the shipped looks has exactly one placement. The check is mechanical: no scrim or overlay changes it. `test-design-rule-placements.ts` reads the code
+page's narrow side). Over the whole page only a plain or rounded rectangle is a `background`: a `card` or `print` picture stops
+short of the edges inside its mount, and one cut to a `circle`, `oval`, `pill` or `arch` leaves much of the page empty, so each
+counts as both. Every picture of the shipped looks has exactly one placement. The check is mechanical: no scrim or overlay changes it. `test-design-rule-placements.ts` reads the code
 of every element type and fails when one that draws a picture declares nothing.
 
 `usedComposition(look, spec, { shipped })` (`directions/index.ts`) names the look's composition that draws a post,
@@ -389,7 +390,7 @@ of every element type and fails when one that draws a picture declares nothing.
 for a post without a picture, or one that declines the words, is reported as the renderer reports it. A post with its own design
 (`design.composition`) is judged on the look's variant it falls back to when a check on the page refuses its own design (`own: true`);
 `null` when no composition of the look takes the post. `pictureUses(look, spec, { shipped })` lists each picture the post uses,
-`{ field, ref, vaultId, placement }`: `field` is `image`, `avatar`, `gallery[<index>]` or `graphic:<id>`; `vaultId` is the vault
+`{ field, ref, vaultId, placement, from? }`: `field` is `image`, `avatar`, `gallery[<index>]` or `graphic:<id>`; `vaultId` is the vault
 item a `vault:<id>` ref or a graphic names; with an own design, the placements of both designs. A picture of the post that no design
 draws has placement `null`, and a usage rule refuses it. A carousel is asked page by page. `postCompositionGraphics` and
 `postCompositionDevice` use the same chooser (`postComposition`).

@@ -112,6 +112,8 @@ export function elementBox(el: Record<string, any>, parent: Box | null, top: boo
   }
   return b;
 }
+// the picture shapes that cover the whole of their box (no shape is a plain rectangle)
+const FILLS_ITS_BOX: readonly unknown[] = [undefined, 'rect', 'rounded'];
 const fills = (b: Box) => b.x <= 0 && b.y <= 0 && b.x + b.w >= PAGE.w && b.y + b.h >= PAGE.h;
 
 // Whether a top-level place fills the whole page: "fill the page", or pixels, anchors (any pair per axis), the grid or margins that reach every
@@ -175,9 +177,10 @@ export function elementPlacements(el: Record<string, any>, parent: Parent, top: 
   if (d === 'by-place') {
     const turned = parent.turned || isTurned(el);
     const b = parent.box && !turned ? elementBox(el, parent.box, top, look) : null;
-    // a picture in a paper mount or a framed print stops short of its box: over the whole page it reads as a near-full main picture or a
-    // framed background, so it is both
-    if (b) return !fills(b) ? ['main'] : el.shape === 'card' || el.shape === 'print' ? ['main', 'background'] : ['background'];
+    // over the whole page, only a plain or rounded rectangle fills its box and is a background. A picture in a paper mount or a framed
+    // print stops short of the box, and one cut to a circle, oval, pill or arch leaves much of it empty: each reads as a large main
+    // picture or a framed background, so it is both (owner's rulings, 2026-12-05); so is a shape not known here
+    if (b) return !fills(b) ? ['main'] : FILLS_ITS_BOX.includes(el.shape) ? ['background'] : ['main', 'background'];
     const m = sizeBound(el, parent, top, look);
     // turned at some angle, a box that holds the whole page is at least as wide, either way, as the page's narrower side (every strip that
     // holds a rectangle is), and its diagonal at least the page's

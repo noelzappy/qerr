@@ -159,6 +159,14 @@ test('a picture in a box is a background when the box puts it over the whole pag
     assert.deepEqual(placements([{ type: 'photo', place: { px: { x: 80, y: 80, w: 920, h: 860 } }, shape }]), ['main'], `${shape}, framed on the page`);
   }
   assert.deepEqual(placements([{ type: 'photo', place: { inset: 'page' }, shape: 'rect' }]), ['background']);
+  assert.deepEqual(placements([{ type: 'photo', place: { inset: 'page' } }]), ['background'], 'no shape: a rectangle');
+  assert.deepEqual(placements([{ type: 'photo', place: { inset: 'page' }, shape: 'rounded' }]), ['background'], 'a rounded rectangle fills its box');
+  // a picture cut to a circle, oval, pill or arch over the whole page leaves much of it empty: both, like a card or a print
+  for (const shape of ['circle', 'oval', 'pill', 'arch']) {
+    assert.deepEqual(placements([{ type: 'photo', place: { inset: 'page' }, shape }]), ['main', 'background'], shape);
+    assert.deepEqual(placements([{ type: 'box', place: { inset: 'page' }, children: [{ type: 'photo', place: { anchor: { left: 0, top: 0, w: 1080, h: 1350 } }, shape }] }]), ['main', 'background'], `${shape}, in a box over the page`);
+    assert.deepEqual(placements([{ type: 'photo', place: { px: { x: 80, y: 80, w: 920, h: 860 } }, shape }]), ['main'], `${shape}, framed on the page`);
+  }
   // the post's pictures through the chooser follow the same rule (a box of the look's own design)
   const own = clone(studio);
   const comp = own.compositions.filter((c) => c.kind === 'photo')[1]; // "Photo with a dark fade" 
