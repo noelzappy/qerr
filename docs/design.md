@@ -375,12 +375,13 @@ graphic or cut-out the composition places). Each element type that draws a pictu
 `avatar`, `gallery` or `graphic`) and its placement (`picture` in `lib/design/look-elements.ts`): `photo-row`, `taped-photo`, `device`
 and `avatar` are `main`; `graphic` is `element`; a slanted split (`seam`) whose upper part is the picture is `background`; a `photo` is
 `by-place`: its box is worked out as the interpreter places it (pixels, anchors from any pair per axis such as left and width, the
-grid, the look's margin and frame tokens, `dx`/`dy`, a least height, bleed, and inside a placed box measured from that box's
+grid, the look's margin and frame tokens, `dx`/`dy`, bleed (a place's least height is not handed to children), and inside a placed box measured from that box's
 padding edge, inside its border, with the box's size less its padding, as the interpreter hands it to its children), and it is a
 `background` when that box covers the whole page, else `main`. Where the look does not fix its box (it sits in a flowing box, which
 grows with its content and least height, or it or a box round it is turned), it counts as both, so a rule must allow both, unless
 what the look does fix keeps it off the page's edges (a set width or height smaller than the page; turned, a box narrower than the
-page's narrow side). Every picture of the shipped looks has exactly one placement. The check is mechanical: no scrim or overlay changes it. `test-design-rule-placements.ts` reads the code
+page's narrow side). A `card` or `print` picture whose box fills the page stops short of the edges inside its mount, so it counts
+as both. Every picture of the shipped looks has exactly one placement. The check is mechanical: no scrim or overlay changes it. `test-design-rule-placements.ts` reads the code
 of every element type and fails when one that draws a picture declares nothing.
 
 `usedComposition(look, spec, { shipped })` (`directions/index.ts`) names the look's composition that draws a post,

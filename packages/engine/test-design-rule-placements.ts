@@ -140,6 +140,25 @@ test('a picture in a box is a background when the box puts it over the whole pag
     assert.deepEqual(validateLook(grown, 'look', { shipped: true }), [], what);
     assert.deepEqual(pictureUses(grown, { ...spec, variant: v }, { shipped: true }).map((u) => u.placement), ['main', 'background'], what);
   }
+  // a place's least height draws a box taller, but its children are given its set height (interpret.ts boxEl): a 500 px box with minH 600,
+  // two boxes each anchored 300 px past its foot, then a picture 200 px past: 500 + 300 + 300 + 200 = 1300, short of the page's 1350
+  {
+    const tall = clone(studio);
+    const c1 = tall.compositions.filter((c) => c.kind === 'photo')[1];
+    const across = (bottom) => ({ anchor: { left: 0, right: 0, top: 0, bottom } });
+    c1.elements[c1.elements.findIndex((e) => e.type === 'photo')] = { type: 'box', place: { px: { x: 0, y: 0, w: 1080, h: 500 }, minH: 600 }, children: [
+      { type: 'box', place: across(-300), children: [{ type: 'box', place: across(-300), children: [{ type: 'photo', place: across(-200) }] }] }] };
+    assert.deepEqual(validateLook(tall, 'look', { shipped: true }), []);
+    assert.deepEqual(pictureUses(tall, { ...spec, variant: 1 }, { shipped: true }).map((u) => u.placement), ['main'], 'the least height is not handed down');
+    c1.elements[c1.elements.findIndex((e) => e.type === 'box')].children[0].children[0].children[0].place = across(-250);
+    assert.deepEqual(pictureUses(tall, { ...spec, variant: 1 }, { shipped: true }).map((u) => u.placement), ['background'], '1350 reaches the foot');
+  }
+  // a picture in a paper mount or a framed print over the whole page stops short of the edges: both
+  for (const shape of ['card', 'print']) {
+    assert.deepEqual(placements([{ type: 'photo', place: { inset: 'page' }, shape }]), ['main', 'background'], shape);
+    assert.deepEqual(placements([{ type: 'photo', place: { px: { x: 80, y: 80, w: 920, h: 860 } }, shape }]), ['main'], `${shape}, framed on the page`);
+  }
+  assert.deepEqual(placements([{ type: 'photo', place: { inset: 'page' }, shape: 'rect' }]), ['background']);
   // the post's pictures through the chooser follow the same rule (a box of the look's own design)
   const own = clone(studio);
   const comp = own.compositions.filter((c) => c.kind === 'photo')[1]; // "Photo with a dark fade" 

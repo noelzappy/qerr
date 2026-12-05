@@ -97,8 +97,6 @@ export function elementBox(el: Record<string, any>, parent: Box | null, top: boo
     b = { x, y, w, h };
   }
   if (!b) return null;
-  // a least height on the place (interpret.ts placeBox minH): the box is at least that tall
-  if (num(pl.minH) && pl.minH > b.h) b.h = pl.minH;
   if (num(pl.dx)) b.x += pl.dx;
   if (num(pl.dy)) b.y += pl.dy;
   // bleed: the edges named run past the page edge by a share of the size (a top-level element only)
@@ -142,8 +140,8 @@ function sizeBound(el: Record<string, any>, parent: Parent, top: boolean, look: 
     return { w: w ?? Infinity, h: Infinity };
   }
   if (!isObj(pl)) return { w: Infinity, h: Infinity };
-  const least = num(pl.minH) ? pl.minH : 0;
-  if (isObj(pl.px)) return { w: num(pl.px.w) ? pl.px.w : Infinity, h: num(pl.px.h) ? Math.max(pl.px.h, least) : Infinity };
+  // (a place's least height draws the box taller but is not handed to its children, nor drawn by a picture: interpret.ts boxEl, photoEl)
+  if (isObj(pl.px)) return { w: num(pl.px.w) ? pl.px.w : Infinity, h: num(pl.px.h) ? pl.px.h : Infinity };
   if (isObj(pl.anchor)) {
     const a = pl.anchor;
     const one = (s: unknown, e: unknown, n: unknown, max: number, sides: ['left', 'right'] | ['top', 'bottom']) => {
@@ -151,8 +149,7 @@ function sizeBound(el: Record<string, any>, parent: Parent, top: boolean, look: 
       const x = s === undefined ? null : lenOf(s, sides[0], geo), y = e === undefined ? null : lenOf(e, sides[1], geo);
       return x !== null && y !== null ? max - x - y : Infinity;
     };
-    const h = one(a.top, a.bottom, a.h, parent.maxH, ['top', 'bottom']);
-    return { w: one(a.left, a.right, a.w, parent.maxW, ['left', 'right']), h: Math.max(h, least) };
+    return { w: one(a.left, a.right, a.w, parent.maxW, ['left', 'right']), h: one(a.top, a.bottom, a.h, parent.maxH, ['top', 'bottom']) };
   }
   return { w: Infinity, h: Infinity };
 }
@@ -175,7 +172,9 @@ export function elementPlacements(el: Record<string, any>, parent: Parent, top: 
   if (d === 'by-place') {
     const turned = parent.turned || isTurned(el);
     const b = parent.box && !turned ? elementBox(el, parent.box, top, look) : null;
-    if (b) return fills(b) ? ['background'] : ['main'];
+    // a picture in a paper mount or a framed print stops short of its box: over the whole page it reads as a near-full main picture or a
+    // framed background, so it is both
+    if (b) return !fills(b) ? ['main'] : el.shape === 'card' || el.shape === 'print' ? ['main', 'background'] : ['background'];
     const m = sizeBound(el, parent, top, look);
     // turned at some angle, a box that holds the whole page is at least as wide, either way, as the page's narrower side (every strip that
     // holds a rectangle is), and its diagonal at least the page's
