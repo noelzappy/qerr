@@ -5,7 +5,7 @@ import path from 'node:path';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { brandInfoFor } from './brand.js';
 import { pipelineEngine, type PipelineEngine } from './engine/pipeline.js';
-import { forCompany, type CompanyScope } from './scope.js';
+import { dbFor, forCompany, type CompanyScope } from './scope.js';
 import { seedCompany } from './seed.js';
 import { BRAND_FOLDER_GRACE_MS, BrandUnavailable, brandDirFor, brandSettingsSchema, currentSettings, resetBrandState, STATE_BRANDS_DIR, type BrandSettings } from './services/brand-settings.js';
 import { renderPost } from './services/render.js';
@@ -253,6 +253,41 @@ describe('a request made just after a save, while a write from before it is stil
       expect(brandJson((await before).dir).name).toBe('Globex Garden');
       expect(brandJson((await after).dir).name).toBe('Globex Saved');
       expect(brandJson((await brandDirFor(t.deps, a.scope)).dir).name).toBe('Globex Saved');
+    } finally {
+      release();
+      spy.mockRestore();
+    }
+  });
+});
+
+describe('a request made just after a first save, while a read of the unsaved brand is still running', () => {
+  it('gets the saved brand, not the demo pack the earlier read chose', async () => {
+    const a = await company('A');
+    resetBrandState();
+    // The first read stalls just after it found no saved brand (a slow database).
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    let stalled!: () => void;
+    const reading = new Promise<void>((r) => { stalled = r; });
+    const profiles = dbFor(t.deps, a.scope).brandProfile;
+    const read = profiles.findUnique.bind(profiles);
+    const spy = vi.spyOn(profiles, 'findUnique').mockImplementationOnce((async (args: never) => {
+      const row = await read(args);
+      stalled();
+      await gate;
+      return row;
+    }) as never);
+    try {
+      const before = brandDirFor(t.deps, a.scope);
+      await reading;
+      // the company's first save lands while that read is still running
+      await forCompany(t.prisma, a.c.id).brandProfile.create({ data: { companyId: a.c.id, settings: { ...A_SETTINGS, name: 'Globex First' } as object } });
+      const after = brandDirFor(t.deps, a.scope);
+      release();
+      expect((await before).source).toBe('pack');
+      const state = await after;
+      expect(state.source).toBe('database');
+      expect(brandJson(state.dir).name).toBe('Globex First');
     } finally {
       release();
       spy.mockRestore();

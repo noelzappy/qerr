@@ -178,12 +178,42 @@ describe('a stalled SMTP server', () => {
     await new Promise<void>((r) => server.close(() => r()));
   });
 
-  it('ends the send with an error within the bound instead of hanging', async () => {
-    const mailer = createMailer(testConfig({ SMTP_HOST: '127.0.0.1', SMTP_PORT: String(port), MAIL_FROM: 'noreply@acmesavings.example' }), fetch, { connectionMs: 300, greetingMs: 300, socketMs: 300, sendMs: 1_000 });
+  it('ends the send when the greeting never comes (the connection limits, not the overall bound)', async () => {
+    const mailer = createMailer(testConfig({ SMTP_HOST: '127.0.0.1', SMTP_PORT: String(port), MAIL_FROM: 'noreply@acmesavings.example' }), fetch, { connectionMs: 300, greetingMs: 300, socketMs: 300, sendMs: 60_000 });
     const started = Date.now();
     const err = await mailer.send({ to: 'a@example.test', subject: 's', text: 't' }).then(() => null, (e: Error) => e);
     expect(err).toBeInstanceOf(Error);
+    expect(err!.message).not.toMatch(/did not finish the send/);
     expect(Date.now() - started).toBeLessThan(5_000);
+  }, 10_000);
+
+  it('ends a send the server stalls in the middle of within the overall bound, though the socket limits are long', async () => {
+    // A local server that greets and takes the sender and recipient, then never answers the message itself.
+    const stalling = net.createServer((s) => {
+      sockets.push(s);
+      let inData = false;
+      s.write('220 test ESMTP\r\n');
+      s.on('data', (chunk) => {
+        for (const line of chunk.toString('latin1').split('\r\n')) {
+          if (inData || !line) continue;
+          if (/^(EHLO|HELO)/i.test(line)) s.write('250 test\r\n');
+          else if (/^(MAIL|RCPT)/i.test(line)) s.write('250 ok\r\n');
+          else if (/^DATA/i.test(line)) { inData = true; s.write('354 go on\r\n'); }
+        }
+      });
+    });
+    await new Promise<void>((r) => stalling.listen(0, '127.0.0.1', r));
+    try {
+      const stallPort = (stalling.address() as net.AddressInfo).port;
+      const mailer = createMailer(testConfig({ SMTP_HOST: '127.0.0.1', SMTP_PORT: String(stallPort), MAIL_FROM: 'noreply@acmesavings.example' }), fetch, { connectionMs: 60_000, greetingMs: 60_000, socketMs: 60_000, sendMs: 500 });
+      const started = Date.now();
+      const err = await mailer.send({ to: 'a@example.test', subject: 's', text: 't' }).then(() => null, (e: Error) => e);
+      expect(err?.message).toMatch(/did not finish the send within/);
+      expect(Date.now() - started).toBeLessThan(5_000);
+    } finally {
+      for (const s of sockets) s.destroy();
+      await new Promise<void>((r) => stalling.close(() => r()));
+    }
   }, 10_000);
 
   it('has bounds of seconds, not minutes, by default', () => {
