@@ -21,6 +21,13 @@ on the shipped **Clean** look: the web app stores the active look as `BrandProfi
 by default) and writes it into the brand pack, and a pack whose `brand.json` names no look draws with Clean too
 (`lookOfBrand` in `lib/design/directions/index.ts`).
 
+**Where a company's look comes from** (the web app's Templates, and the guided setup's templates step): one of the shipped looks; a
+template set the AI drafts from the company's website (the `draft-template-set` job: the AI picks a shipped or pack look, adapts its
+settings and recomposes the first design of each kind; an AI design is kept only when it passes every check of the gate with sample,
+stress and minimal words, otherwise the look's own design stays, with the reason, and the set is saved as a draft own look "<Company>
+draft", see "Drafting a template set from the website" in [ai.md](ai.md)); or a look imported from a template pack (see "Packs"). A drafted or imported look is the
+company's own draft and is drawn only after a person publishes it (the gate again) and puts it in use. Neither sets an allowance.
+
 ```json
 { "template": "post", "kind": "photo", "variant": 1, "headline": "Save together, *see every step.*", "sub": "Group savings, goals and records in one place.", "image": "design/assets/demo/object-jar.jpg" }
 ```
@@ -300,7 +307,7 @@ says **what it is**, and the look decides **how it is drawn**:
 
 - **`kind`** is one of `statement`, `figure`, `list`, `quote`, `photo`, `event`, `offer`.
 - **The look** is the entry of `brand.looks` that `style.direction` in `brand.json` names by its `id`. In the web app it is the active
-  look (Settings, Looks), which the app writes into the pack; a newly saved brand starts on the shipped Clean look, and there is always
+  look (Templates), which the app writes into the pack; a newly saved brand starts on the shipped Clean look, and there is always
   a look in use. A pack whose `brand.json` carries no look draws with the shipped Clean look. Every fictional pack carries a copy of the
   shipped look it shows off.
 - **`variant`** (a whole number from 0 to 9) picks one of the look's designs of that kind. Leave it out and the
@@ -1177,7 +1184,8 @@ and `routes/packs.ts` (`/api/packs`, see `apps/web/README.md`), and the own-look
 - **Seeding.** At every start the server writes the engine's shipped looks (`shippedPack()`) as the listed pack `qerr-starter`, a new
   version only when `packHash` is new. Two servers starting at once leave one pack and one version: the unique keys (`slug`;
   `[packId, hash]`) turn the loser's write into a read of the winner's row. No company's look changes.
-- **Storage.** Pack files and previews are stored under `packs/<packId>/<version>/<sha>.<ext>`. These keys are not secret: every active
+- **Storage.** The staff app's publish stores a version's files under `packs/<packId>/<version>/files/<sha256>.<ext>` and its sample
+  pictures under `packs/<packId>/<version>/previews/`; nothing else writes there. These keys are not secret: every active
   company may read them, they never change, and they hold no company's data, so unlike a company's private keys they carry no random
   segment. The company app reaches them only through `packStorage` (`storage/types.ts`: read, check and sign keys under `packs/`; no
   write, no delete), and the local driver's signed link serves a `packs/` key to a member of any active company. They are never under

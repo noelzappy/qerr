@@ -217,8 +217,8 @@ The post editor and Brand and look use it, as do the other forms.
 - Brand and look has seven sections at `/settings/brand/<identity|logos|colours|type|surfaces|voice|advanced>`
   (`#logos` still opens the Logos section; `#series` and `#post-types`, the removed post types section's old addresses, open Colours;
   `/settings/brand/direction` and `#direction` go to Looks). Uploads and Advanced save the moment
-  they are done; everything else waits for Save. The old Design direction tab is gone: choosing a look is **Settings, Looks**. Colours has
-  **Contrast for large headlines** (Standard 4.5, High 7, or Custom 3 to 7, with a note below 4.5; `brand/contrast-display.tsx`, drawn by the kit's `PresetNumber`). The brand has no post types (series) any more; a brand's named series are in Settings, Looks, Series. "Other currencies to flag" is a list of words; a stored pattern that the list cannot show is edited under Advanced.
+  they are done; everything else waits for Save. The old Design direction tab is gone: choosing a look is **Templates**. Colours has
+  **Contrast for large headlines** (Standard 4.5, High 7, or Custom 3 to 7, with a note below 4.5; `brand/contrast-display.tsx`, drawn by the kit's `PresetNumber`). The brand has no post types (series) any more; a brand's named series are in Templates, Advanced, Series. "Other currencies to flag" is a list of words; a stored pattern that the list cannot show is edited under Advanced.
   Choices are drawn as what they look like (`brand/pickers.tsx`, on the Looks `CardChoice` and `PictureThumb`): the photo treatment as a
   treated picture (As shot, Tinted, Duotone, Colour overlay), the decoration as pattern tiles, the logo's place as page diagrams, the
   second half of a headline as samples in the brand's colours, a weight as an "Ag" strip of nine (with "Brand's own" first where it

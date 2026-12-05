@@ -6,29 +6,36 @@ keeps a vault of confirmed facts and pictures, sets its brand, and brings its ow
 post's image in the brand's look, people review and approve every post, and the approved posts go to Buffer as drafts
 first, then live.
 
-No code is needed to set up a brand: the name, logos, colours, fonts, voice and visual direction are set in the app.
+No code is needed to set up a brand: the name, logos, colours, fonts, voice and visual direction are set in the app, and
+a guided setup takes a new company from its website to its first batch.
 
 Licence: MIT, see [LICENSE](LICENSE).
 
 ## Features
 
-- **Facts and Pictures.** The vault the AI may write from. The AI can describe uploaded pictures; a person confirms each
-  picture before the AI may use it.
-- **Create.** Batches of posts, drafted by the AI or imported from a batch file. Each post goes through four steps: Write,
+- **Guided setup.** The AI provider and a monthly budget, the brand (filled in from the website by the AI, or the website's
+  colours read without AI), the templates (drafted from the website by the AI, or a look picked by hand), the channels, the
+  occasions, a first fact and picture, and the first batch.
+- **Library.** Facts and Pictures: the vault the AI may write from. The AI can describe uploaded pictures; a person
+  confirms each picture before the AI may use it.
+- **Batches.** Batches of posts, drafted by the AI or imported from a batch file. Each post goes through four steps: Write,
   Review, Send drafts to Buffer, Go live. In the editor a person picks the kind of post (statement, figure, list, quote,
   photo, event, offer, or one of the brand's named series) and its design, styles headline words and sets a picture's focus.
+  The Publish tab shows every planned post on a calendar or a list, per channel, and the sends to Buffer.
 - **Rendered images.** Every post is drawn by a look, as one page or a carousel of pages, and checked before it is kept:
   contrast on the real pixels, enlargement, text that fits, exact pixel size. A look can draw charts from a post's numbers,
   a device round a screenshot and a quote with a portrait.
-- **Looks.** Eleven shipped looks (below). A company can copy one and change its designs in a visual design editor.
+- **Templates.** The set of designs a company draws with (its look): one of eleven shipped looks (below), a set the AI
+  drafts from the company's website (each design is kept only when it passes every check), or a look imported from a
+  template pack. Colours, typeface and which designs are on can be tweaked in place; owners and admins can open Advanced for
+  the visual design editor.
 - **Series and Inspiration.** Named recurring formats that AI drafts plan into each batch, and design references the AI
-  turns into style briefs.
+  turns into style briefs (Templates, Advanced).
 - **Calendar.** The company's occasions: holidays of its country, its own days, and occasions found on the web.
 - **Usage rules.** When and how often each fact, picture and design may be used, checked from drafting to sending.
-- **Publish.** Every planned post on a calendar or a list, per channel, and the sends to Buffer.
-- **Activity.** The background work: AI drafts, renders, sends.
-- **Settings.** Brand and look, the team, Buffer accounts and channels, AI providers with a monthly budget, and the
-  audit log.
+- **Activity.** The background work: AI drafts, template drafts, renders, sends.
+- **Settings.** Brand and look, the team, Buffer accounts and channels, AI providers with a monthly budget, activity and
+  the audit log.
 - **Several Buffer accounts.** Each network is routed to one Buffer account and channel. Instagram, LinkedIn, Facebook and
   X are supported.
 
@@ -52,6 +59,17 @@ only to Buffer, never to the networks directly, and only creates, lists and dele
 | Guide | A city what's-on guide: a bright field, huge condensed capitals, round pictures, event posters on full photos. |
 
 A newly saved brand starts on Clean. See "The post template" and "Looks as data: the schema" in [docs/design.md](docs/design.md).
+
+### Template packs
+
+A template pack is a set of looks, with the rules for their designs and the fonts and pictures they draw, that every company
+can browse in Templates, try with its own brand and import. A pack is data: it carries no brand values (a company's own
+colours, logo and name are always its own), every look in it is checked like any other, its fonts are OFL and its pictures
+licensed, each with its source recorded. Qerr staff publish packs in the staff app; the company app seeds one more, the
+starter pack, from the shipped looks. Packs live in the database and storage, not in `brands/`. A published version never
+changes: an imported look is a draft of the company's own, published through the same checks, and a newer version is
+applied only when an owner or admin asks for it (an edited look gets the new version as a new look beside it). See "Packs"
+in [docs/design.md](docs/design.md).
 
 ## Quick start
 
@@ -133,6 +151,11 @@ Its Companies page lists the companies waiting for approval, then the others. St
 written to the staff audit log and to the company's own audit log. Disabling a company leaves its posts in Buffer as they
 are and refuses its requests and jobs from then on.
 
+Its Template packs page publishes template packs: a staff member uploads a pack file, the staff app checks it as the
+company app will and draws every design over the fictional demo brand with sample, stress and short words (one Chrome at a
+time), then publishes it as a new version once everything passed. A new pack starts hidden until staff list it. See
+"Publishing a pack" in [deploy/README.md](deploy/README.md).
+
 Its Storage page sets the deployment's storage, once, for both apps: an S3-compatible bucket (endpoint, region, bucket,
 path-style addressing, public base URL, public prefix, access key id and secret key). The keys are stored encrypted with
 `APP_ENCRYPTION_KEY` and shown afterwards only by their last four characters; leaving them empty on a later save keeps the
@@ -166,7 +189,7 @@ message that names the variable, never its value. The main ones:
 | `APP_URL` | The company app's public address, for links in emails and the origin check. |
 | `BETTER_AUTH_SECRET` | The company app's session secret. |
 | `APP_ENCRYPTION_KEY` | 32 random bytes, base64. Encrypts the stored Buffer and AI keys and the storage keys. Rotation: `APP_ENCRYPTION_KEY_VERSION` and `APP_ENCRYPTION_KEY_OLD`. Both apps need the same values. |
-| `CHROME_PATH` | The Chrome or Chromium binary the engine renders with. |
+| `CHROME_PATH` | The Chrome or Chromium binary the engine renders with (both apps: the staff app draws template pack previews). |
 | `RENDER_CONCURRENCY` | How many images are drawn at once, 1 to 16, default 1. Each render runs its own Chrome (300 to 500 MB). |
 | `RENDER_QUEUE_MAX`, `RENDER_QUEUE_MAX_PER_COMPANY` | How many previews may wait for a render, in all and per company, before the app answers "busy". |
 | `APP_NAME` | The app's name in titles, emails and the sign-in page. Default `Qerr`. |
@@ -193,7 +216,7 @@ brand out as a pack under `state/brands/<companyId>/` and hands it to the engine
 never draws with another's brand. Until a company saves a brand it draws with the fictional demo pack, `brands/demo`.
 Images are refused until the logos are uploaded. See "The brand" in [apps/web/README.md](apps/web/README.md).
 
-Design references (Settings, Looks, Inspiration) are pictures the team likes. The drafting model writes a style brief for
+Design references (Templates, Advanced, Inspiration) are pictures the team likes. The drafting model writes a style brief for
 each, and the briefs that are on guide every draft. They are taste, not facts. See "Design references" in
 [docs/ai.md](docs/ai.md).
 
@@ -316,7 +339,7 @@ An npm workspaces monorepo.
 | `apps/web/` (`@qerr/web`) | The company app: a Hono server, Postgres through Prisma, pg-boss jobs and a React client. See [apps/web/README.md](apps/web/README.md). |
 | `apps/staff/` (`@qerr/staff`) | The staff app: a Hono server with its own accounts on the shared database, and a React client. |
 | `packages/engine/` (`@qerr/engine`) | Batch validation, the Buffer client and push loop, storage, the design renderer and the shipped looks. No dependencies, no build step. |
-| `packages/ai/` (`@qerr/ai`) | Drafting, research, rewriting and design-reference analysis, with versioned prompts. Depends only on the engine. |
+| `packages/ai/` (`@qerr/ai`) | Drafting, research, rewriting, brand suggestions from a website, template-set drafting and design-reference analysis, with versioned prompts. Depends only on the engine. |
 | `brands/` | Brand packs, one folder each. |
 | `batches/` | Example batch files for the demo brand. |
 | `deploy/`, `Dockerfile` | The container image and the Docker Compose set-up, with `deploy/check.sh` to try it end to end. |

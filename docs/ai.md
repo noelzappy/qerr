@@ -281,7 +281,7 @@ post or ask again (`pictureNote` in `web/src/lib/ai-draft-note.ts`).
 
 ### Named series
 
-`draftBatch` takes `recurring`: the brand's named series (the web app's Settings, Looks, Series), each `{ slug, name, kind, variants,
+`draftBatch` takes `recurring`: the brand's named series (the web app's Templates, Advanced, Series), each `{ slug, name, kind, variants,
 mark?, markField?, cadence, weekday?, nextNumber }` (`lib/design/series.ts` in the engine). Each is checked against the look in force
 (`seriesBrief` in `src/direction.ts`, `seriesProblems`); one the look cannot draw is left out with a note, and a brand without a
 look plans none. `planSeries` gives the slots of the period at each cadence (weekly or fortnightly from the chosen weekday, monthly on
@@ -496,12 +496,15 @@ website, for a person to review; nothing is stored here (the app saves the resul
   { pick, adapt, compose }, settings } }`; the returned look passes `validateLook`. Tests: `test-template-set.ts` (fake provider only).
 - **In the web app** (`apps/web/src/server/services/template-draft.ts`, the `draft-template-set` job, `POST /api/templates/draft`; see
   apps/web/README.md "Templates drafted from the website"): the candidates are the shipped looks and the latest version of each listed pack's
-  looks except the starter pack (`services/template-candidates.ts`; looks that draw pack files are left out until pack files reach every
-  render path), `fonts` is the font library's families with their weight ranges (`fontFamilies()`), `check` is the looks service's gate for
+  looks except the starter pack (`services/template-candidates.ts`; a pack look comes with its version's files, which the drafter's trial
+  looks, the gate and the saved look all draw with), `fonts` is the font library's families with their weight ranges (`fontFamilies()`), `check` is the looks service's gate for
   that one composition (`gateCompositions`: validation, then sample, stress and minimal copy drawn and checked), and the brand is the
   company's saved brand (its palette from the brand folder; suggested colours are not saved first). The app then gates every composition of
   the look it stores, puts an AI composition that fails back to the look's own, refuses a draft with no AI composition left (with the
-  reasons from `notes.settings.reasons` and `kinds[].reasons`), and saves the look as a draft own look named "<Company> draft".
+  reasons from `notes.settings.reasons` and `kinds[].reasons`), and saves the look as a draft own look named "<Company> draft". A company
+  drafts one set at a time: a request while a draft waits or runs is pointed at that run, and a job that starts while another runs stops
+  before any AI call. The draft is not used until a person publishes it (the gate again; a design whose stored check record still matches its definition is not drawn again) and puts it in
+  use.
 
 ## Prompts
 

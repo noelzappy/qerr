@@ -110,7 +110,7 @@ export async function fontFamilies(): Promise<FontFamilyInfo[]> {
 // ---- references ----------------------------------------------------------------------------------------------------------
 
 export const SLUG = /^[a-z0-9][a-z0-9-]{0,39}$/;
-// Addresses of the panel's Looks pages (/settings/looks/<slug>) that a look must not take.
+// Addresses of the advanced look pages (/templates/advanced/<slug>) that a look must not take.
 export const RESERVED_SLUGS = ['inspiration', 'series', 'add-design', 'new'];
 // The look a brand starts on (BrandProfile.activeLookRef's default), and the one a brand pack that names no look draws with.
 export const DEFAULT_LOOK_REF = 'shipped:clean';
