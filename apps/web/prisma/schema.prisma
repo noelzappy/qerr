@@ -147,6 +147,30 @@ model PlatformSetting {
   @@map("platform_settings")
 }
 
+// The deployment's storage, set once by a staff member in the staff panel (Storage) and read by both apps. One row only: `id` is
+// always 'platform' and `driver` is 'local' | 's3' (CHECKs in the migration). The fields are the ones the engine's loadS3Config reads
+// (S3_ENDPOINT, S3_REGION, S3_BUCKET, S3_PUBLIC_BASE_URL, S3_PREFIX = publicPrefix, S3_PATH_STYLE = forcePathStyle). The key id and
+// the secret are stored encrypted with APP_ENCRYPTION_KEY (the same cipher as Buffer and AI keys); only their last four are shown.
+// `updatedByStaffId` is a plain id: the company schema keeps no relation into the staff tables.
+model PlatformStorage {
+  id                 String   @id @default("platform")
+  driver             String
+  endpoint           String   @default("")
+  region             String   @default("")
+  bucket             String   @default("")
+  forcePathStyle     Boolean  @default(true)
+  publicPrefix       String
+  publicBaseUrl      String   @default("")
+  accessKeyIdEnc     String?
+  secretAccessKeyEnc String?
+  keyIdLast4         String?
+  secretLast4        String?
+  updatedAt          DateTime @default(now()) @updatedAt
+  updatedByStaffId   String?
+
+  @@map("platform_storage")
+}
+
 // A company's settings: monthlyBudgetUsd, researchTopics, staleFigureDays, allowDirectLive and similar.
 model CompanySetting {
   companyId String

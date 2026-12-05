@@ -1,5 +1,7 @@
 // One JSON line per event on stdout/stderr. Callers pass plain fields; nothing here is meant for secrets or links that sign
 // someone in. (The development mail outbox in mail.ts prints messages with their links, on a developer's machine only.)
+import { storageSecrets } from './storage/secrets.js';
+
 export type LogFn = (event: string, fields?: Record<string, unknown>) => void;
 
 export interface Logger {
@@ -20,7 +22,8 @@ export const logger: Logger = {
 
 
 // The deployment's own secrets, masked in every describeError whatever its caller passes (registerLogSecrets, from
-// createAppAndDeps with logSecretsOf(config)): the auth secret, the mail keys, the S3 secret and the encryption keys.
+// createAppAndDeps with logSecretsOf(config)): the auth secret, the mail keys and the encryption keys; and the storage key id and
+// secret from the staff panel's settings, held by storage/secrets.ts once they are decrypted (read on every call: they come later).
 const registered = new Set<string>();
 
 export function registerLogSecrets(secrets: Iterable<string | null | undefined>): void {
@@ -34,7 +37,7 @@ export function describeError(err: unknown, secrets: string[] = [], options: { m
   // Cut long text first (only the first 300 characters are kept anyway): the masking below must never be slow on a huge message.
   let message = String(e?.message ?? err ?? '').slice(0, 4000);
   // longest first, so a secret that contains another is hidden whole
-  const all = [...new Set([...registered, ...secrets])].sort((a, b) => b.length - a.length);
+  const all = [...new Set([...registered, ...storageSecrets(), ...secrets])].sort((a, b) => b.length - a.length);
   for (const s of all) if (s && s.length >= 6) message = message.split(s).join('[hidden]');
   if (options.mail) {
     for (const s of secrets) if (s && s.length >= 6) message = message.replace(new RegExp(escapeRegExp(s), 'gi'), '[hidden]');

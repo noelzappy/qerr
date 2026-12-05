@@ -96,6 +96,26 @@ CREATE TABLE "platform_settings" (
 );
 
 -- CreateTable
+CREATE TABLE "platform_storage" (
+    "id" TEXT NOT NULL DEFAULT 'platform',
+    "driver" TEXT NOT NULL,
+    "endpoint" TEXT NOT NULL DEFAULT '',
+    "region" TEXT NOT NULL DEFAULT '',
+    "bucket" TEXT NOT NULL DEFAULT '',
+    "forcePathStyle" BOOLEAN NOT NULL DEFAULT true,
+    "publicPrefix" TEXT NOT NULL,
+    "publicBaseUrl" TEXT NOT NULL DEFAULT '',
+    "accessKeyIdEnc" TEXT,
+    "secretAccessKeyEnc" TEXT,
+    "keyIdLast4" TEXT,
+    "secretLast4" TEXT,
+    "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedByStaffId" TEXT,
+
+    CONSTRAINT "platform_storage_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
 CREATE TABLE "company_settings" (
     "companyId" TEXT NOT NULL,
     "key" TEXT NOT NULL,
@@ -992,3 +1012,10 @@ END;
 $$;
 CREATE TRIGGER "pack_versions_immutable" BEFORE UPDATE ON "pack_versions" FOR EACH ROW EXECUTE FUNCTION "pack_immutable"();
 CREATE TRIGGER "pack_files_immutable" BEFORE UPDATE ON "pack_files" FOR EACH ROW EXECUTE FUNCTION "pack_immutable"();
+
+-- The deployment's storage (PlatformStorage): one row, set by staff in the staff panel. A fixed id makes a second row impossible;
+-- an s3 row always carries its endpoint, bucket, public base URL and both encrypted keys.
+ALTER TABLE "platform_storage" ADD CONSTRAINT "platform_storage_single_row_check" CHECK ("id" = 'platform');
+ALTER TABLE "platform_storage" ADD CONSTRAINT "platform_storage_driver_check" CHECK ("driver" IN ('local', 's3'));
+ALTER TABLE "platform_storage" ADD CONSTRAINT "platform_storage_prefix_check" CHECK ("publicPrefix" <> '' AND right("publicPrefix", 1) = '/' AND left("publicPrefix", 6) <> 'packs/');
+ALTER TABLE "platform_storage" ADD CONSTRAINT "platform_storage_s3_check" CHECK ("driver" <> 's3' OR ("endpoint" <> '' AND "bucket" <> '' AND "publicBaseUrl" <> '' AND "accessKeyIdEnc" IS NOT NULL AND "secretAccessKeyEnc" IS NOT NULL));

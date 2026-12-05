@@ -5,8 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createLocalStorage } from './storage/local.js';
 import { createMemoryStorage } from './storage/memory.js';
 import { assertSafeKey, StorageError, type Storage } from './storage/types.js';
-import { createStorage } from './storage/index.js';
-import { createTestApp, testConfig, type TestApp } from './testing.js';
+import { createTestApp, type TestApp } from './testing.js';
 
 describe.each([
   ['memory', () => createMemoryStorage()],
@@ -89,30 +88,5 @@ describe('S3 storage signed URLs', () => {
     expect(url.searchParams.get('X-Amz-Date')).toBe('20261120T100000Z');
     expect(url.searchParams.get('X-Amz-Expires')).toBe('300');
     expect(url.searchParams.get('X-Amz-Signature')).toMatch(/^[0-9a-f]{64}$/);
-  });
-});
-
-describe('the S3 prefix', () => {
-  // Fake values made here, for a bucket that is never reached (nothing is fetched while the storage is made).
-  const s3 = (prefix: string | undefined) => ({
-    ...testConfig(),
-    storageDriver: 's3' as const,
-    s3Env: {
-      S3_ENDPOINT: 'https://s3.example.test', S3_REGION: 'fsn1', S3_BUCKET: 'qerr-test', S3_PUBLIC_BASE_URL: 'https://qerr-test.s3.example.test',
-      S3_ACCESS_KEY_ID: 'test-id', S3_SECRET_ACCESS_KEY: `test-${Math.random().toString(36).slice(2)}`,
-      ...(prefix === undefined ? {} : { S3_PREFIX: prefix }),
-    },
-  });
-  const refuse = async () => { throw new Error('no request may leave this test'); };
-
-  it('refuses an empty or "/" prefix, which would put the public prefix over the private keys', async () => {
-    for (const prefix of ['', '/', '///', '  ', '/ ']) {
-      await expect(createStorage(s3(prefix), refuse as typeof fetch), JSON.stringify(prefix)).rejects.toThrow(/S3_PREFIX must not be empty/);
-    }
-  });
-  it('takes a named prefix, or the default when none is set', async () => {
-    await expect(createStorage(s3('public/'), refuse as typeof fetch)).resolves.toBeTruthy();
-    await expect(createStorage(s3('media/'), refuse as typeof fetch)).resolves.toBeTruthy();
-    await expect(createStorage(s3(undefined), refuse as typeof fetch)).resolves.toBeTruthy();
   });
 });
