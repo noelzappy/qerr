@@ -18,7 +18,9 @@ import { Section, SettingsPage } from './section';
 
 interface MemberRow { id: string; email: string; name: string; role: CompanyRole; joined: string }
 interface InviteRow { id: string; email: string; role: 'admin' | 'editor'; state: 'open' | 'accepted' | 'revoked' | 'expired'; expiresAt: string; createdAt: string }
-interface InviteResult { link: string; emailed: boolean; emailFailed: boolean; invite: InviteRow }
+// `link` comes only when no email was sent (mail not set up, or the send failed): an emailed invitation's link reaches only the
+// invited address, so the inviter never holds it.
+export interface InviteResult { link?: string | null; emailed: boolean; emailFailed: boolean; invite: InviteRow }
 interface ResetResult { link: string; expiresAt: string; emailed: boolean; emailFailed: boolean }
 
 const ROLE_HINT: Record<CompanyRole, string> = {
@@ -167,6 +169,29 @@ function MailOutcome({ emailed, emailFailed, to }: { emailed: boolean; emailFail
   return <Notice tone="info" title="Not emailed.">Copy the link below and send it to {to} yourself.</Notice>;
 }
 
+// What became of an invitation: emailed (no link here), or a link to pass on yourself when no email was sent.
+export function InviteOutcome({ result }: { result: InviteResult }) {
+  const to = result.invite.email;
+  if (!result.link) {
+    return (
+      <div className="flex flex-col gap-4">
+        <Notice tone="good">An email with the invitation was sent to {to}. The link in it works for seven days.</Notice>
+        <p className="text-[13px] text-muted-foreground">If it does not arrive, withdraw the invitation and make a new one. An older open invitation for this email was withdrawn.</p>
+      </div>
+    );
+  }
+  return (
+    <div className="flex flex-col gap-4">
+      <MailOutcome emailed={result.emailed} emailFailed={result.emailFailed} to={to} />
+      <div className="flex flex-col gap-1.5">
+        <Label>Invitation link</Label>
+        <CopyBox value={result.link} label="Invitation link" />
+        <p className="text-[13px] text-muted-foreground">Shown once. If you lose it, withdraw the invitation and make a new one. An older open invitation for this email was withdrawn.</p>
+      </div>
+    </div>
+  );
+}
+
 function InviteDialog({ open, roles, onClose, onDone }: { open: boolean; roles: Array<'admin' | 'editor'>; onClose: () => void; onDone: () => void }) {
   const [email, setEmail] = useState('');
   const [role, setRole] = useState<'editor' | 'admin'>('editor');
@@ -210,14 +235,7 @@ function InviteDialog({ open, roles, onClose, onDone }: { open: boolean; roles: 
         : <><Button variant="outline" className={sm} onClick={requestClose} disabled={busy}>Cancel</Button><BusyButton type="submit" form="invite-form" loading={busy}>Make invitation</BusyButton></>}
     >
       {result ? (
-        <div className="flex flex-col gap-4">
-          <MailOutcome emailed={result.emailed} emailFailed={result.emailFailed} to={result.invite.email} />
-          <div className="flex flex-col gap-1.5">
-            <Label>Invitation link</Label>
-            <CopyBox value={result.link} label="Invitation link" />
-            <p className="text-[13px] text-muted-foreground">Shown once. If you lose it, withdraw the invitation and make a new one. An older open invitation for this email was withdrawn.</p>
-          </div>
-        </div>
+        <InviteOutcome result={result} />
       ) : (
         <form id="invite-form" className="flex flex-col gap-4" onSubmit={(e) => void submit(e)} noValidate>
           <TextField label="Email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} error={fields.email} required autoComplete="off" autoFocus />
