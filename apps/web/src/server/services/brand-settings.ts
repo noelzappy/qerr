@@ -757,8 +757,9 @@ export function brandDirFor(deps: Pick<Deps, 'prisma' | 'storage'>, scope: Compa
       logger.error('brand.sync_failed', { companyId: id, ...describeError(e) });
       // The company's own last good folder, or nothing: a company whose brand cannot be written (or read) is never drawn, drafted or
       // checked with another brand, the demo pack included (that is only for a company that has never saved one).
-      // A cached demo pack is not the company's own: once it has saved a brand, that state must not stand in for it.
-      if (last?.source === 'database') return last;
+      // A cached demo pack is not the company's own: once it has saved a brand, that state must not stand in for it. Nor is a folder
+      // that is gone (another process removed it after the grace period): drawing with it would fail with no clear reason.
+      if (last?.source === 'database' && fs.existsSync(path.join(core.ROOT, last.dir, 'brand.json'))) return last;
       states.delete(id);
       throw new BrandUnavailable(e);
     } finally {
