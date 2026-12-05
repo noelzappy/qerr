@@ -533,6 +533,44 @@ describe('a send claim', () => {
     expect(last.message).toMatch(/never started.*Nothing was sent/);
     expect(buffer.get().requests).toHaveLength(0);
   });
+
+  it('a send a worker finishes before the request returns keeps its record, and is never ended as "never started"', async () => {
+    const { owner, batch } = await world();
+    // A worker picks the job up at once: the send runs to the end inside the enqueue.
+    const enqueue = t.jobs.enqueue;
+    t.jobs.enqueue = (async (name: any, payload: any, options: any) => {
+      const id = await enqueue.call(t.jobs, name, payload, options);
+      if (name === 'send-batch') await t.jobs.drain(t.deps);
+      return id;
+    }) as typeof enqueue;
+    try {
+      expect((await send(owner.api, batch.id, 'draft')).res.status).toBe(202);
+    } finally {
+      t.jobs.enqueue = enqueue;
+    }
+    expect(buffer.get().creates()).toHaveLength(8);
+    const view = async () => (await owner.api.get(`/api/schedule/batches/${batch.id}/deliveries`)).body.lastRun;
+    expect(await view()).toMatchObject({ state: 'done', summary: { created: 8 } });
+    // pg-boss no longer has the job (it completed): the record is still the send's own.
+    expect(await endInterruptedSends(t.deps)).toBe(0);
+    expect(await view()).toMatchObject({ state: 'done', summary: { created: 8 } });
+  });
+
+  it('a send that cannot be queued leaves the last record as it was', async () => {
+    const { owner, batch } = await world();
+    await sendAndRun(owner.api, batch.id, 'draft');
+    const before = (await owner.api.get(`/api/schedule/batches/${batch.id}/deliveries`)).body.lastRun;
+    expect(before).toMatchObject({ state: 'done' });
+    await t.prisma.post.updateMany({ where: { batchId: batch.id }, data: { status: 'approved' } });
+    const enqueue = t.jobs.enqueue;
+    t.jobs.enqueue = (async () => { throw new Error('queue down'); }) as typeof enqueue;
+    try {
+      expect((await send(owner.api, batch.id, 'draft')).res.status).toBeGreaterThanOrEqual(500);
+    } finally {
+      t.jobs.enqueue = enqueue;
+    }
+    expect((await owner.api.get(`/api/schedule/batches/${batch.id}/deliveries`)).body.lastRun).toEqual(before);
+  });
 });
 
 describe('two sends of one batch', () => {

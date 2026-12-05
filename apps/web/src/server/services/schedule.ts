@@ -174,8 +174,26 @@ export async function requestSend(scope: CompanyScope, deps: Deps, actor: Actor,
   }
   if (!ctx.plan.willSend) throw new HttpError(409, 'Nothing in this plan can be sent. The plan lists why for each post and channel', ctx.plan.rows.filter((r) => !r.willSend).map((r) => `${r.postKey} / ${r.network}: ${[...r.problems, r.explanation].filter(Boolean).join('; ')}`));
 
-  const { jobId, activityId } = await enqueueTracked(scope, deps, 'send-batch', { batchId, mode: req.mode, actorId: actor.id, planToken: ctx.plan.token }, { singletonKey: batchId }, { title: sendTitle(ctx.batch.title, req.mode), actorId: actor.id, batchId });
-  await writeRun(scope, deps, batchId, { state: 'queued', mode: req.mode, at: deps.now().toISOString(), actorId: actor.id, count: ctx.plan.count, willSend: ctx.plan.willSend, ...(activityId ? { activityId } : {}) });
+  // The `queued` record is written before the job is queued: a worker can pick the job up at once and write `running` (or `done`),
+  // and a `queued` written after that would hide the send and later be ended as "never started". Until the job's run is attached
+  // below, the record names no job, so nothing settles it. Every later write is conditional on the record still being this one.
+  const db = dbFor(deps, scope);
+  const key = settingKey(batchId);
+  const before = await db.companySetting.findUnique({ where: { companyId_key: { companyId: scope.companyId, key } } });
+  const queued: RunRecord = JSON.parse(JSON.stringify({ state: 'queued', mode: req.mode, at: deps.now().toISOString(), actorId: actor.id, count: ctx.plan.count, willSend: ctx.plan.willSend }));
+  await writeRun(scope, deps, batchId, queued);
+  const stillQueued = { key, value: { equals: queued as unknown as Prisma.InputJsonValue } };
+  let jobId: string | null;
+  let activityId: string | null;
+  try {
+    ({ jobId, activityId } = await enqueueTracked(scope, deps, 'send-batch', { batchId, mode: req.mode, actorId: actor.id, planToken: ctx.plan.token }, { singletonKey: batchId }, { title: sendTitle(ctx.batch.title, req.mode), actorId: actor.id, batchId }));
+  } catch (err) {
+    // Nothing was queued: the record goes back to what it was.
+    if (before) await db.companySetting.updateMany({ where: stillQueued, data: { value: before.value as Prisma.InputJsonValue } });
+    else await db.companySetting.deleteMany({ where: stillQueued });
+    throw err;
+  }
+  if (activityId) await db.companySetting.updateMany({ where: stillQueued, data: { value: JSON.parse(JSON.stringify({ ...queued, activityId })) } });
   await audit(scope, deps, actor, req.mode === 'live' ? 'schedule.send_live' : 'schedule.send_draft', 'batch', batchId, { count: ctx.plan.count, willSend: ctx.plan.willSend, token: ctx.plan.token, queued: !!jobId });
   return { jobId, plan: ctx.plan };
 }
