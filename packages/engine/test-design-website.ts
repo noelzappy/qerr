@@ -65,7 +65,7 @@ test('brand file: the shadows, radii, scale and type fields no look reads are re
   assert.ok(has(mod((b) => { b.text.hair = { color: '#14213D', alpha: 0.12 }; }), '"text.hair" is no longer read'));
   assert.ok(has(mod((b) => { b.surfaces.line = { color: '#14213D', alpha: 0.08 }; }), '"surfaces.line" is no longer read'));
   // the page carries none of the variables no stylesheet, template or primitive reads
-  const vars = brandCssVars(loadBrand());
+  const vars = brandCssVars(loadBrand({ dir: testBrandDir() }));
   const unread = ['--r-btn', '--h-track', '--h-lead', '--r-card', '--shadow-card', '--ow', '--hair', '--line', '--body', '--muted', '--muted-inv', '--inv-body',
     '--gold-deep', '--panel', '--card', '--outline', '--pill', '--hw', '--aw', '--b-w', '--l-w', '--d-case', '--b-track', '--b-case', '--l-track', '--l-track-n', '--l-case'];
   for (const v of unread) assert.equal(new RegExp(`(^|;)${v}:`).test(vars), false, `${v} is still a page variable`);
