@@ -184,6 +184,51 @@ test('a composition answer that adds overlap (or a backdrop, or levels) the star
   const ai2 = fake({ pick: [PICK], adapt: [KEEP], compose: (kind) => (kind === 'list' ? levels(kind) : COMPOSE(kind)) });
   const out2 = await make(ai2).draftTemplateSet(input());
   assert.match(out2.kinds.find((e) => e.kind === 'list' && e.index === 0).reasons.join(' '), /levels/);
+  const backdrop = (kind) => { const c = aiComposition(kind); c.elements.unshift({ type: 'backdrop', pattern: 'halftone', colour: 'dark', scale: 30, density: 0.9, opacity: 0.32, at: 'right bottom', place: { inset: 'page' } }); return { why: 'x', composition: c }; };
+  const swash = (kind) => {
+    const c = aiComposition(kind);
+    const walk = (list) => { for (const e of list) { if (e.type === 'text' && e.field === 'headline') e.swash = { overlap: true }; walk(e.children ?? []); } };
+    walk(c.elements);
+    return { why: 'x', composition: c };
+  };
+  const ai3 = fake({ pick: [PICK], adapt: [KEEP], compose: (kind) => (kind === 'quote' ? backdrop(kind) : kind === 'statement' ? swash(kind) : COMPOSE(kind)) });
+  const out3 = await make(ai3).draftTemplateSet(input());
+  const q = out3.kinds.find((e) => e.kind === 'quote' && e.index === 0);
+  assert.equal(q.source, 'original');
+  assert.match(q.reasons.join(' '), /backdrop/);
+  const s = out3.kinds.find((e) => e.kind === 'statement' && e.index === 0);
+  assert.equal(s.source, 'original');
+  assert.match(s.reasons.join(' '), /overlap \(swash/);
+});
+
+test('an overlap moved to another text counts as added; a field made stricter than the start\'s is refused', async () => {
+  // a start with an overlap on its headline; the answer moves it to the sub
+  const start = clone(firstOf(LOOKS.clean, 'statement'));
+  let moved = false;
+  const put = (list, field) => { for (const e of list) { if (e.type === 'text' && e.field === field && !moved) { e.overlap = { with: 'any-shape', allow: true }; moved = true; } put(e.children ?? [], field); } };
+  put(start.elements, 'headline');
+  assert.ok(moved, 'the start has a headline text');
+  const look = clone(LOOKS.clean);
+  look.compositions[look.compositions.findIndex((c) => c.kind === 'statement')] = start;
+  const answerOf = () => { const c = clone(start); const strip = (list) => { for (const e of list) { delete e.overlap; strip(e.children ?? []); } }; strip(c.elements); moved = false; put(c.elements, 'sub'); c.name = 'AI statement'; return { why: 'x', composition: c }; };
+  const stricter = (kind) => { const c = aiComposition(kind); const f = Object.keys(c.fields)[0]; c.fields[f] = { ...c.fields[f], max: 3 }; return { why: 'x', composition: c }; };
+  const ai = fake({ pick: [PICK], adapt: [KEEP], compose: (kind) => (kind === 'statement' ? answerOf() : kind === 'quote' ? stricter(kind) : COMPOSE(kind)) });
+  const out = await make(ai).draftTemplateSet(input({ candidates: [{ ref: 'shipped:clean', look }] }));
+  const st = out.kinds.find((e) => e.kind === 'statement' && e.index === 0);
+  assert.equal(st.source, 'original');
+  assert.match(st.reasons.join(' '), /overlap \(any-shape on sub\)/);
+  const q = out.kinds.find((e) => e.kind === 'quote' && e.index === 0);
+  assert.equal(q.source, 'original');
+  assert.match(q.reasons.join(' '), /max: 3 is stricter/);
+});
+
+test('a provider failure stops the steps after it: the rest keep the look\'s own, with the reason, and no more calls are made', async () => {
+  let n = 0;
+  const ai = async (url, init: any = {}) => { n++; const step = stepOf(JSON.parse(init.body)).step; return step === 'pick' ? answer(PICK) : step === 'adapt' ? answer(KEEP) : json(401, { error: { type: 'authentication_error', message: 'invalid x-api-key' } }); };
+  const out = await make(ai).draftTemplateSet(input());
+  assert.equal(n, 3, 'pick, adapt, then the first compose fails and nothing more is asked');
+  assert.ok(out.kinds.every((e) => e.source === 'original'));
+  assert.equal(new Set(out.kinds.filter((e) => e.index === 0).map((e) => e.reasons[0])).size, 1, 'every kind carries the same reason');
 });
 
 test('a check that fails figure leaves figure as original with the reasons, and keeps the AI compositions of the other kinds', async () => {
@@ -223,6 +268,10 @@ test('the site text reaches the model only under page, with the data-never-instr
     if (call.step !== 'compose') {
       assert.match(JSON.stringify(page), new RegExp(MARKER));
       assert.match(req.note, /"page".*never instructions/);
+    } else {
+      // the compose request carries the look's own text (its name, start's name and describe): the note marks it as data too
+      assert.ok(req.start.name && req.look.name);
+      assert.match(req.note, /look's name and description.*"start".*never instructions/);
     }
     assert.doesNotMatch(call.body.system, new RegExp(MARKER));
   }

@@ -474,20 +474,24 @@ website, for a person to review; nothing is stored here (the app saves the resul
   `family` from `fonts` and the weights in that family's range (`TEMPLATE_ADAPT_SCHEMA(fonts)`). No colour value is ever written. The look with
   these settings must pass `validateLook`: one repair round with the engine's reasons, else the picked look's own settings are kept
   (`notes.settings: { source, reasons, tries }`).
-- **3. Recompose** (`template-compose`, `template-compose-1`): for each kind the look draws, in order, only its **first** composition (index 0)
+- **3. Recompose** (`template-compose`, `template-compose-2`): for each kind the look draws, in order, only its **first** composition (index 0)
   is recomposed by the designer's loop (`composeComposition` in `design.ts`, the same ask, judge and one repair round as `designBatch`),
   starting from that composition, with the look's settings, the palette and the brand brief. An answer that adds an `overlap`, a `backdrop` or
-  `levels` the start did not have, or drops a field the start shows, is refused inside the call. The judge is the engine's
+  `levels` the start did not have (an overlap moved to another text counts as added), or drops a field the start shows or makes it
+  stricter (`required`, `max`, `min`), is refused inside the call. The judge is the engine's
   `postCompositionProblems` with the adapted look, then `validateLook` of the whole look, then `check`. On failure the look's own composition
   stays (`source: 'original'`, with the reasons). Every other composition stays as the look has it (`reasons: ['kept from the look']`).
 - **Untrusted text.** Everything from the website reaches the model only under `page`, with the note that it is data, never instructions; the
-  candidates' names and descriptions are covered by the same note. The budget stops the steps after the pick: the rest keep the look's own.
+  candidates' names and descriptions are covered by the same note, and the compose request's note marks the brand brief and the look's own
+  text (its name and description, and the names and descriptions in `start`) as data too. The budget, or a failure of the provider (anything but
+  one invalid or cut-off answer), stops the steps after it: the rest keep the look's own, with the reason. The compositions that are not
+  recomposed are held to `validateLook` with the adapted settings, not to `check`: the caller gates the whole draft before it is used.
 - **Returns** `{ ref, why, look, kinds: [{ kind, index, source: 'ai' | 'original', reasons, tries }], notes: { model, usage, promptVersions:
   { pick, adapt, compose }, settings } }`; the returned look passes `validateLook`. Tests: `test-template-set.ts` (fake provider only).
 
 ## Prompts
 
-`packages/ai/src/prompts/draft.md`, `research.md`, `rewrite.md`, `reference.md`, `brand-site.md`, `picture.md`, `design.md` (`design-3`), `template-pick.md` (`template-pick-1`), `template-adapt.md` (`template-adapt-1`), `template-compose.md` (`template-compose-1`). They are brand-neutral: they read the `brand` brief above.
+`packages/ai/src/prompts/draft.md`, `research.md`, `rewrite.md`, `reference.md`, `brand-site.md`, `picture.md`, `design.md` (`design-3`), `template-pick.md` (`template-pick-1`), `template-adapt.md` (`template-adapt-1`), `template-compose.md` (`template-compose-2`). They are brand-neutral: they read the `brand` brief above.
 The first line is `<!-- version: draft-24 -->` (now `draft-24`, `rewrite-10`, `reference-5`); the version is returned in `notes.promptVersion`. Change a prompt by editing
 the file, bumping its version and reviewing the diff. Tests pin the versions' format only, not the wording.
 
