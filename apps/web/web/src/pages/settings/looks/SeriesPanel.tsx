@@ -104,7 +104,7 @@ export function SeriesPanel() {
 
   if (data.error) return <ErrorBlock message={data.error} onRetry={() => void data.reload()} />;
   if (!d) return <div className="flex flex-col gap-3"><Skeleton className="h-16 rounded-lg" /><Skeleton className="h-16 rounded-lg" /></div>;
-  if (!d.look) return <EmptyBlock title="Series need a look" action={<Button asChild variant="outline"><Link to="/settings/looks">Choose a look</Link></Button>}>A series is drawn by designs of the look in use. Choose a look first.</EmptyBlock>;
+  if (!d.look) return <EmptyBlock title="Series need a look" action={<Button asChild variant="outline"><Link to="/templates/advanced">Choose a look</Link></Button>}>A series is drawn by designs of the look in use. Choose a look first.</EmptyBlock>;
   const look = d.look;
   const firstKind = Object.keys(look.kinds).find((k) => look.kinds[k]!.length) ?? 'statement';
 

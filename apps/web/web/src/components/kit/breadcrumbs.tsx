@@ -1,7 +1,7 @@
 // The trail above a page title: Create / March posts / Edit post. Every item but the last is a link; the last is the
 // current page. On a phone only a "back to the parent" link shows.
 //
-//   <Breadcrumbs items={[{ label: 'Create', to: '/create' }, { label: batch.title, to: `/create/${batch.id}` }, { label: 'Edit post' }]} />
+//   <Breadcrumbs items={[{ label: 'Batches', to: '/batches' }, { label: batch.title, to: `/batches/${batch.id}` }, { label: 'Edit post' }]} />
 import { ArrowLeftIcon, ChevronRightIcon } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { cn } from '@/lib/utils';

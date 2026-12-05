@@ -1,31 +1,57 @@
-// The settings menu after Looks and Channels (web/src/shell/nav.ts) and the contrast control's rules.
+// The navigation (web/src/shell/nav.ts): the five main pages, the settings menu and the Templates page's Advanced link.
 import { describe, expect, it } from 'vitest';
-import { SETTINGS, isWideSettingsPath, visibleSettings } from '../web/src/shell/nav';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { MemoryRouter } from 'react-router-dom';
+import { createElement } from 'react';
+import { MAIN, SETTINGS, isAdvancedPath, isWideSettingsPath, visibleSettings } from '../web/src/shell/nav';
+import { AdvancedLink } from '../web/src/pages/Templates';
 import { displayMode, displayNote, displayProblem } from '../web/src/pages/settings/brand/contrast-logic';
 
 const labels = (admin: boolean) => visibleSettings(admin).map((s) => [s.title, s.items.map((i) => i.label)]);
 
+describe('the main navigation', () => {
+  it('holds the five pages in order, and Settings stays the shell\'s own entry', () => {
+    expect(MAIN.map((i) => [i.label, i.to])).toEqual([
+      ['Home', '/home'], ['Batches', '/batches'], ['Library', '/library'], ['Templates', '/templates'], ['Calendar', '/calendar'],
+    ]);
+    expect(MAIN.map((i) => i.label)).not.toContain('Settings');
+  });
+});
+
 describe('the settings menu', () => {
-  it('reads You, Brand, Organisation, Records, with no menu entry for Buffer accounts or Design references', () => {
+  it('reads You, Brand, Organisation, Records, with no menu entry for Buffer accounts, Design references or Looks', () => {
     expect(labels(true)).toEqual([
       ['You', ['Preferences']],
-      ['Brand', ['Brand and look', 'Looks']],
+      ['Brand', ['Brand and look']],
       ['Organisation', ['Team', 'Channels', 'AI and search']],
-      ['Records', ['Audit log']],
+      ['Records', ['Activity', 'Audit log']],
     ]);
     const tos = SETTINGS.flatMap((s) => s.items.map((i) => i.to));
-    expect(tos).not.toContain('/settings/accounts');
-    expect(tos).not.toContain('/settings/references');
-    expect(tos).toContain('/settings/looks');
-    expect(tos).not.toContain('/settings/layouts');
+    for (const gone of ['/settings/accounts', '/settings/references', '/settings/looks', '/settings/layouts']) expect(tos).not.toContain(gone);
+    expect(tos).toContain('/activity');
   });
-  it('keeps admin groups from editors', () => {
-    expect(labels(false)).toEqual([['You', ['Preferences']]]);
+  it('keeps Brand and Organisation, and the audit log, from editors; Activity stays visible to them', () => {
+    expect(labels(false)).toEqual([['You', ['Preferences']], ['Records', ['Activity']]]);
   });
-  it('gives the Looks pages the whole width', () => {
-    for (const p of ['/settings/looks', '/settings/looks/inspiration', '/settings/looks/mine', '/settings/looks/mine/designs/abc']) expect(isWideSettingsPath(p)).toBe(true);
+  it('gives the look editor under Templates, Advanced the whole width', () => {
+    for (const p of ['/templates/advanced', '/templates/advanced/inspiration', '/templates/advanced/mine', '/templates/advanced/mine/designs/abc']) {
+      expect(isWideSettingsPath(p)).toBe(true);
+      expect(isAdvancedPath(p)).toBe(true);
+    }
     expect(isWideSettingsPath('/settings/brand')).toBe(false);
-    expect(isWideSettingsPath('/settings/layouts/new')).toBe(false);
+    expect(isAdvancedPath('/templates')).toBe(false);
+    expect(isAdvancedPath('/templates/advancedx')).toBe(false);
+    expect(isAdvancedPath('/settings/looks')).toBe(false);
+  });
+});
+
+describe('the Templates page advanced link', () => {
+  const html = (isAdmin: boolean) => renderToStaticMarkup(createElement(MemoryRouter, null, createElement(AdvancedLink, { isAdmin })));
+  it('points owners and admins at /templates/advanced', () => {
+    expect(html(true)).toContain('href="/templates/advanced"');
+  });
+  it('is absent for an editor', () => {
+    expect(html(false)).toBe('');
   });
 });
 

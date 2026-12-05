@@ -2,7 +2,7 @@
 // page is for, and the page's actions on the title row. A description longer than about 90 characters moves into the
 // info icon beside the title.
 //
-//   <PageHeader crumbs={[{ label: 'Create', to: '/create' }, { label: 'March posts' }]} title="March posts" actions={<Button>Add post</Button>} />
+//   <PageHeader crumbs={[{ label: 'Batches', to: '/batches' }, { label: 'March posts' }]} title="March posts" actions={<Button>Add post</Button>} />
 import type { ReactNode } from 'react';
 import { cn } from '@/lib/utils';
 import { Breadcrumbs, type Crumb } from './breadcrumbs';

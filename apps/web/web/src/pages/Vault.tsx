@@ -60,7 +60,7 @@ export function Vault() {
   const tagQuery = useDebounced(tag.trim());
 
   useEffect(() => {
-    const next = new URLSearchParams();
+    const next = new URLSearchParams({ tab: 'facts' }); // the Facts tab of the Library
     if (query) next.set('q', query);
     if (kind) next.set('kind', kind);
     if (status) next.set('status', status);

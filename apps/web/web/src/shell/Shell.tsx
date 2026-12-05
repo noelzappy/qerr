@@ -69,7 +69,7 @@ function NewMenu({ isAdmin }: { isAdmin: boolean }) {
         <DropdownMenuItem onSelect={() => navigate('/batches/new')}><PenLine aria-hidden="true" /> New batch by hand</DropdownMenuItem>
         <DropdownMenuItem onSelect={() => navigate('/vault/new')}><BookOpen aria-hidden="true" /> Add a fact</DropdownMenuItem>
         <DropdownMenuItem onSelect={() => navigate('/library?upload=1')}><ImagePlus aria-hidden="true" /> Upload pictures</DropdownMenuItem>
-        {isAdmin && <DropdownMenuItem onSelect={() => navigate('/settings/looks/inspiration')}><Upload aria-hidden="true" /> Add a design reference</DropdownMenuItem>}
+        {isAdmin && <DropdownMenuItem onSelect={() => navigate('/templates/advanced/inspiration')}><Upload aria-hidden="true" /> Add a design reference</DropdownMenuItem>}
       </DropdownMenuContent>
     </DropdownMenu>
   );
@@ -87,13 +87,13 @@ function Channels({ data, isAdmin }: { data: ChannelsOverview | null; isAdmin: b
   return (
     <ul aria-label="Channels" className="flex flex-wrap items-center gap-1 px-1.5">
       {connected.map((c) => {
-        const active = location.pathname === '/publish' && current === c.network;
+        const active = location.pathname === '/batches' && new URLSearchParams(location.search).get('tab') === 'publish' && current === c.network;
         const text = `${c.channelName || networkLabel(c.network)}: ${c.upcoming} ${c.upcoming === 1 ? 'post' : 'posts'} coming`;
         return (
           <li key={c.network}>
             <Tooltip>
               <TooltipTrigger asChild>
-                <Link to={`/publish?network=${c.network}`} aria-label={`${networkLabel(c.network)}, ${text}`} className={cn('flex size-8 items-center justify-center rounded-md outline-none transition-colors hover:bg-sidebar-accent/60 focus-visible:ring-[3px] focus-visible:ring-ring/50 max-md:size-11', active && 'bg-sidebar-accent/70')}>
+                <Link to={`/batches?tab=publish&network=${c.network}`} aria-label={`${networkLabel(c.network)}, ${text}`} className={cn('flex size-8 items-center justify-center rounded-md outline-none transition-colors hover:bg-sidebar-accent/60 focus-visible:ring-[3px] focus-visible:ring-ring/50 max-md:size-11', active && 'bg-sidebar-accent/70')}>
                   <NetworkIcon network={c.network} className="size-5" />
                 </Link>
               </TooltipTrigger>
@@ -167,7 +167,7 @@ function SidebarBody({ isAdmin }: { isAdmin: boolean }) {
           <NavLink key={to} to={to} className={navClass}>
             <Icon className="size-4 shrink-0" aria-hidden="true" />
             <span className="flex-1">{label}</span>
-            {to === '/publish' && channels && channels.upcoming > 0 && <span className="text-[12px] tabular-nums text-muted-foreground" aria-label={`${channels.upcoming} posts coming`}>{channels.upcoming}</span>}
+            {to === '/batches' && channels && channels.upcoming > 0 && <span className="text-[12px] tabular-nums text-muted-foreground" aria-label={`${channels.upcoming} posts coming`}>{channels.upcoming}</span>}
           </NavLink>
         ))}
       </nav>

@@ -1,5 +1,5 @@
-// Home: a greeting, three numbers that say how the month is going, the setup steps until they are done (admins), what goes
-// out next, and the latest background work.
+// Home: a greeting, what goes out next (the week's planned posts) and the latest background work first, then three numbers that
+// say how the month is going and the setup steps until they are done (admins).
 import { useEffect, useState } from 'react';
 import { Check, ChevronRight, CircleAlert } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
@@ -150,28 +150,6 @@ export function Home() {
 
       {home.error ? <ErrorBlock message={home.error} onRetry={() => void home.reload()} /> : (
         <>
-          <div className="grid grid-cols-3 gap-1 border-b pb-4">
-            {!h ? [0, 1, 2].map((i) => <Skeleton key={i} className="m-1 h-10" />) : (
-              <>
-                <Stat value={h.counts.thisWeek} label="Going out this week" to="/publish" />
-                <Stat value={h.counts.awaitingApproval} label="Waiting for approval" to="/create" />
-                {h.spend
-                  ? <Stat value={`$${h.spend.spentUsd.toFixed(h.spend.spentUsd < 10 ? 2 : 0)}`} label={h.spend.monthlyBudgetUsd ? `AI this month, of $${h.spend.monthlyBudgetUsd}` : 'AI this month'} to="/settings/ai" />
-                  : <Stat value={h.counts.upcoming} label="Planned from today" to="/publish" />}
-              </>
-            )}
-          </div>
-
-          {h && h.counts.deliveryProblems > 0 && (
-            <Link to="/activity" className="flex items-center gap-2 text-[13px] text-destructive hover:underline">
-              <CircleAlert className="size-4" aria-hidden="true" />
-              {h.counts.deliveryProblems === 1 ? 'One post' : `${h.counts.deliveryProblems} posts`} did not reach Buffer cleanly. Open the batch to see what happened.
-            </Link>
-          )}
-
-          {h && <FirstSteps steps={h.setup} />}
-          {h && me?.role === 'editor' && <EditorNote />}
-
           <div className="grid gap-6 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
             <section aria-labelledby="up-next" className="flex min-w-0 flex-col gap-2">
               <h2 id="up-next" className="text-[13px] font-semibold">Up next{h && h.counts.upcoming > 0 ? <span className="font-normal text-muted-foreground"> · {h.counts.upcoming} planned</span> : null}</h2>
@@ -186,6 +164,28 @@ export function Home() {
                   : <PostRows>{h.upNext.map((p) => <PostRow key={p.id} post={p} />)}</PostRows>}
             </section>
             <RecentActivity />
+          </div>
+
+          {h && h.counts.deliveryProblems > 0 && (
+            <Link to="/activity" className="flex items-center gap-2 text-[13px] text-destructive hover:underline">
+              <CircleAlert className="size-4" aria-hidden="true" />
+              {h.counts.deliveryProblems === 1 ? 'One post' : `${h.counts.deliveryProblems} posts`} did not reach Buffer cleanly. Open the batch to see what happened.
+            </Link>
+          )}
+
+          {h && <FirstSteps steps={h.setup} />}
+          {h && me?.role === 'editor' && <EditorNote />}
+
+          <div className="grid grid-cols-3 gap-1 border-t pt-4">
+            {!h ? [0, 1, 2].map((i) => <Skeleton key={i} className="m-1 h-10" />) : (
+              <>
+                <Stat value={h.counts.thisWeek} label="Going out this week" to="/batches?tab=publish" />
+                <Stat value={h.counts.awaitingApproval} label="Waiting for approval" to="/batches" />
+                {h.spend
+                  ? <Stat value={`$${h.spend.spentUsd.toFixed(h.spend.spentUsd < 10 ? 2 : 0)}`} label={h.spend.monthlyBudgetUsd ? `AI this month, of $${h.spend.monthlyBudgetUsd}` : 'AI this month'} to="/settings/ai" />
+                  : <Stat value={h.counts.upcoming} label="Planned from today" to="/batches?tab=publish" />}
+              </>
+            )}
           </div>
         </>
       )}

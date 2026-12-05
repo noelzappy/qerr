@@ -137,7 +137,7 @@ function PostDesignEditor({ batchId, start }: { batchId: string; start: Start })
   return (
     <div className="mx-auto flex w-full min-w-0 max-w-[92rem] flex-col gap-4 pb-10" onKeyDown={onKey}>
       <header className="sticky top-0 z-30 -mx-1 flex flex-col gap-2 border-b bg-background px-1 pb-2 pt-1">
-        <Breadcrumbs items={[{ label: 'Create', to: '/create' }, { label: 'Batch', to: `/batches/${batchId}` }, { label: start.title, to: `/batches/${batchId}/posts/${start.postId}` }, { label: 'Design' }]} />
+        <Breadcrumbs items={[{ label: 'Batches', to: '/batches' }, { label: 'Batch', to: `/batches/${batchId}` }, { label: start.title, to: `/batches/${batchId}/posts/${start.postId}` }, { label: 'Design' }]} />
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
           <h1 className="text-[19px] font-semibold tracking-tight">This post's design</h1>
           <span className="text-[12.5px] text-muted-foreground">{start.own ? 'Its own design' : 'Started from the look\'s design'}, in the {start.lookName || 'look'}'s fonts and colours</span>

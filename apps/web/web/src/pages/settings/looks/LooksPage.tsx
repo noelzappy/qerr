@@ -37,7 +37,7 @@ const nameOfRef = (data: LooksAnswer, ref: string | null): string | null => {
 
 type Tab = 'looks' | 'series' | 'inspiration';
 function Tabs({ tab }: { tab: Tab }) {
-  const items = [{ id: 'looks', label: 'Looks', to: '/settings/looks' }, { id: 'series', label: 'Series', to: '/settings/looks/series' }, { id: 'inspiration', label: 'Inspiration', to: '/settings/looks/inspiration' }] as const;
+  const items = [{ id: 'looks', label: 'Looks', to: '/templates/advanced' }, { id: 'series', label: 'Series', to: '/templates/advanced/series' }, { id: 'inspiration', label: 'Inspiration', to: '/templates/advanced/inspiration' }] as const;
   return (
     <nav aria-label="Looks" className="-mb-2">
       <ul className="flex gap-1 border-b">
@@ -83,7 +83,7 @@ function InUse({ data, kinds, onChange }: { data: LooksAnswer; kinds: string[]; 
   const samples = useLookSamples(data.activeRef ? { ref: data.activeRef, version: active && 'updatedAt' in active ? active.updatedAt : '' } : null);
   const go = useNavigate();
   const menu: MoreMenuItem[] = [];
-  if (active?.source === 'own') menu.push({ label: 'Open', onSelect: () => go(`/settings/looks/${active.slug}`) });
+  if (active?.source === 'own') menu.push({ label: 'Open', onSelect: () => go(`/templates/advanced/${active.slug}`) });
   return (
     <section aria-labelledby="in-use-title" className="flex flex-col gap-2.5">
       <h2 id="in-use-title" className="text-sm font-semibold">In use</h2>
@@ -115,12 +115,12 @@ export function LooksPage({ tab = 'looks' }: { tab?: Tab }) {
   const changed = () => { afterLookChange(); appInfo.reload(); void data.reload(); };
   async function customise(ref: string) {
     setCopying(ref);
-    try { navigate(`/settings/looks/${(await lookApi.duplicate(ref)).slug}`); }
+    try { navigate(`/templates/advanced/${(await lookApi.duplicate(ref)).slug}`); }
     catch (e) { toast.error(errorMessage(e)); setCopying(''); }
   }
 
   return (
-    <SettingsPage title="Looks" description={PURPOSE} crumbs={[{ label: 'Settings', to: '/settings/preferences' }, { label: 'Looks' }]}>
+    <SettingsPage title="Looks" description={PURPOSE} crumbs={[{ label: 'Templates', to: '/templates' }, { label: 'Advanced' }]}>
       <Tabs tab={tab} />
       {tab === 'inspiration' ? <InspirationPanel looks={d ?? null} />
         : tab === 'series' ? <SeriesPanel />
@@ -155,7 +155,7 @@ export function LooksPage({ tab = 'looks' }: { tab?: Tab }) {
                       <li key={l.ref} className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-3 py-2.5">
                         <div className="min-w-0 flex-1 basis-56">
                           <div className="flex items-center gap-2">
-                            <Link to={`/settings/looks/${l.slug}`} className="min-w-0 truncate text-[14px] font-semibold underline-offset-2 hover:underline">{l.name}</Link>
+                            <Link to={`/templates/advanced/${l.slug}`} className="min-w-0 truncate text-[14px] font-semibold underline-offset-2 hover:underline">{l.name}</Link>
                             <ToneBadge tone={LOOK_STATUS[st].tone} dot>{LOOK_STATUS[st].label}</ToneBadge>
                             {isActive && <ToneBadge tone="good" dot>In use</ToneBadge>}
                           </div>
@@ -163,7 +163,7 @@ export function LooksPage({ tab = 'looks' }: { tab?: Tab }) {
                           {st === 'attention' && l.problems?.[0] && <p className="text-[12.5px] text-warning-foreground [overflow-wrap:anywhere]">{l.problems[0]}</p>}
                         </div>
                         <div className="flex items-center gap-1.5">
-                          <Button asChild size="sm" variant="outline"><Link to={`/settings/looks/${l.slug}`}>Open</Link></Button>
+                          <Button asChild size="sm" variant="outline"><Link to={`/templates/advanced/${l.slug}`}>Open</Link></Button>
                           {canUse && <Button size="sm" variant="outline" onClick={() => setUsing(l)}>Use</Button>}
                           <MoreMenu items={[
                             { label: 'Duplicate', onSelect: () => void customise(l.ref) },

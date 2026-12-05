@@ -1,5 +1,5 @@
 // "Add to my look": one design of any look (shipped or the brand's own) added to the look IN USE, on a page of its own
-// (/settings/looks/add-design?source=<ref>&kind=<kind>&index=<n>, crumbs Settings / Looks / Add a design). It shows the design as its own look
+// (/templates/advanced/add-design?source=<ref>&kind=<kind>&index=<n>, crumbs Settings / Looks / Add a design). It shows the design as its own look
 // draws it beside how it would look in the look in use (the look's fonts, colours and type: a design brings no typefaces of its own), lets
 // the person choose a design to replace when the kind already has three, and says plainly what happens to a shipped look in use (it is read
 // only, so the brand's own copy is made first, and is used from then on only if the person says so). The server runs the design's checks
@@ -22,7 +22,7 @@ import { afterLookChange, lookApi } from './looks-api';
 
 // The address of this page for one design: the `index`th design of `kind` among all of the look's designs of that kind.
 export const addDesignHref = (source: string, kind: string, index: number): string =>
-  `/settings/looks/add-design?${new URLSearchParams({ source, kind, index: String(index) }).toString()}`;
+  `/templates/advanced/add-design?${new URLSearchParams({ source, kind, index: String(index) }).toString()}`;
 
 type Picture = { status: 'loading' | 'ready' | 'unavailable' | 'error'; image: string; error: string };
 // One design drawn with sample words by POST /preview-design (a look by reference, or sent whole); null asks for nothing.
@@ -86,8 +86,8 @@ export function AddDesignPage() {
   const before = usePicture(sourceBody);
   const after = usePicture(targetBody);
 
-  const crumbs = <Breadcrumbs items={[{ label: 'Settings', to: '/settings/preferences' }, { label: 'Looks', to: '/settings/looks' }, { label: 'Add a design' }]} />;
-  const back = <Button asChild variant="outline"><Link to="/settings/looks">Back to Looks</Link></Button>;
+  const crumbs = <Breadcrumbs items={[{ label: 'Templates', to: '/templates' }, { label: 'Advanced', to: '/templates/advanced' }, { label: 'Add a design' }]} />;
+  const back = <Button asChild variant="outline"><Link to="/templates/advanced">Back to Looks</Link></Button>;
   if (!valid) return <div className="flex flex-col gap-4">{crumbs}<EmptyBlock title="This design could not be found" action={back} /></div>;
   if (plan.error && !p) return <div className="flex flex-col gap-4">{crumbs}<ErrorBlock title="This design could not be loaded" message={plan.error} onRetry={() => void plan.reload()} /></div>;
   if (!p) return <div className="flex flex-col gap-4">{crumbs}<LoadingBlock label="Loading the design" /></div>;
@@ -106,7 +106,7 @@ export function AddDesignPage() {
       if (r.publishProblems?.length) toast.warning(`${r.look.name} was saved but not published: ${r.publishProblems[0]!.message}`);
       else if (r.used) toast.success(`${r.look.name} is now in use, with ${p!.source.name}.`);
       else toast.success(`${replacing ? `Replaced ${replacing} with` : 'Added'} ${p!.source.name} in ${r.look.name}.`);
-      navigate(`/settings/looks/${r.look.slug}?tab=designs`);
+      navigate(`/templates/advanced/${r.look.slug}?tab=designs`);
     } catch (e) {
       setError(errorMessage(e));
       if (e instanceof ApiError && Array.isArray(e.details)) setLines((e.details as Array<{ message?: string }>).map((d) => String(d.message ?? '')).filter(Boolean).slice(0, 8));
@@ -174,7 +174,7 @@ export function AddDesignPage() {
               ) : (
                 <BusyButton loading={busy === 'add'} disabled={!!busy || mustChoose} onClick={() => void go('add')}>{replacing ? `Replace ${replacing}` : `Add to ${t.name}`}</BusyButton>
               )}
-              <Button asChild variant="ghost"><Link to="/settings/looks">Cancel</Link></Button>
+              <Button asChild variant="ghost"><Link to="/templates/advanced">Cancel</Link></Button>
             </div>
           </div>
         </div>

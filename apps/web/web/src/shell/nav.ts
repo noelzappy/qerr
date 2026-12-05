@@ -1,19 +1,17 @@
 // The one place the navigation is defined. Add a page here (and a <Route> in App.tsx) or it has no menu entry.
-//   MAIN      the sidebar's pages: Home, Create, Facts, Pictures, Calendar, Publish, Activity
-//   SETTINGS  the settings pages, in groups; admin-only groups are hidden from editors
-import { Activity, BookOpen, History, House, Images, Lightbulb, CalendarDays, CalendarHeart, Palette, Route, SlidersHorizontal, Sparkles, SwatchBook, Users, type LucideIcon } from 'lucide-react';
+//   MAIN      the sidebar's five pages: Home, Batches, Library, Templates, Calendar (Settings is the shell's own entry)
+//   SETTINGS  the settings pages, in groups; admin-only groups and items are hidden from editors
+import { Activity, History, House, Images, Layers, LayoutTemplate, CalendarHeart, Palette, Route, SlidersHorizontal, Sparkles, Users, type LucideIcon } from 'lucide-react';
 
-export interface NavItem { to: string; label: string; icon: LucideIcon; end?: boolean }
+export interface NavItem { to: string; label: string; icon: LucideIcon; end?: boolean; adminOnly?: boolean }
 export interface NavSection { title: string; adminOnly?: boolean; items: NavItem[] }
 
 export const MAIN: NavItem[] = [
   { to: '/home', label: 'Home', icon: House },
-  { to: '/create', label: 'Create', icon: Lightbulb },
-  { to: '/vault', label: 'Facts', icon: BookOpen },
-  { to: '/library', label: 'Pictures', icon: Images },
+  { to: '/batches', label: 'Batches', icon: Layers },
+  { to: '/library', label: 'Library', icon: Images },
+  { to: '/templates', label: 'Templates', icon: LayoutTemplate },
   { to: '/calendar', label: 'Calendar', icon: CalendarHeart },
-  { to: '/publish', label: 'Publish', icon: CalendarDays },
-  { to: '/activity', label: 'Activity', icon: Activity },
 ];
 
 export const SETTINGS: NavSection[] = [
@@ -21,10 +19,7 @@ export const SETTINGS: NavSection[] = [
   {
     title: 'Brand',
     adminOnly: true,
-    items: [
-      { to: '/settings/brand', label: 'Brand and look', icon: Palette },
-      { to: '/settings/looks', label: 'Looks', icon: SwatchBook },
-    ],
+    items: [{ to: '/settings/brand', label: 'Brand and look', icon: Palette }],
   },
   {
     title: 'Organisation',
@@ -35,14 +30,27 @@ export const SETTINGS: NavSection[] = [
       { to: '/settings/ai', label: 'AI and search', icon: Sparkles },
     ],
   },
-  { title: 'Records', adminOnly: true, items: [{ to: '/settings/audit', label: 'Audit log', icon: History }] },
+  // Activity is open to every role (its paths stay /activity and /activity/:id); the audit log is for admins.
+  {
+    title: 'Records',
+    items: [
+      { to: '/activity', label: 'Activity', icon: Activity },
+      { to: '/settings/audit', label: 'Audit log', icon: History, adminOnly: true },
+    ],
+  },
 ];
 
-// The settings groups a person sees: admin-only groups only for admins.
+// The settings groups a person sees: admin-only groups and items only for admins.
 export function visibleSettings(isAdmin: boolean): NavSection[] {
-  return SETTINGS.filter((s) => !s.adminOnly || isAdmin);
+  return SETTINGS.filter((s) => !s.adminOnly || isAdmin)
+    .map((s) => ({ ...s, items: s.items.filter((i) => !i.adminOnly || isAdmin) }))
+    .filter((s) => s.items.length > 0);
 }
 
-// Settings pages that take the whole content area instead of the normal reading width.
-export const WIDE_SETTINGS_PATHS = [/^\/settings\/looks(\/.*)?$/];
+// The look editor lives under Templates, Advanced (owners and admins); it takes the whole content width.
+export const ADVANCED_PATH = '/templates/advanced';
+export const isAdvancedPath = (pathname: string) => pathname === ADVANCED_PATH || pathname.startsWith(`${ADVANCED_PATH}/`);
+
+// Pages that take the whole content area instead of the normal reading width: the look editor.
+export const WIDE_SETTINGS_PATHS = [/^\/templates\/advanced(\/.*)?$/];
 export const isWideSettingsPath = (pathname: string) => WIDE_SETTINGS_PATHS.some((r) => r.test(pathname));

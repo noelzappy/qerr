@@ -226,6 +226,6 @@ describe('new looks and adding designs', () => {
   });
 
   it('addresses the Add a design page for one design, with its words escaped', () => {
-    expect(addDesignHref('shipped:soft', 'photo', 1)).toBe('/settings/looks/add-design?source=shipped%3Asoft&kind=photo&index=1');
+    expect(addDesignHref('shipped:soft', 'photo', 1)).toBe('/templates/advanced/add-design?source=shipped%3Asoft&kind=photo&index=1');
   });
 });
