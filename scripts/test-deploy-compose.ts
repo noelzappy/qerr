@@ -1,5 +1,6 @@
 // node --test   The compose file hands every mail setting the app and the staff app read to their containers. Sign-up needs mail,
 // so a setting the config reads but the compose file drops (SMTP, before this test) leaves a deployment where nobody can sign up.
+import '../packages/engine/testlib/network-guard.ts'; // first: guards a focused run too
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
