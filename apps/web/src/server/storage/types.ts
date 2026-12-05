@@ -64,20 +64,24 @@ export function publicKeyFor(scope: { companyId: string }, publicConfig: { prefi
 // posted), never another company's public prefix and never the bare public prefix. Reads and signed links stay private-only, and
 // publicUrl only names keys under the company's own public prefix.
 export function storageForCompany(storage: Storage, scope: { companyId: string }): Storage {
-  const ownPrefix = publicPrefixFor(scope, storage.publicConfig);
+  // Lazy: the settings-backed storage answers kind and publicConfig from the driver it holds now, and throws when it holds none (storage
+  // not set up, or set up with settings that cannot be used). Nothing is read here, so building this never throws; each async call that
+  // needs the prefix reads it then and, without a driver, becomes a rejected promise that a caller's clean-up `.catch()` can absorb. The
+  // prefix is also read from the same moment as the call, never from an older driver.
+  const ownPrefix = () => publicPrefixFor(scope, storage.publicConfig);
   const ownPublic = (key: string) => {
     assertSafeKey(key);
-    if (!key.startsWith(ownPrefix)) throw new StorageError('Object not found', 'not_found');
+    if (!key.startsWith(ownPrefix())) throw new StorageError('Object not found', 'not_found');
     return key;
   };
   const own = (key: string) => (assertCompanyKey(scope, key), key);
   const ownOrPublic = (key: string) => {
     assertSafeKey(key);
-    return key.startsWith(ownPrefix) ? key : own(key);
+    return key.startsWith(ownPrefix()) ? key : own(key);
   };
   return {
-    kind: storage.kind,
-    publicConfig: storage.publicConfig,
+    get kind() { return storage.kind; },
+    get publicConfig() { return storage.publicConfig; },
     putObject: async (key, body, contentType) => storage.putObject(ownOrPublic(key), body, contentType),
     headObject: async (key) => storage.headObject(ownOrPublic(key)),
     getObject: async (key) => storage.getObject(own(key)),
