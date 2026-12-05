@@ -117,13 +117,14 @@ export function createSettingsStorage(options: SettingsStorageOptions): Settings
     return refuse(new StorageNotConfiguredError(UNUSABLE));
   };
 
-  async function load(): Promise<Storage> {
+  // strict (reload, after a save): a read error is thrown, never answered with the driver held, which may be the settings before the save.
+  async function load(strict = false): Promise<Storage> {
     let row: Awaited<ReturnType<typeof options.prisma.platformStorage.findUnique>>;
     try {
       row = await options.prisma.platformStorage.findUnique({ where: { id: PLATFORM_STORAGE_ID } });
     } catch (err) {
       // The database did not answer the re-check: keep the driver already built rather than refuse every storage call.
-      if (!held) throw err;
+      if (!held || strict) throw err;
       logger.warn('storage.recheck_failed', describeError(err));
       held.checkedAt = clock();
       return held.driver;
@@ -175,7 +176,8 @@ export function createSettingsStorage(options: SettingsStorageOptions): Settings
     if (inflight) await inflight.catch(() => undefined);
     if (held) held.checkedAt = -Infinity;
     failure = null;
-    return current();
+    inflight ??= load(true).finally(() => { inflight = null; });
+    return inflight;
   }
 
   // For the parts of Storage that are not async (kind, publicConfig, publicUrl): the driver last read. A stale one starts a read in

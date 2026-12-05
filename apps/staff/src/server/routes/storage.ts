@@ -207,7 +207,14 @@ export function storageRoutes(deps: StaffDeps): Hono<StaffEnv> {
     const probe = Buffer.from(`Qerr storage probe ${deps.now().toISOString()}`);
     let error: string | null = null;
     try {
-      const storage = isSettingsStorage(deps.storage) ? await deps.storage.reload() : deps.storage;
+      // A failed read of the saved row is reported as such: the test never probes the storage held before the last save.
+      const storage = isSettingsStorage(deps.storage)
+        ? await deps.storage.reload().catch((err: unknown) => {
+          if (err instanceof HttpError) throw err;
+          logger.warn('platform.storage_test_read_failed', { requestId: c.get('requestId'), ...describeError(err, logSecretsOf(deps.config)) });
+          throw new HttpError(503, 'Could not read the saved storage settings. Try the test again.');
+        })
+        : deps.storage;
       if (key.startsWith(storage.publicConfig.prefix)) throw new HttpError(409, 'The probe would sit under the public prefix: change the prefix');
       await storage.putObject(key, probe, 'text/plain');
       let readBack: Error | null = null;

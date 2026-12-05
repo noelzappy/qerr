@@ -203,6 +203,20 @@ describe('the Storage page\'s routes', () => {
     expect(audits.map((a) => a.detail)).toEqual([{ ok: true }, { ok: true }]);
   });
 
+  it('a connection test that cannot read the saved settings says so and probes no bucket', async () => {
+    await api().put('/api/storage', S3);
+    expect((await api().post('/api/storage/test')).body).toEqual({ ok: true });
+    const before = bucket.calls.length;
+    const spy = vi.spyOn(s.prisma.platformStorage, 'findUnique').mockRejectedValueOnce(new Error('connection lost'));
+    try {
+      const res = await api().post('/api/storage/test');
+      expect(res.body).toEqual({ ok: false, error: 'Could not read the saved storage settings. Try the test again.' });
+    } finally {
+      spy.mockRestore();
+    }
+    expect(bucket.calls.length).toBe(before);
+  });
+
   it('reports a failed connection test with the keys masked', async () => {
     await api().put('/api/storage', S3);
     bucket.fetchImpl = (async () => { throw new Error(`connection refused for ${KEY_ID} ${SECRET}`); }) as typeof fetch;

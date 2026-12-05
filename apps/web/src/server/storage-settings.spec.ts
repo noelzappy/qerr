@@ -90,6 +90,23 @@ describe('the storage a staff member saved', () => {
     expect(bucket.calls.at(-1)!.url).toBe('https://fsn1.objects.example.test/first-bucket/co/b.png');
   });
 
+  it('reload (after a save) throws a database read error instead of answering with the driver held before the save', async () => {
+    await saveS3();
+    const bucket = fakeBucket();
+    const s = settings({ fetchImpl: bucket.fetchImpl });
+    await s.headObject('co/a.png');
+    const spy = vi.spyOn(t.prisma.platformStorage, 'findUnique').mockRejectedValueOnce(new Error('connection lost'));
+    try {
+      await expect(s.reload()).rejects.toThrow('connection lost');
+    } finally {
+      spy.mockRestore();
+    }
+    // The next ordinary call reads the row again.
+    await saveS3({ bucket: 'second-bucket' });
+    await s.headObject('co/b.png');
+    expect(bucket.calls.at(-1)!.url).toBe('https://fsn1.objects.example.test/second-bucket/co/b.png');
+  });
+
   it('follows a second save even when it has the same updatedAt as the first', async () => {
     await saveS3();
     const bucket = fakeBucket();
