@@ -24,6 +24,7 @@ import { loadAI, type DraftTemplateSetInput, type TemplateKindResult, type Templ
 import { audit } from '../audit.js';
 import type { Deps } from '../deps.js';
 import { conflict, HttpError, notFound } from '../http.js';
+import { engineImport } from '../engine/root.js';
 import { dbFor, isCompanyAdmin, membershipOf, scopeOf, type CompanyScope } from '../scope.js';
 import { activityView, enqueueTracked, readableError, trackRun, type RunHandle } from './activity.js';
 import { aiReadiness, getAiConfig } from './ai-config.js';
@@ -119,6 +120,13 @@ async function draftNow(scope: CompanyScope, deps: Deps, payload: z.infer<typeof
   const settingsNow = currentSettings((await loadSnapshot(scope, deps)).profile);
   const company = await deps.prisma.company.findUniqueOrThrow({ where: { id: scope.companyId }, select: { name: true } });
   const candidates = await candidateLooks(deps, scope);
+  // The pack version whose files a trial look of the drafter draws: the candidate whose version carries every pack file the look names (the
+  // drafter's trial looks are adaptations of one candidate; a file is named by its sha, so any version carrying it carries the same bytes).
+  const packVersionFor = async (look: Json): Promise<string | null> => {
+    const used = (await engineImport<{ lookPackFiles(l: unknown): string[] }>('design/look')).lookPackFiles(look);
+    if (!used.length) return null;
+    return candidates.find((c) => c.packFiles && used.every((sha) => c.packFiles!.some((f) => f.sha256 === sha)))?.packVersionId ?? null;
+  };
   const fonts = (await fontFamilies()).map((f) => ({ family: f.family, minWeight: f.minWeight, maxWeight: f.maxWeight, italic: f.italic }));
   const config = await getAiConfig(scope, deps, { runId, actorId: actor.id });
   const secrets = [...config.providers.map((p) => p.apiKey), ...(config.search ? [config.search.apiKey] : [])].filter(Boolean);
@@ -131,7 +139,7 @@ async function draftNow(scope: CompanyScope, deps: Deps, payload: z.infer<typeof
       const ofKind = (Array.isArray(look.compositions) ? (look.compositions as unknown[]) : []).filter((c): c is Json => isObj(c) && c.kind === kind);
       const target = ofKind[index];
       if (!target) return { passed: false, reasons: [`the look has no ${kind} composition ${index + 1}`] };
-      const [record] = await looks.gateCompositions(scope, look as Json, [{ kind, definition: target }], actor.id);
+      const [record] = await looks.gateCompositions(scope, look as Json, [{ kind, definition: target }], actor.id, { packVersionId: await packVersionFor(look as Json) });
       return record!.passed ? { passed: true, reasons: [] } : { passed: false, reasons: failedChecks(record!) };
     };
     let draft: TemplateSetDraft;
@@ -139,7 +147,7 @@ async function draftNow(scope: CompanyScope, deps: Deps, payload: z.infer<typeof
       draft = await ai.draftTemplateSet({
         brandDir: brand.dir, website: payload.website,
         brand: { name: settingsNow.name, descriptor: settingsNow.descriptor, voice: settingsNow.voice, visualDirection: settingsNow.visualDirection, colours: { primary: settingsNow.colours.primary, accent: settingsNow.colours.accent } },
-        candidates: candidates.map((c) => ({ ref: c.ref, look: c.look })), fonts, check,
+        candidates: candidates.map((c) => ({ ref: c.ref, look: c.look, ...(c.packFiles ? { packFiles: c.packFiles } : {}) })), fonts, check,
         onProgress: (p) => handle.progress(p),
       });
     } finally {
@@ -155,7 +163,9 @@ async function draftNow(scope: CompanyScope, deps: Deps, payload: z.infer<typeof
     const { compositions: drafted, ...rest } = clone(draft.look) as Json & { compositions: Json[] };
     const settings: Json = { ...rest, id: slugOf(name), name };
     const comps = drafted;
-    let records = await looks.gateCompositions(scope, { ...settings, compositions: comps }, comps.map((c) => ({ kind: String(c.kind), definition: c })), actor.id);
+    // the picked pack look's version: its files are what the set's pack: refs name (copied into the gate's run, kept by the saved look)
+    const packVersionId = picked.packVersionId ?? null;
+    let records = await looks.gateCompositions(scope, { ...settings, compositions: comps }, comps.map((c) => ({ kind: String(c.kind), definition: c })), actor.id, { packVersionId });
     // an AI composition that fails the whole look's gate goes back to the look's own (the candidate's first of its kind), and the set is gated again
     let reverted = false;
     for (const k of kinds) {
@@ -169,7 +179,7 @@ async function draftNow(scope: CompanyScope, deps: Deps, payload: z.infer<typeof
       k.reasons = failedChecks(records[at]!).map((r) => `the check of the whole set: ${r}`);
       reverted = true;
     }
-    if (reverted) records = await looks.gateCompositions(scope, { ...settings, compositions: comps }, comps.map((c) => ({ kind: String(c.kind), definition: c })), actor.id);
+    if (reverted) records = await looks.gateCompositions(scope, { ...settings, compositions: comps }, comps.map((c) => ({ kind: String(c.kind), definition: c })), actor.id, { packVersionId });
     if (!kinds.some((k) => k.source === 'ai')) throw new Error(`The AI drafted no template that passed its checks, so nothing was saved. ${stopReasons({ notes: draft.notes, kinds }).join('; ')}`.slice(0, 1500));
 
     // rules follow the slot (<kind>/<index>): a pack look's rule for it, else none (createOwnLook writes defaultRule('template'))
@@ -181,7 +191,7 @@ async function draftNow(scope: CompanyScope, deps: Deps, payload: z.infer<typeof
       return { kind, definition: c, enabled: true, ...(rule ? { rule } : {}), gate: records[i] };
     });
     handle.progress({ step: 'Saving the templates' });
-    const saved = await looks.createOwnLook(scope, { id: actor.id, email: actor.email }, { settings, compositions, rowOrigin: `ai-draft:${picked.label}` });
+    const saved = await looks.createOwnLook(scope, { id: actor.id, email: actor.email }, { settings, compositions, rowOrigin: `ai-draft:${picked.label}`, ...(packVersionId ? { packVersionId } : {}) });
     const failed = records.map((r, i) => ({ r, c: comps[i]! })).filter((x) => !x.r.passed).map((x) => ({ kind: String(x.c.kind), name: String(x.c.name ?? ''), reasons: failedChecks(x.r).slice(0, 3) }));
     const report = {
       look: { slug: saved.slug, name: saved.name }, picked: { from: picked.label, name: String(picked.look.name ?? '') }, why: draft.why,

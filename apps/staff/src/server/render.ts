@@ -198,8 +198,10 @@ async function gateAll(req: GateRequest): Promise<CompositionGate[]> {
       if (sha !== f.sha256 || assets.sniff(f.bytes) !== f.mediaType || !FILE_EXT[f.mediaType]) return failAll('A pack file does not match its sha256 or its type');
       const abs = path.join(runDir, 'pack-files', `${sha}.${FILE_EXT[f.mediaType]}`);
       fs.writeFileSync(abs, f.bytes);
-      fileOf.set(sha, abs);
-      packFiles.push({ sha256: sha, kind: f.kind, file: path.relative(root, abs).split(path.sep).join('/'), ...(f.weights ? { weights: f.weights } : {}), ...(f.style ? { style: f.style } : {}) });
+      // relative to the repository, as the post spec's graphics take a path (the engine reads a pack picture through packFiles by its sha)
+      const rel = path.relative(root, abs).split(path.sep).join('/');
+      fileOf.set(sha, rel);
+      packFiles.push({ sha256: sha, kind: f.kind, file: rel, ...(f.weights ? { weights: f.weights } : {}), ...(f.style ? { style: f.style } : {}) });
     }
     browser = await chrome.Browser.launch({ chromePath });
     const out: CompositionGate[] = [];

@@ -174,10 +174,8 @@ describe('POST /api/packs/upload', () => {
   });
 });
 
-// A look that places the pack's own picture (`pack:<sha256>`). Until Task 2 (the engine's pack: refs) is on the branch, validateLook
-// refuses the ref, so the pack is refused at upload with the element's path and nothing is drawn or stored. Once Task 2 lands this pack is
-// expected to pass and publish like any other (its picture copied into the render run and named on the demo brand): this test then
-// changes to assert that, and to assert the gate received the picture.
+// A look that places the pack's own picture (`pack:<sha256>`): validateLook holds it to the pack's files (the engine's pack: refs), so it
+// passes, the gate receives the picture (render.spec.ts draws such a pack in real Chrome) and it publishes like any other pack.
 function packWithPicture(): Json {
   const doc = pack();
   const look = structuredClone(doc.looks.find((l: Json) => l.id === 'clean'));
@@ -187,12 +185,26 @@ function packWithPicture(): Json {
 }
 
 describe('a look that places a pack picture', () => {
-  it('is held by validateLook with the pack\'s files (before Task 2: refused at the element, nothing drawn or stored)', async () => {
+  it('passes the checks, reaches the gate with the picture and publishes', async () => {
     const res = await upload(packWithPicture());
     expect(res.status).toBe(200);
-    expect(res.body.problems).toEqual([expect.stringMatching(/^looks\[0\] "clean": compositions\[0\]\.elements\[\d+\]\.ref /)]);
+    expect(res.body.problems).toEqual([]);
+    expect(gateCalls).toHaveLength(1);
+    expect((gateCalls[0]!.looks[0] as Json).compositions[0].elements.some((e: Json) => e.ref === `pack:${sha(PNG)}`)).toBe(true);
+    expect(gateCalls[0]!.files).toEqual([expect.objectContaining({ sha256: sha(PNG), kind: 'picture', mediaType: 'image/png' })]);
+    const pub = await publish(packWithPicture());
+    expect(pub.status, JSON.stringify(pub.body)).toBe(201);
+    const p = await s.prisma.pack.findUniqueOrThrow({ where: { slug: 'autumn-market' } });
+    expect(stored()).toContain(packKey(p.id, 1, 'files', `${sha(PNG)}.png`));
+  });
+
+  it('refuses a look that names a pack picture the pack does not carry, and draws or stores nothing', async () => {
+    const doc = packWithPicture();
+    doc.looks[0].compositions[0].elements.at(-1).ref = `pack:${'ab'.repeat(32)}`;
+    const res = await upload(doc);
+    expect(res.body.problems.some((p: string) => /does not carry/.test(p))).toBe(true);
     expect(gateCalls).toHaveLength(0);
-    expect((await publish(packWithPicture())).status).toBe(422);
+    expect((await publish(doc)).status).toBe(422);
     expect(stored()).toEqual([]);
   });
 });

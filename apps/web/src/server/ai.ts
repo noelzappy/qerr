@@ -62,7 +62,8 @@ export interface DesignBatchResult { results: DesignResult[]; notes?: Record<str
 // The template drafter (packages/ai src/template-set.ts): a look picked from `candidates` for the website, its settings adapted and the first
 // composition of each kind recomposed, each held to `check` (the app's gate); nothing is stored by the library. `ref` is `shipped:<id>` or
 // `pack:<versionId>:<lookId>`, internal to the job. `website` is read by the library's safe page reader.
-export interface TemplateCandidate { ref: string; look: Record<string, unknown> }
+// `packFiles`: a pack look's files (sha256, kind, weights?, style?), which the drafter validates its trial looks with
+export interface TemplateCandidate { ref: string; look: Record<string, unknown>; packFiles?: ReadonlyArray<{ sha256: string; kind: 'picture' | 'font'; weights?: readonly [number, number]; style?: 'normal' | 'italic' }> }
 export interface TemplateFontInput { family: string; minWeight: number; maxWeight: number; italic: boolean }
 export interface DraftTemplateSetInput extends BrandFolder {
   website: string;

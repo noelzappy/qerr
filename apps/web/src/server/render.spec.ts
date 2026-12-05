@@ -4,6 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { pipelineEngine } from './engine/pipeline.js';
+import { dbFor } from './scope.js';
 import { currentSettings, resetBrandState } from './services/brand-settings.js';
 import { newVaultItemRules } from './services/rules.js';
 import { setLookRenderer } from './services/looks.js';
@@ -171,6 +172,70 @@ describe('usage rules the design decides, before anything is drawn', () => {
     const row = await t.prisma.post.findUniqueOrThrow({ where: { id: post.id } });
     expect(row.renderError).toBe(HOLIDAY_ONLY);
     expect(drawing).not.toHaveBeenCalled();
+  });
+});
+
+// The render's final write is conditional on the post as it read it (its status and updatedAt): an approval or an upload that lands between
+// that read and the write is never overwritten, and this render's own files are removed (nothing else). The drawing is a stand-in that
+// writes one JPEG into the run; the person's change is made just before the render's write reaches the database.
+describe('a post that changes while its images are written', () => {
+  afterEach(() => { vi.restoreAllMocks(); resetBrandState(); });
+  const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0x10, 0x4a, 0x46, 0x49, 0x46, 0, 1, 0xff, 0xd9]);
+  const STATEMENT = { template: 'post', kind: 'statement', headline: 'Fresh bread, *every morning*' };
+
+  async function raced(change: (postId: string) => Promise<void>) {
+    resetBrandState();
+    const engine = await pipelineEngine();
+    vi.spyOn(engine, 'renderDesignBlock').mockImplementation(async (o) => {
+      const dir = path.join(root, String(o.outDir));
+      fs.mkdirSync(dir, { recursive: true });
+      const abs = path.join(dir, 'p1.jpg');
+      fs.writeFileSync(abs, JPEG);
+      return { ok: true, files: [{ abs, file: 'p1.jpg', size: 'feed', slide: 0 }], warnings: [], notes: [] } as never;
+    });
+    const { post } = await postWith(STATEMENT, { renderStatus: 'queued' });
+    // the person's change lands right before the render's write: the first write to the post after the drawing
+    const posts = dbFor(t.deps, t.scope).post;
+    let fired = false;
+    for (const method of ['update', 'updateMany'] as const) {
+      const original = posts[method].bind(posts) as (a: never) => Promise<unknown>;
+      vi.spyOn(posts, method).mockImplementation((async (args: never) => {
+        if (!fired && (args as { data?: { renderStatus?: string } }).data?.renderStatus === 'ok') { fired = true; await change(post.id); }
+        return original(args);
+      }) as never);
+    }
+    const keysBefore = new Set(t.storage.objects.keys());
+    await renderPost(t.deps, { companyId: t.company.id, postId: post.id });
+    expect(fired).toBe(true);
+    const made = [...t.storage.objects.keys()].filter((k) => !keysBefore.has(k));
+    return { post, made, row: await t.prisma.post.findUniqueOrThrow({ where: { id: post.id } }) };
+  }
+
+  it('keeps an approval made while the render wrote, drops the render\'s pictures and puts the post back in line', async () => {
+    const approver = await t.createUser('owner');
+    const { row, made } = await raced(async (id) => { await t.prisma.post.update({ where: { id }, data: { status: 'approved', approvedById: approver.id, approvedAt: new Date() } }); });
+    expect(row.status).toBe('approved');
+    expect(row.approvedById).toBe(approver.id);
+    expect((row.media as unknown as Array<{ source: string }>).some((m) => m.source === 'render')).toBe(false);
+    // the render's own file is gone from storage; nothing else was removed
+    expect(made).toEqual([]);
+    expect(row.renderStatus).toBe('queued');
+    expect(await t.prisma.auditLog.count({ where: { action: 'post.render.done' } })).toBe(0);
+    expect(runDirs()).toEqual([]);
+  });
+
+  it('keeps a picture uploaded while the render wrote, and its file', async () => {
+    let uploaded: { key: string } | null = null;
+    const { row, made } = await raced(async (id) => {
+      const p = await t.prisma.post.findUniqueOrThrow({ where: { id } });
+      uploaded = await addImage(t, p.batchId, p.postKey, 'hand.jpg');
+      await t.prisma.post.update({ where: { id }, data: { media: [...(p.media as unknown as object[]), { ...uploaded, source: 'upload' }] as never } });
+    });
+    const media = row.media as unknown as Array<{ key: string; source: string }>;
+    expect(media.map((m) => m.key)).toContain(uploaded!.key);
+    expect(media.some((m) => m.source === 'render')).toBe(false);
+    expect(t.storage.objects.has(uploaded!.key)).toBe(true);
+    expect(made).toEqual([uploaded!.key]);
   });
 });
 
