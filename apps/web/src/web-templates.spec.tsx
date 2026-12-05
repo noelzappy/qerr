@@ -157,6 +157,17 @@ describe('an update', () => {
     expect(unedited.confirmLabel).toBe('Update');
   });
 
+  it('says what happens to a look in use only when the page cannot tell whether it is', () => {
+    const imp = imports[0]!;
+    expect(updateMessage(imp).lines.join(' ')).toContain('If Clean is in use and version 2 changes its colours or type');
+    expect(updateMessage(imp, false).lines.join(' ')).not.toContain('in use');
+    const used = updateMessage(imp, true).lines.join(' ');
+    expect(used).toContain('Clean is in use, so if version 2 changes its colours or type, version 2 comes in as a new look beside it instead.');
+    expect(used).not.toContain('If Clean is in use');
+    // an edited look comes in beside it whatever is in use
+    expect(updateMessage(imports[1]!, true)).toEqual(updateMessage(imports[1]!, false));
+  });
+
   it('lists the designs an update in place left waiting to be published', () => {
     const after = { compositions: [{ id: 'a', kind: 'statement', name: 'Big words', hasDraft: true }, { id: 'b', kind: 'quote', name: 'Pull quote', hasDraft: false }] };
     expect(waitingDesigns(after as never)).toEqual([{ id: 'a', kind: 'statement', name: 'Big words' }]);

@@ -546,7 +546,8 @@ below to them, and the page shows them no control for it).
   imported looks (`GET /api/packs/imports`) with how many designs wait to be published. Owners and admins also get **Try with my brand**
   (`POST .../try`), **Import** and **Update to version N**. An update is taken only through its confirm dialog (`templates-api.ts`
   `update` refuses without the dialog's confirmation for that look and version): for an edited look the dialog says the new version comes
-  in as a new look beside it, otherwise that its designs come in as drafts; afterwards the page lists the designs that wait.
+  in as a new look beside it, otherwise that its designs come in as drafts (and, for the look in use, that a version changing its colours
+  or type comes in beside it instead; while the page does not know which look is in use it says "if"); afterwards the page lists the designs that wait.
 
 **Templates drafted from the website** (`/api/templates`, `src/server/routes/templates.ts`, `src/server/services/template-draft.ts`,
 `src/server/services/template-candidates.ts`; docs/ai.md, "Drafting a template set from the website"). An owner or admin gives the

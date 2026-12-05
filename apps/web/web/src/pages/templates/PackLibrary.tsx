@@ -185,7 +185,7 @@ function UpdateOutcome({ result, from }: { result: UpdateResult; from: ImportedL
 export function PackLibrary({ isAdmin }: { isAdmin: boolean }) {
   const packs = useLoad(() => templatesApi.packs(), []);
   const imports = useLoad(() => templatesApi.imports(), []);
-  const inUse = useLoad(() => templatesApi.inUse().catch(() => null), []);
+  const inUse = useLoad(() => templatesApi.inUse(), []);
   const [trying, setTrying] = useState<{ slug: string; version: number; lookId: string } | null>(null);
   const trySamples = useTry(isAdmin ? trying : null);
   const [busy, setBusy] = useState('');
@@ -205,7 +205,8 @@ export function PackLibrary({ isAdmin }: { isAdmin: boolean }) {
     } catch (e) { setError(errorMessage(e)); } finally { setBusy(''); }
   }
 
-  const message = updating ? updateMessage(updating) : null;
+  // whether the look to update is the one in use, once that is known (while it loads or when it could not be read, the dialog says both)
+  const message = updating ? updateMessage(updating, inUse.loading || inUse.error ? undefined : inUse.data?.slug === updating.slug) : null;
   const tryingKey = trying ? `${trying.slug}@${trying.version}:${trying.lookId}` : null;
   return (
     <>

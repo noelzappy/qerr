@@ -66,7 +66,8 @@ export const templatesApi = {
 // What the update dialog says before anything happens (Call 5). An edited look is never changed: the new version comes in as a new look
 // beside it. An unedited look takes the new designs as drafts, and nothing posts are drawn with changes until they are published; the
 // server still makes a new look beside it when the look is in use and the version changes its settings.
-export function updateMessage(imp: Pick<ImportedLook, 'name' | 'edited' | 'latestVersion' | 'pack'>): { title: string; lines: string[]; confirmLabel: string } {
+// `inUse`: whether the look is the one in use, when the page knows; left out, the dialog says what happens if it is.
+export function updateMessage(imp: Pick<ImportedLook, 'name' | 'edited' | 'latestVersion' | 'pack'>, inUse?: boolean): { title: string; lines: string[]; confirmLabel: string } {
   const v = `version ${imp.latestVersion ?? '?'}`;
   const title = `Update ${imp.name} to ${v}?`;
   if (imp.edited) {
@@ -83,7 +84,8 @@ export function updateMessage(imp: Pick<ImportedLook, 'name' | 'edited' | 'lates
     title,
     lines: [
       `The designs of ${v} are added to ${imp.name} as drafts. Your posts are drawn as they are now until the drafts are checked and published.`,
-      `If ${imp.name} is in use and ${v} changes its colours or type, ${v} comes in as a new look beside it instead.`,
+      ...(inUse === undefined ? [`If ${imp.name} is in use and ${v} changes its colours or type, ${v} comes in as a new look beside it instead.`]
+        : inUse ? [`${imp.name} is in use, so if ${v} changes its colours or type, ${v} comes in as a new look beside it instead.`] : []),
     ],
     confirmLabel: 'Update',
   };
