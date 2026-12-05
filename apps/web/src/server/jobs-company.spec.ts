@@ -309,6 +309,35 @@ describe('the person who started the job', () => {
     }
   });
 
+  it("a live send queued by an admin of a colleague's batch is refused when the admin is demoted before it runs", async () => {
+    const author = await t.signedIn('editor');
+    const admin = await t.signedIn('admin');
+    await seedBufferAccounts(t);
+    const { batch } = await seedBatch(t, author.user, { name: 'june', posts: [{ key: 'p1', status: 'approved', date: '2027-06-01' }] });
+    const send = async (mode: 'draft' | 'live') => {
+      const plan = (await admin.api.get(`/api/schedule/batches/${batch.id}/plan?mode=${mode}`)).body.plan;
+      return admin.api.post(`/api/schedule/batches/${batch.id}/send`, { mode, confirm: { postsXChannels: plan.count, token: plan.token } });
+    };
+    expect((await send('draft')).status).toBe(202);
+    await t.jobs.drain(t.deps);
+    const drafts = buffer.get().requests.filter((r) => r.kind === 'create').length;
+    expect(drafts).toBeGreaterThan(0);
+    const queued = await send('live');
+    expect(queued.status, JSON.stringify(queued.body)).toBe(202);
+
+    await t.prisma.membership.update({ where: { userId_companyId: { userId: admin.user.id, companyId: t.company.id } }, data: { role: 'editor' } });
+    await t.jobs.drain(t.deps);
+
+    expect(buffer.get().requests.filter((r) => r.kind === 'create')).toHaveLength(drafts);
+    expect((await t.prisma.delivery.findMany()).every((d) => d.mode === 'draft')).toBe(true);
+    const run = (await runsOf(t.company.id)).at(-1)!;
+    expect(run).toMatchObject({ kind: 'send-batch', status: 'failed' });
+    expect(run.error).toMatch(/no longer allowed to send this batch live/);
+    const record = (await author.api.get(`/api/schedule/batches/${batch.id}/deliveries`)).body.lastRun;
+    expect(record).toMatchObject({ state: 'refused', mode: 'live' });
+    expect(record.message).toMatch(/no longer allowed/);
+  });
+
   it('a send-batch job that quotes no confirmed plan is refused and sends nothing', async () => {
     const owner = await t.signedIn('admin');
     await seedBufferAccounts(t);
