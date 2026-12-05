@@ -4,7 +4,7 @@
 // which designs are on) or "Pick another look". Without a key, a look is picked by hand: one Qerr ships (used as it is, and the step
 // marked done) or one of a listed pack (imported as a draft of the company's own, then used like a drafted set). The starter pack is a
 // copy of the shipped looks and is not offered here.
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Loader2, RotateCcw, Sparkles, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { api, ApiError, isAbort } from '../../api';
@@ -24,7 +24,8 @@ import { afterLookChange, lookApi } from '../settings/looks/looks-api';
 import { useLookSamples, type SampleState } from '../settings/looks/use-look-samples';
 import { SimpleTweaks } from '../templates/SimpleTweaks';
 import {
-  draftFailure, initialChoice, kindRows, loadDraftRun, lookChoices, saveDraftRun, scopedStore, sessionStore, templatesStart,
+  draftFailure, initialChoice, kindRows, loadDraftRun, lookChoices, saveDraftRun, scopedStore, sessionStore, takeLook, templatesStart,
+  type OwnLookRef,
   type LookChoice, type PackSummary, type TemplateDraftResult, type TemplateDraftRun,
 } from './flow';
 import { StepActions, StepHeader, type StepProps } from './parts';
@@ -179,9 +180,9 @@ function OwnLook({ slug, name, report, kinds, onUsed, onPickAnother }: {
 }
 
 // "Pick another look", or the way in without a key: the shipped looks and the listed packs' looks (not the starter pack).
-function PickLook({ activeRef, kinds, shipped, onShipped, onImported, onBack }: {
+function PickLook({ activeRef, kinds, shipped, taken, onTaken, onBack }: {
   activeRef: string | null; kinds: string[]; shipped: Array<{ ref: string; name: string; description: string }>;
-  onShipped: (ref: string, name: string) => Promise<void>; onImported: (slug: string, name: string) => void; onBack: (() => void) | null;
+  taken: Map<string, OwnLookRef>; onTaken: (look: OwnLookRef) => void; onBack: (() => void) | null;
 }) {
   const packs = useLoad(() => api.get<{ packs: PackSummary[] }>('/api/packs').then((r) => r.packs).catch(() => [] as PackSummary[]), []);
   const choices = useMemo(() => lookChoices(shipped, packs.data ?? []), [shipped, packs.data]);
@@ -197,12 +198,13 @@ function PickLook({ activeRef, kinds, shipped, onShipped, onImported, onBack }: 
     if (!current) return;
     setBusy(true); setError('');
     try {
-      if (current.source === 'shipped') await onShipped(current.ref, current.name);
-      else {
-        const { look } = await api.post<{ look: { slug: string; name: string } }>(`/api/packs/${encodeURIComponent(current.pack.slug)}/versions/${current.pack.version}/import`, { lookId: current.lookId });
-        toast.success(`${look.name} was added to your templates.`);
-        onImported(look.slug, look.name);
-      }
+      const fresh = !taken.has(current.key);
+      const look = await takeLook(current, {
+        duplicate: (ref, name) => lookApi.duplicate(ref, name),
+        importPack: async (slug, version, lookId) => (await api.post<{ look: OwnLookRef }>(`/api/packs/${encodeURIComponent(slug)}/versions/${version}/import`, { lookId })).look,
+      }, taken);
+      if (fresh) toast.success(`${look.name} was added to your templates. Tweak it if you like, then use it.`);
+      onTaken(look);
     } catch (e) {
       setError(errorMessage(e));
     } finally {
@@ -241,7 +243,7 @@ function PickLook({ activeRef, kinds, shipped, onShipped, onImported, onBack }: 
       <FormProblem error={error} />
       <div className="flex flex-wrap gap-2">
         <BusyButton className="max-sm:min-h-11" loading={busy} disabled={!current} onClick={() => void proceed()}>
-          {!current ? 'Use this look' : current.source === 'pack' ? `Add ${current.name}` : current.key === activeRef ? `Keep ${current.name}` : `Use ${current.name}`}
+          {current ? `Start from ${current.name}` : 'Start from this look'}
         </BusyButton>
         {onBack && <Button variant="ghost" className="max-sm:min-h-11" disabled={busy} onClick={onBack}>Back to the drafted set</Button>}
       </div>
@@ -249,10 +251,9 @@ function PickLook({ activeRef, kinds, shipped, onShipped, onImported, onBack }: 
   );
 }
 
-export function StepTemplates({ status, reload, mark, next }: StepProps) {
+export function StepTemplates({ status, reload, next }: StepProps) {
   const list = useLoad(() => lookApi.list(), []);
   const brand = useLoad(() => api.get<BrandView>('/api/settings/brand'), []);
-  const appInfo = useAppInfo();
   const { me } = useSession();
   const userId = me?.id;
   const companyId = me?.active?.id;
@@ -262,7 +263,9 @@ export function StepTemplates({ status, reload, mark, next }: StepProps) {
   const start = templatesStart(status);
   const [mode, setMode] = useState<'draft' | 'pick'>(start === 'draft' || runId ? 'draft' : 'pick');
   // a look of the company's own to show (an imported pack look; a drafted set comes from the run)
-  const [own, setOwn] = useState<{ slug: string; name: string } | null>(null);
+  const [own, setOwn] = useState<OwnLookRef | null>(null);
+  // the looks picked by hand on this screen, so picking one again shows its copy instead of making another
+  const taken = useRef(new Map<string, OwnLookRef>());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
@@ -290,18 +293,6 @@ export function StepTemplates({ status, reload, mark, next }: StepProps) {
   }
   function again() { saveDraftRun(store, null); setRunId(null); setError(''); }
 
-  async function useShipped(ref: string, name: string) {
-    if (ref !== activeRef) {
-      await lookApi.use(ref);
-      afterLookChange();
-      appInfo.reload();
-      toast.success(`${name} is now in use.`);
-    }
-    // a shipped look is used as it is: the step is settled by the person (an own look in use settles it by itself)
-    await mark('templates', 'done');
-    next();
-  }
-
   const running = run && (run.status === 'queued' || run.status === 'running');
   const failed = run && (run.status === 'failed' || run.status === 'cancelled');
   const result = run?.status === 'done' ? run.result ?? null : null;
@@ -310,7 +301,7 @@ export function StepTemplates({ status, reload, mark, next }: StepProps) {
   if (own) {
     body = <OwnLook key={own.slug} slug={own.slug} name={own.name} report={null} kinds={kinds} onUsed={finish} onPickAnother={() => { setOwn(null); setMode('pick'); }} />;
   } else if (mode === 'pick') {
-    body = <PickLook activeRef={activeRef} kinds={kinds} shipped={list.data.shipped} onShipped={useShipped} onImported={(slug, name) => setOwn({ slug, name })} onBack={result ? () => setMode('draft') : null} />;
+    body = <PickLook activeRef={activeRef} kinds={kinds} shipped={list.data.shipped} taken={taken.current} onTaken={(look) => setOwn(look)} onBack={result ? () => setMode('draft') : null} />;
   } else if (runId && runError) {
     body = <div className="flex flex-col gap-3"><ErrorBlock message={runError} /><div className="flex gap-2"><Button variant="outline" onClick={again}>Start again</Button><Button variant="ghost" onClick={() => setMode('pick')}>Pick a look by hand</Button></div></div>;
   } else if (runId && (!run || running)) {
@@ -367,7 +358,7 @@ export function StepTemplates({ status, reload, mark, next }: StepProps) {
       {body}
       <FormProblem error={error} />
       <StepActions step="templates" busy={busy}
-        primary={status.steps.templates.done ? <Button type="button" variant="outline" className="max-sm:min-h-11" onClick={() => void finish()}>Continue</Button> : <></>} />
+        hidePrimary={!status.steps.templates.done} primary={<Button type="button" variant="outline" className="max-sm:min-h-11" onClick={() => void finish()}>Continue</Button>} />
     </div>
   );
 }

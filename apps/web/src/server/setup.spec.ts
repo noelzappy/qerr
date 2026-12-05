@@ -100,6 +100,18 @@ describe('where each step stands', () => {
     expect(await templates()).toEqual({ done: true, activeRef: 'own:fernhill-draft', ownActive: true });
   });
 
+  it('a shipped look picked by hand is copied, published and put in use, which settles the templates step by itself', async () => {
+    const { api } = await t.signedIn('admin');
+    await saveBrand(api);
+    // the routes the step takes (F26): duplicate, publish (the checks), then active
+    const copy = await api.post('/api/settings/looks/duplicate', { source: 'shipped:clean', name: 'Clean' });
+    expect(copy.status).toBe(201);
+    expect(copy.body.look).toMatchObject({ name: 'Clean' });
+    expect((await api.post(`/api/settings/looks/${copy.body.look.slug}/publish`)).status).toBe(200);
+    expect((await api.put('/api/settings/looks/active', { ref: `own:${copy.body.look.slug}` })).status).toBe(200);
+    expect((await api.get('/api/setup')).body.steps.templates).toEqual({ done: true, activeRef: `own:${copy.body.look.slug}`, ownActive: true });
+  });
+
   it('the occasions step is done with one entry in the calendar, none marked by default', async () => {
     const { api } = await t.signedIn('admin');
     await saveBrand(api);
