@@ -2,6 +2,7 @@
 // (the container image has it). Nothing is written under brands/.
 import { execFileSync } from 'node:child_process';
 import crypto from 'node:crypto';
+import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { describe, expect, it } from 'vitest';
@@ -48,6 +49,24 @@ describe('the staff gate of a pack (gatePack)', () => {
     expect(g).toMatchObject({ lookId: 'clean', kind: 'statement', index: 0, passed: true });
     expect(g!.checks.map((c) => [c.name, c.passed])).toEqual([['render:sample', true], ['render:stress', true], ['render:minimal', true]]);
     expect(g!.preview!.subarray(0, 3).toString('hex')).toBe('ffd8ff');
+    expect(statusOfBrands()).toBe(before);
+  }, 120_000);
+
+  it('draws a composition that places the pack\'s own picture, copied into the run only, and keeps its sample picture', async () => {
+    const before = statusOfBrands();
+    const png = await import(pathToFileURL(path.resolve(import.meta.dirname, '../../../../packages/engine/testlib/png.ts')).href);
+    // a transparent picture drawn by code: a deep teal disc on nothing
+    const bytes: Buffer = png.pngBytes(240, 240, (x: number, y: number) => ((x - 120) ** 2 + (y - 120) ** 2 < 100 ** 2 ? [20, 90, 100, 255] : [0, 0, 0, 0]), { alpha: true });
+    const sha = crypto.createHash('sha256').update(bytes).digest('hex');
+    const look = await oneDesignLook([{ type: 'graphic', ref: `pack:${sha}`, at: 'bottom-right', size: 's' }]);
+    const [g] = await gatePack({ looks: [look], files: [{ sha256: sha, kind: 'picture', mediaType: 'image/png', bytes }] });
+    expect(g!.checks.map((c) => [c.name, c.passed, c.message ?? ''])).toEqual([['render:sample', true, ''], ['render:stress', true, expect.any(String)], ['render:minimal', true, '']]);
+    expect(g!.passed).toBe(true);
+    expect(g!.preview!.subarray(0, 3).toString('hex')).toBe('ffd8ff');
+    // kept for a person to look at (out/ is ignored by git)
+    const out = path.resolve(import.meta.dirname, '../../../../out/staff-render-spec');
+    fs.mkdirSync(out, { recursive: true });
+    fs.writeFileSync(path.join(out, 'pack-picture-statement.jpg'), g!.preview!);
     expect(statusOfBrands()).toBe(before);
   }, 120_000);
 
