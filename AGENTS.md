@@ -51,7 +51,8 @@ These apply to anyone who changes or runs this repository or a Qerr deployment.
     app's `render-post` job) from the brand and the templates. Each company's brand is the one it saved in Settings, Brand and
     look, which the app writes out as a pack under `state/brands/<companyId>/` and hands to the engine and the AI library on every
     call; until a company first saves one, it draws with the fictional demo pack `brands/demo` (`brand.json`, logos), read-only,
-    and a company whose saved brand cannot be written out is refused, never drawn with another brand. A company's brand is its
+    and a company whose saved brand cannot be written out keeps drawing with its own last good folder (approved by the owner on
+    5 Dec 2026), or, without one, is refused; it is never drawn with another brand. A company's brand is its
     profile (the settings, logos and fonts it saved), written out for that company alone; never let one company
     render or draft with another's brand folder. Templates (looks) may come from template
     packs: a pack is data, validated like any look (`validatePack`, `validateLook`, the gate) and carries no brand values (no
