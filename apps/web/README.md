@@ -370,7 +370,10 @@ How it reaches the engine (`src/server/services/brand-settings.ts`):
   one. One write runs at a time per company, never across companies. The app never reads or writes `BRAND_DIR`. A folder with the
   same hash is reused (a save that changes nothing writes nothing); a company's older folders are removed an hour after a
   newer one is written, so a render that started on one never loses it. `brandInfoFor(state)` (`brand.ts`) reads the name,
-  website, time zone, country, money and logo mark of a company's folder.
+  website, time zone, country, money and logo mark of a company's folder. When the active look came from a template pack and
+  draws its files (`pack:<sha256>`), they are read from storage (`packStorage`, sha-checked), written into the folder's
+  `pack-files/<sha>.<ext>` and listed in its `brand.json` `packFiles` (`services/pack-files.ts`); a look preview, a pack try or a gate
+  copies the drawn look's files into its own run instead. A stored file that no longer matches its sha refuses the folder, naming the pack.
 - **Before the logos exist.** Images are refused until the logos are uploaded.
 - **Without a saved brand.** With no saved brand and no reference briefs, the company draws with the demo pack
   (`brands/demo`, whatever `BRAND_DIR` says) as it is, read-only; Settings, Brand says so (`drawnWith` in `GET /api/settings/brand`).
@@ -503,13 +506,14 @@ rowOrigin, provenance? })` in `services/looks.ts` is the one creator of an own l
 `src/server/services/template-candidates.ts`; docs/ai.md, "Drafting a template set from the website"). An owner or admin gives the
 company's website and the `draft-template-set` job asks the AI library's template drafter to pick one of the **candidates** (the engine's
 shipped looks, then the latest version of each listed pack's looks, never the starter pack `qerr-starter`, which copies the shipped looks; a
-pack look that draws a pack file is left out until pack files reach every render path), adapt its colour and font settings to the brand
+pack look comes with the files of its version, which the drafter and the gate check and draw it with), adapt its colour and font settings to the brand
 (fonts from the font library, the palette from the company's saved brand) and recompose the first composition of each kind. Each recomposed
 composition is held to the looks service's gate (validation, then sample, stress and minimal copy drawn and checked); a kind that fails keeps
 the look's own composition, and the report says why. The job then gates every composition of the look as it is stored (an AI composition that
 fails there goes back to the look's own) and saves it with those gate records as an **own look**, a **draft**, named "<Company> draft" (the
 company's name cut to fit 40 characters), row `origin` `ai-draft:shipped:<id>` or `ai-draft:pack:<slug>@<version>`, one usage rule per
-composition (a pack look's rule for that slot, `<kind>/<index>`, else the template default) and no pack provenance. It is never made the look
+composition (a pack look's rule for that slot, `<kind>/<index>`, else the template default) and no pack provenance (a look drafted from a
+pack look keeps that version's `packVersionId`, so it draws its files, but no `packLookId`: it is offered no update). It is never made the look
 in use: a person publishes it (the gate) and makes it active. A draft with no AI composition left saves nothing and fails with the
 reasons. Refused before any AI call: a company that is not active (every route, and the job again), an editor (403), no provider ticked for
 drafting or no budget (409), and a company already holding 20 looks (409; the job checks these again, and that the person is still an owner or

@@ -10,7 +10,9 @@
 // look replaces one still waiting) or `gate`, and under the engine's single Chrome lock. The brand is the company's own (its folder
 // from brandDirFor: its colours, fonts and logo), with the look given in place of its active one. A look and its text are data: the
 // engine validates the look (resolveLook) and the design (validateDesign) and builds the page; nothing here writes markup. The brand
-// graphics a design places are found in the vault and copied into the run before Chrome starts (design-images.ts loadGraphics).
+// graphics a design places are found in the vault and copied into the run before Chrome starts (design-images.ts loadGraphics); the files of
+// a template pack the look names (pack:<sha256>) are read from storage, checked against their sha and copied into the run's own pack-files
+// folder, which the brand in memory lists as its packFiles (pack-files.ts), whether or not the look is the company's active one.
 import { createHash, randomUUID } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import fs from 'node:fs';
@@ -21,6 +23,7 @@ import { engineImport } from '../engine/root.js';
 import { describeError, logger } from '../log.js';
 import { brandDirFor } from './brand-settings.js';
 import { loadGraphics, type SpecGraphic } from './design-images.js';
+import { PackFileRefused, packFilesForLook, writePackFiles } from './pack-files.js';
 import { ATTEMPTS, copyFor, SAMPLE_PICTURES, type CopyScenario } from './look-copy.js';
 import {
   lookEngine, setLookRenderer, type CompositionPreview, type CompositionPreviewRequest, type CompositionRect, type GateCheck, type GateRenderRequest,
@@ -108,10 +111,11 @@ const BUSY = /another design run is already using chrome/i;
 const waitError = (status: 'expired' | 'busy'): string => (status === 'busy' ? BUSY_MESSAGE : 'The picture waited too long for its turn. Try again');
 
 // Draws each job with ONE Chrome. `stop()` (checked before each picture) ends the run early: the rest are `skipped`.
-async function drawJobs(scope: CompanyScope, deps: Deps, look: Json, jobs: DrawJob[], opts: { withRects: boolean; stop?: () => boolean; brand?: BrandForLook }): Promise<Array<Drawn | null>> {
+// `packVersionId`: the pack version the look came from; the files the look names are copied from it into this run (none for any other look).
+async function drawJobs(scope: CompanyScope, deps: Deps, look: Json, jobs: DrawJob[], opts: { withRects: boolean; stop?: () => boolean; brand?: BrandForLook; packVersionId?: string | null }): Promise<Array<Drawn | null>> {
   const { chrome, render, spec } = await modules();
   const engine = await pipelineEngine();
-  const bl = opts.brand ?? await brandFor(scope, deps, look);
+  let bl = opts.brand ?? await brandFor(scope, deps, look);
   const eng = (await lookEngine()) as unknown as { lookBrief(l: unknown): LookBrief } & EngineLookGraphics;
   const briefs = eng.lookBrief(look);
   const runDir = path.join(engine.root, 'out', 'look-render', randomUUID());
@@ -134,6 +138,16 @@ async function drawJobs(scope: CompanyScope, deps: Deps, look: Json, jobs: DrawJ
   const refused = (error: string): Drawn => ({ ok: false, warnings: [], rects: [], error });
   try {
     fs.mkdirSync(runDir, { recursive: true });
+    // The look's own pack files, in this run only: the brand in memory lists exactly these (the company folder's, for its active look, are left
+    // out). A file that cannot be brought in refuses every picture before any Chrome is started, naming the pack, never a storage key.
+    try {
+      const packFiles = writePackFiles(engine.root, path.join(runDir, 'pack-files'), await packFilesForLook(deps, opts.packVersionId, look));
+      const { packFiles: _company, ...rest } = bl.brand;
+      bl = { ...bl, brand: packFiles.length ? { ...rest, packFiles } : rest };
+    } catch (e) {
+      if (e instanceof PackFileRefused) return jobs.map(() => refused(e.message));
+      throw e;
+    }
     // a design whose graphic cannot be found is refused before any Chrome is started
     const early: Array<Drawn | null> = [];
     for (const job of jobs) { const g = await graphicsFor(job.kind, job.index); early.push('error' in g ? refused(g.error) : null); }
@@ -300,7 +314,7 @@ export function createLookRenderer(deps: Deps): LookRenderer {
       }
       if (todo.length) {
         const run = await submit({ companyId: req.scope.companyId, class: 'preview', supersedeKey: `samples:${who(req.userId)}:${lookId(req.look)}`, deadline: Date.now() + PREVIEW_WAIT_MS },
-          () => drawJobs(req.scope, deps, req.look, todo.map((kind) => ({ kind, index: 0, scenario: 'sample' as const, anyVariant: true })), { withRects: false, brand: bl }));
+          () => drawJobs(req.scope, deps, req.look, todo.map((kind) => ({ kind, index: 0, scenario: 'sample' as const, anyVariant: true })), { withRects: false, brand: bl, packVersionId: req.packVersionId }));
         if (run.status === 'superseded') return { samples: [], superseded: true };
         if (run.status !== 'done') {
           for (const k of todo) samples.set(k, { kind: k, ok: false, error: waitError(run.status), warnings: [] });
@@ -332,7 +346,7 @@ export function createLookRenderer(deps: Deps): LookRenderer {
       }
       if (todo.length) {
         const run = await submit({ companyId: req.scope.companyId, class: 'preview', supersedeKey: `designs:${who(req.userId)}:${lookId(req.look)}:${req.kind}`, deadline: Date.now() + PREVIEW_WAIT_MS },
-          () => drawJobs(req.scope, deps, req.look, todo.map((index) => ({ kind: req.kind, index, scenario: 'sample' as const })), { withRects: false, brand: bl }));
+          () => drawJobs(req.scope, deps, req.look, todo.map((index) => ({ kind: req.kind, index, scenario: 'sample' as const })), { withRects: false, brand: bl, packVersionId: req.packVersionId }));
         if (run.status === 'superseded') return { designs: [], superseded: true };
         todo.forEach((i, n) => {
           if (run.status !== 'done') { got.set(i, { index: i, ok: false, error: waitError(run.status) }); return; }
@@ -346,7 +360,7 @@ export function createLookRenderer(deps: Deps): LookRenderer {
 
     async previewComposition(req: CompositionPreviewRequest): Promise<CompositionPreview> {
       const run = await submit({ companyId: req.scope.companyId, class: 'preview', supersedeKey: `design:${who(req.userId)}:${lookId(req.look)}`, deadline: Date.now() + PREVIEW_WAIT_MS },
-        () => drawJobs(req.scope, deps, req.look, [{ kind: req.kind, index: req.index, scenario: req.scenario }], { withRects: req.withRects }));
+        () => drawJobs(req.scope, deps, req.look, [{ kind: req.kind, index: req.index, scenario: req.scenario }], { withRects: req.withRects, packVersionId: req.packVersionId }));
       if (run.status === 'superseded') return { superseded: true };
       if (run.status !== 'done') return { error: waitError(run.status) };
       const d = run.value[0];
@@ -360,7 +374,7 @@ export function createLookRenderer(deps: Deps): LookRenderer {
       const unfinished = (why: string): GateCheck[][] => req.targets.map(() => scenarios.map((s) => ({ name: `render:${s}`, passed: false, message: why })));
       const startedAt = Date.now();
       const run = await submit({ companyId: req.scope.companyId, class: 'gate', supersedeKey: `gate:${who(req.userId)}:${lookId(req.look)}`, deadline: startedAt + GATE_WAIT_MS },
-        () => { const t0 = Date.now(); return drawJobs(req.scope, deps, req.look, jobs, { withRects: false, stop: () => Date.now() - t0 > GATE_RUN_MS }); });
+        () => { const t0 = Date.now(); return drawJobs(req.scope, deps, req.look, jobs, { withRects: false, stop: () => Date.now() - t0 > GATE_RUN_MS, packVersionId: req.packVersionId }); });
       if (run.status === 'superseded') return unfinished('A newer check of this look replaced this one');
       if (run.status === 'busy') return unfinished('The server is busy drawing other pictures. Run the checks again in a moment');
       if (run.status !== 'done') return unfinished('The checks waited too long for their turn. Run them again');

@@ -250,6 +250,42 @@ describe('importing a pack look', () => {
     expect((await (await admin()).post('/api/packs/test-pack/versions/1/import', { lookId: 'clean' })).status).toBe(201);
   });
 
+  // A look that places the pack's own picture (pack:<sha256>) on its statement designs.
+  const withPicture = (file: { entry: Json; bytes: Buffer }, ref = `pack:${file.entry.sha256}`) => testPack((d) => {
+    d.files = [{ ...file.entry, data: file.bytes.toString('base64') }];
+    for (const c of d.looks.find((l: Json) => l.id === 'clean').compositions) if (c.kind === 'statement') c.elements.push({ type: 'graphic', ref, at: 'bottom-right', size: 's' });
+  });
+
+  it('imports a look that places a pack picture: it is validated with the version\'s files, reads as sound and publishes', async () => {
+    const file = pictureFile();
+    await publish(withPicture(file), { files: [file] });
+    const api = await admin();
+    const res = await api.post('/api/packs/test-pack/versions/1/import', { lookId: 'clean' });
+    expect(res.status, JSON.stringify(res.body)).toBe(201);
+    expect(res.body.look.needsAttention).toBe(false);
+    expect(JSON.stringify(res.body.look.compositions)).toContain(`pack:${file.entry.sha256}`);
+    const list = await api.get('/api/settings/looks');
+    expect(list.body.own.find((l: Json) => l.slug === res.body.look.slug)).toMatchObject({ needsAttention: false });
+    setLookRenderer({ preview: async () => ({ samples: [] }), gate: async (req) => req.targets.map(() => [{ name: 'render:sample', passed: true }]) } as LookRenderer);
+    const pub = await api.post(`/api/settings/looks/${res.body.look.slug}/publish`);
+    expect(pub.status, JSON.stringify(pub.body)).toBe(200);
+    expect(pub.body.look.status).toBe('ready');
+  });
+
+  it('refuses a look that names a pack file its version does not carry, at import and at try; nothing is created', async () => {
+    const file = pictureFile();
+    const unknown = `pack:${'ab'.repeat(32)}`;
+    await publish(withPicture(file, unknown), { files: [file] });
+    const api = await admin();
+    const res = await api.post('/api/packs/test-pack/versions/1/import', { lookId: 'clean' });
+    expect(res.status).toBe(422);
+    expect(JSON.stringify(res.body)).toContain('does not carry');
+    expect(await lookRows()).toEqual([]);
+    setLookRenderer({ preview: async () => { throw new Error('must not draw'); }, gate: async () => [] } as unknown as LookRenderer);
+    const tried = await api.post('/api/packs/test-pack/versions/1/try', { lookId: 'clean' });
+    expect(tried.status).toBe(422);
+  });
+
   it('refuses a version whose manifest no longer matches its hash', async () => {
     const { version } = await publish(testPack());
     await t.prisma.$executeRawUnsafe('ALTER TABLE pack_versions DISABLE TRIGGER USER');

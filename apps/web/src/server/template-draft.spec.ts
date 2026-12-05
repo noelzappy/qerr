@@ -2,6 +2,9 @@
 // library is the real one, talking to a fake provider (answers by step: pick, adapt, compose) and reading a fake website through its own
 // safe page reader; nothing leaves the process. The gate is the looks service's own (validation, then the renderer's checks), with a fake
 // renderer whose checks fail the kinds a test names, so no Chrome is needed.
+import { createHash } from 'node:crypto';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CreateAiOptions } from './ai.js';
 import { aiImport, engineImport } from './engine/root.js';
@@ -10,7 +13,7 @@ import { dbFor } from './scope.js';
 import { resetBrandState } from './services/brand-settings.js';
 import { setLookRenderer, type GateCheck, type LookRenderer } from './services/looks.js';
 import { seedStarterPack, STARTER_SLUG } from './services/packs.js';
-import { candidateLooks, usesPackFiles } from './services/template-candidates.js';
+import { candidateLooks } from './services/template-candidates.js';
 import { draftName } from './services/template-draft.js';
 import { createTestApp, type TestApp } from './testing.js';
 
@@ -201,6 +204,50 @@ describe('drafting a template set from the website', () => {
   });
 });
 
+describe('a pack candidate that places a picture the pack carries', () => {
+  it('is gated with the pack version\'s files and can be picked; the saved look keeps drawing them but is not an import', async () => {
+    const admin = await setup();
+    const png = await import(pathToFileURL(path.resolve(import.meta.dirname, '../../../../packages/engine/testlib/png.ts')).href);
+    const bytes: Buffer = png.pngBytes(240, 240, (x: number, y: number) => ((x - 120) ** 2 + (y - 120) ** 2 < 100 ** 2 ? [20, 90, 100, 255] : [0, 0, 0, 0]), { alpha: true });
+    const sha = createHash('sha256').update(bytes).digest('hex');
+    const doc = structuredClone(pe.shippedPack());
+    Object.assign(doc, { slug: 'dots-pack', name: 'Dots pack', description: 'A look with its own picture' });
+    doc.looks = doc.looks.filter((l: Json) => l.id === 'clean');
+    delete doc.rules;
+    for (const c of doc.looks[0].compositions) if (c.kind === 'statement') c.elements.push({ type: 'graphic', ref: `pack:${sha}`, at: 'bottom-right', size: 's' });
+    doc.files = [{ sha256: sha, kind: 'picture', name: 'disc.png', mediaType: 'image/png', licence: 'own-drawn', source: 'Drawn by code for the tests', credit: '', data: bytes.toString('base64') }];
+    const pack = await t.prisma.pack.create({ data: { slug: 'dots-pack', name: 'Dots pack', description: 'One look', status: 'listed' } });
+    const manifest = { ...doc, files: doc.files.map(({ data: _d, ...f }: Json) => f) };
+    const v = await t.prisma.packVersion.create({ data: { packId: pack.id, version: 1, hash: pe.packHash(doc), manifest, previews: [] } });
+    const key = `packs/${pack.id}/1/files/${sha}.png`;
+    await t.storage.putObject(key, bytes, 'image/png');
+    await t.prisma.packFile.create({ data: { versionId: v.id, sha256: sha, kind: 'picture', name: 'disc.png', mediaType: 'image/png', size: bytes.length, licence: 'own-drawn', source: 'Drawn by code', credit: '', storageKey: key } });
+    // offered as a candidate with its files
+    const cand = (await candidateLooks(t.deps, t.scope)).find((c) => c.ref === `pack:${v.id}:clean`);
+    expect(cand?.packFiles).toEqual([{ sha256: sha, kind: 'picture' }]);
+    // the gate is asked with the pack version, so the renderer copies its files into the run
+    const gated: Array<string | null | undefined> = [];
+    setLookRenderer({ ...renderer, gate: async (req) => { gated.push(req.packVersionId); return renderer.gate!(req); } });
+    fake.pick = `pack:${v.id}:clean`;
+    const run = await draft(admin);
+    expect(run.status, run.error).toBe('done');
+    expect(run.result.picked.from).toBe('pack:dots-pack@1');
+    expect(gated.length).toBeGreaterThan(0);
+    expect(gated.every((g) => g === v.id || g === null)).toBe(true);
+    expect(gated).toContain(v.id);
+    const look = await dbFor(t.deps, t.scope).brandLook.findFirstOrThrow({ include: { compositions: true } });
+    expect(look.packVersionId).toBe(v.id);
+    expect(look.packLookId).toBeNull();
+    expect(look.importedHash).toBeNull();
+    expect(look.compositions.some((c) => JSON.stringify(c.definition).includes(`pack:${sha}`))).toBe(true);
+    expect(look.compositions.every((c) => (c.gate as Json | null)?.passed === true)).toBe(true);
+    // it reads as sound (validated with the version's files) and is not listed as an import
+    const own = (await admin.get('/api/settings/looks')).body.own.find((l: Json) => l.slug === look.slug);
+    expect(own.needsAttention).toBe(false);
+    expect((await admin.get('/api/packs/imports')).body.imports).toEqual([]);
+  });
+});
+
 describe('who may draft, and refusals before any AI call', () => {
   it('refuses an editor (403) and a company that is not active (403), with no job and no AI call', async () => {
     await setup();
@@ -267,7 +314,7 @@ describe('the company boundary', () => {
 });
 
 describe('the candidates', () => {
-  it('are the shipped looks and the listed packs\' latest looks: never the starter pack, a hidden pack, or a look that draws pack files (until Task 9)', async () => {
+  it('are the shipped looks and the listed packs\' latest looks: never the starter pack, a hidden pack, or a look naming a pack file its version does not carry', async () => {
     await seedStarterPack(t.deps);
     const make = async (slug: string, status: 'listed' | 'hidden', change: (d: Json) => void = () => {}) => {
       const doc = structuredClone(pe.shippedPack());
@@ -286,8 +333,6 @@ describe('the candidates', () => {
     expect(packs.map((c) => c.label)).toEqual(['pack:listed-pack@1']);
     expect(packs.map((c) => c.ref)).toEqual([`pack:${listed.id}:${(listed.manifest as Json).looks[0].id}`]);
     expect(list.some((c) => c.label.includes(STARTER_SLUG))).toBe(false);
-    expect(usesPackFiles({ a: [{ b: `pack:${'a'.repeat(64)}` }] })).toBe(true);
-    expect(usesPackFiles(CLEAN)).toBe(false);
   });
 
   it('a long company name is cut so the look\'s name fits 40 characters', () => {
