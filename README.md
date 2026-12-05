@@ -194,8 +194,9 @@ Qerr staff work in a separate app, `apps/staff` (`@qerr/staff`), on an address a
 by default). It shares the database with the company app and nothing else: staff accounts (`StaffUser`) and their sessions
 are their own tables, signed with their own secret (`STAFF_AUTH_SECRET`) and kept in their own cookie (`qerr-staff.*`).
 A company account cannot sign in there, a company session is not accepted there and a staff session is not accepted in the
-company app. The staff app has no sign-up: a staff account is made on the server, and the password is typed at the prompt
-(nothing is shown) or piped in, never put on the command line:
+company app. Of Better Auth's endpoints the staff app mounts only sign-in and sign-out (`POST /api/auth/sign-in/email`,
+`/api/auth/sign-out`); every other `/api/auth/` path answers 404. The staff app has no sign-up: a staff account is made on the
+server, and the password is typed at the prompt (nothing is shown) or piped in, never put on the command line:
 
 ```sh
 npm run create-staff --workspace @qerr/staff -- --email ops@example.com --name "Ops person"   # after npm run build
@@ -317,7 +318,8 @@ with the standard library only, no Chrome. It draws no pictures of its own: its 
 `brands/pennyhive/batches/example-posts.json` (seven `post` designs, one per kind), uses the demo pictures above;
 `batches/example-ledger.json` (eleven posts with a five-page how-it-works carousel, for the shipped Ledger look) uses them and
 three photos recorded in `packages/engine/design/assets/photos/CREDITS.md` (not committed: put them there before rendering). Use it
-with `BRAND_DIR=brands/pennyhive`; `test-brand-pennyhive.ts` keeps the pack and both batches valid. The demo stays the
+with `BRAND_DIR=brands/pennyhive` on the command line; the app ignores `BRAND_DIR`, so there it goes into a company (seed `--pack
+brands/pennyhive`, or Settings, Brand, Import). `test-brand-pennyhive.ts` keeps the pack and both batches valid. The demo stays the
 default and the pack every test and example uses.
 
 **The Tallyho pack** (`brands/tallyho`) is a third fictional brand, made to show off the loud look: Tallyho, a polls and

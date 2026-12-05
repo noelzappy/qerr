@@ -8,10 +8,27 @@ const write = (stream: NodeJS.WriteStream, level: string): LogFn => (event, fiel
 
 export const logger = { info: write(process.stdout, 'info'), warn: write(process.stderr, 'warn'), error: write(process.stderr, 'error') };
 
-// Error text for logs: type and code, and a message with known secrets removed and cut short.
-export function describeError(err: unknown, secrets: string[] = []): { name: string; code?: string; message: string } {
+// Error text for logs: type and code, and a message with known secrets removed and cut short. `mail` (describeMailError) also hides
+// the given secrets in any letter case and replaces every email address, all before the message is cut, so no part of one is left.
+export function describeError(err: unknown, secrets: string[] = [], options: { mail?: boolean } = {}): { name: string; code?: string; message: string } {
   const e = err as { name?: string; code?: unknown; message?: unknown };
-  let message = String(e?.message ?? err ?? '');
-  for (const s of secrets) if (s && s.length >= 6) message = message.split(s).join('[hidden]');
+  // Cut long text first (only the first 300 characters are kept anyway): the masking below must never be slow on a huge message.
+  let message = String(e?.message ?? err ?? '').slice(0, 4000);
+  for (const s of [...secrets].sort((a, b) => b.length - a.length)) if (s && s.length >= 6) message = message.split(s).join('[hidden]');
+  if (options.mail) {
+    for (const s of secrets) if (s && s.length >= 6) message = message.replace(new RegExp(escapeRegExp(s), 'gi'), '[hidden]');
+    message = message.replace(EMAIL_ADDRESS, '[address]');
+  }
   return { name: e?.name ?? 'Error', code: typeof e?.code === 'string' ? e.code : undefined, message: message.slice(0, 300) };
+}
+
+const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+// Anything shaped like an email address. A mail server's refusal often repeats the recipient ("550 <a@b>: Recipient address
+// rejected"), and an address is personal data that has no place in a log.
+const EMAIL_ADDRESS = /[^\s<>()[\]"',;:@]+@[^\s<>()[\]"',;:@]+/g;
+
+/** describeError for a failed send: the given secrets hidden in any case and every email address replaced, before the cut. */
+export function describeMailError(err: unknown, secrets: string[] = []): { name: string; code?: string; message: string } {
+  return describeError(err, secrets, { mail: true });
 }

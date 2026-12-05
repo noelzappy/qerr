@@ -1,5 +1,7 @@
 import net from 'node:net';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { logSecretsOf } from './config.js';
+import { describeError, describeMailError, registerLogSecrets } from './log.js';
 import { accountExistsEmail, devOutboxAllowed, escapeHtml, createMailer, SMTP_LIMITS, linkEmail, verificationEmail, waitlistApprovedEmail, waitlistDeclinedEmail, waitlistReceivedEmail } from './mail.js';
 import { createTestApp, testConfig, type TestApp } from './testing.js';
 
@@ -159,6 +161,108 @@ describe('invites and resets when the send fails', () => {
     expect(t.mailer.sent[1]!.html).not.toContain('<script>');
     expect(t.mailer.sent[0]!.html).toContain('&lt;img src=x');
     expect(t.mailer.sent[0]!.html).not.toContain('<img');
+  });
+});
+
+describe('logs of a failed send', () => {
+  let t: TestApp;
+  beforeAll(async () => { t = await createTestApp(); });
+  afterAll(() => t.close());
+  beforeEach(() => t.reset());
+  afterEach(() => vi.restoreAllMocks());
+
+  // Every line written to stdout, stderr or the console while `fn` runs, lower-cased.
+  async function logsOf(fn: () => Promise<void>): Promise<string> {
+    const lines: string[] = [];
+    const grab = (chunk: unknown) => { lines.push(String(chunk)); return true; };
+    vi.spyOn(process.stdout, 'write').mockImplementation(grab as typeof process.stdout.write);
+    vi.spyOn(process.stderr, 'write').mockImplementation(grab as typeof process.stderr.write);
+    for (const m of ['log', 'info', 'warn', 'error'] as const) vi.spyOn(console, m).mockImplementation((...a: unknown[]) => { lines.push(a.map(String).join(' ')); });
+    await fn();
+    vi.restoreAllMocks();
+    return lines.join('\n').toLowerCase();
+  }
+  // A mail server that refuses the recipient and repeats the address, in another case, as SMTP servers do.
+  const refuseRecipient = () => vi.spyOn(t.mailer, 'send').mockImplementation(async (m) => {
+    throw new Error(`550 5.1.1 <${m.to.toUpperCase()}>: Recipient address rejected (to ${m.to})`);
+  });
+
+  it('never write the recipient\'s address: reset request, sign-up (new and known address) and the waitlist email', async () => {
+    const known = await t.createUser('editor', { email: 'known.person@example.test' });
+    const loner = await t.createUser('editor', { company: null, email: 'loner.owner@example.test' });
+    const cookies = await t.signIn(loner);
+    const out = await logsOf(async () => {
+      refuseRecipient();
+      expect((await t.api().post('/api/auth/request-password-reset', { email: known.email })).status).toBe(200);
+      expect((await t.api().post('/api/auth/sign-up/email', { name: 'Kim', email: known.email })).status).toBe(200);
+      expect((await t.api().post('/api/auth/sign-up/email', { name: 'Kim', email: 'brand.new@example.test' })).status).toBe(200);
+      expect((await t.api(cookies).post('/api/companies', { name: 'Waiting Co' })).status).toBe(201);
+    });
+    for (const event of ['auth.reset_mail_failed', 'signup.mail_failed', 'company.waitlist_mail_failed']) expect(out).toContain(event);
+    expect(out).toContain('recipient address rejected');
+    for (const local of ['known.person', 'brand.new', 'loner.owner']) expect(out).not.toContain(local);
+    expect(out).not.toContain('example.test');
+  });
+
+  it('describeMailError masks a 200k-character message with no address quickly', () => {
+    const started = performance.now();
+    const d = describeMailError(new Error('a'.repeat(200_000)), ['some-secret-value']);
+    expect(performance.now() - started).toBeLessThan(200);
+    expect(d.message).toBe('a'.repeat(300));
+  });
+
+  it('describeMailError replaces an address before the message is cut, and the secrets it is given in any case', () => {
+    const long = describeMailError(new Error(`${'x'.repeat(290)} <Some.Person@Example.Test> rejected`));
+    expect(long.message.length).toBeLessThanOrEqual(300);
+    expect(long.message.toLowerCase()).not.toContain('some.per');
+    expect(describeMailError(new Error('echo: TOKEN-ABC123-XYZ'), ['token-abc123-xyz']).message).toBe('echo: [hidden]');
+  });
+
+  it('never write the reset token when the reset email fails, even if the provider echoes the message', async () => {
+    const known = await t.createUser('editor', { email: 'token.person@example.test' });
+    const out = await logsOf(async () => {
+      vi.spyOn(t.mailer, 'send').mockImplementation(async (m) => { throw new Error(`422 could not send: ${m.text}`.toUpperCase()); });
+      expect((await t.api().post('/api/auth/request-password-reset', { email: known.email })).status).toBe(200);
+    });
+    const row = await t.prisma.verification.findFirstOrThrow({ where: { identifier: { startsWith: 'reset-password:' } } });
+    const token = row.identifier.slice('reset-password:'.length);
+    expect(out).toContain('auth.reset_mail_failed');
+    expect(out).not.toContain(token.toLowerCase());
+  });
+
+  it('describeMailError replaces any address and the secrets it is given', () => {
+    const d = describeMailError(new Error('550 <Someone@Example.Test>: rejected; key abcdef123456'), ['abcdef123456']);
+    expect(d.message).toBe('550 <[address]>: rejected; key [hidden]');
+  });
+
+  it('hide the mail keys, the S3 secret and the encryption key in every logged error once the app has registered them', () => {
+    const config = testConfig({
+      ZEPTOMAIL_API_KEY: 'zepto-key-for-the-log-test', MAIL_FROM: 'noreply@example.test',
+      SMTP_HOST: 'smtp.example.test', SMTP_PASS: 'smtp-pass-for-the-log-test', S3_SECRET_ACCESS_KEY: 's3-secret-for-the-log-test',
+    });
+    const key = [...config.keyring.keys.values()][0]!.toString('base64');
+    const secrets = ['zepto-key-for-the-log-test', 'smtp-pass-for-the-log-test', 's3-secret-for-the-log-test', config.authSecret, key];
+    const message = `failed: ${secrets.join(' | ')}`;
+    // the app registers its own config (createAppAndDeps): the auth secret is hidden without being passed
+    expect(describeError(new Error(`x ${t.config.authSecret} y`)).message).toBe('x [hidden] y');
+    registerLogSecrets(logSecretsOf(config));
+    const logged = describeError(new Error(message)).message;
+    for (const s of secrets) expect(logged).not.toContain(s);
+    expect(logged).toBe(`failed: ${secrets.map(() => '[hidden]').join(' | ')}`);
+  });
+
+  it('hide the encryption keys exactly as written in the environment, current and old, padded or not', () => {
+    // base64 with '+' and '/' in it, written without its padding: neither the padded nor the base64url form contains it
+    const current = Buffer.alloc(32, 0xfb).toString('base64').replace(/=+$/, '');
+    const old = Buffer.alloc(32, 0xff).toString('base64').replace(/=+$/, '');
+    expect(current).toMatch(/[+/]/);
+    const config = testConfig({ APP_ENCRYPTION_KEY: current, APP_ENCRYPTION_KEY_VERSION: '2', APP_ENCRYPTION_KEY_OLD: `1:${old}` });
+    expect(config.keyring.keys.size).toBe(2);
+    registerLogSecrets(logSecretsOf(config));
+    const logged = describeError(new Error(`env: APP_ENCRYPTION_KEY=${current} APP_ENCRYPTION_KEY_OLD=1:${old}`)).message;
+    expect(logged).not.toContain(current);
+    expect(logged).not.toContain(old);
+    expect(logged).toBe('env: APP_ENCRYPTION_KEY=[hidden] APP_ENCRYPTION_KEY_OLD=1:[hidden]');
   });
 });
 

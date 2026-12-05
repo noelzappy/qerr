@@ -63,7 +63,11 @@ export function createStaffApp(input: StaffAppDeps, options: { webDir?: string }
       limits.signinInflight.release(`ip|${ip}`);
     }
   });
-  app.on(['GET', 'POST'], '/api/auth/*', (c) => deps.auth.handler(c.req.raw));
+  // Only the Better Auth endpoints the staff front end calls are reachable: sign-in (above, with its limits) and sign-out. Every
+  // other one is 404: get-session and list-sessions would hand session tokens to page script, update-user would set any name, and
+  // change-password, sign-up and the rest are not used here.
+  app.post('/api/auth/sign-out', (c) => deps.auth.handler(c.req.raw));
+  app.all('/api/auth/*', (c) => c.json({ error: 'Not found' }, 404));
 
   // Everything below needs a staff session.
   app.use('/api/*', requireStaff(deps));

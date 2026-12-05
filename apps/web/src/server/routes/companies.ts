@@ -6,7 +6,7 @@ import { z } from 'zod';
 import { audit } from '../audit.js';
 import type { AppEnv, CompanyStatus, Deps } from '../deps.js';
 import { HttpError, readJson } from '../http.js';
-import { describeError, logger } from '../log.js';
+import { describeMailError, logger } from '../log.js';
 import { waitlistReceivedEmail } from '../mail.js';
 import { requireMember, requireUser } from '../middleware.js';
 import { membershipOf, membershipsOf, scopeOf, type CompanyListItem } from '../scope.js';
@@ -115,7 +115,7 @@ export function companyRoutes(deps: Deps): Hono<AppEnv> {
       if (status === 'waiting' && deps.mailer.enabled) {
         await deps.mailer
           .send({ to: user.email, toName: user.name, ...waitlistReceivedEmail({ appName: deps.config.appName, name: user.name, companyName: company.name }) })
-          .catch((err: unknown) => logger.warn('company.waitlist_mail_failed', { companyId: company!.id, ...describeError(err) }));
+          .catch((err: unknown) => logger.warn('company.waitlist_mail_failed', { companyId: company!.id, ...describeMailError(err, [user.email]) }));
       }
       return c.json({ company: { ...company, role: 'owner', status } }, 201);
     } finally {

@@ -47,9 +47,16 @@ afterAll(() => { resetBrandState(); return t.close(); });
 beforeEach(async () => { await t.reset(); resetBrandState(); fake.calls.length = 0; fake.design = null; fake.draft = null; });
 
 const KEY = 'sk-ant-SECRETAIKEY-DESIGN-4242';
-async function setup() {
+// A saved brand with its logos (the demo pack's pictures) in storage; `logos: false` leaves them out, as before the first upload.
+async function setup(options: { logos?: boolean } = {}) {
   const admin = t.api(await t.signIn(await t.createUser('admin')));
-  await t.db.brandProfile.create({ data: { companyId: t.company.id, settings: currentSettings(null) as object } });
+  const root = (await pipelineEngine()).root;
+  const full = `${t.company.id}/brand/full.png`, mark = `${t.company.id}/brand/mark.png`;
+  if (options.logos !== false) {
+    await t.storage.putObject(full, fs.readFileSync(path.join(root, 'brands', 'demo', 'logos', 'logo-full.png')), 'image/png');
+    await t.storage.putObject(mark, fs.readFileSync(path.join(root, 'brands', 'demo', 'logos', 'logo-mark.png')), 'image/png');
+  }
+  await t.db.brandProfile.create({ data: { companyId: t.company.id, settings: currentSettings(null) as object, ...(options.logos !== false ? { logoFullKey: full, logoFullWidth: 720, logoFullHeight: 160, logoMarkKey: mark } : {}) } });
   expect((await admin.put('/api/settings/looks/active', { ref: 'shipped:clean' })).status).toBe(200);
   expect((await admin.post('/api/settings/ai/providers', { name: 'Claude', kind: 'anthropic', model: 'm', apiKey: KEY, tasks: ['draft'], inputPricePerMTok: 3, outputPricePerMTok: 15 })).status).toBe(201);
   expect((await admin.put('/api/settings/ai/budget', { monthlyBudgetUsd: 5 })).status).toBe(200);
@@ -160,6 +167,24 @@ describe('Redesign with AI', () => {
     expect((await editorApi.post(`/api/batches/${empty.id}/redesign`, {})).status).toBe(409);
     await t.prisma.aiProvider.deleteMany();
     expect((await editorApi.post(`/api/batches/${batch.id}/redesign`, {})).status).toBe(409);
+  });
+});
+
+describe('a company with no logo yet', () => {
+  it('gets no design preview and no redesign, as the post preview: the demo logos never stand in for its own', async () => {
+    const { editor, editorApi } = await setup({ logos: false });
+    const { batch, posts } = await batchOfTwo(editor);
+    const preview = await editorApi.post(`/api/posts/${posts[1]!.id}/own-design/preview`, { definition: aiStatement() });
+    expect(preview.status).toBe(409);
+    expect(preview.body.error).toMatch(/Add your logo and its mark in Settings, Brand/);
+    const asked = await editorApi.post(`/api/batches/${batch.id}/redesign`, {});
+    expect(asked.status).toBe(409);
+    expect(asked.body.error).toMatch(/Add your logo and its mark in Settings, Brand/);
+    expect(t.jobs.enqueued.some((j) => j.name === 'redesign-batch')).toBe(false);
+    // a job queued before the logos were taken away stops before any AI call or trial
+    fake.design = async () => { throw new Error('the AI must not be asked'); };
+    await expect(runRedesign(t.deps, { companyId: t.company.id, batchId: batch.id, actorId: editor.id })).rejects.toThrow(/Add your logo and its mark/);
+    expect(fake.calls).toEqual([]);
   });
 });
 

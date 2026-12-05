@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { audit, isSecretName, REDACTED, scrub } from './audit.js';
 import { createTestApp, type TestApp } from './testing.js';
+import { inviteTokenOf } from './testing-team.js';
 
 let t: TestApp;
 beforeAll(async () => { t = await createTestApp(); });
@@ -53,7 +54,7 @@ describe('audit entries', () => {
     const other = await t.createUser('admin');
     const a = t.api(await t.signIn(admin));
     const inv = await a.post('/api/team/invites', { email: 'new@example.test', role: 'editor' });
-    const token = new URL(inv.body.link).searchParams.get('token')!;
+    const token = inviteTokenOf(t, inv, 'new@example.test');
     await a.patch(`/api/team/members/${other.id}`, { role: 'editor' });
     await t.api().post('/api/invites/accept', { token, name: 'New', password: 'a long enough password' });
 

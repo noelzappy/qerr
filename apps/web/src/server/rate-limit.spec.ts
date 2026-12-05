@@ -3,6 +3,7 @@ import { loadConfig } from './config.js';
 import { CLIENT_IP_HEADER, clientIp } from './middleware.js';
 import { RateLimiter } from './rate-limit.js';
 import { createTestApp, TEST_ORIGIN, testConfig, type TestApp } from './testing.js';
+import { inviteTokenOf } from './testing-team.js';
 
 let t: TestApp;
 beforeAll(async () => { t = await createTestApp({ config: { RATE_LIMIT: 'on' } }); });
@@ -156,7 +157,7 @@ describe('invites', () => {
   it('does not count successful lookups', async () => {
     const admin = await t.createUser('admin');
     const inv = await t.api(await t.signIn(admin)).post('/api/team/invites', { email: 'x@example.test', role: 'editor' });
-    const token = new URL(inv.body.link).searchParams.get('token')!;
+    const token = inviteTokenOf(t, inv, 'x@example.test');
     for (let i = 0; i < 25; i++) expect((await t.app.request(`/api/invites/${token}`, { headers: { 'x-forwarded-for': TRUSTED } })).status).toBe(200);
   });
 });
@@ -172,13 +173,14 @@ describe("Better Auth sees the trusted address", () => {
 
   it("applies its own limiter to the trusted address, so rotating the first entry does not help", async () => {
     let firstBlocked = -1;
+    // sign-out has none of our own buckets, so only Better Auth's general rule (120 a minute per address) can answer 429
     for (let i = 0; i < 130; i++) {
-      const res = await t.app.request('/api/auth/get-session', { headers: { 'x-forwarded-for': spoof(i, '198.51.100.60') } });
+      const res = await post('/api/auth/sign-out', {}, spoof(i, '198.51.100.60'));
       if (res.status === 429) { firstBlocked = i; break; }
     }
     expect(firstBlocked).toBeGreaterThanOrEqual(100);
-    const other = await t.app.request('/api/auth/get-session', { headers: { 'x-forwarded-for': spoof(1, '198.51.100.61') } });
-    expect(other.status).toBe(200);
+    const other = await post('/api/auth/sign-out', {}, spoof(1, '198.51.100.61'));
+    expect(other.status).not.toBe(429);
   });
 });
 

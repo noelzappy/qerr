@@ -65,6 +65,19 @@ export interface AppConfig {
   renderQueueMaxPerCompany: number | null;
   // The S3_* variables, passed to the engine's loadS3Config. Kept apart so secrets never sit in named fields.
   s3Env: Record<string, string>;
+  // APP_ENCRYPTION_KEY and each key of APP_ENCRYPTION_KEY_OLD exactly as written, for the log to mask (logSecretsOf); never used
+  // to encrypt (the keyring is).
+  encryptionKeyTexts?: string[];
+}
+
+/** Every secret value in the config, for the log to mask (log.ts registerLogSecrets): never written out, only compared. */
+export function logSecretsOf(config: AppConfig): string[] {
+  // Each key as written in the environment (current and old), and in every form it may be printed in: base64 with and without its
+  // padding, base64url and hex.
+  const keys = [...(config.keyring?.keys.values() ?? [])].flatMap((k) => [k.toString('base64'), k.toString('base64').replace(/=+$/, ''), k.toString('base64url'), k.toString('hex')]);
+  const written = (config.encryptionKeyTexts ?? []).flatMap((t) => [t, t.trim(), t.trim().replace(/=+$/, '')]);
+  return [config.authSecret, config.zepto?.apiKey, config.smtp?.pass, config.s3Env?.S3_SECRET_ACCESS_KEY, ...keys, ...written]
+    .filter((s): s is string => typeof s === 'string' && s.length >= 6);
 }
 
 export function loadConfig(env: Record<string, string | undefined> = process.env): AppConfig {
@@ -115,5 +128,6 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     renderQueueMax: e.RENDER_QUEUE_MAX,
     renderQueueMaxPerCompany: e.RENDER_QUEUE_MAX_PER_COMPANY ?? null,
     s3Env,
+    encryptionKeyTexts: [e.APP_ENCRYPTION_KEY, ...parseOldKeys(e.APP_ENCRYPTION_KEY_OLD).map((k) => k.key)],
   };
 }

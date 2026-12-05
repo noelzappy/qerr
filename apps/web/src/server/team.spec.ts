@@ -2,7 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { changeMembers } from './routes/team.js';
 import { dbFor, forCompany } from './scope.js';
 import { createTestApp, TEST_ORIGIN, type TestApp } from './testing.js';
-import { inviteAs, roleIn, sessionsOf, tokenOf } from './testing-team.js';
+import { inviteAs, inviteTokenOf, roleIn, sessionsOf } from './testing-team.js';
 
 let t: TestApp;
 beforeAll(async () => { t = await createTestApp(); });
@@ -94,7 +94,11 @@ describe('inviting', () => {
 
   it('emails an invite that names the company and the role and carries no key', async () => {
     const owner = await t.createUser('owner', { name: 'Olu Owner' });
-    const { token } = await inviteAs(t, await t.signIn(owner), 'new@example.test', 'admin');
+    const { res, token } = await inviteAs(t, await t.signIn(owner), 'new@example.test', 'admin');
+    // Once the email is sent, only the invitee's inbox holds the link: the inviter's answer carries neither the link nor the token.
+    expect(res.body).toMatchObject({ emailed: true, emailFailed: false });
+    expect(res.body.link).toBeUndefined();
+    expect(JSON.stringify(res.body)).not.toContain(token!);
     expect(t.mailer.sent).toHaveLength(1);
     const mail = t.mailer.sent[0]!;
     expect(mail.to).toBe('new@example.test');
@@ -359,7 +363,7 @@ describe('password reset links for members', () => {
     const b = await t.makeCompany({ ownerEmail: 'owner-b@example.test' });
     const inv = await t.api(await t.asMember(b.owner!, b)).post('/api/team/invites', { email: editor.email, role: 'admin' });
     const cookies = await t.signIn(editor);
-    expect((await t.api(cookies).post('/api/invites/accept', { token: tokenOf(inv.body.link) })).status).toBe(200);
+    expect((await t.api(cookies).post('/api/invites/accept', { token: inviteTokenOf(t, inv, editor.email) })).status).toBe(200);
     await expectDropped(editor.id);
     await expectLinkDead(token, editor);
   });
@@ -397,7 +401,7 @@ describe('password reset links for members', () => {
     const real = memberships.create.bind(memberships);
     const spy = vi.spyOn(memberships, 'create').mockImplementation((async (args: Parameters<typeof real>[0]) => { await linkMadeMeanwhile(editor.id); return real(args); }) as never);
     try {
-      expect((await t.api(await t.signIn(editor)).post('/api/invites/accept', { token: tokenOf(inv.body.link) })).status).toBe(200);
+      expect((await t.api(await t.signIn(editor)).post('/api/invites/accept', { token: inviteTokenOf(t, inv, editor.email) })).status).toBe(200);
     } finally {
       spy.mockRestore();
     }
@@ -423,6 +427,23 @@ describe('password reset links for members', () => {
     expect(res.status).toBe(400);
     expect(res.body.error).toMatch(/no longer valid/);
     await expectLinkDead(token, editor);
+  });
+
+  it('is checked again when used: refused once staff disable or decline the company, and the link is deleted', async () => {
+    for (const status of ['disabled', 'declined'] as const) {
+      const { editor, token } = await keptLink();
+      await t.prisma.company.update({ where: { id: t.company.id }, data: { status } });
+      try {
+        const res = await resetThrough(token, 'taken over password');
+        expect(res.status, status).toBe(400);
+        expect(res.body.error).toMatch(/no longer valid/);
+        expect(await t.prisma.verification.count({ where: { value: { startsWith: `${editor.id}|` } } })).toBe(0);
+        expect(await signInStatus(editor.email, 'taken over password')).toBe(401);
+        expect(await signInStatus(editor.email, editor.password)).toBe(200);
+      } finally {
+        await t.prisma.company.update({ where: { id: t.company.id }, data: { status: 'active' } });
+      }
+    }
   });
 
   it('is checked when the token comes in the query string too', async () => {

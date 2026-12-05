@@ -541,7 +541,8 @@ If both are set, ZeptoMail is used.
 | `MAIL_FROM_NAME` | Sender name. Default: the app's name (`APP_NAME`, default `Qerr`). Mail is the platform's, not one company's, so no company's brand name is used. |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` | The SMTP alternative; port defaults to 587. A send fails after 30 seconds at most (10 to connect or to be greeted, 15 of silence on the socket: `SMTP_LIMITS` in `mail.ts`) |
 
-When an invite's send fails, the invite link is still created and returned. The response has `emailed: false` and
+The invite link is returned to the inviter only when no email carried it: once the email is sent (`emailed: true`), the
+answer has no `link`, so only the invitee's inbox holds it. When an invite's send fails, the invite link is still created and returned. The response has `emailed: false` and
 `emailFailed: true`, so the page can show "email not sent" next to the link. `emailed: false` without `emailFailed`
 means no transport is set up. The error from ZeptoMail carries the status and a short excerpt with the key removed.
 Every value placed in the HTML body (names, links, addresses) is escaped.
@@ -662,11 +663,11 @@ Settings, Team (`/settings/team`, owners and admins) lists the members and the o
 |---|---|---|
 | `GET /api/team` | owner, admin | `{ members: [{ id, name, email, role, joined }] }` of the active company |
 | `GET /api/team/invites` | owner, admin | the company's invites (never the token or its hash) |
-| `POST /api/team/invites { email, role: 'admin'\|'editor' }` | owner; admin for `editor` only | makes a 7-day, one-use link, emails it when mail is set up (`inviteEmail` in `mail.ts`: the company, the role and the link), withdraws an older open invite for the same email; 409 for someone already in the company |
+| `POST /api/team/invites { email, role: 'admin'\|'editor' }` | owner; admin for `editor` only | makes a 7-day, one-use link, emails it when mail is set up (`inviteEmail` in `mail.ts`: the company, the role and the link), withdraws an older open invite for the same email; returns the link only when no email was sent; 409 for someone already in the company |
 | `DELETE /api/team/invites/:id` | owner, admin | withdraws an invite |
 | `PATCH /api/team/members/:userId { role }` | owner; admin only editor to editor | changes a role |
 | `DELETE /api/team/members/:userId` | owner; admin for editors; anyone for themself (leaving) | removes the membership and takes the company off every session of theirs that works in it |
-| `POST /api/team/members/:userId/reset-link { send? }` | owner for admins and editors; admin for editors | a 24-hour, one-use password reset link (emailed with `send: true`), only for someone who belongs to no other company, never for oneself or an owner. Every reset link of an account is deleted when it joins or leaves a company (an invite accepted, a removal, leaving, a company created), and a company-made link is checked again when used (`src/server/member-reset.ts`) |
+| `POST /api/team/members/:userId/reset-link { send? }` | owner for admins and editors; admin for editors | a 24-hour, one-use password reset link (emailed with `send: true`), only for someone who belongs to no other company, never for oneself or an owner. Every reset link of an account is deleted when it joins or leaves a company (an invite accepted, a removal, leaving, a company created), and a company-made link is checked again when used: the person must still be in that company alone, and the company still active (`src/server/member-reset.ts`) |
 
 The rules: nobody changes their own role; only an owner grants or removes `admin` or `owner`; a company always keeps at least
 one owner (demoting or removing the last owner, or the last owner leaving, is refused with 409). Every change to the members
@@ -701,6 +702,9 @@ company's audit log shows. Accounts come from sign-up (below) or from an invite 
   account" email and changes nothing. Sign-in with an unconfirmed email is refused (403, code `EMAIL_NOT_VERIFIED`). Without a
   mail transport sign-up answers 503. Invited people are confirmed by their invite. Unconfirmed accounts are not deleted.
   Better Auth's own email confirmation is not used: `/api/auth/verify-email` and `/api/auth/send-verification-email` answer 404.
+  Only the Better Auth endpoints the app calls are mounted (`src/server/app.ts`): `sign-in/email`, `sign-up/email` (through
+  `signup.ts`), `sign-out`, `request-password-reset` and `reset-password`, all `POST`. Every other path under `/api/auth/`
+  (`get-session`, `list-sessions`, `update-user`, `change-email`, `delete-user` and the rest) answers 404.
 - **Creating a company** (`/companies/new`, `POST /api/companies` `{ name, website? }`, signed in with a confirmed email): makes
   the company (its `slug` from the name, made unique with `-2`, `-3`...), the caller its `owner`, sets it as the session's active
   company and answers 201 `{ company: { id, name, slug, role, status } }`. The status is `waiting`, or `active` when the
@@ -760,8 +764,8 @@ The AI composes each single post's design in the look's own composition schema; 
 - **Draft with AI** takes `design: "look" | "ai"` in its brief (`draftBriefSchema`; the sheet's Design choice: The look's designs, the
   default, or AI-designed). With `ai` the drafted batch is designed before the job ends; its result carries `aiDesign: { designed, of }`.
 - **Redesign with AI**: `POST /api/batches/:id/redesign` (admin, editor) takes `{ postIds? }` and queues `redesign-batch` (`202 { queued,
-  alreadyQueued, activityId }`); `409` when no provider is ticked for drafting, no budget is set, or the batch has no single post the look
-  draws. For each post the job copies its vault photos next to the run, has the engine probe its picture (a small thumbnail and its edge
+  alreadyQueued, activityId }`); `409` when no provider is ticked for drafting, no budget is set, the batch has no single post the look
+  draws, or the company's saved brand has no logo yet (the job checks that again before it starts). For each post the job copies its vault photos next to the run, has the engine probe its picture (a small thumbnail and its edge
   colour, `probePicture`), and asks the AI; the AI's design is checked by the engine's validator and by a trial render of the post with it
   (`renderDesignBlock` with `strictOwn`), with one repair round. A design that passes is saved through the same edit as a person's
   (`patchPost`: the batch checks, an approval taken back, the images made again); a post the AI could not design well keeps the look's
@@ -777,7 +781,7 @@ The AI composes each single post's design in the look's own composition schema; 
 - **Edit this post's design** (`/batches/:id/posts/:postId/design`, `pages/batches/PostDesignPage.tsx`) opens the post's own design in the
   design editor (layers, canvas, properties, the art layer's own pane): `GET /api/posts/:id/own-design` (the catalogue, the look's settings and
   the design to start from), `POST /api/posts/:id/own-design/check` `{ definition }` (the engine's problems), `POST /api/posts/:id/own-design/preview`
-  `{ definition }` (the real picture of this post with its words and picture, every check, and the rectangle of each element; drawn in its turn of the render queue, class `preview`, 503 when it is full) and
+  `{ definition }` (the real picture of this post with its words and picture, every check, and the rectangle of each element; drawn in its turn of the render queue, class `preview`, 503 when it is full, 409 while the saved brand has no logo, as `POST /api/posts/preview-design`) and
   `PUT /api/posts/:id/own-design` `{ definition }` (saves it; the post is drawn again; a post that had the look's design keeps it to switch back to).
 - **Rendering**: when the look in use no longer takes a post's own design, or a check of the finished page refuses it, the render job still
   makes the post's images, with the look's design, and adds a design warning naming the reason (`OWN_DESIGN_NOT_USED`). Approval rules are unchanged.

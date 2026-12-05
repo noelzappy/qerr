@@ -4,7 +4,8 @@ import { Hono, type Context } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { buildDeps } from './build-deps.js';
 import type { AppDeps, AppEnv, Deps } from './deps.js';
-import { describeError, logger, redactPath } from './log.js';
+import { logSecretsOf } from './config.js';
+import { describeError, logger, redactPath, registerLogSecrets } from './log.js';
 import { HttpError } from './http.js';
 import { noStore, originCheck, requestBodyLimit, requestId, requireActiveCompany, requireMember, requireUser, securityHeaders, trustedClientIp } from './middleware.js';
 import { membershipsOf } from './scope.js';
@@ -37,6 +38,7 @@ import { companyHeaderGuard } from './company-header.js';
 
 export function createAppAndDeps(input: AppDeps | Deps, options: { webDir?: string } = {}): { app: Hono<AppEnv>; deps: Deps } {
   const deps = 'auth' in input && 'limits' in input && input.limits ? (input as Deps) : buildDeps(input);
+  registerLogSecrets(logSecretsOf(deps.config)); // every logged error masks these (log.ts)
   const app = new Hono<AppEnv>();
 
   app.use('*', requestId, trustedClientIp(deps), securityHeaders(deps));
@@ -130,11 +132,13 @@ export function createAppAndDeps(input: AppDeps | Deps, options: { webDir?: stri
   });
   // Sign-up and "send the link again": limited, and the sign-up answer shaped so a known email reads like a new one.
   app.route('/api/auth', signupRoutes(deps));
-  // Better Auth's own email confirmation is not used: an account is confirmed by choosing its first password (auth.ts). Its link
-  // would confirm an address without a password, and its resend would mail one, so both are closed.
-  app.all('/api/auth/verify-email', (c) => c.json({ error: 'Not found' }, 404));
-  app.all('/api/auth/send-verification-email', (c) => c.json({ error: 'Not found' }, 404));
-  app.on(['GET', 'POST'], '/api/auth/*', (c) => deps.auth.handler(c.req.raw));
+  // Only the Better Auth endpoints the web app calls are reachable: sign-in, the reset request and the reset (above, with their
+  // limits), sign-up (signupRoutes) and sign-out. Every other one is 404: get-session and list-sessions would hand session tokens
+  // to page script, update-user would set any name, and the rest (update-session, change-email, delete-user, accounts, ...) are
+  // not used. Better Auth's own email confirmation (verify-email, send-verification-email) is closed with them: an account is
+  // confirmed by choosing its first password (auth.ts).
+  app.post('/api/auth/sign-out', (c) => deps.auth.handler(c.req.raw));
+  app.all('/api/auth/*', (c) => c.json({ error: 'Not found' }, 404));
 
   // Signed in, any company state: the person's companies and the session's choice.
   app.route('/api/companies', companyRoutes(deps));

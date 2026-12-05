@@ -531,14 +531,21 @@ export function applyProposal(s: BrandSettings, p: StyleProposal): BrandSettings
 export interface BrandSnapshot {
   profile: BrandProfile | null;
   references: DesignReference[];
+  // How many look and composition rows the company has and when the latest changed: the active look is written into the pack, so an
+  // edit, a publish or a removal there must write a new folder too.
+  looks: string;
 }
 
 export async function loadSnapshot(scope: CompanyScope, deps: Pick<Deps, 'prisma'>): Promise<BrandSnapshot> {
-  const [profile, references] = await Promise.all([
-    dbFor(deps, scope).brandProfile.findUnique({ where: { companyId: scope.companyId } }),
-    dbFor(deps, scope).designReference.findMany({ where: { enabled: true, status: 'ready', brief: { not: null } }, orderBy: { createdAt: 'asc' }, take: 24 }),
+  const db = dbFor(deps, scope);
+  const [profile, references, looks, compositions] = await Promise.all([
+    db.brandProfile.findUnique({ where: { companyId: scope.companyId } }),
+    db.designReference.findMany({ where: { enabled: true, status: 'ready', brief: { not: null } }, orderBy: { createdAt: 'asc' }, take: 24 }),
+    db.brandLook.aggregate({ _count: { _all: true }, _max: { updatedAt: true } }),
+    db.brandLookComposition.aggregate({ _count: { _all: true }, _max: { updatedAt: true } }),
   ]);
-  return { profile, references };
+  const stamp = (a: { _count: { _all: number }; _max: { updatedAt: Date | null } }) => `${a._count._all}@${a._max.updatedAt?.toISOString() ?? '-'}`;
+  return { profile, references, looks: `${stamp(looks)}/${stamp(compositions)}` };
 }
 
 const briefs = (refs: DesignReference[]) => refs.map((r) => (r.brief ?? '').trim()).filter(Boolean).map((s) => s.slice(0, 2000));
@@ -602,7 +609,7 @@ const pending = new Map<string, Promise<BrandState>>();
 // How long an older folder of a company stays after a newer one is written, so a render that started on it never loses it.
 export const BRAND_FOLDER_GRACE_MS = 3600_000;
 
-const snapshotKey = (s: BrandSnapshot) => JSON.stringify([s.profile?.updatedAt?.toISOString() ?? null, s.references.map((r) => [r.id, r.updatedAt.toISOString()])]);
+const snapshotKey = (s: BrandSnapshot) => JSON.stringify([s.profile?.updatedAt?.toISOString() ?? null, s.references.map((r) => [r.id, r.updatedAt.toISOString()]), s.looks]);
 
 const rel = (abs: string) => path.relative(core.ROOT, abs).split(path.sep).join('/');
 
@@ -652,12 +659,10 @@ class BrandNotValid extends Error {
   constructor(readonly problems: string[], what: string) { super(`${what}: ${problems.join('; ')}`); }
 }
 
-// `draft` makes the pack for settings that are not saved (see draftBrandDir): the saved profile's uploads with these settings, or,
-// when nothing is saved, the demo pack.
-async function materialise(scope: CompanyScope, deps: Pick<Deps, 'prisma' | 'storage'>, snap: BrandSnapshot, draft?: { settings: BrandSettings }): Promise<BrandState> {
+async function materialise(scope: CompanyScope, deps: Pick<Deps, 'prisma' | 'storage'>, snap: BrandSnapshot): Promise<BrandState> {
   const key = snapshotKey(snap);
   const refs = briefs(snap.references);
-  if (!draft && !snap.profile && !refs.length) return packState(key);
+  if (!snap.profile && !refs.length) return packState(key);
   const files: Array<{ name: string; body: Buffer }> = [];
   let brand: Json;
   let logosMissing = false;
@@ -671,7 +676,7 @@ async function materialise(scope: CompanyScope, deps: Pick<Deps, 'prisma' | 'sto
     };
   } else {
     const p = snap.profile;
-    const made = brandAndFiles(p, draft?.settings);
+    const made = brandAndFiles(p);
     brand = made.brand;
     const logos = brand.logos as Json;
     if (p.logoFullKey && p.logoMarkKey) {
@@ -691,22 +696,9 @@ async function materialise(scope: CompanyScope, deps: Pick<Deps, 'prisma' | 'sto
   if (snap.profile?.activeLookRef) brand = packWithLook(brand, await looksFor(deps).lookForPack(scope));
   brand = withoutUnreadContrast(brand);
   const problems = brandProblems(brand);
-  if (problems.length) throw new BrandNotValid(problems, draft ? 'The brand is not valid' : 'The saved brand is not valid');
+  if (problems.length) throw new BrandNotValid(problems, 'The saved brand is not valid');
   const dir = writePack(scope, brand, files, fill);
   return { dir, logosMissing, source: snap.profile ? 'database' : 'pack', key };
-}
-
-// A pack folder of the company for settings that are not saved, written the way a saved brand is (same hash-named folders under
-// state/brands/<companyId>/, reused when the same, removed after the grace period). Whoever renders with it passes `dir` as the brand
-// folder. `logosMissing` is true when a saved brand has no logos yet (nothing can be drawn).
-export async function draftBrandDir(scope: CompanyScope, deps: Deps, settings: BrandSettings): Promise<{ dir: string; logosMissing: boolean }> {
-  try {
-    const made = await materialise(scope, deps, await loadSnapshot(scope, deps), { settings });
-    return { dir: made.dir, logosMissing: made.logosMissing };
-  } catch (e) {
-    if (e instanceof BrandNotValid) throw badRequest('The brand is not valid', e.problems);
-    throw e;
-  }
 }
 
 // Refused: the company's saved brand could not be written out (or read), and the company has no earlier folder to draw with. Renders,
@@ -750,8 +742,9 @@ export function brandDirFor(deps: Pick<Deps, 'prisma' | 'storage'>, scope: Compa
       logger.error('brand.sync_failed', { companyId: id, ...describeError(e) });
       // The company's own last good folder, or nothing: a company whose brand cannot be written (or read) is never drawn, drafted or
       // checked with another brand, the demo pack included (that is only for a company that has never saved one).
-      // A cached demo pack is not the company's own: once it has saved a brand, that state must not stand in for it.
-      if (last?.source === 'database') return last;
+      // A cached demo pack is not the company's own: once it has saved a brand, that state must not stand in for it. Nor is a folder
+      // that is gone (another process removed it after the grace period): drawing with it would fail with no clear reason.
+      if (last?.source === 'database' && fs.existsSync(path.join(core.ROOT, last.dir, 'brand.json'))) return last;
       states.delete(id);
       throw new BrandUnavailable(e);
     } finally {

@@ -38,7 +38,15 @@ afterEach(() => { setLookRenderer(null); vi.restoreAllMocks(); });
 
 const BASE = '/api/settings/looks';
 type Api = ReturnType<TestApp['api']>;
-const saveBrand = (company: Pick<TestCompany, 'id'>) => forCompany(t.prisma, company.id).brandProfile.create({ data: { companyId: company.id, settings: currentSettings(null) as object } });
+// A saved brand with its logos in storage (the demo pack's pictures), so it can be drawn and designed with.
+async function saveBrand(company: Pick<TestCompany, 'id'>) {
+  const full = `${company.id}/brand/full.png`, mark = `${company.id}/brand/mark.png`;
+  await t.storage.putObject(full, fs.readFileSync(path.join(root, 'brands', 'demo', 'logos', 'logo-full.png')), 'image/png');
+  await t.storage.putObject(mark, fs.readFileSync(path.join(root, 'brands', 'demo', 'logos', 'logo-mark.png')), 'image/png');
+  return forCompany(t.prisma, company.id).brandProfile.create({ data: {
+    companyId: company.id, settings: currentSettings(null) as object, logoFullKey: full, logoFullWidth: 720, logoFullHeight: 160, logoMarkKey: mark,
+  } });
+}
 
 // Company A (t.company) with its own published look "house", in use, and company B with a saved brand of its own.
 async function twoCompanies() {

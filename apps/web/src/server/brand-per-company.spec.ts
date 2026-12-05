@@ -197,6 +197,27 @@ describe('a brand that cannot be written', () => {
   });
 });
 
+describe('a last good folder that is gone', () => {
+  it('is not handed out when the brand cannot be written: the company is refused instead', async () => {
+    const b = await company('B');
+    await saveBrand(b.api, B_SETTINGS, 'pennyhive');
+    const bDir = (await brandDirFor(t.deps, b.scope)).dir;
+    // another process removed the folder (after the grace period), then storage went down and the brand changed
+    fs.rmSync(path.join(root, bDir), { recursive: true, force: true });
+    const real = t.storage.getObject.bind(t.storage);
+    const spy = vi.spyOn(t.storage, 'getObject').mockImplementation(async (key: string) => {
+      if (key.startsWith(`${b.c.id}/`)) throw new Error('storage is down');
+      return real(key);
+    });
+    try {
+      await forCompany(t.prisma, b.c.id).brandProfile.update({ where: { companyId: b.c.id }, data: { settings: { ...B_SETTINGS, tagline: 'Changed.' } as object } });
+      await expect(brandDirFor(t.deps, b.scope)).rejects.toBeInstanceOf(BrandUnavailable);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+});
+
 describe('a company saving its first brand', () => {
   it('is refused, not drawn with the demo pack it drew with before, when that brand cannot be written out', async () => {
     const b = await company('B');

@@ -1,13 +1,12 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { logger, redactPath } from './log.js';
 import { cookieHeader, createTestApp, TEST_ORIGIN, type TestApp } from './testing.js';
+import { inviteTokenOf } from './testing-team.js';
 
 let t: TestApp;
 beforeAll(async () => { t = await createTestApp(); });
 afterAll(() => t.close());
 beforeEach(() => t.reset());
-
-const tokenOf = (link: string) => new URL(link).searchParams.get('token')!;
 
 // A revoked, expired or used token, or one for a company that is not active, answers exactly as an unknown one.
 async function expectSameAsUnknown(res: { status: number; body: any }) {
@@ -21,15 +20,15 @@ async function invite(email = 'new@example.test', role: 'admin' | 'editor' = 'ed
   const owner = await t.createUser('owner', { name: 'Olu Owner' });
   const cookies = await t.signIn(owner);
   const res = await t.api(cookies).post('/api/team/invites', { email, role });
-  return { owner, cookies, res, token: tokenOf(res.body.link) };
+  return { owner, cookies, res, token: inviteTokenOf(t, res, email) };
 }
 
 describe('invite flow', () => {
   it('lets an admin invite, the person accept, and then sign in', async () => {
     const { res, token } = await invite();
     expect(res.status).toBe(201);
-    expect(res.body.link).toContain('/accept-invite?token=');
     expect(res.body.emailed).toBe(true);
+    expect(res.body.link).toBeUndefined();
     expect(t.mailer.sent[0]!.to).toBe('new@example.test');
     expect(t.mailer.sent[0]!.text).toContain(token);
 
@@ -102,7 +101,7 @@ describe('invite flow', () => {
     const { cookies, token } = await invite();
     const second = await t.api(cookies).post('/api/team/invites', { email: 'new@example.test', role: 'editor' });
     await expectSameAsUnknown(await t.api().get(`/api/invites/${token}`));
-    expect((await t.api().get(`/api/invites/${tokenOf(second.body.link)}`)).status).toBe(200);
+    expect((await t.api().get(`/api/invites/${inviteTokenOf(t, second, 'new@example.test')}`)).status).toBe(200);
   });
 
   it('enforces the password policy', async () => {

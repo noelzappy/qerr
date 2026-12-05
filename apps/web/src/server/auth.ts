@@ -15,6 +15,7 @@ import { APIError } from 'better-auth/api';
 import type { PrismaClient } from '@prisma/client';
 import type { AppConfig } from './config.js';
 import type { Mailer } from './mail.js';
+import { describeMailError, logger } from './log.js';
 import { linkEmail, verificationEmail } from './mail.js';
 import { CLIENT_IP_HEADER } from './middleware.js';
 import { writeAccountAudit } from './scope.js';
@@ -50,24 +51,30 @@ export function createAuth({ prisma, config, mailer }: AuthInput) {
       // Without mail nothing is sent and the caller still gets the same answer.
       // An unconfirmed account (made by sign-up) gets the "confirm your email and choose a password" email instead: its link
       // is the only way into it. Its name is left out, since whoever signed up typed it.
+      // A failed send is logged here, without the address, and the caller's answer stays the same; left to Better Auth it would be
+      // logged whole, address included.
       sendResetPassword: async ({ user, token }) => {
         if (!mailer.enabled) return;
-        if (!user.emailVerified) {
-          await mailer.send({ to: user.email, ...verificationEmail({ appName: config.appName, link: `${resetLink(config, token)}&welcome=1` }) });
-          return;
+        try {
+          if (!user.emailVerified) {
+            await mailer.send({ to: user.email, ...verificationEmail({ appName: config.appName, link: `${resetLink(config, token)}&welcome=1` }) });
+            return;
+          }
+          await mailer.send({
+            to: user.email,
+            toName: user.name,
+            subject: `Reset your ${config.appName} password`,
+            ...linkEmail({
+              greeting: `Hello ${user.name},`,
+              intro: 'Someone asked to reset the password for this account. If it was you, use this link within one hour.',
+              link: resetLink(config, token),
+              linkLabel: 'Choose a new password',
+              outro: 'If it was not you, ignore this email: your password has not changed.',
+            }),
+          });
+        } catch (err) {
+          logger.warn('auth.reset_mail_failed', { userId: user.id, ...describeMailError(err, [user.email, token]) });
         }
-        await mailer.send({
-          to: user.email,
-          toName: user.name,
-          subject: `Reset your ${config.appName} password`,
-          ...linkEmail({
-            greeting: `Hello ${user.name},`,
-            intro: 'Someone asked to reset the password for this account. If it was you, use this link within one hour.',
-            link: resetLink(config, token),
-            linkLabel: 'Choose a new password',
-            outro: 'If it was not you, ignore this email: your password has not changed.',
-          }),
-        });
       },
       // The first password of a signed-up account proves the address: the account is confirmed and its sign-up audited.
       onPasswordReset: async ({ user }) => {

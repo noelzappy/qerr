@@ -15,7 +15,7 @@ import { APIError } from 'better-auth/api';
 import { z } from 'zod';
 import type { AppEnv, Deps } from '../deps.js';
 import { HttpError, readJson } from '../http.js';
-import { describeError, logger } from '../log.js';
+import { describeMailError, logger } from '../log.js';
 import { accountExistsEmail } from '../mail.js';
 import { reserveAll } from '../rate-limit.js';
 
@@ -58,7 +58,7 @@ export function signupRoutes(deps: Deps): Hono<AppEnv> {
       }
     } catch (err) {
       // A mail failure does not change the answer (it would tell which kind of address this is).
-      logger.warn('signup.mail_failed', { ...describeError(err, [deps.config.authSecret]) });
+      logger.warn('signup.mail_failed', { ...describeMailError(err, [deps.config.authSecret, body.email]) });
     }
     return c.json({ ok: true });
   });
