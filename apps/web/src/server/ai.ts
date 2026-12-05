@@ -14,6 +14,8 @@ export interface CreateAiOptions {
   search?: AiSearchInput | null;
   budget?: { monthlyLimitUsd: number; spentUsd: number };
   log?: (record: Record<string, unknown>) => void;
+  // The fetch every provider and search call goes through: the app's own (deps.fetchImpl), so tests fake or block it.
+  fetch?: typeof fetch;
 }
 
 export type AiProgress = { step: string; done?: number; total?: number };
