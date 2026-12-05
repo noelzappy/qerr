@@ -5,7 +5,7 @@ These apply to anyone who changes or runs this repository or a Qerr deployment.
 1. **Never print or commit a key or secret.** That means every Buffer API key, every AI and search provider key, the S3
    secret access key, `APP_ENCRYPTION_KEY`, `BETTER_AUTH_SECRET`, `STAFF_AUTH_SECRET` (the staff app's own session secret), the
    mail keys and `SEED_SECRETS_B64`. Buffer and AI keys
-   live encrypted in the database: an admin enters them in Settings (Buffer accounts; AI and search), and the app shows
+   live encrypted in the database: an owner or admin enters them in Settings (Buffer accounts; AI and search), and the app shows
    only their last four characters. Never put a key in a file git tracks, a command line, a message, a test, a log line,
    a batch or a document, and never return one to the browser. Errors and logs are masked by the app
    and the engine; keep it that way.
