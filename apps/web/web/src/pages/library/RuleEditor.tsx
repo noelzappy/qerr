@@ -9,15 +9,17 @@
 //            the page adopt the answer. A thrown ApiError with details [{ path, message }] shows each message next to its field.
 //   entries  the company's calendar entries; left out, they are loaded from GET /api/calendar when the rule needs them
 // Saved rules take effect on the next check: posts already approved are not changed here.
-import { useEffect, useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { api } from '@/api';
+import { Button } from '@/components/ui/button';
+import { useUnsavedGuard } from '@/hooks/use-unsaved-guard';
 import { BusyButton, Notice, TextField } from '@/components/kit';
 import { useLoad } from '@/hooks';
 import { errorMessage, fieldErrors } from '@/lib/errors';
 import { networkLabel } from '@/lib/labels';
 import { ChoiceRow } from '../batches/editor/ChoiceRow';
 import { NETWORKS } from '../batches/labels';
-import { describeRule, fromForm, OCCASION_KIND_CHOICES, sameRule, toForm, WHEN_CHOICES, type RuleForm, type RuleTarget, type RuleWhen, type UsageRuleBody } from './rule-form';
+import { describeRule, fromForm, OCCASION_KIND_CHOICES, sameRule, toForm, WHEN_CHOICES, whenStoredChanges, type RuleForm, type RuleTarget, type RuleWhen, type UsageRuleBody } from './rule-form';
 
 export interface CalendarChoice { id: string; name: string; kind?: string; occurrences?: Array<{ start: string }> }
 
@@ -37,20 +39,33 @@ export function RuleEditor({ target, rule, canEdit, onSave, entries: given, titl
   const [fields, setFields] = useState<Record<string, string>>({});
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  // Start again from the stored rule whenever a fresh copy arrives (saved, or another person changed it).
+  // A fresh copy of the stored rule: the answer to this form's own save, or another person's change. The form starts again from it,
+  // unless the person has edits of their own; those are kept, and the editor says the rule changed underneath them.
   const key = JSON.stringify(stored);
-  const [seen, setSeen] = useState(key);
-  if (seen !== key) { setSeen(key); setForm(stored); setFields({}); setError(''); }
+  const [seen, setSeen] = useState<{ key: string; form: RuleForm }>({ key, form: stored });
+  const [changedUnder, setChangedUnder] = useState(false);
+  const ownSave = useRef(false);
+  if (seen.key !== key) {
+    const action = whenStoredChanges(form, seen.form, stored, ownSave.current);
+    setSeen({ key, form: stored });
+    if (action === 'reset') { setForm(stored); setFields({}); setError(''); setChangedUnder(false); } else setChangedUnder(true);
+  }
+  const startAgain = () => { setForm(stored); setFields({}); setError(''); setChangedUnder(false); };
 
   const needsEntries = (canEdit ? form.when : rule?.when) === 'occasions';
   const loaded = useCalendarEntries(given === undefined && needsEntries);
   const entries = given ?? loaded.entries;
   const dirty = !sameRule(form, stored);
-  const set = <K extends keyof RuleForm>(k: K, v: RuleForm[K]) => setForm((f) => ({ ...f, [k]: v }));
+  // leaving the page or reloading with an edited rule asks first (the page's own guard covers only its own form)
+  useUnsavedGuard(canEdit && dirty);
+  // an edit after a save means the next fresh copy is no longer that save's answer
+  const set = <K extends keyof RuleForm>(k: K, v: RuleForm[K]) => { ownSave.current = false; setForm((f) => ({ ...f, [k]: v })); };
 
   async function save() {
     setBusy(true); setError(''); setFields({});
-    try { await onSave(fromForm(form, target)); } catch (err) {
+    ownSave.current = true;
+    try { await onSave(fromForm(form, target)); setChangedUnder(false); } catch (err) {
+      ownSave.current = false;
       const f = fieldErrors(err);
       setFields(f);
       setError(Object.keys(f).length ? 'Check the highlighted fields and try again.' : errorMessage(err));
@@ -70,6 +85,11 @@ export function RuleEditor({ target, rule, canEdit, onSave, entries: given, titl
   return (
     <section className="flex flex-col gap-3" aria-label={title}>
       <h2 className="text-[13.5px] font-semibold">{title}</h2>
+      {changedUnder && (
+        <Notice tone="warn" title="This rule changed since you opened it" actions={<Button type="button" variant="outline" onClick={startAgain}>Reload the rule</Button>}>
+          Reload to see it as it is now. Your changes are still here; saving them replaces that change.
+        </Notice>
+      )}
       <RuleFields target={target} form={form} set={set} fields={fields} busy={busy} entries={entries} calendarNote={loaded.loading ? 'Loading your calendar' : loaded.error} />
       {error && <Notice tone="bad">{error}</Notice>}
       <div>

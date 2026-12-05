@@ -7,6 +7,7 @@
 //   fromForm(form, target)      the PATCH body for the rule route: every key of the rule, with what the chosen "when" does not
 //                               use set to its empty value, so a switch from a window back to "always" clears the dates
 //   sameRule(a, b)              whether two forms are the same rule (for "unsaved changes")
+//   whenStoredChanges(form, before, after, ownSave)   what the editor does when a fresh copy of the stored rule arrives
 //   describeRule(rule, target, entries)   the rule in plain sentences, for people who may not edit it
 //   ruleBadges(rule, placements)          the small chips of a library tile: "once", "occasion only", "background only"
 //   WHEN_CHOICES, OCCASION_KIND_CHOICES, PLACEMENT_CHOICES, PRIORITY_CHOICES: the words the choices carry
@@ -87,6 +88,12 @@ export function fromForm(f: RuleForm, target: RuleTarget): Record<string, unknow
 }
 
 export const sameRule = (a: RuleForm, b: RuleForm): boolean => JSON.stringify(a) === JSON.stringify(b);
+
+/** When the stored rule changes under an open form: 'reset' starts again from the new copy (the person's own save came back, nothing
+ * was edited, or the edits already match it); 'keep' leaves the person's edits alone, and the editor says the rule changed. */
+export function whenStoredChanges(form: RuleForm, before: RuleForm, after: RuleForm, ownSave: boolean): 'reset' | 'keep' {
+  return ownSave || sameRule(form, before) || sameRule(form, after) ? 'reset' : 'keep';
+}
 
 /** The placements after switching one on or off, kept in the order of PLACEMENT_CHOICES. */
 export function placementsAfter(list: readonly string[], placement: string, on: boolean): string[] {

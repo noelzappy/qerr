@@ -165,7 +165,9 @@ The pages are in `web/src/pages`, the shared pieces in `web/src/components` and 
 - **Usage rules in the pages.** `RuleEditor` (`web/src/pages/library/RuleEditor.tsx`, form model in `rule-form.ts`) is the shared
   "How it may be used" section: when (any time, between two days, only for an occasion from `GET /api/calendar` or a kind of
   occasion), most uses, days between uses, networks. Owners and admins edit it and save with the rule route; everyone else reads it
-  as sentences. A server problem (400 `details`) shows next to its field. The fact page (`/vault/:id`) adds "How to use it"
+  as sentences. A server problem (400 `details`) shows next to its field. An edited rule has its own unsaved-changes guard (the
+  page's guard sees only the page's form), and when the stored rule changes underneath an edited form the edits are kept and a
+  notice ("This rule changed since you opened it") offers to reload it. The fact page (`/vault/:id`) adds "How to use it"
   (presentation, preferred post kinds, priority; "Must include" and "Must avoid" for owners and admins only); the picture page
   (`/library/:id`) adds "Where it may be used" (Main picture, Behind text, Placed in a design) and topics, owner or admin only. A
   picture tile shows small "once", "occasion only" and "background only" badges. The post page has an "Occasion" picker
