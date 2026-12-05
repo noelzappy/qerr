@@ -18,7 +18,7 @@ describe('the test helpers', () => {
     expect((await t.prisma.company.findMany()).map((c) => c.id)).toEqual([t.company.id]);
     const res = await t.app.request('/api/app');
     expect(res.status).toBe(200);
-    // signed out, /api/app shows the configured pack, never a saved brand
-    expect((await res.json() as { brand: { name: string } }).brand.name).toBeTruthy();
+    // signed out, /api/app shows the app's name only, never a company's brand (the brand is /api/brand, for members)
+    expect(await res.json()).toEqual({ appName: t.deps.config.appName });
   });
 });
