@@ -85,7 +85,7 @@ export const packKey = (packId: string, version: number, area: 'files' | 'previe
 const gateProblem = (g: CompositionGate) =>
   `looks[${JSON.stringify(g.lookId)}] ${g.kind} ${g.index + 1} ("${g.name}"): ${g.checks.filter((c) => !c.passed).map((c) => c.message ?? c.name).join('; ')}`.slice(0, 600);
 
-export function createPackPublisher(deps: Pick<StaffDeps, 'prisma' | 'storage' | 'now' | 'packGate' | 'packGateCache'>) {
+export function createPackPublisher(deps: Pick<StaffDeps, 'prisma' | 'storage' | 'now' | 'packGate' | 'packGateCache' | 'config'>) {
   const runGate: PackGate = deps.packGate ?? gatePack;
   const cache = deps.packGateCache;
 
@@ -104,7 +104,8 @@ export function createPackPublisher(deps: Pick<StaffDeps, 'prisma' | 'storage' |
       sha256: f.sha256, kind: f.kind, mediaType: f.mediaType, bytes: Buffer.from(f.data ?? '', 'base64'),
       ...(f.weights ? { weights: f.weights } : {}), ...(f.style ? { style: f.style } : {}),
     }));
-    const run = runGate({ looks: doc.looks, files }).then((gates) => {
+    // The Chrome CHROME_PATH names (config.chromePath), else the one the engine finds
+    const run = runGate({ looks: doc.looks, files, chromePath: deps.config.chromePath ?? null }).then((gates) => {
       // Only a whole answer is kept; a run the renderer could not finish (no Chrome, a file that lies) is drawn again next time.
       if (gates.length && !gates.some((g) => g.incomplete)) {
         if (cache.size >= GATE_CACHE_MAX) cache.delete(cache.keys().next().value!);

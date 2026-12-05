@@ -9,7 +9,7 @@ import { pathToFileURL } from 'node:url';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createTestApp, testDatabaseUrl, type TestApp } from '../../../web/src/server/testing.js';
 import type { CompositionGate, GateRequest } from './render.js';
-import { packKey } from './services/pack-publish.js';
+import { createPackPublisher, packKey } from './services/pack-publish.js';
 import { createStaffTestApp, STAFF_TEST_ORIGIN } from './testing.js';
 
 type Json = Record<string, any>; // any: pack documents are data the tests write hostile and odd values into
@@ -405,5 +405,13 @@ describe('listing, hiding and the stored previews', () => {
     const key = (v.previews as Json[])[0]!.key;
     s.storage.objects.set(key, { body: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>'), contentType: 'image/jpeg' });
     expect((await s.api(cookies).get('/api/packs/autumn-market/versions/1/previews/0')).status).toBe(500);
+  });
+});
+
+describe('the gate\'s Chrome', () => {
+  it('is the one CHROME_PATH names in the staff app\'s settings', async () => {
+    const publisher = createPackPublisher({ ...s.deps, packGate: standInGate, packGateCache: new Map(), config: { ...s.config, chromePath: '/opt/test-chrome/chrome' } });
+    await publisher.check(pack());
+    expect(gateCalls.map((c) => c.chromePath)).toEqual(['/opt/test-chrome/chrome']);
   });
 });
