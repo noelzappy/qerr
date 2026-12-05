@@ -26,6 +26,9 @@ import { brandDirFor } from './brand-settings.js';
 import { asMedia, type MediaEntry } from './post-model.js';
 import { loadPost, patchPost } from './posts.js';
 import { DESIGN_WARNING_PREFIX } from './render.js';
+import { PREVIEW_WAIT_MS } from './look-render.js';
+import { RenderBusyError } from './render-limit.js';
+import { submit } from './render-queue.js';
 import { dbFor, storageOf, scopeOf, type CompanyScope } from '../scope.js';
 
 type Json = Record<string, unknown>;
@@ -178,7 +181,11 @@ export async function redesignNow(scope: CompanyScope, deps: Deps, payload: { ba
       const issues = await attachGraphics(scope, deps, trial, { runDir, brandDir: brand.dir });
       if (issues.length) return issues;
       handle.progress({ step: 'Checking a design on the page' });
-      const r = await engine.renderDesignBlock({ root: engine.root, brandDir: brand.dir, design: withoutVaultIds(trial), postId: `trial-${++trials}`, outDir: path.relative(engine.root, path.join(runDir, 'trial')), strictOwn: true });
+      // Drawn in its company's turn of the render queue, as a post (never refused; the batch's own posts wait their turns too).
+      const turn = await submit({ companyId: scope.companyId, class: 'post' },
+        () => engine.renderDesignBlock({ root: engine.root, brandDir: brand.dir, design: withoutVaultIds(trial), postId: `trial-${++trials}`, outDir: path.relative(engine.root, path.join(runDir, 'trial')), strictOwn: true }));
+      if (turn.status !== 'done') return ['the design could not be drawn'];
+      const r = turn.value;
       if (!r.ok) return [r.error ?? 'the design could not be drawn'];
       // the page's own warnings that mean the design does not work: words that do not read on what is behind them, or words of the post
       // it leaves out. A post's own design is held to them (a look's own design only warns), so the AI repairs it or the look's design stays.
@@ -246,43 +253,54 @@ export async function ownDesignProblems(scope: CompanyScope, deps: Deps, postId:
 }
 
 // The real picture of a post's own design, drawn with the post's own words and picture (and every check), with the rectangle of each element
-// for the editor's handles. Nothing is stored. -> { image?, rects, warnings, problems }
-export async function previewOwnDesign(scope: CompanyScope, deps: Deps, postId: string, composition: unknown) {
+// for the editor's handles. Nothing is stored. -> { image?, rects, warnings, problems } ({ superseded: true } when a newer preview of the
+// same person for the same post took its place while it waited). The drawing waits for its turn in the render queue (class `preview`);
+// 503 when the queue is full.
+type OwnPreview = { image?: string; rects: Array<{ el: string; x: number; y: number; w: number; h: number; rot: number }>; warnings: string[]; problems: OwnDesignProblem[]; superseded?: true };
+export async function previewOwnDesign(scope: CompanyScope, deps: Deps, postId: string, composition: unknown, userId?: string): Promise<OwnPreview> {
   const problems = await ownDesignProblems(scope, deps, postId, composition);
   if (problems.length) return { rects: [], warnings: [], problems };
   const post = await loadPost(scope, deps, postId);
   const { dir } = await brandDirFor(deps, scope);
   const engine = await pipelineEngine();
   const mods = await engineMods();
-  const runDir = path.join(engine.root, 'out', 'app-design', randomUUID());
-  let browser: { close(): void } | null = null;
-  try {
-    const spec: Json = { ...structuredClone(post.design as Json), composition: composition as Json };
-    let n = 0;
-    for (const photo of await photosOfDesign(scope, deps, spec)) {
-      if (!photo.vaultItemId) continue;
-      if (!photo.item || photo.item.deletedAt || !photo.item.fileKey) return { rects: [], warnings: [], problems: [{ path: 'definition', message: 'A vault photo of the post is missing' }] };
-      photo.node.image = await copyVaultFile(storageOf(deps, scope), photo.item, runDir, ++n);
-    }
-    const issues = await attachGraphics(scope, deps, spec, { runDir, brandDir: dir });
-    if (issues.length) return { rects: [], warnings: [], problems: issues.map((message) => ({ path: 'definition', message })) };
-    const chromePath = mods.chrome.findChrome();
-    if (!chromePath) throw new HttpError(503, 'Chrome is not installed on this server, so pictures cannot be drawn');
-    const brand = mods.brand.loadBrand({ root: engine.root, file: path.join(engine.root, dir, 'brand.json') });
-    browser = await mods.chrome.Browser.launch({ chromePath });
-    const outFile = path.join(runDir, 'preview.jpg');
+  const turn = await submit({ companyId: scope.companyId, class: 'preview', supersedeKey: `own-design:${userId ?? 'anyone'}:${postId}`, deadline: Date.now() + PREVIEW_WAIT_MS }, () => draw());
+  if (turn.status === 'busy') throw new RenderBusyError();
+  if (turn.status === 'superseded') return { rects: [], warnings: [], problems: [], superseded: true };
+  if (turn.status === 'expired') return { rects: [], warnings: [], problems: [{ path: 'definition', message: 'The picture waited too long for its turn. Try again' }] };
+  return turn.value;
+
+  async function draw(): Promise<OwnPreview> {
+    const runDir = path.join(engine.root, 'out', 'app-design', randomUUID());
+    let browser: { close(): void } | null = null;
     try {
-      const r = await mods.render.renderImage(browser, brand, { spec: mods.spec.normaliseDesign(withoutVaultIds(spec) as Json), sizeName: 'feed', outFile }, { tmpDir: path.join(runDir, 'tmp'), quality: 80 });
-      const image = `data:image/jpeg;base64,${(await fs.readFile(outFile)).toString('base64')}`;
-      const rects = (r.els ?? []).filter((e) => /^[0-9]+(\.[0-9]+)*$/.test(e.el)).slice(0, 200).map((e) => ({ el: e.el, x: Math.round(e.x0 * 10) / 10, y: Math.round(e.y0 * 10) / 10, w: Math.round((e.x1 - e.x0) * 10) / 10, h: Math.round((e.y1 - e.y0) * 10) / 10, rot: 0 }));
-      return { image, rects, warnings: r.warnings.slice(0, 30).map((w) => String(w).slice(0, 300)), problems: [] };
-    } catch (e) {
-      if (e instanceof mods.render.DesignError) return { rects: [], warnings: [], problems: [{ path: 'definition', message: String((e as Error).message).slice(0, 400) }] };
-      throw e;
+      const spec: Json = { ...structuredClone(post.design as Json), composition: composition as Json };
+      let n = 0;
+      for (const photo of await photosOfDesign(scope, deps, spec)) {
+        if (!photo.vaultItemId) continue;
+        if (!photo.item || photo.item.deletedAt || !photo.item.fileKey) return { rects: [], warnings: [], problems: [{ path: 'definition', message: 'A vault photo of the post is missing' }] };
+        photo.node.image = await copyVaultFile(storageOf(deps, scope), photo.item, runDir, ++n);
+      }
+      const issues = await attachGraphics(scope, deps, spec, { runDir, brandDir: dir });
+      if (issues.length) return { rects: [], warnings: [], problems: issues.map((message) => ({ path: 'definition', message })) };
+      const chromePath = mods.chrome.findChrome();
+      if (!chromePath) throw new HttpError(503, 'Chrome is not installed on this server, so pictures cannot be drawn');
+      const brand = mods.brand.loadBrand({ root: engine.root, file: path.join(engine.root, dir, 'brand.json') });
+      browser = await mods.chrome.Browser.launch({ chromePath });
+      const outFile = path.join(runDir, 'preview.jpg');
+      try {
+        const r = await mods.render.renderImage(browser, brand, { spec: mods.spec.normaliseDesign(withoutVaultIds(spec) as Json), sizeName: 'feed', outFile }, { tmpDir: path.join(runDir, 'tmp'), quality: 80 });
+        const image = `data:image/jpeg;base64,${(await fs.readFile(outFile)).toString('base64')}`;
+        const rects = (r.els ?? []).filter((e) => /^[0-9]+(\.[0-9]+)*$/.test(e.el)).slice(0, 200).map((e) => ({ el: e.el, x: Math.round(e.x0 * 10) / 10, y: Math.round(e.y0 * 10) / 10, w: Math.round((e.x1 - e.x0) * 10) / 10, h: Math.round((e.y1 - e.y0) * 10) / 10, rot: 0 }));
+        return { image, rects, warnings: r.warnings.slice(0, 30).map((w) => String(w).slice(0, 300)), problems: [] };
+      } catch (e) {
+        if (e instanceof mods.render.DesignError) return { rects: [], warnings: [], problems: [{ path: 'definition', message: String((e as Error).message).slice(0, 400) }] };
+        throw e;
+      }
+    } finally {
+      browser?.close();
+      await fs.rm(runDir, { recursive: true, force: true });
     }
-  } finally {
-    browser?.close();
-    await fs.rm(runDir, { recursive: true, force: true });
   }
 }
 

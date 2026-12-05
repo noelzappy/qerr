@@ -29,7 +29,27 @@ const SETTINGS: Record<JobName, QueueSetting> = {
   'redesign-batch': { policy: 'short', retryLimit: 0, expireInSeconds: 3600, localConcurrency: 1 },
 };
 
-// renderConcurrency: how many render-post jobs this process takes at once (RENDER_CONCURRENCY); the others wait in the database.
+// How many companies' render-post jobs this process holds at once, per render slot. Each company's jobs are taken RENDER_CONCURRENCY at a
+// time (a pg-boss group per company, localGroupConcurrency), so the others wait in the database and the job runner takes another
+// company's job meanwhile; the render queue then hands the held jobs out company by company (render-queue.ts). A held job waits at most
+// POST_WAIT_MS (services/render.ts) for its turn, well inside the job's expiry.
+export const RENDER_POST_COMPANIES_PER_SLOT = 8;
+
+// The pg-boss options of a queue's worker. render-post: RENDER_POST_COMPANIES_PER_SLOT times RENDER_CONCURRENCY jobs at once in this
+// process, at most RENDER_CONCURRENCY of them of one company.
+export function workOptions(name: JobName, renderConcurrency = 1): { localConcurrency: number; batchSize: 1; localGroupConcurrency?: number } {
+  if (name !== 'render-post') return { localConcurrency: SETTINGS[name].localConcurrency, batchSize: 1 };
+  const slots = Math.max(1, renderConcurrency);
+  return { localConcurrency: slots * RENDER_POST_COMPANIES_PER_SLOT, batchSize: 1, localGroupConcurrency: slots };
+}
+
+// The pg-boss group a job is sent in: render-post jobs are grouped by company, so workOptions can hold each company to its share.
+export function groupOf(name: JobName, payload: unknown): { id: string } | undefined {
+  const companyId = (payload as { companyId?: unknown } | null)?.companyId;
+  return name === 'render-post' && typeof companyId === 'string' && companyId ? { id: companyId } : undefined;
+}
+
+// renderConcurrency: RENDER_CONCURRENCY (see workOptions).
 export function createBossJobs(options: { databaseUrl: string; schema?: string; renderConcurrency?: number }): Jobs {
   const boss = new PgBoss({ connectionString: options.databaseUrl, schema: options.schema ?? 'pgboss' });
   let started = false;
@@ -55,15 +75,14 @@ export function createBossJobs(options: { databaseUrl: string; schema?: string; 
     async enqueue<N extends JobName>(name: N, payload: JobPayloads[N], opts: EnqueueOptions = {}) {
       assertCompanyPayload(name, payload);
       await ensureStarted();
-      return boss.send(name, payload as object, { singletonKey: queueKey(payload, opts.singletonKey), startAfter: opts.startAfter });
+      const group = groupOf(name, payload);
+      return boss.send(name, payload as object, { singletonKey: queueKey(payload, opts.singletonKey), startAfter: opts.startAfter, ...(group ? { group } : {}) });
     },
 
     async start(deps: Deps) {
       await ensureStarted();
       for (const name of JOB_NAMES) {
-        const s = SETTINGS[name];
-        const localConcurrency = name === 'render-post' ? Math.max(1, options.renderConcurrency ?? s.localConcurrency) : s.localConcurrency;
-        await boss.work<JobPayloads[typeof name]>(name, { localConcurrency, batchSize: 1 }, async (jobs) => {
+        await boss.work<JobPayloads[typeof name]>(name, workOptions(name, options.renderConcurrency), async (jobs) => {
           for (const job of jobs) {
             try {
               await handlerFor(name)(deps, job.data as never);

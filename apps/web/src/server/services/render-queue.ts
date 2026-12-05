@@ -11,10 +11,14 @@
 //   resolves with { status: 'superseded' } and its function never runs. A job already running is never cancelled.
 // - A job whose deadline (epoch ms) has passed when its turn comes is dropped: { status: 'expired' }, never run.
 // - A job that throws rejects its own promise; the queue goes on with the next.
-// - Jobs run through the render limit (withRenderSlot in render-limit.ts), shared with the render-post job and the editors' previews.
-//   Only as many queued jobs as RENDER_CONCURRENCY are handed to it at a time, so a post that arrives while a gate job waits goes first.
-// - A job submitted while RENDER_QUEUE_MAX jobs already wait, or while RENDER_QUEUE_MAX_PER_COMPANY (default ceil(max / 2)) of its own
-//   company's jobs already wait, is not queued: { status: 'busy' } at once, never run.
+// - Every Chrome run of the app comes through here: the render-post job (class `post`, services/render.ts), the AI designer's trial
+//   drawings (`post`, ai-design.ts), the post editor's and the design editor's previews and the Looks pages' pictures (`preview`), and
+//   the look checks (`gate`, look-render.ts). This file is the only caller of the render limit (withRenderSlot in render-limit.ts), and
+//   only as many queued jobs as RENDER_CONCURRENCY are handed to it at a time, so a post that arrives while a gate job waits goes first.
+// - A preview or gate job submitted while RENDER_QUEUE_MAX of them already wait, or while RENDER_QUEUE_MAX_PER_COMPANY (default
+//   ceil(max / 2)) of its own company's already wait, is not queued: { status: 'busy' } at once, never run. A post is never refused and
+//   does not count against those limits: the job runner holds how many reach the queue (jobs/index.ts: each company's render-post jobs
+//   are taken RENDER_CONCURRENCY at a time, so the others wait in the database and another company's job is taken meanwhile).
 import { renderConcurrency, defaultQueueMaxPerCompany, renderQueueMax, renderQueueMaxPerCompany, withRenderSlot } from './render-limit.js';
 
 export type RenderClass = 'post' | 'preview' | 'gate';
@@ -81,7 +85,10 @@ export function createRenderQueue(opts: { run?: <T>(fn: () => Promise<T>) => Pro
         const i = waiting.findIndex((w) => w.ticket.companyId === ticket.companyId && w.ticket.supersedeKey === ticket.supersedeKey);
         if (i >= 0) waiting.splice(i, 1)[0]!.settle({ status: 'superseded' });
       }
-      if (waiting.length >= queueMax() || waiting.filter((w) => w.ticket.companyId === ticket.companyId).length >= queueMaxPerCompany()) { resolve({ status: 'busy' }); return; }
+      if (ticket.class !== 'post') {
+        const capped = waiting.filter((w) => w.ticket.class !== 'post');
+        if (capped.length >= queueMax() || capped.filter((w) => w.ticket.companyId === ticket.companyId).length >= queueMaxPerCompany()) { resolve({ status: 'busy' }); return; }
+      }
       waiting.push({ ticket, job, settle: resolve as (r: RenderResult<unknown>) => void, fail: reject, seq: seq++ });
       // Started on the next tick, so jobs submitted together are ordered by class, not by arrival.
       queueMicrotask(pump);

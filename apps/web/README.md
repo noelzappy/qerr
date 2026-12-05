@@ -112,7 +112,9 @@ The pages are in `web/src/pages`, the shared pieces in `web/src/components` and 
   (`src/server/routes/design-preview.ts`, roles admin and editor): the body is `{ design, size? }`, and the answer is
   `{ ok, image, images, size, warnings, notes }` (`ok: false` with an `error` when the design was fine but could not be
   drawn). A design that saving would refuse is a 422 `{ error, details }`, in the same words as saving; a brand without its
-  logos is a 409. Nothing is stored, and the drawing runs under the render lock, one at a time.
+  logos is a 409. A design whose only problem is a vault photo that is no longer in Facts answers `ok: false` with that `error` (nothing is
+  drawn; saving it is still refused). Nothing is stored. The drawing waits for its turn in the render queue (class `preview`): a newer
+  preview of the same person replaces one still waiting (that one answers `{ ok: false, superseded: true }`), and a full queue is a 503.
 - **Facts and Pictures.** A fact has its own page, `/vault/:id` (`/vault/new` adds one). A picture has `/library/:id`; uploading
   is the page `/library/upload` (`/library?upload=1` redirects there). List filters live in the URL.
   Pictures has a Photos / Cut-outs / Graphics switch (`?role=cutout|graphic`; counts from `GET /api/vault/counts`). A picture
@@ -398,7 +400,7 @@ changed brand is not rechecked until the checks are run again.
 The brand pack carries the active look (`looks: [<the look>]`, `style.direction` = its id; a shipped look is written as a copy of itself, `copy:shipped:<id>`), so
 the render job and `POST /api/posts/preview-design` draw `template: "post"` designs with it, a post is held to the look's own designs and budgets before drawing
 (`designBlockProblems` reads the look), and `GET /api/posts/post-kinds` answers from the engine's `postKinds(brand)` for it.
-`src/server/services/render-queue.ts`: the older previews (`routes/brand.ts`, `routes/design-preview.ts`) still take the render lock directly.
+Every render goes through the render queue (`src/server/services/render-queue.ts`), companies taking turns within each class: the render-post job and the AI designer's trial drawings (class `post`), the post editor's and the design editor's previews (`preview`) and the look checks (`gate`). It is the only caller of the render limit (`withRenderSlot`).
 
 The public routes:
 
@@ -470,7 +472,7 @@ that names the variable, never its value.
 | `S3_PREFIX` | The public prefix, default `public/`. Vault files, renders and brand files stay private; only what is about to be sent is copied under this prefix, in the company's own folder (`<S3_PREFIX><companyId>/<batch>/...`). The bucket is publicly readable, so private objects are protected only by an unguessable key: `<companyId>/vault/<random>/<id>/<name>` and `<companyId>/renders/<random>/<batchId>/<postKey>/<sha>-<name>` (every key starts with the company id; a read, signed link or delete of another company's key answers as not found, and the local-storage route needs the session's active company), where `<random>` is 32 random bytes in base64url (43 characters) drawn per object and stored in the database. |
 | `S3_PATH_STYLE` | `false` for virtual-hosted style addressing; default is path style |
 | `CHROME_PATH` | Path to the Chrome or Chromium executable, read by the design engine. Unset, it looks for Chrome, then Chromium, in the usual places. Without either, rendering fails with a message that says so. |
-| `RENDER_CONCURRENCY` | How many images are drawn at the same time, each in its own Chrome: a whole number from 1 to 16, default 1. It caps the render-post job (the job runner takes that many at once; the rest wait in the database queue), the post editor's previews and the Looks pages' pictures together (`services/render-limit.ts`), and the engine's machine-wide lock has as many slots. Allow about 300 to 500 MB of memory for each. Any other value stops the server at start with a message that names the variable. |
+| `RENDER_CONCURRENCY` | How many images are drawn at the same time, each in its own Chrome: a whole number from 1 to 16, default 1. It caps every render together, through the render queue (`services/render-queue.ts`, `services/render-limit.ts`): the render-post job, the AI designer's trial drawings, the post and design editors' previews, the Looks pages' pictures and the look checks. The job runner holds up to eight times that many render-post jobs, at most that many of one company (a pg-boss group per company), so the others of a busy company wait in the database while another company's are taken; the queue then hands them out company by company, and the engine's machine-wide lock has as many slots. Allow about 300 to 500 MB of memory for each. Any other value stops the server at start with a message that names the variable. |
 | `RENDER_QUEUE_MAX` | How many previews may wait for a free render: 0 to 10000, default 50. A preview that would be one more is refused at once with 503 and "The server is busy drawing other pictures. Try again in a moment", and a Looks page picture or check shows that message; post renders are never refused. |
 | `RENDER_QUEUE_MAX_PER_COMPANY` | How many of one company's previews may wait at once: 1 to 10000, default half of `RENDER_QUEUE_MAX` rounded up. A company past it is refused at once like a full queue, so one company cannot fill it. Jobs are handed out by class first, then company by company in turn. |
 | `QERR_CHROME_LOCK` | Optional. The absolute path of the machine-wide lock that keeps Chromes to `RENDER_CONCURRENCY` (one by default); default `qerr-chrome.lock` in the system's temporary folder, with `.2`, `.3` ... beside it for the further slots. Every checkout on the machine must use the same one. |
@@ -705,7 +707,7 @@ handlers are plain functions (`src/server/jobs/handlers.ts`), so tests call them
 
 | Job | Payload | Does |
 |---|---|---|
-| `render-post` | `{ companyId, postId }` | Renders the post's `design` block with the real design engine and Chrome into private storage under `<companyId>/renders/<random>/<batchId>/`. One at a time, one waiting job per post. Queued when a batch is imported and when a post's design changes. |
+| `render-post` | `{ companyId, postId }` | Renders the post's `design` block with the real design engine and Chrome into private storage under `<companyId>/renders/<random>/<batchId>/`. One waiting job per post; each company's jobs are taken `RENDER_CONCURRENCY` at a time (a pg-boss group per company) and drawn in the company's turn of the render queue (class `post`). A render that a newer one of the same post replaced while it waited, or that waited over 5 minutes, draws nothing and leaves the post waiting for its images, never failed (the one that waited too long queues the post again). Queued when a batch is imported and when a post's design changes. |
 | `send-batch` | `{ batchId, mode, actorId, planToken }` | Copies the media about to be sent to the public prefix, then runs the engine's push loop against Buffer as `draft` or `live`. Never retried: an unclear answer is stored as `unknown` for a person to resolve. |
 | `refresh-delivery` | `{ batchId }` | Lists scheduled and draft posts in each Buffer account and reconciles the deliveries. |
 | `refresh-sweep` | none | Cron, every 15 minutes: for each active company, enqueues `refresh-delivery` for batches that have deliveries to check. |
@@ -750,7 +752,7 @@ The AI composes each single post's design in the look's own composition schema; 
 - **Edit this post's design** (`/batches/:id/posts/:postId/design`, `pages/batches/PostDesignPage.tsx`) opens the post's own design in the
   design editor (layers, canvas, properties, the art layer's own pane): `GET /api/posts/:id/own-design` (the catalogue, the look's settings and
   the design to start from), `POST /api/posts/:id/own-design/check` `{ definition }` (the engine's problems), `POST /api/posts/:id/own-design/preview`
-  `{ definition }` (the real picture of this post with its words and picture, every check, and the rectangle of each element) and
+  `{ definition }` (the real picture of this post with its words and picture, every check, and the rectangle of each element; drawn in its turn of the render queue, class `preview`, 503 when it is full) and
   `PUT /api/posts/:id/own-design` `{ definition }` (saves it; the post is drawn again; a post that had the look's design keeps it to switch back to).
 - **Rendering**: when the look in use no longer takes a post's own design, or a check of the finished page refuses it, the render job still
   makes the post's images, with the look's design, and adds a design warning naming the reason (`OWN_DESIGN_NOT_USED`). Approval rules are unchanged.

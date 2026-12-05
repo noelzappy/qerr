@@ -215,10 +215,10 @@ describe('the render queue', () => {
       const run = job(log, 'run'), a1 = job(log, 'a1'), a2 = job(log, 'a2'), a3 = job(log, 'a3'), b1 = job(log, 'b1');
       const r0 = q.submit({ companyId: 'A', class: 'post' }, run.run);
       await tick();
-      const ra1 = q.submit({ companyId: 'A', class: 'post' }, a1.run);
-      const ra2 = q.submit({ companyId: 'A', class: 'post' }, a2.run);
-      expect(await q.submit({ companyId: 'A', class: 'post' }, a3.run)).toEqual({ status: 'busy' });
-      const rb1 = q.submit({ companyId: 'B', class: 'post' }, b1.run);
+      const ra1 = q.submit({ companyId: 'A', class: 'preview' }, a1.run);
+      const ra2 = q.submit({ companyId: 'A', class: 'preview' }, a2.run);
+      expect(await q.submit({ companyId: 'A', class: 'preview' }, a3.run)).toEqual({ status: 'busy' });
+      const rb1 = q.submit({ companyId: 'B', class: 'preview' }, b1.run);
       expect(q.pending()).toBe(3);
       for (const j of [run, b1, a1, a2]) { await tick(); j.release(); }
       expect((await Promise.all([r0, ra1, ra2, rb1])).map((r) => r.status)).toEqual(['done', 'done', 'done', 'done']);
@@ -232,7 +232,7 @@ describe('the render queue', () => {
         const first = job(log, 'first'), more = [1, 2, 3, 4].map((n) => job(log, `m${n}`));
         q.submit({ companyId: 'A', class: 'post' }, first.run);
         await tick();
-        const rs = more.map((j) => q.submit({ companyId: 'A', class: 'post' }, j.run));
+        const rs = more.map((j) => q.submit({ companyId: 'A', class: 'preview' }, j.run));
         await tick();
         const n = q.pending();
         first.release(); for (const j of more) { await tick(); j.release(); }
@@ -251,12 +251,39 @@ describe('the render queue', () => {
       }
     });
 
+    it('never answers a post busy, and does not count posts against the limits previews and checks are held to', async () => {
+      const q = mk({ queueMax: 2, perCompany: 1 }), log: string[] = [];
+      const run = job(log, 'run'), posts = [1, 2, 3].map((n) => job(log, `post${n}`)), prev = job(log, 'prev'), other = job(log, 'other');
+      const r0 = q.submit({ companyId: 'A', class: 'post' }, run.run);
+      await tick();
+      const rp = posts.map((j) => q.submit({ companyId: 'A', class: 'post' }, j.run));
+      // Three posts of A wait, past both limits; a preview of A and one of B still find room, and a second preview of A does not.
+      const rv = q.submit({ companyId: 'A', class: 'preview' }, prev.run);
+      const ro = q.submit({ companyId: 'B', class: 'preview' }, other.run);
+      expect(await q.submit({ companyId: 'A', class: 'preview' }, async () => 'x')).toEqual({ status: 'busy' });
+      expect(q.pending()).toBe(5);
+      for (const j of [run, ...posts, other, prev]) { await tick(); j.release(); }
+      expect((await Promise.all([r0, ...rp, rv, ro])).map((r) => r.status)).toEqual(Array(6).fill('done'));
+      expect(log).toEqual(['run', 'post1', 'post2', 'post3', 'other', 'prev']);
+    });
+
+    it('with RENDER_QUEUE_MAX at 0, refuses every preview and still draws every post', async () => {
+      const q = mk({ queueMax: 0, perCompany: 1 }), log: string[] = [];
+      const run = job(log, 'run'), post = job(log, 'post');
+      const r0 = q.submit({ companyId: 'A', class: 'post' }, run.run);
+      await tick();
+      const r1 = q.submit({ companyId: 'A', class: 'post' }, post.run);
+      expect(await q.submit({ companyId: 'B', class: 'preview' }, async () => 'x')).toEqual({ status: 'busy' });
+      run.release(); await tick(); post.release();
+      expect((await Promise.all([r0, r1])).map((r) => r.status)).toEqual(['done', 'done']);
+    });
+
     it('defaults the per-company cap to half the global one, rounded up', async () => {
       const q = mk({ queueMax: 5 }), log: string[] = [];
       const run = job(log, 'run'), subs = [1, 2, 3, 4].map((n) => job(log, `a${n}`));
       q.submit({ companyId: 'A', class: 'post' }, run.run);
       await tick();
-      const rs = subs.map((j) => q.submit({ companyId: 'A', class: 'post' }, j.run));
+      const rs = subs.map((j) => q.submit({ companyId: 'A', class: 'gate' }, j.run));
       expect(await rs[3]).toEqual({ status: 'busy' });
       expect(q.pending()).toBe(3);
       for (const j of [run, ...subs.slice(0, 3)]) { await tick(); j.release(); }

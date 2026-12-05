@@ -129,7 +129,7 @@ export async function designProblems(design: unknown, deps?: Pick<Deps, 'prisma'
   if (deps && scope && !problems.length) {
     const photos = await photosOfDesign(scope, deps, design);
     for (const { node, item, vaultItemId } of photos) {
-      if (vaultItemId && !item) problems.push(`${nodeName(design, node)}: the design uses a vault photo (${vaultItemId}) that is not in the vault (not found)`);
+      if (vaultItemId && !item) problems.push(`${nodeName(design, node)}: ${notInVault(vaultItemId)}`);
     }
     // The same for a brand graphic the post's own composition places (a `graphic` element names a vault id).
     // (Only a composition the post carries itself: a graphic its look places is the look's to keep, and render says so.)
@@ -142,6 +142,9 @@ export async function designProblems(design: unknown, deps?: Pick<Deps, 'prisma'
   }
   return problems;
 }
+
+// The words of the problem a design has when a vault id it names is not in this company's vault (the end of the line designProblems gives).
+export const notInVault = (vaultItemId: string): string => `the design uses a vault photo (${vaultItemId}) that is not in the vault (not found)`;
 
 export interface DesignPhoto {
   node: Json;
