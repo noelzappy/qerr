@@ -1,0 +1,397 @@
+// Publishing template packs from the staff app: only staff reach the routes; an upload checks a pack and draws its compositions but
+// stores nothing; publishing writes the files under packs/<packId>/<version>/ first and the rows last, audited with the staff id; the same
+// document twice is a conflict, and so is losing the race for a version number; a composition that fails the gate stops the publish; the
+// starter pack's slug is reserved; staff list and hide a pack. The gate (render.ts gatePack, real Chrome) is replaced by a stand-in here:
+// render.spec.ts draws a real pack.
+import crypto from 'node:crypto';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { createTestApp, testDatabaseUrl, type TestApp } from '../../../web/src/server/testing.js';
+import type { CompositionGate, GateRequest } from './render.js';
+import { packKey } from './services/pack-publish.js';
+import { createStaffTestApp, STAFF_TEST_ORIGIN } from './testing.js';
+
+type Json = Record<string, any>; // any: pack documents are data the tests write hostile and odd values into
+
+const ROOT = path.resolve(import.meta.dirname, '../../../..');
+const sha = (b: Buffer) => crypto.createHash('sha256').update(b).digest('hex');
+// The smallest bytes a JPEG sniff accepts: the stand-in gate's "sample picture".
+const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0x10, 0x4a, 0x46, 0x49, 0x46, 0, 1, 0xff, 0xd9]);
+
+let web: TestApp;
+let s: Awaited<ReturnType<typeof createStaffTestApp>>;
+let staffId: string;
+let cookies: string;
+let PNG: Buffer;
+let shippedPack: () => Json;
+// What the stand-in gate was asked, and which compositions it fails ("<lookId>/<kind>/<index>").
+const gateCalls: GateRequest[] = [];
+let failing = new Set<string>();
+// When set, the stand-in gate waits for it before answering, and marks its answer incomplete (so it is not cached).
+let hold: Promise<void> | null = null;
+
+async function standInGate(req: GateRequest): Promise<CompositionGate[]> {
+  gateCalls.push(req);
+  const incomplete = hold !== null;
+  if (hold) await hold;
+  const out: CompositionGate[] = [];
+  for (const look of req.looks) {
+    const seen: Record<string, number> = {};
+    for (const c of look.compositions as Json[]) {
+      const index = (seen[c.kind] = (seen[c.kind] ?? -1) + 1);
+      const bad = failing.has(`${look.id}/${c.kind}/${index}`);
+      out.push({
+        lookId: String(look.id), kind: c.kind, index, name: c.name ?? c.kind, passed: !bad,
+        checks: [{ name: 'render:sample', passed: true }, { name: 'render:stress', passed: !bad, ...(bad ? { message: 'Stress copy: The text does not fit' } : {}) }],
+        preview: Buffer.concat([JPEG, Buffer.from(`${look.id}/${c.kind}/${index}`)]),
+        ...(incomplete ? { incomplete: true } : {}),
+      });
+    }
+  }
+  return out;
+}
+
+beforeAll(async () => {
+  web = await createTestApp();
+  s = await createStaffTestApp({ databaseUrl: testDatabaseUrl(), packGate: standInGate });
+  const png = await import(pathToFileURL(path.join(ROOT, 'packages/engine/testlib/png.ts')).href);
+  // A 2x2 transparent picture drawn in code.
+  PNG = png.pngBytes(2, 2, (x: number, y: number) => [200, 40 * x, 40 * y, x === y ? 0 : 255], { alpha: true });
+  shippedPack = (await import('@qerr/engine/design/pack' as string)).shippedPack;
+});
+beforeEach(async () => {
+  await web.reset();
+  s.reset();
+  gateCalls.length = 0;
+  failing = new Set();
+  hold = null;
+  const staff = await s.createStaff({ name: 'Ops' });
+  staffId = staff.id;
+  cookies = await s.signIn(staff);
+});
+afterAll(async () => {
+  await s?.close();
+  await web?.close();
+});
+
+// A pack of two of the engine's looks (as copies) and one transparent picture.
+function pack(extra: Json = {}): Json {
+  const base = shippedPack();
+  return {
+    ...base,
+    slug: 'autumn-market', name: 'Autumn market', description: 'Warm looks for the season.',
+    looks: base.looks.filter((l: Json) => l.id === 'clean' || l.id === 'retail'),
+    files: [{ sha256: sha(PNG), kind: 'picture', name: 'leaf.png', mediaType: 'image/png', licence: 'own-drawn', source: 'Drawn in code for the test', credit: '', data: PNG.toString('base64') }],
+    ...extra,
+  };
+}
+const compositions = (doc: Json) => doc.looks.reduce((n: number, l: Json) => n + l.compositions.length, 0);
+
+// `who`: the Cookie header, or null for none.
+async function send(url: string, doc: unknown, fields: Record<string, string> = {}, who: string | null = cookies, fileName = 'pack.json') {
+  const form = new FormData();
+  form.set('file', new File([typeof doc === 'string' ? doc : JSON.stringify(doc)], fileName, { type: 'application/json' }));
+  for (const [k, v] of Object.entries(fields)) form.set(k, v);
+  const headers: Record<string, string> = { origin: STAFF_TEST_ORIGIN };
+  if (who) headers.cookie = who;
+  const res = await s.app.request(url, { method: 'POST', headers, body: form });
+  const text = await res.text();
+  let body: any = text;
+  try { body = JSON.parse(text); } catch { /* keep text */ }
+  return { status: res.status, body, headers: res.headers };
+}
+const upload = (doc: unknown) => send('/api/packs/upload', doc, {}, cookies);
+const publish = (doc: unknown) => send('/api/packs/publish', doc, { confirm: 'true' }, cookies);
+const stored = () => [...s.storage.objects.keys()].sort();
+const rows = async () => ({ packs: await s.prisma.pack.count(), versions: await s.prisma.packVersion.count(), files: await s.prisma.packFile.count() });
+
+describe('who reaches the pack routes', () => {
+  it('a company user’s session, or none, gets 401 on every pack route', async () => {
+    const owner = await web.createUser('owner');
+    const company = await web.signIn(owner);
+    for (const who of [company, null]) {
+      expect((await s.api(who ?? undefined).get('/api/packs')).status).toBe(401);
+      expect((await send('/api/packs/upload', pack(), {}, who)).status).toBe(401);
+      expect((await send('/api/packs/publish', pack(), { confirm: 'true' }, who)).status).toBe(401);
+      expect((await s.api(who ?? undefined).post('/api/packs/autumn-market/status', { status: 'listed' })).status).toBe(401);
+      expect((await s.api(who ?? undefined).get('/api/packs/autumn-market/versions/1/previews/0')).status).toBe(401);
+    }
+    expect(gateCalls).toHaveLength(0);
+    expect(stored()).toEqual([]);
+  });
+});
+
+describe('POST /api/packs/upload', () => {
+  it('answers a sound pack with no problems and a sample picture of every composition, and stores nothing', async () => {
+    const doc = pack();
+    const res = await upload(doc);
+    expect(res.status).toBe(200);
+    expect(res.body.problems).toEqual([]);
+    expect(res.body.previews).toHaveLength(compositions(doc));
+    expect(res.body.previews[0]).toMatchObject({ lookId: doc.looks[0].id, passed: true });
+    expect(res.body.previews[0].image).toMatch(/^data:image\/jpeg;base64,/);
+    // the pack's files reach the gate with their bytes (the renderer copies them into its run and names them on the demo brand)
+    expect(gateCalls[0]!.files).toEqual([expect.objectContaining({ sha256: sha(PNG), kind: 'picture', mediaType: 'image/png' })]);
+    expect(Buffer.compare(gateCalls[0]!.files[0]!.bytes, PNG)).toBe(0);
+    expect(stored()).toEqual([]);
+    expect(await rows()).toEqual({ packs: 0, versions: 0, files: 0 });
+  });
+
+  it('answers an invalid pack with its problems, draws nothing and writes nothing', async () => {
+    const res = await upload(pack({ name: 'Hi <b>there</b>', colours: { ink: '#000000' }, files: [{ ...pack().files[0], sha256: '0'.repeat(64) }] }));
+    expect(res.status).toBe(200);
+    expect(res.body.problems.some((p: string) => p.startsWith('name:'))).toBe(true);
+    expect(res.body.problems.some((p: string) => p.startsWith('colours:'))).toBe(true);
+    expect(res.body.problems.some((p: string) => p.startsWith('files[0].sha256:'))).toBe(true);
+    expect(res.body.previews).toEqual([]);
+    expect(gateCalls).toHaveLength(0);
+    expect(stored()).toEqual([]);
+    expect(await rows()).toEqual({ packs: 0, versions: 0, files: 0 });
+  });
+
+  it('checks the rules with the AI library (validatePackWithRules)', async () => {
+    const doc = pack();
+    const res = await upload({ ...doc, rules: { clean: { 'statement/0': { maxUses: -3 } } } });
+    expect(res.body.problems.some((p: string) => p.startsWith('rules["clean"]["statement/0"]'))).toBe(true);
+  });
+
+  it('refuses what is not one JSON file', async () => {
+    expect((await send('/api/packs/upload', '{not json', {})).status).toBe(400);
+    expect((await send('/api/packs/upload', pack(), {}, cookies, 'pack.zip')).status).toBe(400);
+    const res = await s.app.request('/api/packs/upload', { method: 'POST', headers: { origin: STAFF_TEST_ORIGIN, cookie: cookies, 'content-type': 'application/json' }, body: JSON.stringify(pack()) });
+    expect(res.status).toBe(400);
+  });
+
+  it('refuses the reserved slugs: the seeded starter pack and the company app\'s imports route', async () => {
+    for (const slug of ['qerr-starter', 'imports']) {
+      const res = await upload(pack({ slug }));
+      expect(res.body.problems).toEqual([expect.stringMatching(new RegExp(`^slug: "${slug}" is reserved`))]);
+      expect((await publish(pack({ slug }))).status).toBe(422);
+    }
+    expect(gateCalls).toHaveLength(0);
+    expect(await rows()).toEqual({ packs: 0, versions: 0, files: 0 });
+  });
+});
+
+// A look that places the pack's own picture (`pack:<sha256>`). Until Task 2 (the engine's pack: refs) is on the branch, validateLook
+// refuses the ref, so the pack is refused at upload with the element's path and nothing is drawn or stored. Once Task 2 lands this pack is
+// expected to pass and publish like any other (its picture copied into the render run and named on the demo brand): this test then
+// changes to assert that, and to assert the gate received the picture.
+function packWithPicture(): Json {
+  const doc = pack();
+  const look = structuredClone(doc.looks.find((l: Json) => l.id === 'clean'));
+  look.compositions = look.compositions.filter((c: Json) => c.kind === 'statement').slice(0, 1);
+  look.compositions[0].elements.push({ type: 'graphic', ref: `pack:${sha(PNG)}`, at: 'bottom-right', size: 's', z: 2 });
+  return { ...doc, looks: [look] };
+}
+
+describe('a look that places a pack picture', () => {
+  it('is held by validateLook with the pack\'s files (before Task 2: refused at the element, nothing drawn or stored)', async () => {
+    const res = await upload(packWithPicture());
+    expect(res.status).toBe(200);
+    expect(res.body.problems).toEqual([expect.stringMatching(/^looks\[0\] "clean": compositions\[0\]\.elements\[\d+\]\.ref /)]);
+    expect(gateCalls).toHaveLength(0);
+    expect((await publish(packWithPicture())).status).toBe(422);
+    expect(stored()).toEqual([]);
+  });
+});
+
+describe('POST /api/packs/publish', () => {
+  it('writes the files under packs/<packId>/<version>/ first, then the rows, audited with the staff id; the pack starts hidden', async () => {
+    const doc = pack();
+    const res = await publish(doc);
+    expect(res.status).toBe(201);
+    expect(res.body).toMatchObject({ ok: true, version: 1, pack: { slug: 'autumn-market', status: 'hidden' } });
+    const p = await s.prisma.pack.findUniqueOrThrow({ where: { slug: 'autumn-market' } });
+    expect(p).toMatchObject({ name: 'Autumn market', status: 'hidden' });
+    const v = await s.prisma.packVersion.findFirstOrThrow({ where: { packId: p.id }, include: { files: true } });
+    expect(v).toMatchObject({ version: 1, publishedByStaffId: staffId });
+    // the manifest is the document without its files' bytes
+    expect((v.manifest as Json).files[0].data).toBeUndefined();
+    expect((v.manifest as Json).looks).toHaveLength(2);
+    const fileKey = packKey(p.id, 1, 'files', `${sha(PNG)}.png`);
+    expect(v.files).toEqual([expect.objectContaining({ sha256: sha(PNG), kind: 'picture', size: PNG.length, licence: 'own-drawn', storageKey: fileKey })]);
+    expect(Buffer.compare(s.storage.objects.get(fileKey)!.body, PNG)).toBe(0);
+    const previews = v.previews as Json[];
+    expect(previews).toHaveLength(compositions(doc));
+    for (const x of previews) {
+      expect(x.key).toMatch(new RegExp(`^packs/${p.id}/1/previews/[0-9a-f]{64}\\.jpg$`));
+      expect(s.storage.objects.get(x.key)!.contentType).toBe('image/jpeg');
+    }
+    expect(stored().every((k) => k.startsWith(`packs/${p.id}/1/`))).toBe(true);
+    const audit = await s.prisma.staffAuditLog.findMany({ where: { action: 'pack.publish' } });
+    expect(audit).toEqual([expect.objectContaining({ staffId, companyId: null, detail: expect.objectContaining({ slug: 'autumn-market', version: 1, hash: v.hash }) })]);
+    // the publish used the upload's gate answer when there was one; here it ran once
+    expect(gateCalls).toHaveLength(1);
+  });
+
+  it('joins a gate run already in progress for the same pack instead of drawing it twice', async () => {
+    let release!: () => void;
+    hold = new Promise<void>((r) => { release = r; });
+    const first = upload(pack());
+    const second = upload(pack());
+    // both requests reach the gate while the first run is still drawing
+    await new Promise((r) => setTimeout(r, 500));
+    release();
+    const [a, b] = await Promise.all([first, second]);
+    expect([a.status, b.status]).toEqual([200, 200]);
+    expect(b.body.previews).toHaveLength(a.body.previews.length);
+    expect(gateCalls).toHaveLength(1);
+    // the run marked itself incomplete, so it was not kept: the next upload draws again
+    hold = null;
+    await upload(pack());
+    expect(gateCalls).toHaveLength(2);
+  });
+
+  it('answers a published document with 409 before drawing anything, even when the gate answer is no longer kept', async () => {
+    expect((await publish(pack())).status).toBe(201);
+    s.deps.packGateCache.clear();
+    const calls = gateCalls.length;
+    expect((await publish(pack())).status).toBe(409);
+    expect(gateCalls).toHaveLength(calls);
+  });
+
+  it('leaves no Pack row when writing the files fails, so there is no empty pack to list', async () => {
+    const put = s.storage.putObject.bind(s.storage);
+    s.storage.putObject = async () => { throw new Error('storage is down'); };
+    try {
+      expect((await publish(pack())).status).toBe(500);
+    } finally {
+      s.storage.putObject = put;
+    }
+    expect(await rows()).toEqual({ packs: 0, versions: 0, files: 0 });
+    expect((await s.api(cookies).get('/api/packs')).body).toEqual([]);
+    expect(await s.prisma.staffAuditLog.count({ where: { action: 'pack.publish' } })).toBe(0);
+  });
+
+  it('a new pack whose slug is taken while its files are written is a 409, and the other pack stands', async () => {
+    const put = s.storage.putObject.bind(s.storage);
+    let raced = false;
+    s.storage.putObject = async (key, body, type) => {
+      if (!raced) {
+        raced = true;
+        await s.prisma.pack.create({ data: { slug: 'autumn-market', name: 'The other one', description: '' } });
+      }
+      return put(key, body, type);
+    };
+    try {
+      const res = await publish(pack());
+      expect(res.status).toBe(409);
+      expect(res.body.error).toMatch(/got there first/);
+    } finally {
+      s.storage.putObject = put;
+    }
+    expect(await s.prisma.pack.findMany({ select: { name: true } })).toEqual([{ name: 'The other one' }]);
+    expect(await s.prisma.packVersion.count()).toBe(0);
+  });
+
+  it('draws nothing again when the same document was just uploaded', async () => {
+    await upload(pack());
+    expect((await publish(pack())).status).toBe(201);
+    expect(gateCalls).toHaveLength(1);
+  });
+
+  it('refuses to publish the same document again (same hash) with 409, and numbers a changed one max + 1', async () => {
+    expect((await publish(pack())).status).toBe(201);
+    const again = await publish(pack());
+    expect(again.status).toBe(409);
+    expect(again.body.error).toMatch(/already published as version 1/);
+    // the bytes do not change the hash: the same document without a change is the same
+    const changed = await publish(pack({ description: 'Warm looks for the season, again.' }));
+    expect(changed.status).toBe(201);
+    expect(changed.body.version).toBe(2);
+    expect(await rows()).toEqual({ packs: 1, versions: 2, files: 2 });
+    expect((await s.prisma.pack.findUniqueOrThrow({ where: { slug: 'autumn-market' } })).description).toBe('Warm looks for the season, again.');
+  });
+
+  it('a publish that loses the race for a version number is a 409, and the winner’s rows stand', async () => {
+    expect((await publish(pack())).status).toBe(201);
+    const p = await s.prisma.pack.findUniqueOrThrow({ where: { slug: 'autumn-market' } });
+    // Another staff member publishes version 2 while this publish writes its files (after it chose version 2).
+    const put = s.storage.putObject.bind(s.storage);
+    let raced = false;
+    s.storage.putObject = async (key, body, type) => {
+      if (!raced) {
+        raced = true;
+        await s.prisma.packVersion.create({ data: { packId: p.id, version: 2, hash: 'f'.repeat(64), manifest: {}, previews: [] } });
+      }
+      return put(key, body, type);
+    };
+    try {
+      const res = await publish(pack({ description: 'Another change.' }));
+      expect(res.status).toBe(409);
+      expect(res.body.error).toMatch(/got there first/);
+    } finally {
+      s.storage.putObject = put;
+    }
+    const versions = await s.prisma.packVersion.findMany({ where: { packId: p.id }, orderBy: { version: 'asc' } });
+    expect(versions.map((v) => [v.version, v.hash === 'f'.repeat(64)])).toEqual([[1, false], [2, true]]);
+    expect(await s.prisma.staffAuditLog.count({ where: { action: 'pack.publish' } })).toBe(1);
+  });
+
+  it('refuses the whole pack when one composition fails the gate, and stores nothing', async () => {
+    failing = new Set(['retail/statement/0']);
+    const res = await publish(pack());
+    expect(res.status).toBe(422);
+    expect(res.body.problems).toEqual([expect.stringMatching(/^looks\["retail"\] statement 1 .*Stress copy: The text does not fit/)]);
+    expect(stored()).toEqual([]);
+    expect(await rows()).toEqual({ packs: 0, versions: 0, files: 0 });
+    // and the upload says the same, with the failing composition's checks
+    const up = await upload(pack());
+    expect(up.body.problems).toHaveLength(1);
+    expect(up.body.previews.find((x: Json) => x.lookId === 'retail' && x.kind === 'statement' && x.index === 0)).toMatchObject({ passed: false });
+  });
+
+  it('refuses an invalid pack and a publish without confirm=true', async () => {
+    const bad = await publish(pack({ version: 3 }));
+    expect(bad.status).toBe(422);
+    expect(bad.body.problems.some((p: string) => p.startsWith('version:'))).toBe(true);
+    expect((await send('/api/packs/publish', pack(), {})).status).toBe(400);
+    expect(gateCalls).toHaveLength(0);
+    expect(await rows()).toEqual({ packs: 0, versions: 0, files: 0 });
+  });
+});
+
+describe('listing, hiding and the stored previews', () => {
+  it('lists a pack with its versions, serves each stored sample picture, and lists or hides the pack (audited)', async () => {
+    await publish(pack());
+    const list = await s.api(cookies).get('/api/packs');
+    expect(list.status).toBe(200);
+    expect(list.body).toEqual([expect.objectContaining({ slug: 'autumn-market', status: 'hidden', versions: [expect.objectContaining({ version: 1, files: 1 })] })]);
+    const first = list.body[0].versions[0].previews[0];
+    expect(first.url).toBe('/api/packs/autumn-market/versions/1/previews/0');
+    const img = await s.app.request(first.url, { headers: { cookie: cookies } });
+    expect(img.status).toBe(200);
+    expect(img.headers.get('content-type')).toBe('image/jpeg');
+    expect(Buffer.from(await img.arrayBuffer()).subarray(0, 3)).toEqual(JPEG.subarray(0, 3));
+    expect((await s.api(cookies).get('/api/packs/autumn-market/versions/1/previews/999')).status).toBe(404);
+    expect((await s.api(cookies).get('/api/packs/autumn-market/versions/2/previews/0')).status).toBe(404);
+    expect((await s.api(cookies).get('/api/packs/autumn-market/versions/1/previews/..%2F..%2Fx')).status).toBe(404);
+
+    const listed = await s.api(cookies).post('/api/packs/autumn-market/status', { status: 'listed' });
+    expect(listed.body).toEqual({ slug: 'autumn-market', status: 'listed' });
+    expect((await s.api(cookies).post('/api/packs/autumn-market/status', { status: 'hidden' })).body.status).toBe('hidden');
+    expect((await s.api(cookies).post('/api/packs/autumn-market/status', { status: 'deleted' })).status).toBe(400);
+    expect((await s.api(cookies).post('/api/packs/nope/status', { status: 'listed' })).status).toBe(404);
+    const audit = await s.prisma.staffAuditLog.findMany({ where: { action: 'pack.status' }, orderBy: { at: 'asc' } });
+    expect(audit.map((a) => [a.staffId, (a.detail as Json).to])).toEqual([[staffId, 'listed'], [staffId, 'hidden']]);
+  });
+
+  it('refuses to list a pack that has no version (nothing to import), and hides one', async () => {
+    await s.prisma.pack.create({ data: { slug: 'empty-pack', name: 'Empty', description: '' } });
+    const res = await s.api(cookies).post('/api/packs/empty-pack/status', { status: 'listed' });
+    expect(res.status).toBe(409);
+    expect(res.body.error).toMatch(/no published version/);
+    expect((await s.prisma.pack.findUniqueOrThrow({ where: { slug: 'empty-pack' } })).status).toBe('hidden');
+    expect((await s.api(cookies).post('/api/packs/empty-pack/status', { status: 'hidden' })).status).toBe(200);
+  });
+
+  it('does not serve a stored preview that is not a JPEG', async () => {
+    await publish(pack());
+    const v = await s.prisma.packVersion.findFirstOrThrow();
+    const key = (v.previews as Json[])[0]!.key;
+    s.storage.objects.set(key, { body: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>'), contentType: 'image/jpeg' });
+    expect((await s.api(cookies).get('/api/packs/autumn-market/versions/1/previews/0')).status).toBe(500);
+  });
+});

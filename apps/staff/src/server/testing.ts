@@ -14,6 +14,7 @@ import { loadConfig, type StaffConfig } from './config.js';
 import { createPrisma } from './db.js';
 import { createFakeMailer } from './mail.js';
 import { createMemoryStorage } from './storage/memory.js';
+import type { PackGate } from './services/pack-publish.js';
 
 export const STAFF_TEST_URL = 'http://localhost:3001';
 export const STAFF_TEST_ORIGIN = STAFF_TEST_URL;
@@ -46,14 +47,14 @@ export interface TestStaff {
   password: string;
 }
 
-export async function createStaffTestApp(options: { databaseUrl: string; config?: Record<string, string | undefined>; mailEnabled?: boolean }) {
+export async function createStaffTestApp(options: { databaseUrl: string; config?: Record<string, string | undefined>; mailEnabled?: boolean; packGate?: PackGate }) {
   const config = staffTestConfig(options.databaseUrl, options.config);
   const prisma = createPrisma(config.databaseUrl);
   // Records what would have been sent (mailer.sent); mailer.fail makes every send throw.
   const mailer = createFakeMailer(options.mailEnabled ?? true);
   // An in-memory storage (storage.objects holds what was written); no disk, no network.
   const storage = createMemoryStorage();
-  const { app, deps } = createStaffApp({ prisma, config, mailer, storage, now: () => new Date() });
+  const { app, deps } = createStaffApp({ prisma, config, mailer, storage, now: () => new Date(), ...(options.packGate ? { packGate: options.packGate } : {}) });
   const creator = createStaffCreator(prisma);
   let counter = 0;
 
@@ -104,7 +105,7 @@ export async function createStaffTestApp(options: { databaseUrl: string; config?
 
   return {
     app, deps, prisma, config, mailer, storage, api, createStaff, signIn, signInRaw,
-    reset: () => { deps.limits.clear(); storage.objects.clear(); mailer.sent.length = 0; mailer.fail = false; },
+    reset: () => { deps.limits.clear(); deps.packGateCache.clear(); storage.objects.clear(); mailer.sent.length = 0; mailer.fail = false; },
     close: async () => { await prisma.$disconnect(); },
   };
 }

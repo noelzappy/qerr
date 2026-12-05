@@ -1,0 +1,146 @@
+// Template packs: upload a pack file to see its problems and a sample picture of every composition (drawn over the fictional demo
+// brand), publish it as the next version once every composition passed, and list or hide a pack for companies. Every text here is
+// data from the pack or the server, shown as text (React escapes it); pictures are data: URIs from the server or its own preview route.
+import { useCallback, useEffect, useState } from 'react';
+import { checkPack, listPacks, publishPack, setPackStatus, type PackCheckResult, type PackItem, type PackStatus } from '../api';
+
+const date = (iso: string) => new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+
+export function Packs() {
+  const [packs, setPacks] = useState<PackItem[] | null>(null);
+  const [file, setFile] = useState<File | null>(null);
+  const [result, setResult] = useState<PackCheckResult | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [confirming, setConfirming] = useState(false);
+
+  const load = useCallback(async () => {
+    try { setPacks(await listPacks()); } catch (e) { setError((e as Error).message); }
+  }, []);
+  useEffect(() => { void load(); }, [load]);
+
+  const check = async () => {
+    if (!file) return;
+    setBusy('check'); setError(null); setNotice(null); setResult(null); setConfirming(false);
+    try { setResult(await checkPack(file)); } catch (e) { setError((e as Error).message); } finally { setBusy(null); }
+  };
+
+  const publish = async () => {
+    if (!file) return;
+    setConfirming(false); setBusy('publish'); setError(null); setNotice(null);
+    try {
+      const r = await publishPack(file);
+      if (r.ok) {
+        setNotice(`Published "${r.pack.slug}" as version ${r.version}. It is ${r.pack.status === 'listed' ? 'listed' : 'hidden until you list it'}.`);
+        setResult(null); setFile(null);
+      } else {
+        setError(r.error);
+        if (r.problems.length) setResult((old) => ({ problems: r.problems, previews: old?.previews ?? [] }));
+      }
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(null);
+      await load();
+    }
+  };
+
+  const changeStatus = async (p: PackItem, status: PackStatus) => {
+    setBusy(p.slug); setError(null); setNotice(null);
+    try {
+      await setPackStatus(p.slug, status);
+      setNotice(`"${p.name}" is ${status === 'listed' ? 'listed: companies can see and import it' : 'hidden from companies'}.`);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(null);
+      await load();
+    }
+  };
+
+  const failed = result?.previews.filter((p) => !p.passed).length ?? 0;
+  const canPublish = !!file && !!result && result.problems.length === 0 && busy === null;
+
+  return (
+    <main className="page">
+      <h1>Template packs</h1>
+      {notice && <p role="status" className="notice">{notice}</p>}
+      {error && <p role="alert" className="error">{error}</p>}
+
+      <section>
+        <h2>Upload a pack</h2>
+        <p className="muted">One .json pack file (format qerr-pack/1, at most 24 MB). Checking draws every composition with sample, stress and short copy over the demo brand, one picture at a time, so a large pack takes minutes. Nothing is stored until you publish.</p>
+        <div className="row">
+          <input type="file" accept=".json,application/json" aria-label="Pack file" onChange={(e) => { setFile(e.target.files?.[0] ?? null); setResult(null); setConfirming(false); }} />
+          <button type="button" disabled={!file || busy !== null} onClick={() => void check()}>{busy === 'check' ? 'Checking…' : 'Check'}</button>
+          <button type="button" disabled={!canPublish} onClick={() => setConfirming(true)}>{busy === 'publish' ? 'Publishing…' : 'Publish'}</button>
+        </div>
+        {confirming && (
+          <div className="confirm" role="alertdialog" aria-labelledby="publish-question" onKeyDown={(e) => { if (e.key === 'Escape') setConfirming(false); }}>
+            <p id="publish-question">Publish this pack as its next version? A published version never changes. A new pack starts hidden.</p>
+            <div className="row">
+              <button type="button" onClick={() => void publish()}>Publish</button>
+              <button type="button" className="secondary" autoFocus onClick={() => setConfirming(false)}>Cancel</button>
+            </div>
+          </div>
+        )}
+        {result && (
+          <div className="pack-result">
+            {result.problems.length === 0
+              ? <p className="notice">No problems: every composition passed ({result.previews.length}).</p>
+              : (
+                <>
+                  <p className="error">{result.problems.length} problem{result.problems.length === 1 ? '' : 's'}{failed ? `; ${failed} composition${failed === 1 ? '' : 's'} failed the checks` : ''}:</p>
+                  <ul className="problems">{result.problems.slice(0, 200).map((p, i) => <li key={i}>{p}</li>)}</ul>
+                </>
+              )}
+            {result.previews.length > 0 && (
+              <div className="previews">
+                {result.previews.map((p) => (
+                  <figure key={`${p.lookId}/${p.kind}/${p.index}`} className={p.passed ? undefined : 'failed'}>
+                    {p.image ? <img src={p.image} alt={`${p.lookId}, ${p.kind} ${p.index + 1}`} /> : <div className="no-image">Not drawn</div>}
+                    <figcaption>
+                      <strong>{p.lookId}</strong> · {p.kind} {p.index + 1} · {p.name}
+                      {p.checks.filter((c) => !c.passed || c.message).map((c) => <span key={c.name} className={c.passed ? 'muted' : 'error'}>{c.message ?? c.name}</span>)}
+                    </figcaption>
+                  </figure>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+      </section>
+
+      <section>
+        <h2>Published packs</h2>
+        {packs === null ? <p className="muted">Loading…</p> : packs.length === 0 ? <p className="muted">No packs yet.</p> : packs.map((p) => (
+          <article key={p.slug} className="pack">
+            <div className="row">
+              <strong>{p.name}</strong>
+              <span className="muted">{p.slug}</span>
+              <span className={`status status-${p.status === 'listed' ? 'active' : 'waiting'}`}>{p.status}</span>
+              <button type="button" className="secondary" disabled={busy !== null} onClick={() => void changeStatus(p, p.status === 'listed' ? 'hidden' : 'listed')}>
+                {p.status === 'listed' ? 'Hide' : 'List'}
+              </button>
+            </div>
+            {p.description && <p className="muted">{p.description}</p>}
+            {p.versions.map((v) => (
+              <details key={v.version}>
+                <summary>Version {v.version} · {date(v.publishedAt)} · {v.files} file{v.files === 1 ? '' : 's'} · {v.previews.length} picture{v.previews.length === 1 ? '' : 's'}{v.publishedByStaffId ? '' : ' · seeded by the app'}</summary>
+                <div className="previews">
+                  {v.previews.map((x) => (
+                    <figure key={x.url}>
+                      <img src={x.url} alt={`${x.lookId}, ${x.kind} ${x.index + 1}`} loading="lazy" />
+                      <figcaption>{x.lookId} · {x.kind} {x.index + 1}</figcaption>
+                    </figure>
+                  ))}
+                </div>
+              </details>
+            ))}
+          </article>
+        ))}
+      </section>
+    </main>
+  );
+}
