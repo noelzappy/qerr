@@ -1,6 +1,6 @@
 // Where a signed-in person lands by company, and what switching company does (web/src/lib/company.ts). Pure: no browser needed.
 import { describe, expect, it, vi } from 'vitest';
-import { companyPath, isCompanyAdmin, landingFor, switchCompany, CREATE_COMPANY_PATH, HOME_PATH, PICK_COMPANY_PATH, WAITING_PATH } from '../web/src/lib/company';
+import { activeElsewhere, companyPath, isCompanyAdmin, landingFor, switchCompany, CREATE_COMPANY_PATH, HOME_PATH, PICK_COMPANY_PATH, WAITING_PATH } from '../web/src/lib/company';
 import { meFrom, type CompanyInfo } from '../web/src/api';
 
 const co = (id: string, over: Partial<CompanyInfo> = {}): CompanyInfo => ({ id, name: `Company ${id}`, slug: id, role: 'editor', status: 'active', ...over });
@@ -24,6 +24,16 @@ describe('landing after sign-in', () => {
       const c = co('x', { status });
       expect(landingFor({ companies: [c, a], active: c })).toEqual({ kind: 'go', to: WAITING_PATH });
     }
+  });
+});
+
+describe('the waiting page', () => {
+  it('offers the person\'s active companies when the one they work in is not active (approved one, waiting in another)', () => {
+    const waiting = co('w', { status: 'waiting' });
+    const approved = co('a', { name: 'Approved' });
+    const declined = co('d', { status: 'declined' });
+    expect(activeElsewhere({ companies: [waiting, approved, declined], active: waiting }).map((c) => c.id)).toEqual(['a']);
+    expect(activeElsewhere({ companies: [waiting, declined], active: waiting })).toEqual([]);
   });
 });
 

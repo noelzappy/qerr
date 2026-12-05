@@ -3,17 +3,18 @@
 // navigation, which the server refuses for such a company anyway.
 import { useState } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
-import { LogOut, Plus, RefreshCw } from 'lucide-react';
+import { ArrowRight, LogOut, Plus, RefreshCw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { LoadingBlock, Notice } from '@/components/kit';
 import { api, type CompanyInfo } from '../api';
 import { useAppInfo } from '../app-info';
-import { CREATE_COMPANY_PATH, HOME_PATH, landingFor, STATUS_LABEL } from '../lib/company';
+import { activeElsewhere, CREATE_COMPANY_PATH, HOME_PATH, landingFor, STATUS_LABEL } from '../lib/company';
 import { errorMessage } from '../lib/errors';
 import { useDocumentTitle } from '../hooks';
 import { useSession } from '../session';
 import { AuthLayout } from '../shell/AuthLayout';
 import { CompanySwitcher } from '../shell/CompanySwitcher';
+import { useCompanySwitch } from '../shell/useCompanySwitch';
 
 function nextSteps(status: CompanyInfo['status'], appName: string): string[] {
   if (status === 'waiting') {
@@ -33,6 +34,7 @@ export function Waitlist() {
   const navigate = useNavigate();
   const [checking, setChecking] = useState(false);
   const [message, setMessage] = useState('');
+  const { choose, busyId } = useCompanySwitch();
 
   if (loading) return <div className="flex min-h-dvh items-center justify-center"><LoadingBlock /></div>;
   if (!me) return <Navigate to="/login" replace />;
@@ -63,6 +65,14 @@ export function Waitlist() {
       <p className="text-[14px]"><span className="font-medium">{company.name}</span> · {STATUS_LABEL[company.status]}</p>
       {nextSteps(company.status, appName).map((p) => <p key={p} className="text-[13px] text-muted-foreground">{p}</p>)}
       {message && <Notice tone="warn">{message}</Notice>}
+      {activeElsewhere(me).length > 0 && (
+        <div className="flex flex-col gap-2">
+          <p className="text-[13px] font-medium">Ready to use</p>
+          {activeElsewhere(me).map((c) => (
+            <Button key={c.id} disabled={busyId !== null} onClick={() => void choose(c)}>Open {c.name} <ArrowRight aria-hidden="true" /></Button>
+          ))}
+        </div>
+      )}
       <div className="flex flex-col gap-2">
         {company.status === 'waiting' && <Button variant="outline" disabled={checking} onClick={() => void check()}><RefreshCw aria-hidden="true" /> Check again</Button>}
         <Button variant="ghost" onClick={() => navigate(CREATE_COMPANY_PATH)}><Plus aria-hidden="true" /> Create another company</Button>

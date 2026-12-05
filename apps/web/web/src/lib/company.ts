@@ -28,6 +28,12 @@ export function landingFor(me: { companies: CompanyInfo[]; active: CompanyInfo |
   return { kind: 'go', to: PICK_COMPANY_PATH };
 }
 
+/** The person's other companies that are active, for the waiting page: after staff approve one company, the session may still
+ * work in another that is waiting (the one made last), so the page offers to open the active ones. */
+export function activeElsewhere(me: { companies: CompanyInfo[]; active: CompanyInfo | null }): CompanyInfo[] {
+  return me.companies.filter((c) => c.status === 'active' && c.id !== me.active?.id);
+}
+
 export interface SwitchDeps {
   post: (url: string, body: unknown) => Promise<unknown>;
   /** Forget everything cached for the company just left. */
