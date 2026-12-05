@@ -315,7 +315,9 @@ says **what it is**, and the look decides **how it is drawn**:
   changes. A variant the look does not have is refused with the number it does have.
 - **Size**: `feed` (1080 x 1350) only (see "Sizes").
 - **The logo and the website.** A look decides with its `logo.default`: `off` draws none, `corner` draws the logo in the corner `style.logo` names,
-  and `top-left` draws it top left whatever the brand chose. A look's `text` element with `source: "site"` draws the brand's
+  and `top-left` draws it top left whatever the brand chose. A brand loaded with `loadBrand({ ..., withoutLogo: true })` has no logo
+  (`logos` null, `--logo-full: none`, its logo files not read): every look leaves the logo out and the checks run on the page as drawn.
+  Only the web app's look samples for a company that saved a brand but uploaded no logo yet use it; a post render never does. A look's `text` element with `source: "site"` draws the brand's
   web address (Soft and Clean do).
 
 ### The fields

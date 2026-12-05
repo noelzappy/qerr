@@ -278,7 +278,13 @@ export function loadLook(opts: { root?: string; dir?: string; file?: string } = 
   } catch { return null; }
 }
 
-export function loadBrand(opts: { root?: string; dir?: string; file?: string } = {}) {
+// withoutLogo (the web app's look samples for a company that has saved a brand but uploaded no logo yet, and nothing else): the brand is
+// loaded with no logo at all. Its logo files are not read, `logos` is null (so a look leaves its logo out of the page) and the page's
+// logo variable is none; every check then runs on the page as it is drawn, without one. A post render never sets it: a brand without
+// its own logo is refused there.
+export function loadBrand(opts: { root?: string; dir?: string; file?: string; withoutLogo?: boolean } = {}) {
+  if (opts.withoutLogo !== undefined && typeof opts.withoutLogo !== 'boolean') throw new Error('loadBrand: withoutLogo must be true or false');
+  const withoutLogo = opts.withoutLogo === true;
   const root = opts.root ?? ROOT, file = brandJson(opts);
   if (!fs.existsSync(file)) throw new Error(`brand file not found: ${path.relative(root, file)} (name a brand pack such as brands/demo)`);
   let raw;
@@ -286,7 +292,7 @@ export function loadBrand(opts: { root?: string; dir?: string; file?: string } =
   const errors = validateBrand(raw);
   if (errors.length) throw new Error(`The brand file is not valid:\n  - ${errors.join('\n  - ')}`);
   const css = fs.readFileSync(repoPath('design/brand.css', root), 'utf8');
-  return { ...normaliseBrand(raw), root, css, ...brandAssets(raw, { root }) };
+  return { ...normaliseBrand(raw), ...(withoutLogo ? { logos: null } : {}), root, css, ...brandAssets(raw, { root, withoutLogo }) };
 }
 
 // A checked brand file in the engine's own terms: grounds under their neutral names, the optional colours
@@ -308,12 +314,13 @@ export function normaliseBrand(raw) {
 export const groundIsDark = (brand, g) => (brand.darkGrounds ?? []).includes(groundName(g));
 
 // The brand's files, read, checked and embedded as data: URIs: the fonts (each under the family of its role) and the logos.
-function brandAssets(raw, { root }) {
+// withoutLogo: the logos are left out (loadBrand), not read.
+function brandAssets(raw, { root, withoutLogo = false }) {
   const familyOf = { sans: raw.font.family, mono: raw.font.mono, display: raw.font.display, label: raw.font.label };
   return {
     fontFaces: raw.font.files.map((x) => ({ ...x, family: familyOf[x.role], src: readBrandAsset(x.file, { root, type: 'font/woff2' }) })),
-    logoFullSrc: readBrandAsset(raw.logos.full, { root, type: 'image/png' }),
-    logoMarkSrc: readBrandAsset(raw.logos.mark, { root, type: 'image/png' }),
+    logoFullSrc: withoutLogo ? null : readBrandAsset(raw.logos.full, { root, type: 'image/png' }),
+    logoMarkSrc: withoutLogo ? null : readBrandAsset(raw.logos.mark, { root, type: 'image/png' }),
   };
 }
 
@@ -413,7 +420,8 @@ export function brandCssVars(input) {
     grounds,
     `--ink:${t.ink};--inv:${t.inverse}`,
     `--gold:${a.gold};--primary:${a.primary}`,
-    `--logo-full:url("${brand.logoFullSrc}")`,
+    // a brand loaded without its logo (loadBrand withoutLogo) has no logo picture: none
+    brand.logoFullSrc ? `--logo-full:url("${brand.logoFullSrc}")` : '--logo-full:none',
     `--font:'${brand.font.family}';--mono:'${brand.font.mono}';--display:'${brand.font.display}';--label:'${brand.font.label}'`,
     `--h-scale:1`,
     `--ph-k:${num(isNum(ph.strength, 0, 1) ? ph.strength : 0.5)};--ph-c:${pickOf(STYLE_COLOUR_VAR, ph.colour, 'var(--primary)')};--ph-lo:${pickOf(STYLE_COLOUR_VAR, ph.shadows, 'var(--g-dark)')};--ph-hi:${pickOf(STYLE_COLOUR_VAR, ph.highlights, 'var(--g-light)')}`,
