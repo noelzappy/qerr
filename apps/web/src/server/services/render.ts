@@ -35,6 +35,7 @@ const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 
 export const POST_WAIT_MS = 5 * 60_000;
 export const REPLACED_NOTE = 'A newer render of this post took the place of this one';
 export const REQUEUED_NOTE = 'This render waited too long for its turn, so the post went back in line';
+export const CHANGED_NOTE = 'The post changed while its images were being made, so these images were not kept and the post went back in line';
 
 // Tests only: `waitMs` stands in for POST_WAIT_MS. The job handler passes nothing.
 export interface RenderPostOptions { waitMs?: number }
@@ -141,9 +142,12 @@ async function renderNow(scope: CompanyScope, deps: Deps, postId: string, handle
       uploaded.push({ rel: f.file, key, sha256: createHash('sha256').update(body).digest('hex'), size: body.length, contentType: type.contentType, kind: 'image', source: 'render', renderSize: f.size, slide: f.slide });
     }
 
+    // This render's own files, removed from storage when its result is dropped below (and nothing else: a person's upload or another render's
+    // pictures are never touched).
+    const dropOwn = () => Promise.all(uploaded.map((u) => storageOf(deps, scope).deleteObject(u.key).catch(() => undefined)));
     // The post may have changed while Chrome worked. A newer design has its own queued job; do not overwrite it with old pictures.
     const latest = await dbFor(deps, scope).post.findUnique({ where: { id: post.id } });
-    if (!latest || latest.status === 'removed' || JSON.stringify(latest.design) !== designAtStart) return;
+    if (!latest || latest.status === 'removed' || JSON.stringify(latest.design) !== designAtStart) { await dropOwn(); return; }
 
     const before = asMedia(latest.media);
     const kept = before.filter((m) => m.source === 'upload');
@@ -152,14 +156,27 @@ async function renderNow(scope: CompanyScope, deps: Deps, postId: string, handle
     const ownNote = result.ownDesign?.asked && !result.ownDesign.used ? [`${OWN_DESIGN_NOT_USED}${(result.ownDesign.reasons[0] ?? 'it could not be drawn').slice(0, 400)}`] : [];
     const warnings = [...latest.warnings.filter((w) => !w.startsWith(DESIGN_WARNING_PREFIX)), ...[...new Set([...ownNote, ...result.warnings])].map((w) => `${DESIGN_WARNING_PREFIX}${w}`)];
     const wasApproved = latest.status === 'approved';
-    await dbFor(deps, scope).post.update({
-      where: { id: post.id },
+    // Written only over the post as it was just read (its status and updatedAt, as patchPost does): an approval, an upload or an edit that
+    // lands between that read and this write is never overwritten, nor its file left out of the post. Then this render's result is dropped:
+    // its own files are removed, and the post goes back in line for a render of what it holds now (renderStatus `queued`, a new job).
+    const written = await dbFor(deps, scope).post.updateMany({
+      where: { id: post.id, status: latest.status, updatedAt: latest.updatedAt },
       data: {
         media: [...uploaded, ...kept] as unknown as Prisma.InputJsonValue, renderStatus: 'ok', renderError: null, warnings,
         // New pictures are new content: an earlier approval no longer covers them.
         ...(wasApproved ? { status: 'draft', approvedById: null, approvedAt: null } : {}),
       },
     });
+    if (written.count === 0) {
+      await dropOwn();
+      const now = await dbFor(deps, scope).post.findUnique({ where: { id: post.id }, select: { title: true, batchId: true, status: true, design: true } });
+      if (now && now.status !== 'removed' && now.design) {
+        const back = await dbFor(deps, scope).post.updateMany({ where: { id: post.id, renderStatus: 'rendering' }, data: { renderStatus: 'queued' } });
+        if (back.count) await enqueueTracked(scope, deps, 'render-post', { postId: post.id }, { singletonKey: post.id }, { title: `Render: ${now.title}`, actorId: null, batchId: now.batchId, postId: post.id });
+      }
+      handle.result({ skipped: CHANGED_NOTE });
+      return;
+    }
     await Promise.all(stale.map((m) => storageOf(deps, scope).deleteObject(m.key).catch(() => undefined)));
     if (wasApproved) await audit(scope, deps, null, 'post.unapprove', 'post', post.id, { postKey: post.postKey, reason: 'The images were made again' });
     await audit(scope, deps, null, 'post.render.done', 'post', post.id, { postKey: post.postKey, files: uploaded.length, warnings: result.warnings.length });
