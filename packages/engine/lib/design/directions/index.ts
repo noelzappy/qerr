@@ -170,7 +170,7 @@ export function postComposition(look, spec, { shipped = false } = {}) {
   const own = spec.composition === undefined ? null : ownDesign(look, spec);
   const ownComp = own && !own.problem ? own.comp : null;
   if (!base && !ownComp) return null;
-  return { kind: spec.kind, base, own: ownComp };
+  return { kind: spec.kind, base, own: ownComp, look: r.look };
 }
 function lookVariant(r, spec) {
   const list = Object.hasOwn(r.comps, spec.kind) ? r.comps[spec.kind] : [];
@@ -218,7 +218,7 @@ export function usedComposition(look, spec, { shipped = false } = {}) {
 export function pictureUses(look, spec, { shipped = false } = {}): PictureUse[] {
   if (!isObjSpec(spec)) return [];
   const p = postComposition(look, spec, { shipped });
-  return pictureUsesOf([p?.own?.data, p?.base?.comp.data].filter(Boolean), spec, (f) => specHas(spec, f));
+  return pictureUsesOf([p?.own?.data, p?.base?.comp.data].filter(Boolean), spec, (f) => specHas(spec, f), p?.look);
 }
 
 const num4 = (v) => +Number(v).toFixed(4);

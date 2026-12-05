@@ -6,6 +6,7 @@
 // directions/index.ts (usedComposition, pictureUses) by the function the renderer chooses with.
 import { ELEMENTS, PAGE, VAULT_REF } from './look-elements.ts';
 import { POST_GALLERY } from './post-spec.ts';
+import { gridOf, rowSpanOf } from './look-static.ts';
 
 export const PLACEMENTS = Object.freeze(['main', 'background', 'element'] as const);
 export type Placement = (typeof PLACEMENTS)[number];
@@ -31,45 +32,144 @@ function specPictures(spec: Record<string, any>): SpecPicture[] {
   return out;
 }
 
-// Whether a place fills the whole page: the "fill the page" form, or a rectangle at pixels or anchored to the edges that reaches every edge.
-// Only a top-level element's place is in page pixels (inside a box it is in the box's), so the caller asks this only of those.
-export function placeFillsPage(place: unknown): boolean {
-  if (!isObj(place)) return false;
-  const dx = typeof place.dx === 'number' ? place.dx : 0, dy = typeof place.dy === 'number' ? place.dy : 0;
-  if (place.inset === 'page') return dx === 0 && dy === 0;
-  if (isObj(place.px)) {
-    const { x, y, w, h } = place.px;
-    return [x, y, w, h].every((v) => typeof v === 'number') && x + dx <= 0 && y + dy <= 0 && x + dx + w >= PAGE.w && y + dy + h >= PAGE.h;
+// ---- where an element sits on the page ----
+// A box in page pixels: { x, y, w, h }. An element's box is worked out as the interpreter places it (interpret.ts placeBox): a place's
+// lengths and tokens (margin, gutter, col, frame, frame+pad) from the look's page, the grid's columns and rows, dx/dy, and a top-level
+// element's bleed; inside a box, px and anchor are measured from that box. null when it cannot be known here (a flowing parent, a
+// size left to the content, a look not given).
+interface Box { x: number; y: number; w: number; h: number }
+const PAGE_BOX: Box = Object.freeze({ x: 0, y: 0, w: PAGE.w, h: PAGE.h });
+type Geo = NonNullable<ReturnType<typeof gridOf>> & { frame: { t: number; pad: number } };
+const num = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+function geoOf(look: unknown): Geo | null {
+  const g = isObj(look) ? gridOf(look as any) : null;
+  if (!g) return null;
+  const f = isObj(look) && isObj(look.devices) && isObj(look.devices.frame) ? look.devices.frame : {};
+  return { ...g, frame: { t: num(f.t) ? f.t : 0, pad: num(f.pad) ? f.pad : 0 } };
+}
+// a length: pixels, or a token of the look's page (null without the look)
+function lenOf(v: unknown, side: 'left' | 'right' | 'top' | 'bottom', geo: Geo | null): number | null {
+  if (num(v)) return v;
+  if (!geo) return null;
+  return v === 'margin' ? geo.m[side] : v === 'gutter' ? geo.gutter : v === 'col' ? geo.colW : v === 'frame' ? geo.frame.t : v === 'frame+pad' ? geo.frame.t + geo.frame.pad : null;
+}
+// one axis of an anchor: from whichever pair it gives (start and end, start and size, end and size), within a parent of size `size`
+function axis(start: unknown, end: unknown, size: unknown, total: number, sides: ['left', 'right'] | ['top', 'bottom'], geo: Geo | null): [number, number] | null {
+  const a = start === undefined ? undefined : lenOf(start, sides[0], geo), b = end === undefined ? undefined : lenOf(end, sides[1], geo);
+  const n = size === undefined ? undefined : lenOf(size, sides[0], geo);
+  if (a === null || b === null || n === null) return null;
+  if (a !== undefined && b !== undefined) return [a, total - a - b];
+  if (a !== undefined && n !== undefined) return [a, n];
+  if (b !== undefined && n !== undefined) return [total - b - n, n];
+  return null;
+}
+export function elementBox(el: Record<string, any>, parent: Box | null, top: boolean, look?: unknown): Box | null {
+  const pl = el.place, geo = geoOf(look);
+  if (!isObj(pl) || !parent) return null;
+  let b: Box | null = null;
+  if (pl.inset !== undefined) {
+    if (!top) return null; // only a top-level place fills (the validator allows px and anchor inside a box)
+    if (pl.inset === 'page') b = { ...PAGE_BOX };
+    else if (!geo) return null;
+    else if (pl.inset === 'margins') b = { x: geo.m.left, y: geo.m.top, w: PAGE.w - geo.m.left - geo.m.right, h: PAGE.h - geo.m.top - geo.m.bottom };
+    else if (pl.inset === 'frame') b = { x: geo.frame.t, y: geo.frame.t, w: PAGE.w - 2 * geo.frame.t, h: PAGE.h - 2 * geo.frame.t };
+    else return null;
+  } else if (isObj(pl.px)) {
+    const { x, y, w, h } = pl.px;
+    if (![x, y, w, h].every(num)) return null;
+    b = { x: parent.x + x, y: parent.y + y, w, h };
+  } else if (isObj(pl.anchor)) {
+    const a = pl.anchor, X = axis(a.left, a.right, a.w, parent.w, ['left', 'right'], geo), Y = axis(a.top, a.bottom, a.h, parent.h, ['top', 'bottom'], geo);
+    if (!X || !Y) return null;
+    b = { x: parent.x + X[0], y: parent.y + Y[0], w: X[1], h: Y[1] };
+  } else if (isObj(pl.grid)) {
+    if (!top || !geo) return null;
+    const g = pl.grid;
+    if (!num(g.col) || !num(g.span)) return null;
+    const x = geo.m.left + (g.col - 1) * (geo.colW + geo.gutter);
+    const w = pl.w !== undefined ? lenOf(pl.w, 'left', geo) : g.span * geo.colW + (g.span - 1) * geo.gutter;
+    if (w === null) return null;
+    let y: number, h: number | null;
+    if (num(g.row) && geo.rows > 0) { const [y0, y1] = rowSpanOf(geo, g.row, num(g.rowSpan) ? g.rowSpan : 1); y = y0; h = pl.h !== undefined ? lenOf(pl.h, 'top', geo) : y1 - y0; }
+    else { y = geo.m.top; h = PAGE.h - geo.m.top - geo.m.bottom; }
+    if (h === null) return null;
+    if (pl.square === true) h = w;
+    b = { x, y, w, h };
   }
-  if (isObj(place.anchor)) {
-    const a = place.anchor;
-    return ['left', 'right', 'top', 'bottom'].every((e) => typeof a[e] === 'number' && a[e] <= 0) && dx === 0 && dy === 0;
+  if (!b) return null;
+  if (num(pl.dx)) b.x += pl.dx;
+  if (num(pl.dy)) b.y += pl.dy;
+  // bleed: the edges named run past the page edge by a share of the size (a top-level element only)
+  if (top && isObj(el.bleed) && Array.isArray(el.bleed.edges)) {
+    const k = num(el.bleed.by) ? el.bleed.by : 0.05;
+    for (const e of el.bleed.edges) {
+      if (e === 'left') { b.x -= k * b.w; b.w += k * b.w; } else if (e === 'right') b.w += k * b.w;
+      else if (e === 'top') { b.y -= k * b.h; b.h += k * b.h; } else if (e === 'bottom') b.h += k * b.h;
+    }
   }
-  return false;
+  return b;
+}
+const fills = (b: Box) => b.x <= 0 && b.y <= 0 && b.x + b.w >= PAGE.w && b.y + b.h >= PAGE.h;
+
+// Whether a top-level place fills the whole page: "fill the page", or pixels, anchors (any pair per axis), the grid or margins that reach every
+// edge (with the look, for its tokens and grid; without it only plain pixels count).
+export function placeFillsPage(place: unknown, look?: unknown): boolean {
+  const b = elementBox({ place }, PAGE_BOX, true, look);
+  return !!b && fills(b);
 }
 
-// The placement an element draws its picture in: its type's declaration; a by-place picture is a background when it fills the page, else main.
-// null for a type that declares none.
-export function elementPlacement(el: Record<string, any>, top: boolean): Placement | null {
+// What an element is placed in: the box in page pixels when it is known (the page at the top; a placed box for its children), and the most
+// width and height it can have in any case (a flowing box is no larger than its parent unless it sets its own size).
+interface Parent { box: Box | null; maxW: number; maxH: number }
+const PAGE_PARENT: Parent = Object.freeze({ box: PAGE_BOX, maxW: PAGE.w, maxH: PAGE.h });
+const sizeOr = (v: number | null | undefined, fallback: number) => (v === undefined ? fallback : v === null ? Infinity : v);
+// the most width and height an element can take in its parent, when its box itself is not known
+function sizeBound(el: Record<string, any>, parent: Parent, top: boolean, look: unknown): { w: number; h: number } {
+  const exact = parent.box ? elementBox(el, parent.box, top, look) : null;
+  if (exact) return { w: exact.w, h: exact.h };
+  const pl = el.place, geo = geoOf(look);
+  if (pl === undefined) return { w: sizeOr(el.w === undefined ? undefined : lenOf(el.w, 'left', geo), parent.maxW), h: sizeOr(el.h === undefined ? undefined : lenOf(el.h, 'top', geo), parent.maxH) };
+  if (!isObj(pl)) return { w: Infinity, h: Infinity };
+  if (isObj(pl.px)) return { w: num(pl.px.w) ? pl.px.w : Infinity, h: num(pl.px.h) ? pl.px.h : Infinity };
+  if (isObj(pl.anchor)) {
+    const a = pl.anchor;
+    const one = (s: unknown, e: unknown, n: unknown, max: number, sides: ['left', 'right'] | ['top', 'bottom']) => {
+      if (n !== undefined) return sizeOr(lenOf(n, sides[0], geo), Infinity);
+      const x = s === undefined ? null : lenOf(s, sides[0], geo), y = e === undefined ? null : lenOf(e, sides[1], geo);
+      return x !== null && y !== null ? max - x - y : Infinity;
+    };
+    return { w: one(a.left, a.right, a.w, parent.maxW, ['left', 'right']), h: one(a.top, a.bottom, a.h, parent.maxH, ['top', 'bottom']) };
+  }
+  return { w: Infinity, h: Infinity };
+}
+
+// The placements an element draws its picture in: its type's declaration. A by-place picture is a background when its box fills the page and
+// main when it cannot (its box, or the most it can measure, falls short of the page); when that cannot be known here it may be either, and
+// both are returned, so that a usage rule must allow both. [] for a type that declares none.
+export function elementPlacements(el: Record<string, any>, parent: Parent, top: boolean, look?: unknown): Placement[] {
   const d = ELEMENTS[el.type]?.picture;
-  if (d === 'by-place') return top && placeFillsPage(el.place) ? 'background' : 'main';
-  return d === 'main' || d === 'background' || d === 'element' ? d : null;
+  if (d === 'by-place') {
+    const b = parent.box ? elementBox(el, parent.box, top, look) : null;
+    if (b) return fills(b) ? ['background'] : ['main'];
+    const m = sizeBound(el, parent, top, look);
+    return m.w < PAGE.w || m.h < PAGE.h ? ['main'] : ['main', 'background'];
+  }
+  return d === 'main' || d === 'background' || d === 'element' ? [d] : [];
 }
 
 // The pictures one composition draws for a post: [{ field, ref, vaultId, placement }], each field once per placement. An element its `when`
 // leaves out draws nothing, nor do its children; has(field): whether the post fills the field, as the page decides it (kit.ts specHas).
-export function compositionPictureUses(comp: unknown, spec: unknown, has: Has): PictureUse[] {
+export function compositionPictureUses(comp: unknown, spec: unknown, has: Has, look?: unknown): PictureUse[] {
   if (!isObj(comp) || !isObj(spec)) return [];
   const pics = specPictures(spec), out: PictureUse[] = [];
   const add = (u: PictureUse) => { if (!out.some((o) => sameUse(o, u))) out.push(u); };
   const whenOk = (w: unknown) => !isObj(w) || ((w.present === undefined || has(w.present)) && (w.absent === undefined || !has(w.absent)));
-  const walk = (list: unknown, top: boolean) => {
+  const walk = (list: unknown, top: boolean, parent: Parent) => {
     for (const el of Array.isArray(list) ? list : []) {
       if (!isObj(el) || !whenOk(el.when)) continue;
       const d = ELEMENTS[el.type];
       const reads = d?.reads && Object.entries<string>(d.readsWhen ?? {}).every(([k, v]) => (el[k] ?? d.own[k]?.default) === v) ? d.reads : null;
-      if (reads) {
-        const placement = elementPlacement(el, top);
+      if (reads) for (const placement of elementPlacements(el, parent, top, look)) {
         if (reads === 'graphic') {
           if (typeof el.ref === 'string' && VAULT_REF.test(el.ref)) add({ field: `graphic:${el.ref}`, ref: el.ref, vaultId: el.ref, placement });
         } else {
@@ -78,21 +178,25 @@ export function compositionPictureUses(comp: unknown, spec: unknown, has: Has): 
           for (const p of reads === 'gallery' ? mine.slice(0, POST_GALLERY.max) : mine) add({ field: p.field, ref: p.ref, vaultId: vaultIdOf(p.ref), placement });
         }
       }
-      walk(el.children, false);
-      if (isObj(el.sticker)) walk([el.sticker], false);
+      // a box's children are placed in it (px and anchor measured from it); any other container's are not known here
+      const inner: Parent = el.type === 'box'
+        ? (() => { const box = parent.box ? elementBox(el, parent.box, top, look) : null, m = sizeBound(el, parent, top, look); return { box, maxW: m.w, maxH: m.h }; })()
+        : { box: null, maxW: Infinity, maxH: Infinity };
+      walk(el.children, false, inner);
+      if (isObj(el.sticker)) walk([el.sticker], false, { box: null, maxW: Infinity, maxH: Infinity });
     }
   };
-  walk(comp.elements, true);
+  walk(comp.elements, true, PAGE_PARENT);
   return out;
 }
 
 // The pictures a post uses across the compositions that may draw it (a post's own design and the look's design it falls back to): every
 // placement any of them draws a picture in, then every picture of the post none of them draws, with placement null. In the post's order
 // (image, avatar, gallery), the graphics after them.
-export function pictureUsesOf(comps: unknown[], spec: unknown, has: Has): PictureUse[] {
+export function pictureUsesOf(comps: unknown[], spec: unknown, has: Has, look?: unknown): PictureUse[] {
   if (!isObj(spec)) return [];
   const pics = specPictures(spec), drawn: PictureUse[] = [];
-  for (const comp of comps) for (const u of compositionPictureUses(comp, spec, has)) if (!drawn.some((o) => sameUse(o, u))) drawn.push(u);
+  for (const comp of comps) for (const u of compositionPictureUses(comp, spec, has, look)) if (!drawn.some((o) => sameUse(o, u))) drawn.push(u);
   const out: PictureUse[] = [];
   for (const p of pics) {
     const mine = drawn.filter((u) => u.field === p.field);

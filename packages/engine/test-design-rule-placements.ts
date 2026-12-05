@@ -13,6 +13,7 @@ import { ELEMENTS, ELEMENT_TYPES, PICTURE_DRAWS, PICTURE_SOURCES, PRIMITIVES } f
 import { PLACEMENTS, compositionPictureUses, placeFillsPage } from './lib/design/placements.ts';
 import { pictureUses, postCompositionDevice, postCompositionGraphics, renderPostWithLook, resolveLook, shippedLooks, usedComposition } from './lib/design/directions/index.ts';
 import { specHas } from './lib/design/directions/kit.ts';
+import { validateLook } from './lib/design/look.ts';
 import { DesignError } from './lib/design/errors.ts';
 import { testBrandDir } from './testlib/brand.ts';
 
@@ -35,10 +36,12 @@ const words = async (id, kind, v) => {
   for (const k of PICTURE_KEYS) delete set[k];
   return set;
 };
-const uses = (comp, spec) => compositionPictureUses(comp, spec, (f) => specHas(spec, f));
+const uses = (comp, spec, look?) => compositionPictureUses(comp, spec, (f) => specHas(spec, f), look);
 
 // ==================================================================================================== 1. the declarations
 // The code of every primitive is read: a type whose code draws one of the post's pictures or a brand graphic must declare which and where.
+// It tracks the kit's picture-drawing functions (kit.ts photo, print, device, graphic/graphicOf, galleryPhoto/gallery, avatarPhoto, and
+// hasImage/hasAvatar): a new kit function that draws a picture under another name must be added here.
 const DRAWS_PICTURE = /\bhasImage\b|\bhasAvatar\b|\bc\.gallery\(|\bgalleryPhoto\(|\bavatarPhoto\(|\bc\.photo\(|\bc\.print\(|\bc\.device\(|\bc\.graphic\(|\bgraphicOf\(/;
 test('every element type that draws a picture declares which and in what placement, and no other does', () => {
   const drawing = new Set(['photo']); // the interpreter's own picture element (interpret.ts photoEl)
@@ -64,19 +67,63 @@ test('every element type that draws a picture declares which and in what placeme
   assert.deepEqual([...PLACEMENTS], ['main', 'background', 'element']);
 });
 
-test('a place fills the page only when it reaches every edge', () => {
+test('a place fills the page only when it reaches every edge, in every form a place may take', () => {
+  const look = resolveLook(shippedLooks().clean, { shipped: true }).look; // margins above 0
+  const bare = clone(look); bare.canvas.feed.margin = { top: 0, right: 0, bottom: 0, left: 0 };
   assert.equal(placeFillsPage({ inset: 'page' }), true);
-  assert.equal(placeFillsPage({ inset: 'page', dy: 40 }), false, 'moved off an edge');
-  assert.equal(placeFillsPage({ inset: 'margins' }), false);
-  assert.equal(placeFillsPage({ inset: 'frame' }), false);
+  assert.equal(placeFillsPage({ inset: 'margins' }, look), false);
+  assert.equal(placeFillsPage({ inset: 'margins' }, bare), true, 'margins of 0');
+  assert.equal(placeFillsPage({ inset: 'margins' }), false, 'without the look, a token is never taken to reach the edge');
+  assert.equal(placeFillsPage({ inset: 'frame' }, look), look.devices.frame?.t > 0 ? false : true);
+  // pixels
   assert.equal(placeFillsPage({ px: { x: 0, y: 0, w: 1080, h: 1350 } }), true);
   assert.equal(placeFillsPage({ px: { x: -20, y: -20, w: 1120, h: 1400 } }), true);
   assert.equal(placeFillsPage({ px: { x: 0, y: 780, w: 1080, h: 570 } }), false, 'a band at the foot');
   assert.equal(placeFillsPage({ px: { x: 0, y: 0 } }), false, 'no size');
-  assert.equal(placeFillsPage({ anchor: { left: 0, right: 0, top: 0, bottom: 0 } }), true);
-  assert.equal(placeFillsPage({ anchor: { left: 'margin', right: 0, top: 0, bottom: 0 } }), false);
-  assert.equal(placeFillsPage({ grid: { col: 1, span: 12 } }), false);
+  // anchors: each axis from whichever pair it gives
+  const fillsBy = (anchor, extra = {}) => placeFillsPage({ anchor, ...extra }, look);
+  assert.equal(fillsBy({ left: 0, right: 0, top: 0, bottom: 0 }), true, 'four edges');
+  assert.equal(fillsBy({ left: 0, top: 0, w: 1080, h: 1350 }), true, 'left and top with a size');
+  assert.equal(fillsBy({ left: 0, right: 0, top: 0, h: 1350 }), true, 'left and right, top with a height');
+  assert.equal(fillsBy({ right: 0, bottom: 0, w: 1200, h: 1400 }), true, 'right and bottom with a size');
+  assert.equal(fillsBy({ left: 0, right: 0, bottom: -10, h: 1400 }), true, 'bottom with a height');
+  assert.equal(fillsBy({ left: 0, top: 0, w: 1079, h: 1350 }), false, 'a pixel short across');
+  assert.equal(fillsBy({ left: 0, right: 0, top: 0, h: 1349 }), false, 'a pixel short down');
+  assert.equal(fillsBy({ right: 0, bottom: 0, w: 1080, h: 1350 }, { dx: 10 }), false, 'moved off an edge');
+  assert.equal(fillsBy({ right: 0, bottom: 0, w: 1100, h: 1350 }, { dx: 10 }), true, 'moved, still over the edge');
+  assert.equal(fillsBy({ left: 0, top: 0 }), false, 'a size left to the content');
+  assert.equal(fillsBy({ left: 'margin', right: 0, top: 0, bottom: 0 }), false, 'a margin of the look');
+  assert.equal(placeFillsPage({ anchor: { left: 'margin', right: 'margin', top: 'margin', bottom: 'margin' } }, bare), true, 'margins of 0');
+  // the grid: full width and height only on a page without margins
+  assert.equal(placeFillsPage({ grid: { col: 1, span: look.canvas.feed.grid.cols } }, look), false);
+  assert.equal(placeFillsPage({ grid: { col: 1, span: bare.canvas.feed.grid.cols } }, bare), true);
   assert.equal(placeFillsPage(undefined), false);
+});
+
+test('a picture in a box is a background when the box puts it over the whole page, and both when that cannot be known', () => {
+  const look = resolveLook(shippedLooks().clean, { shipped: true }).look;
+  const spec = { template: 'post', kind: 'photo', image: `vault:${ID1}`, headline: 'x' };
+  const placements = (elements) => uses({ elements }, spec, look).map((u) => u.placement);
+  const photo = (place) => ({ type: 'photo', place });
+  const box = (place, children, extra = {}) => ({ type: 'box', ...(place ? { place } : {}), ...extra, children });
+  assert.deepEqual(placements([box({ inset: 'page' }, [photo({ anchor: { left: 0, right: 0, top: 0, bottom: 0 } })])]), ['background'], 'a box over the page');
+  assert.deepEqual(placements([box({ px: { x: 0, y: 0, w: 1080, h: 1350 } }, [photo({ px: { x: 0, y: 0, w: 1080, h: 1350 } })])]), ['background']);
+  assert.deepEqual(placements([box({ px: { x: -40, y: 0, w: 600, h: 1350 } }, [photo({ px: { x: 0, y: 0, w: 1200, h: 1350 } })])]), ['background'], 'a picture wider than its box');
+  assert.deepEqual(placements([box({ px: { x: 100, y: 0, w: 980, h: 1350 } }, [photo({ anchor: { left: 0, right: 0, top: 0, bottom: 0 } })])]), ['main'], 'a box short of the left edge');
+  assert.deepEqual(placements([box({ inset: 'page' }, [box({ anchor: { left: 0, top: 0, w: 1080, h: 1350 } }, [photo({ anchor: { left: 0, right: 0, top: 0, bottom: 0 } })])])]), ['background'], 'two boxes deep');
+  // in a flowing box: its place is not known here. No larger than its parent: a picture in it cannot reach every edge of a smaller one
+  assert.deepEqual(placements([box({ px: { x: 100, y: 100, w: 800, h: 1100 } }, [box(null, [photo({ anchor: { left: 0, right: 0, top: 0, bottom: 0 } })])])]), ['main']);
+  assert.deepEqual(placements([box({ inset: 'page' }, [box(null, [photo({ px: { x: 0, y: 0, w: 400, h: 400 } })])])]), ['main'], 'a picture smaller than the page');
+  // ... but a flowing box in a box over the whole page may itself be over it: the picture is both, and a rule must allow both
+  assert.deepEqual(placements([box({ inset: 'page' }, [box(null, [photo({ anchor: { left: 0, right: 0, top: 0, bottom: 0 } })])])]), ['main', 'background']);
+  assert.deepEqual(placements([box({ inset: 'page' }, [box(null, [photo({ px: { x: 0, y: 0, w: 1080, h: 1350 } })])])]), ['main', 'background']);
+  // the post's pictures through the chooser follow the same rule (a box of the look's own design)
+  const own = clone(studio);
+  const comp = own.compositions.filter((c) => c.kind === 'photo')[1]; // "Photo with a dark fade" 
+  const at = comp.elements.findIndex((e) => e.type === 'photo');
+  comp.elements[at] = { type: 'box', place: { inset: 'page' }, children: [{ type: 'photo', place: { anchor: { left: 0, top: 0, w: 1080, h: 1350 } } }] };
+  assert.deepEqual(validateLook(own, 'look', { shipped: true }), []);
+  assert.deepEqual(pictureUses(own, { ...spec, variant: 1 }, { shipped: true }).map((u) => u.placement), ['background']);
 });
 
 // ==================================================================================================== 2. every shipped design
@@ -90,7 +137,7 @@ test('every picture a shipped composition draws has a placement', async () => {
       const v = index[comp.kind] = (index[comp.kind] ?? -1) + 1;
       for (const f of PICTURE_KEYS.filter((k) => comp.fields[k])) {
         const spec = { template: 'post', kind: comp.kind, ...(await words(id, comp.kind, v)), ...PICS[f] };
-        const mine = uses(comp, spec).filter((u) => u.field === f || u.field.startsWith(`${f}[`));
+        const mine = uses(comp, spec, r.look).filter((u) => u.field === f || u.field.startsWith(`${f}[`));
         assert.ok(mine.length > 0, `${id}/${comp.kind}/${v} (${comp.name}) draws its ${f}`);
         for (const u of mine) assert.ok(PLACEMENTS.includes(u.placement), `${id}/${comp.kind}/${v} (${comp.name}): ${u.field} has a placement`);
         // the same through the chooser, with the variant named

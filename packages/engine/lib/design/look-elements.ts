@@ -332,7 +332,10 @@ const PICTURES: Record<string, { picture: PictureDraw; reads: PictureSource; rea
   seam: { picture: 'background', reads: 'image', readsWhen: { upper: 'photo' } },
   graphic: { picture: 'element', reads: 'graphic' },
 };
-for (const [k, p] of Object.entries(PICTURES)) ELEMENTS_BASE[k] = { ...ELEMENTS_BASE[k], ...p };
+for (const [k, p] of Object.entries(PICTURES)) {
+  if (!ELEMENTS_BASE[k]) throw new Error(`look-elements: a picture declaration names no element type: ${k}`);
+  ELEMENTS_BASE[k] = { ...ELEMENTS_BASE[k], ...p };
+}
 export const ELEMENTS: Readonly<Record<string, ElementSpec>> = Object.freeze({ ...ELEMENTS_BASE });
 export const ELEMENT_TYPES = Object.keys(ELEMENTS);
 // The own properties an element must give (the others have defaults).

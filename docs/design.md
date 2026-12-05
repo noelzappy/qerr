@@ -374,8 +374,10 @@ phone, a portrait picture or a round picture of a gallery), `background` (a pict
 graphic or cut-out the composition places). Each element type that draws a picture declares which picture it reads (`reads`: `image`,
 `avatar`, `gallery` or `graphic`) and its placement (`picture` in `lib/design/look-elements.ts`): `photo-row`, `taped-photo`, `device`
 and `avatar` are `main`; `graphic` is `element`; a slanted split (`seam`) whose upper part is the picture is `background`; a `photo` is
-`by-place`, a `background` when, at the top of the composition, its place fills the page (`inset: "page"`, or pixels or anchors that
-reach every edge), else `main`. The check is mechanical: no scrim or overlay changes it. `test-design-rule-placements.ts` reads the code
+`by-place`: its box is worked out as the interpreter places it (pixels, anchors from any pair per axis such as left and width, the
+grid, the look's margin and frame tokens, `dx`/`dy`, bleed, and inside a placed box measured from that box), and it is a `background`
+when that box covers the whole page, else `main`. When its box cannot be known (it sits in a flowing box that might reach the page
+edges), it counts as both, so a rule must allow both. The check is mechanical: no scrim or overlay changes it. `test-design-rule-placements.ts` reads the code
 of every element type and fails when one that draws a picture declares nothing.
 
 `usedComposition(look, spec, { shipped })` (`directions/index.ts`) names the look's composition that draws a post,
