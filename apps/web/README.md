@@ -1011,12 +1011,17 @@ Suggestions a person reviews; nothing is saved by these routes (`src/server/rout
   checked again, the connection pinned to the checked address, 1 MB and 15 seconds); the library's `brand-site` prompt treats the page
   as data, and the answer is checked by the library's schema and again by strict shapes here (lengths 200, 120, 900, 900; colours
   `#RRGGBB` found on the page). `422` when the address is not public or the page cannot be read, with the reason.
+- `POST /api/suggest/site-colours` (admin) takes `{ website }` and answers `{ colours: ['#RRGGBB', ...], source: { url } }`: the colours
+  the home page names (its theme colour first, then the chromatic colours of its own CSS, at most eight), read with the same safe page
+  reader and no AI at all (no provider, no budget, no `ai_calls` row). The guided setup offers them on the brand step to a company with no
+  AI key yet. `422` when the address is not public or the page cannot be read; counted by the same rate limit as the AI suggestions;
+  audited `suggest.site_colours` (the host and how many colours, no page text).
 - `POST /api/suggest/picture-description` (admin, editor) takes `{ vaultItemId }` (a photo or screen with a file) as JSON, or a picture
   as multipart (`file`, optional `title` and `role`), for the upload page before the item exists. It answers
   `{ title?, description, tags?, peopleVisible }`. The type is read from the bytes; over 5 MB is `413` (the upload page scales pictures
   down first). `peopleVisible` is a hint shown to the person and never sets "People can be recognised" or consent.
 
-Both use the provider ticked for drafting, answer `409` with the reason before anything is fetched or sent when there is none, no
+The two AI suggestions use the provider ticked for drafting, answer `409` with the reason before anything is fetched or sent when there is none, no
 budget is set or the budget is used up, save one `ai_calls` row per call with the person who asked (a page read is a `fetch` row),
 write `ai.suggest_brand_from_site` or `ai.describe_picture` to the audit log (no page text, no picture), and answer `502` when the
 AI's answer could not be used after one retry. In the web app, Brand and look, Voice and spelling has "Suggest from website"
