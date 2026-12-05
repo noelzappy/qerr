@@ -5,7 +5,7 @@ import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { LoadingBlock, Notice, TextField } from '@/components/kit';
-import { api, type CompanyInfo } from '../api';
+import { api, setPageCompany, type CompanyInfo } from '../api';
 import { useAppInfo } from '../app-info';
 import { clearCompanyCaches } from '../lib/company-caches';
 import { companyPath } from '../lib/company';
@@ -36,6 +36,8 @@ export function CreateCompany() {
     setBusy(true);
     try {
       const { company } = await api.post<{ company: CompanyInfo }>('/api/companies', { name: name.trim(), website: website.trim() });
+      // The session works in the new company now: this tab's requests name it from here on.
+      setPageCompany(company.id);
       clearCompanyCaches();
       await refresh();
       app.reload();

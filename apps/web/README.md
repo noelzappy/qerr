@@ -609,6 +609,15 @@ behind `requireCompany(deps, ...roles)` (`src/server/middleware.ts`): no session
 has left, 404 `{ error: 'Not found' }`; a waiting company 403 `{ error, waitlist: true }`; a declined or disabled one 403
 `{ error, status }`; a role the route does not allow 403. There is no company deletion.
 
+**Several tabs.** The active company belongs to the session, so every tab of one browser shares it. The web app sends the id of
+the company its page shows in an `X-Qerr-Company` header on every request. When the header is present and the session now works
+in another company, or in none (another tab switched, created or joined a company, or left one), `src/server/company-header.ts`
+answers 409 `{ error, companyChanged: true }` before any route runs, so a tab left open on one company never reads or writes
+another. `GET /api/me`, `/api/auth/*`, `POST /api/session/company`, `/api/companies` and `/api/invites/*` are not checked; a
+request without the header (a script) keeps the usual rules. Tabs also tell each other about a switch or a sign-out on a
+`BroadcastChannel` (`qerr-session`): a tab that shows another company or person then stays as it is, with a notice asking the
+person to reload, and a tab that shows no company follows at once.
+
 **The scope rule.** Server code reaches a company's rows only through `dbFor(deps, scope)` or `forCompany(prisma, companyId)`
 (`src/server/scope.ts`), a Prisma client extension that adds the company to the `where` of every read, update and delete and
 to the `data` of every create, and throws on a `companyId` that names another company. Children point at their parent with a

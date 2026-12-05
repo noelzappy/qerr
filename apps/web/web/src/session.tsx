@@ -1,6 +1,7 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { landingFor } from './lib/company';
-import { api, ApiError, meFrom, UNAUTHORISED_EVENT, type Me, type MeResponse } from './api';
+import { onOtherTab, readTabState, SESSION_CHANNEL, tabStateOf, type OtherTabAction, type TabState } from './lib/tab-session';
+import { api, ApiError, COMPANY_MOVED_EVENT, meFrom, pageCompanyId, setPageCompany, UNAUTHORISED_EVENT, type Me, type MeResponse } from './api';
 import { BRAND_CHANGED_EVENT } from './app-info';
 
 interface SessionValue {
@@ -9,17 +10,30 @@ interface SessionValue {
   // Why the person is signed out when it was not their choice, for the sign-in page to show once.
   notice: string;
   clearNotice: () => void;
+  // True once another tab has moved the shared session to another company or person: this tab still shows the old one, the
+  // server refuses its requests, and the page asks the person to reload (CompanyMovedNotice).
+  companyMoved: boolean;
   refresh: () => Promise<void>;
   signOut: () => Promise<void>;
 }
 
-const Ctx = createContext<SessionValue>({ me: null, loading: true, notice: '', clearNotice: () => {}, refresh: async () => {}, signOut: async () => {} });
+const Ctx = createContext<SessionValue>({ me: null, loading: true, notice: '', clearNotice: () => {}, companyMoved: false, refresh: async () => {}, signOut: async () => {} });
 export const useSession = () => useContext(Ctx);
 
 export function SessionProvider({ children }: { children: ReactNode }) {
   const [me, setMe] = useState<Me | null>(null);
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState('');
+  const [companyMoved, setCompanyMoved] = useState(false);
+  const current = useRef<Me | null>(null);
+
+  // The one place the tab's person and company change. The request header follows at once, before any page of the new company
+  // renders and asks for its data.
+  const apply = useCallback((next: Me | null) => {
+    setPageCompany(next?.active?.id ?? null);
+    current.current = next;
+    setMe(next);
+  }, []);
 
   const refresh = useCallback(async () => {
     try {
@@ -36,40 +50,89 @@ export function SessionProvider({ children }: { children: ReactNode }) {
           setNotice('Your company could not be opened automatically. Choose it to carry on.');
         }
       }
-      setMe(meFrom(r));
+      apply(meFrom(r));
     } catch (e) {
-      if (!(e instanceof ApiError && (e.status === 401 || e.status === 403))) {
-        // The server is down or broken: stay signed out rather than crash.
-        setMe(null);
-        if (e instanceof ApiError && e.status === 0) setNotice('The server could not be reached. Check your connection and reload.');
-      } else {
-        setMe(null);
-      }
+      // 401/403: signed out. Anything else: the server is down or broken; stay signed out rather than crash.
+      apply(null);
+      if (e instanceof ApiError && e.status === 0) setNotice('The server could not be reached. Check your connection and reload.');
     } finally {
       setLoading(false);
       // The person or their company may have changed: the frame reads the company's brand again.
       window.dispatchEvent(new Event(BRAND_CHANGED_EVENT));
     }
-  }, []);
+  }, [apply]);
 
   const signOut = useCallback(async () => {
-    try { await api.post('/api/auth/sign-out'); } finally { setMe(null); window.dispatchEvent(new Event(BRAND_CHANGED_EVENT)); }
-  }, []);
+    try { await api.post('/api/auth/sign-out'); } finally { apply(null); window.dispatchEvent(new Event(BRAND_CHANGED_EVENT)); }
+  }, [apply]);
 
   useEffect(() => { void refresh(); }, [refresh]);
+
+  // What this tab shows: its person, and the company its requests name.
+  const mine = useCallback((): TabState => ({ userId: current.current?.id ?? null, companyId: pageCompanyId() }), []);
+
+  const act = useCallback((action: OtherTabAction) => {
+    if (action === 'same') setCompanyMoved(false);
+    else if (action === 'refresh') void refresh();
+    else if (action === 'moved') setCompanyMoved(true);
+    else {
+      if (current.current) setNotice('You signed out in another tab. Sign in again to carry on.');
+      apply(null);
+    }
+  }, [refresh, apply]);
 
   // Any request answered 401 means the session is gone (expired, or the account was disabled): go to sign in.
   useEffect(() => {
     const onLost = () => {
-      setMe((current) => {
-        if (current) setNotice('Your session ended. Sign in again to carry on.');
-        return null;
-      });
+      if (current.current) setNotice('Your session ended. Sign in again to carry on.');
+      apply(null);
     };
     window.addEventListener(UNAUTHORISED_EVENT, onLost);
     return () => window.removeEventListener(UNAUTHORISED_EVENT, onLost);
-  }, []);
+  }, [apply]);
 
-  const value = useMemo(() => ({ me, loading, notice, clearNotice: () => setNotice(''), refresh, signOut }), [me, loading, notice, refresh, signOut]);
+  // The server refused a request because the session works in another company now. Ask it which, then decide: a request sent just
+  // before this tab's own switch finished is no reason to stop the page.
+  useEffect(() => {
+    let asking = false;
+    const onMoved = async () => {
+      if (asking) return;
+      asking = true;
+      try {
+        act(onOtherTab(mine(), tabStateOf(meFrom(await api.get<MeResponse>('/api/me')))));
+      } catch (e) {
+        if (e instanceof ApiError && e.status === 401) act('signed-out');
+      } finally {
+        asking = false;
+      }
+    };
+    const listener = () => { void onMoved(); };
+    window.addEventListener(COMPANY_MOVED_EVENT, listener);
+    return () => window.removeEventListener(COMPANY_MOVED_EVENT, listener);
+  }, [act, mine]);
+
+  // Tell the other tabs whenever this one changes person or company, and follow theirs.
+  const channel = useRef<BroadcastChannel | null>(null);
+  useEffect(() => {
+    if (typeof BroadcastChannel === 'undefined') return;
+    const ch = new BroadcastChannel(SESSION_CHANNEL);
+    channel.current = ch;
+    ch.onmessage = (ev: MessageEvent) => {
+      const other = readTabState(ev.data);
+      if (other) act(onOtherTab(mine(), other));
+    };
+    return () => { ch.close(); channel.current = null; };
+  }, [act, mine]);
+  const userId = me?.id ?? null;
+  const companyId = me?.active?.id ?? null;
+  useEffect(() => {
+    if (loading || companyMoved) return;
+    channel.current?.postMessage({ userId, companyId } satisfies TabState);
+  }, [loading, companyMoved, userId, companyId]);
+
+  const value = useMemo(
+    () => ({ me, loading, notice, clearNotice: () => setNotice(''), companyMoved, refresh, signOut }),
+    [me, loading, notice, companyMoved, refresh, signOut],
+  );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

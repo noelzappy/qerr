@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { UserPlus } from 'lucide-react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
-import { api, type CompanyRole } from '../../api';
+import { api, setPageCompany, type CompanyRole } from '../../api';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { SegmentedField } from '@/components/kit/segmented-field';
@@ -130,6 +130,8 @@ export function Team() {
           setRemoveFor(null);
           if (leaving) {
             toast.success('You left the company');
+            // The session works in no company now: this tab's requests stop naming the one just left.
+            setPageCompany(null);
             await refresh();
             navigate('/home', { replace: true });
             return;

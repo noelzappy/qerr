@@ -70,7 +70,7 @@ export const requestBodyLimit: MiddlewareHandler<AppEnv> = async (c, next) => {
   })(c, next);
 };
 
-async function currentSession(deps: Pick<Deps, 'auth'>, headers: Headers): Promise<{ user: SessionUser; session: { id: string; activeCompanyId: string | null } } | null> {
+export async function currentSession(deps: Pick<Deps, 'auth'>, headers: Headers): Promise<{ user: SessionUser; session: { id: string; activeCompanyId: string | null } } | null> {
   const found = await deps.auth.api.getSession({ headers });
   if (!found) return null;
   const u = found.user as typeof found.user & { disabled?: boolean };

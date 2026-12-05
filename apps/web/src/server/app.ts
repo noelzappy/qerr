@@ -33,6 +33,7 @@ import { teamRoutes } from './routes/team.js';
 import { vaultRoutes } from './routes/vault.js';
 import { spaHandler } from './static.js';
 import { companyResetGuard } from './member-reset.js';
+import { companyHeaderGuard } from './company-header.js';
 
 export function createAppAndDeps(input: AppDeps | Deps, options: { webDir?: string } = {}): { app: Hono<AppEnv>; deps: Deps } {
   const deps = 'auth' in input && 'limits' in input && input.limits ? (input as Deps) : buildDeps(input);
@@ -40,6 +41,7 @@ export function createAppAndDeps(input: AppDeps | Deps, options: { webDir?: stri
 
   app.use('*', requestId, trustedClientIp(deps), securityHeaders(deps));
   app.use('/api/*', noStore, originCheck(deps), requestBodyLimit);
+  app.use('/api/*', companyHeaderGuard(deps));
 
   // 200 only while the database answers.
   app.get('/healthz', async (c) => {

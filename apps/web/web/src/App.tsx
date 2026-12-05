@@ -3,6 +3,7 @@ import { Navigate, Route, Routes } from 'react-router-dom';
 import { AppInfoProvider } from './app-info';
 import { SessionProvider } from './session';
 import { Shell } from './shell/Shell';
+import { CompanyMovedNotice } from './shell/CompanyMovedNotice';
 import { SettingsShell } from './shell/SettingsShell';
 import { Home } from './pages/Home';
 import { Publish } from './pages/Publish';
@@ -45,6 +46,7 @@ export function App() {
       <SessionProvider>
         <TooltipProvider delayDuration={200}>
           <UnsavedGuardHost />
+          <CompanyMovedNotice />
           <Routes>
             <Route path="/login" element={<Login />} />
             <Route path="/accept-invite" element={<AcceptInvite />} />

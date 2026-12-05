@@ -1,5 +1,5 @@
 // Which company a signed-in person works in, and where they land: pure rules, so they can be tested without a browser.
-import type { CompanyInfo, CompanyRole } from '../api';
+import { setPageCompany, type CompanyInfo, type CompanyRole } from '../api';
 
 export const HOME_PATH = '/home';
 export const PICK_COMPANY_PATH = '/pick-company';
@@ -46,6 +46,8 @@ export interface SwitchDeps {
 /** Choose a company for this session. Navigates to the path to open: Home, or the waiting page for a company that is not active. */
 export async function switchCompany(company: Pick<CompanyInfo, 'id' | 'status'>, deps: SwitchDeps): Promise<string> {
   await deps.post('/api/session/company', { companyId: company.id });
+  // The session works in the new company now: this tab's requests name it from here on (see api.ts, COMPANY_HEADER).
+  setPageCompany(company.id);
   deps.clearCaches();
   const to = companyPath(company);
   deps.navigate(to);

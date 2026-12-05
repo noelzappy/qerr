@@ -21,6 +21,16 @@ export const UNAUTHORISED_EVENT = 'qerr:unauthorised';
 // lost session.
 const QUIET_401 = ['/api/me', '/api/auth/', '/api/brand'];
 
+// The company this tab's page shows. Every request names it, so the server refuses (409 { companyChanged }) a request from a tab
+// whose company the session left in another tab, instead of reading or writing the company the session works in now.
+export const COMPANY_HEADER = 'x-qerr-company';
+let pageCompany: string | null = null;
+/** Set by the session provider (and by the flows that change company) before the page for that company renders. */
+export function setPageCompany(id: string | null): void { pageCompany = id; }
+export const pageCompanyId = (): string | null => pageCompany;
+// Fired when the server says the session now works in another company than this tab shows (another tab switched).
+export const COMPANY_MOVED_EVENT = 'qerr:company-moved';
+
 // True for the error a request raises when its AbortSignal fires: a request someone cancelled, not a failure to show.
 export const isAbort = (err: unknown) => err instanceof DOMException && err.name === 'AbortError';
 
@@ -31,7 +41,7 @@ async function send<T>(method: string, url: string, body: BodyInit | undefined, 
       method,
       credentials: 'same-origin',
       // The server checks Origin on every write; this header also stops a plain cross-site form post.
-      headers: { accept: 'application/json', 'x-requested-with': 'qerr', ...headers },
+      headers: { accept: 'application/json', 'x-requested-with': 'qerr', ...(pageCompany ? { [COMPANY_HEADER]: pageCompany } : {}), ...headers },
       body,
       signal,
     });
@@ -43,9 +53,10 @@ async function send<T>(method: string, url: string, body: BodyInit | undefined, 
   let data: unknown = null;
   try { data = text ? JSON.parse(text) : null; } catch { /* not JSON */ }
   if (!res.ok) {
-    const e = (data ?? {}) as { error?: string; message?: string; details?: unknown; blockers?: unknown; code?: unknown };
+    const e = (data ?? {}) as { error?: string; message?: string; details?: unknown; blockers?: unknown; code?: unknown; companyChanged?: unknown };
     const retry = Number(res.headers.get('retry-after'));
     if (res.status === 401 && !QUIET_401.some((p) => url.startsWith(p))) window.dispatchEvent(new Event(UNAUTHORISED_EVENT));
+    if (res.status === 409 && e.companyChanged === true) window.dispatchEvent(new Event(COMPANY_MOVED_EVENT));
     throw new ApiError(
       res.status,
       e.error ?? e.message ?? `The request failed (${res.status})`,

@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { api, ApiError } from '../api';
+import { api, ApiError, setPageCompany } from '../api';
 import { fieldErrors, formProblem } from '../lib/errors';
 import { useDocumentTitle } from '../hooks';
 import { ROLE_LABEL } from '../lib/labels';
@@ -89,7 +89,9 @@ function JoinAsMember({ token, info, intro, onJoined }: { token: string; info: I
   async function accept() {
     setBusy(true); setError('');
     try {
-      await api.post('/api/invites/accept', { token });
+      const { companyId } = await api.post<{ companyId: string }>('/api/invites/accept', { token });
+      // The session works in the company just joined: this tab's requests name it from here on.
+      setPageCompany(companyId);
       await onJoined();
       navigate('/home', { replace: true });
     } catch (e) {
