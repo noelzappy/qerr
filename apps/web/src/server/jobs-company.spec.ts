@@ -142,6 +142,29 @@ describe('a company that is no longer active', () => {
     expect(buffer.get().requests.filter((r) => r.kind === 'create').length).toBeGreaterThan(0);
   });
 
+  it('a stale refused send-batch leaves a newer queued send of the batch alone', async () => {
+    const owner = await t.signedIn('editor');
+    await seedBufferAccounts(t);
+    const { batch } = await seedBatch(t, owner.user, { name: 'june', posts: [{ key: 'p1', status: 'approved', date: '2027-06-01' }] });
+    const sendDraft = async () => {
+      const plan = (await owner.api.get(`/api/schedule/batches/${batch.id}/plan?mode=draft`)).body.plan;
+      return owner.api.post(`/api/schedule/batches/${batch.id}/send`, { mode: 'draft', confirm: { postsXChannels: plan.count, token: plan.token } });
+    };
+    expect((await sendDraft()).status).toBe(202);
+    // The first job is taken off the queue (a worker has it), and a second send is queued meanwhile.
+    const stale = t.jobs.enqueued.shift()!;
+    expect(stale.name).toBe('send-batch');
+    expect((await sendDraft()).status).toBe(202);
+    const queued = (await owner.api.get(`/api/schedule/batches/${batch.id}/deliveries`)).body.lastRun;
+    expect(queued).toMatchObject({ state: 'queued' });
+    // The first job is refused late (the company was disabled for a moment): the newer send's record stays queued.
+    await t.prisma.company.update({ where: { id: t.company.id }, data: { status: 'disabled' } });
+    await handlers.sendBatch(t.deps, stale.payload as never);
+    await t.prisma.company.update({ where: { id: t.company.id }, data: { status: 'active' } });
+    expect((await owner.api.get(`/api/schedule/batches/${batch.id}/deliveries`)).body.lastRun).toEqual(queued);
+    expect(buffer.get().requests).toHaveLength(0);
+  });
+
   it("a refused send-batch of a removed member ends the send record; a refusal for a batch not the company's writes none", async () => {
     const owner = await t.signedIn('admin');
     await seedBufferAccounts(t);

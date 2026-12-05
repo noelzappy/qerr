@@ -10,7 +10,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import type { Batch, Delivery, Post } from '@prisma/client';
+import type { Batch, Delivery, Post, Prisma } from '@prisma/client';
 import { audit, type AuditActor } from '../audit.js';
 import type { Deps, Role } from '../deps.js';
 import { assertCompanyKey, publicPrefixFor } from '../storage/types.js';
@@ -174,8 +174,8 @@ export async function requestSend(scope: CompanyScope, deps: Deps, actor: Actor,
   }
   if (!ctx.plan.willSend) throw new HttpError(409, 'Nothing in this plan can be sent. The plan lists why for each post and channel', ctx.plan.rows.filter((r) => !r.willSend).map((r) => `${r.postKey} / ${r.network}: ${[...r.problems, r.explanation].filter(Boolean).join('; ')}`));
 
-  const { jobId } = await enqueueTracked(scope, deps, 'send-batch', { batchId, mode: req.mode, actorId: actor.id, planToken: ctx.plan.token }, { singletonKey: batchId }, { title: sendTitle(ctx.batch.title, req.mode), actorId: actor.id, batchId });
-  await writeRun(scope, deps, batchId, { state: 'queued', mode: req.mode, at: deps.now().toISOString(), actorId: actor.id, count: ctx.plan.count, willSend: ctx.plan.willSend });
+  const { jobId, activityId } = await enqueueTracked(scope, deps, 'send-batch', { batchId, mode: req.mode, actorId: actor.id, planToken: ctx.plan.token }, { singletonKey: batchId }, { title: sendTitle(ctx.batch.title, req.mode), actorId: actor.id, batchId });
+  await writeRun(scope, deps, batchId, { state: 'queued', mode: req.mode, at: deps.now().toISOString(), actorId: actor.id, count: ctx.plan.count, willSend: ctx.plan.willSend, ...(activityId ? { activityId } : {}) });
   await audit(scope, deps, actor, req.mode === 'live' ? 'schedule.send_live' : 'schedule.send_draft', 'batch', batchId, { count: ctx.plan.count, willSend: ctx.plan.willSend, token: ctx.plan.token, queued: !!jobId });
   return { jobId, plan: ctx.plan };
 }
@@ -190,6 +190,8 @@ export interface RunRecord {
   count?: number;
   willSend?: number;
   message?: string;
+  // The activity run of the queued job this record waits for, so a refusal of an older job never ends a newer send's record.
+  activityId?: string;
   summary?: Pick<PushSummary, 'created' | 'skipped' | 'refused' | 'failed' | 'unknown' | 'stopped' | 'notAttempted' | 'byAccount'>;
   // What the engine reported, row by row (no keys).
   log?: string[];
@@ -203,10 +205,17 @@ async function writeRun(scope: CompanyScope, deps: Pick<Deps, 'prisma'>, batchId
 // the batch's send record, left `queued` by requestSend, ends as refused with the reason, so the pages stop showing a send as
 // running. Only a record this company holds for this batch and that is still waiting or running is changed; nothing is written
 // for a batch the company has no record of (it may be another company's), and nothing reaches Buffer.
-export async function endRefusedSend(scope: CompanyScope, deps: Pick<Deps, 'prisma' | 'now'>, batchId: string, reason: string): Promise<void> {
+// Only the record of that job is ended: a record that waits for another job (a newer send) is left alone, and the write is
+// conditional on the record still being the one read, so a send queued in between is never marked refused.
+export async function endRefusedSend(scope: CompanyScope, deps: Pick<Deps, 'prisma' | 'now'>, batchId: string, reason: string, activityId?: string | null): Promise<void> {
   const run = await lastRun(scope, deps, batchId);
   if (!run || (run.state !== 'queued' && run.state !== 'running')) return;
-  await writeRun(scope, deps, batchId, { state: 'refused', mode: run.mode, at: deps.now().toISOString(), ...(run.actorId ? { actorId: run.actorId } : {}), message: `${reason}. Nothing was sent` });
+  if (run.activityId && activityId && run.activityId !== activityId) return;
+  const ended: RunRecord = { state: 'refused', mode: run.mode, at: deps.now().toISOString(), ...(run.actorId ? { actorId: run.actorId } : {}), message: `${reason}. Nothing was sent` };
+  await dbFor(deps, scope).companySetting.updateMany({
+    where: { key: settingKey(batchId), value: { equals: run as unknown as Prisma.InputJsonValue } },
+    data: { value: JSON.parse(JSON.stringify(ended)) },
+  });
 }
 
 async function lastRun(scope: CompanyScope, deps: Pick<Deps, 'prisma'>, batchId: string): Promise<RunRecord | null> {

@@ -57,7 +57,7 @@ export const refusedNotFound = (what: string) => `Refused: the ${what} was not f
 // is still not retried.
 async function endWaitingRecord(deps: Deps, scope: CompanyScope, name: CompanyJobName, raw: Record<string, unknown>, reason: string): Promise<void> {
   try {
-    if (name === 'send-batch' && typeof raw.batchId === 'string' && raw.batchId) await endRefusedSend(scope, deps, raw.batchId, reason);
+    if (name === 'send-batch' && typeof raw.batchId === 'string' && raw.batchId) await endRefusedSend(scope, deps, raw.batchId, reason, typeof raw.activityId === 'string' ? raw.activityId : null);
     if (name === 'render-post' && typeof raw.postId === 'string' && raw.postId) {
       await dbFor(deps, scope).post.updateMany({ where: { id: raw.postId, renderStatus: 'queued' }, data: { renderStatus: 'failed', renderError: reason } });
     }
