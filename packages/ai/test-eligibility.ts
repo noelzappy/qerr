@@ -305,3 +305,78 @@ test('refusals are sorted by target, id and rule', () => {
   const r = checkPostRules(post({ factIds: ['f2', 'f1', 'f1'], pictures: [{ id: 'px', placement: 'main' }] }), w);
   assert.deepEqual(r.map((x) => `${x.target}:${x.id}:${x.rule}`), ['fact:f1:when', 'fact:f1:networks', 'fact:f2:networks', 'picture:px:missing']);
 });
+
+test('fail closed: an unknown when, an unknown occasion kind on the rule or on the entry never passes', () => {
+  const sometimes = world({ facts: [fact({ rule: { ...rule('fact'), when: 'sometimes' as UsageRule['when'] } })] });
+  refuses(post({ factIds: ['f1'] }), sometimes, /^fact "Seed round" has a "when" this app does not know \("sometimes"\), so it cannot be used$/, 'when');
+  assert.match(itemOpenOn('fact', 'f1', { date: '2026-12-10', networks: [], calendarEntryId: null, batchId: null }, sometimes) ?? '', /does not know/);
+
+  const bogusEntry = day({ kind: 'bogus' });
+  const onBogus = rule('template', { when: 'occasions', occasionKinds: ['bogus'] });
+  assert.equal(occasionMatches(onBogus, { date: '2026-12-24', calendarEntryId: XMAS }, new Map([[XMAS, bogusEntry]])), false);
+  refuses(post({ templateRefs: ['t1'], calendarEntryId: XMAS, date: '2026-12-24' }), world({ templates: [template({ rule: onBogus })], calendar: [bogusEntry] }),
+    /\(a kind of occasion this app does not know\), and this post's occasion "Christmas" is marked with a kind of occasion this app does not know$/, 'when');
+  // An entry of an unknown kind fails even when the rule names it by id.
+  const byId = template({ rule: rule('template', { when: 'occasions', calendarEntryIds: [XMAS] }) });
+  refuses(post({ templateRefs: ['t1'], calendarEntryId: XMAS, date: '2026-12-24' }), world({ templates: [byId], calendar: [bogusEntry] }), /kind of occasion this app does not know/, 'when');
+  // A rule kind outside CALENDAR_KINDS never matches an entry, even one stored with that same text.
+  assert.equal(occasionMatches(rule('fact', { when: 'occasions', occasionKinds: ['bogus', 'holiday'] }), { date: '2026-12-24', calendarEntryId: XMAS }, new Map([[XMAS, day()]])), true);
+  assert.equal(occasionMatches(rule('fact', { when: 'occasions', occasionKinds: ['bogus'] }), { date: '2026-12-24', calendarEntryId: XMAS }, new Map([[XMAS, bogusEntry]])), false);
+});
+
+test('a malformed occurrence day throws instead of widening the lead window', () => {
+  const r = rule('fact', { when: 'occasions', calendarEntryIds: [XMAS] });
+  assert.throws(() => occasionMatches(r, { date: '2026-12-24', calendarEntryId: XMAS }, new Map([[XMAS, day({ occurrences: [{ start: '2026-12-20', end: '9999' }] })]])), RangeError);
+  assert.throws(() => occasionMatches(r, { date: '2026-12-24', calendarEntryId: XMAS }, new Map([[XMAS, day({ occurrences: [{ start: '2026-12', end: null }] })]])), RangeError);
+});
+
+test('maxPerBatch: a post with no batch is refused by checkPostRules, while itemOpenOn treats it as no batch yet', () => {
+  const t = template({ rule: rule('template', { maxPerBatch: 2 }) });
+  refuses(post({ templateRefs: ['t1'], batchId: null }), world({ templates: [t] }), /^template "Holiday card" may be used at most 2 times in one batch, and this post belongs to no batch, so it cannot be counted$/, 'maxPerBatch');
+  assert.equal(itemOpenOn('template', 't1', { date: '2026-12-10', networks: [], calendarEntryId: null, batchId: null }, world({ templates: [t] })), null);
+  passes(post({ templateRefs: ['t1'], batchId: null }), world({ templates: [template()] }));
+});
+
+test('wording: boundaries are letters and digits by code point; an underscore, a symbol or an astral letter is handled like the plan regex', () => {
+  const t = (caption: string) => [{ where: 'the linkedin caption', network: 'linkedin', text: caption }];
+  // "_" is not a letter or digit: "cap" in "cap_rate" is a match.
+  assert.equal(wordingProblems(t('Our cap_rate rose'), [fact({ mustAvoid: ['cap'] })]).length, 1);
+  // A phrase starting with a symbol still needs no letter or digit before it.
+  assert.equal(wordingProblems(t('Save A$5 now'), [fact({ mustInclude: ['$5'] })]).length, 1);
+  assert.equal(wordingProblems(t('Save $5 now'), [fact({ mustInclude: ['$5'] })]).length, 0);
+  // A letter outside the BMP (two UTF-16 units) glued to the phrase is a letter.
+  assert.equal(wordingProblems(t('\u{1D400}Seed round'), [fact({ mustInclude: ['Seed'] })]).length, 1);
+  assert.equal(wordingProblems(t('Seed\u{1D400} round'), [fact({ mustInclude: ['Seed'] })]).length, 1);
+  assert.equal(wordingProblems(t('\u{1F331} Seed round'), [fact({ mustInclude: ['Seed'] })]).length, 0); // an emoji is not a letter
+  // Pattern characters in a phrase are literal.
+  assert.equal(wordingProblems(t('aaaa'), [fact({ mustAvoid: ['a.*'] })]).length, 0);
+  assert.equal(wordingProblems(t('we say a.* here'), [fact({ mustAvoid: ['a.*'] })]).length, 1);
+  assert.equal(wordingProblems(t('x (a|b) y'), [fact({ mustInclude: ['(a|b)'] })]).length, 0);
+});
+
+test('wording: matching stays linear on a long hostile input', () => {
+  const phrase = `${'a'.repeat(119)}b`;
+  const text = 'a'.repeat(200_000);
+  const started = process.hrtime.bigint();
+  assert.equal(wordingProblems([{ where: 'the image text', network: null, text }], [fact({ mustAvoid: [phrase, '(a+)+$'] })]).length, 0);
+  assert.equal(wordingProblems([{ where: 'the linkedin caption', network: 'linkedin', text }], [fact({ mustInclude: [phrase] })]).length, 1);
+  assert.ok(Number(process.hrtime.bigint() - started) / 1e6 < 2000, 'took too long');
+});
+
+test('wording: mustInclude ignores how characters are composed and how much white space separates words', () => {
+  const t = (caption: string) => [{ where: 'the linkedin caption', network: 'linkedin', text: caption }];
+  const f = fact({ mustInclude: ['Café Saver Account'] }); // é composed (U+00E9)
+  assert.equal(wordingProblems(t('Open a Café Saver Account.'), [f]).length, 0); // e + combining acute
+  assert.equal(wordingProblems(t('Open a Café  Saver\nAccount.'), [f]).length, 0);
+  assert.equal(wordingProblems(t('Open a Cafe Saver Account.'), [f]).length, 1);
+});
+
+test('wording: a network the post goes to with no caption fails a mustInclude', () => {
+  const f = fact({ mustInclude: ['Seed'] });
+  const texts = [{ where: 'the linkedin caption', network: 'linkedin', text: 'Seed round' }];
+  const r = checkPostRules(post({ factIds: ['f1'], networks: ['linkedin', 'facebook'], texts }), world({ facts: [f] }));
+  assert.deepEqual(r.map((x) => x.reason), ['fact "Seed round" must be written word for word as "Seed", and the facebook caption is missing']);
+  passes(post({ factIds: ['f1'], networks: ['linkedin'], texts }), world({ facts: [f] }));
+  // Without a mustInclude, a missing caption is not a wording question.
+  passes(post({ factIds: ['f1'], networks: ['linkedin', 'facebook'], texts }), world({ facts: [fact()] }));
+});

@@ -11,7 +11,12 @@
 // the template's own definition (`fromTemplate`) is held to its picture's rules except `maxUses` and `minGapDays`, and the caller
 // does not list it in `Use.pictureIds`. A post counts once whatever its networks. `world.uses` are the counted uses (approved, sent
 // or in Buffer); a use whose `postId` is the checked post's own id is ignored.
-import { isDay, type Placement, type UsageRule } from './rules.ts';
+//
+// Kinds and words: a `when` outside RULE_WHEN refuses; an occasion kind outside CALENDAR_KINDS, on a rule or on a calendar entry,
+// never matches. A picture's `topics` match a cited fact's `tags` trimmed and without regard to case ("Savings" = "savings").
+// Wording phrases match as whole words: not preceded or followed by a letter or digit (Unicode code points, not UTF-16 units);
+// "must include" keeps case and needs every network of the post to have a caption that holds it; "must avoid" ignores case.
+import { CALENDAR_KINDS, RULE_WHEN, isDay, type Placement, type UsageRule } from './rules.ts';
 
 export interface RuleFact { id: string; title: string; tags: string[]; rule: UsageRule; mustInclude: string[]; mustAvoid: string[] }
 export interface RulePicture { id: string; title: string; tags: string[]; placements: Placement[]; topics: string[]; rule: UsageRule }
@@ -82,13 +87,20 @@ function missingReason(target: ItemTarget, id: string): string {
  * in `calendar`, or no entry, never matches; a kind matches only an entry in `calendar`. */
 export function occasionMatches(rule: UsageRule, post: { date: string; calendarEntryId: string | null }, calendar: Map<string, CalendarDay>): boolean {
   const entry = post.calendarEntryId === null ? undefined : calendar.get(post.calendarEntryId);
-  if (!entry) return false;
-  if (!rule.calendarEntryIds.includes(entry.id) && !rule.occasionKinds.includes(entry.kind)) return false;
+  if (!entry || !knownKind(entry.kind)) return false;
+  if (!rule.calendarEntryIds.includes(entry.id) && !rule.occasionKinds.some((k) => knownKind(k) && k === entry.kind)) return false;
   return inLeadWindow(entry, post.date);
 }
 
+const knownKind = (k: string) => (CALENDAR_KINDS as readonly string[]).includes(k);
+
+// An occurrence's days are checked as real days: a malformed one throws, it never widens the window.
 function inLeadWindow(entry: CalendarDay, date: string): boolean {
-  return entry.occurrences.some((o) => addDays(o.start, -entry.leadDays) <= date && date <= (o.end ?? o.start));
+  return entry.occurrences.some((o) => {
+    utcDay(o.start);
+    if (o.end !== null) utcDay(o.end);
+    return addDays(o.start, -entry.leadDays) <= date && date <= (o.end ?? o.start);
+  });
 }
 
 function occasionNames(rule: UsageRule, world: RuleWorld): string {
@@ -96,7 +108,7 @@ function occasionNames(rule: UsageRule, world: RuleWorld): string {
     const e = world.calendar.get(id);
     return e ? e.name : 'a calendar entry no longer in your calendar';
   });
-  for (const k of rule.occasionKinds) names.push(k === 'own' ? 'any of your own occasions' : `any ${k}`);
+  for (const k of rule.occasionKinds) names.push(!knownKind(k) ? 'a kind of occasion this app does not know' : k === 'own' ? 'any of your own occasions' : `any ${k}`);
   return names.join(', ');
 }
 
@@ -104,6 +116,7 @@ interface DayCheck extends RuleContext { date: string; postId: string | null }
 type Found = { rule: RefusalRule; reason: string };
 
 function whenReason(name: string, rule: UsageRule, c: DayCheck, world: RuleWorld): string | null {
+  if (!(RULE_WHEN as readonly string[]).includes(rule.when)) return `${name} has a "when" this app does not know (${q(String(rule.when))}), so it cannot be used`;
   if (rule.when === 'window') {
     const from = rule.windowFrom, until = rule.windowUntil;
     if ((from === null || from <= c.date) && (until === null || c.date <= until)) return null;
@@ -116,7 +129,8 @@ function whenReason(name: string, rule: UsageRule, c: DayCheck, world: RuleWorld
     if (c.calendarEntryId === null) return `${only}, and this post names none`;
     const entry = world.calendar.get(c.calendarEntryId);
     if (!entry) return `${only}, and this post names a calendar entry that is not in your calendar`;
-    if (!rule.calendarEntryIds.includes(entry.id) && !rule.occasionKinds.includes(entry.kind)) return `${only}, and this post is for ${q(entry.name)}`;
+    if (!knownKind(entry.kind)) return `${only}, and this post's occasion ${q(entry.name)} is marked with a kind of occasion this app does not know`;
+    if (!rule.calendarEntryIds.includes(entry.id) && !rule.occasionKinds.some((k) => knownKind(k) && k === entry.kind)) return `${only}, and this post is for ${q(entry.name)}`;
     const lead = entry.leadDays > 0 ? ` and the ${plural(entry.leadDays, 'day')} before it` : '';
     return `${only}, and this post's date ${c.date} is outside ${q(entry.name)}${lead}`;
   }
@@ -124,8 +138,9 @@ function whenReason(name: string, rule: UsageRule, c: DayCheck, world: RuleWorld
 }
 
 // The rules of one item that depend on the post's day and circumstances (not on where a picture is drawn or what the post cites).
-// `counted`: the item's own uses limit it (maxUses, minGapDays); `designOnly`: only when and networks (a template at render).
-function dayRefusals(target: ItemTarget, id: string, c: DayCheck, world: RuleWorld, opts: { counted: boolean; designOnly: boolean }): Found[] {
+// `counted`: the item's own uses limit it (maxUses, minGapDays); `designOnly`: only when and networks (a template at render);
+// `needBatch`: a template with maxPerBatch refuses a post with no batch (checkPostRules), where a day with no batch yet just skips it.
+function dayRefusals(target: ItemTarget, id: string, c: DayCheck, world: RuleWorld, opts: { counted: boolean; designOnly: boolean; needBatch?: boolean }): Found[] {
   const rule = ruleOf(target, id, world);
   if (!rule) return [{ rule: 'missing', reason: missingReason(target, id) }];
   const name = label(target, id, world);
@@ -159,6 +174,9 @@ function dayRefusals(target: ItemTarget, id: string, c: DayCheck, world: RuleWor
         out.push({ rule: 'minGapDays', reason: `${name} needs ${plural(rule.minGapDays, 'day')} between uses, and it is used on ${near.slice(0, 3).map(say).join(' and ')}` });
       }
     }
+  }
+  if (target === 'template' && rule.maxPerBatch !== null && c.batchId === null && opts.needBatch) {
+    out.push({ rule: 'maxPerBatch', reason: `${name} may be used at most ${plural(rule.maxPerBatch, 'time')} in one batch, and this post belongs to no batch, so it cannot be counted` });
   }
   if (target === 'template' && rule.maxPerBatch !== null && c.batchId !== null) {
     const inBatch = new Set(uses.filter((u) => u.batchId === c.batchId).map((u) => u.postId)).size;
@@ -234,12 +252,17 @@ export function checkPostRules(post: PlannedPost, world: RuleWorld, opts: { only
   }
 
   for (const ref of unique(post.templateRefs)) {
-    for (const f of dayRefusals('template', ref, c, world, { counted: true, designOnly: design })) out.push({ target: 'template', id: ref, ...f });
+    for (const f of dayRefusals('template', ref, c, world, { counted: true, designOnly: design, needBatch: true })) out.push({ target: 'template', id: ref, ...f });
   }
 
   if (!design) {
     const facts = factIds.map((id) => world.facts.get(id)).filter((f): f is RuleFact => !!f);
     out.push(...wordingProblems(post.texts, facts));
+    // Every network the post goes to needs its caption to hold each "must include" phrase: a network without a caption fails.
+    const missing = unique(post.networks).filter((n) => !post.texts.some((t) => t.network === n));
+    for (const f of facts) for (const phrase of f.mustInclude) for (const n of missing) {
+      out.push({ target: 'wording', id: f.id, rule: 'mustInclude', reason: `fact ${q(f.title)} must be written word for word as ${q(phrase)}, and the ${n} caption is missing` });
+    }
   }
   return sorted(out);
 }
@@ -283,21 +306,16 @@ export function openDays(target: ItemTarget, id: string, period: { from: string;
 function normalise(s: string): string {
   return s.normalize('NFC').replace(/[‘’ʼ′`´]/g, '\'').replace(/[“”„″]/g, '"').replace(/\s+/g, ' ');
 }
-const WORD = /[\p{L}\p{N}_]/u;
+// Characters a person typed are matched literally: every pattern character is escaped (the u flag allows these escapes only).
+const escapeRegExp = (s: string) => s.replace(/[\\^$.*+?()[\]{}|/]/g, '\\$&');
 
-// Whether `phrase` stands in `text` as whole words: not glued to a letter or digit at either end.
+// Whether `phrase` stands in `text` as whole words: not preceded or followed by a letter or digit. The pattern is the escaped phrase
+// between two one-character lookarounds, so matching is linear in the text (no quantifier comes from the phrase).
 function hasPhrase(text: string, phrase: string, ignoreCase: boolean): boolean {
   let t = normalise(text), p = normalise(phrase).trim();
-  if (ignoreCase) { t = t.toLowerCase(); p = p.toLowerCase(); }
+  if (ignoreCase) { t = t.toLocaleLowerCase('und'); p = p.toLocaleLowerCase('und'); }
   if (!p) return false;
-  const wordStart = WORD.test(p[0]), wordEnd = WORD.test(p[p.length - 1]);
-  for (let i = t.indexOf(p); i !== -1; i = t.indexOf(p, i + 1)) {
-    const before = i > 0 ? t[i - 1] : '', after = t[i + p.length] ?? '';
-    if (wordStart && before && WORD.test(before)) continue;
-    if (wordEnd && after && WORD.test(after)) continue;
-    return true;
-  }
-  return false;
+  return new RegExp(`(?<![\\p{L}\\p{N}])${escapeRegExp(p)}(?![\\p{L}\\p{N}])`, ignoreCase ? 'ui' : 'u').test(t);
 }
 
 /** Each cited fact's wording rules: every "must include" phrase word for word (case kept; straight and curly apostrophes alike) in
