@@ -465,6 +465,21 @@ describe('a send claim', () => {
     expect(await s.record()).toMatchObject({ state: 'done', message: INTERRUPTED });
     await s.finish();
   });
+
+  it('a queued send whose job is gone ends refused at start-up; one whose job still waits is left', async () => {
+    const { owner, batch } = await world();
+    expect((await send(owner.api, batch.id, 'draft')).res.status).toBe(202);
+    const jobId = (await t.prisma.activityRun.findFirstOrThrow({ where: { kind: 'send-batch' } })).jobId!;
+    t.jobs.states.set(jobId, 'created');
+    expect(await endInterruptedSends(t.deps)).toBe(0);
+    expect((await owner.api.get(`/api/schedule/batches/${batch.id}/deliveries`)).body.lastRun).toMatchObject({ state: 'queued' });
+    t.jobs.states.set(jobId, 'failed');
+    expect(await endInterruptedSends(t.deps)).toBe(1);
+    const last = (await owner.api.get(`/api/schedule/batches/${batch.id}/deliveries`)).body.lastRun;
+    expect(last).toMatchObject({ state: 'refused' });
+    expect(last.message).toMatch(/never started.*Nothing was sent/);
+    expect(buffer.get().requests).toHaveLength(0);
+  });
 });
 
 describe('two sends of one batch', () => {

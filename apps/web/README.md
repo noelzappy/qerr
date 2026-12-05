@@ -715,7 +715,7 @@ the batch's claim (company setting `sendlock:<batchId>`, naming the send's run a
 second send that finds it held sends nothing. A claim is given up only when pg-boss shows its job is no longer active (completed,
 failed, cancelled, expired or gone); a claim whose job cannot be told is kept. On start-up and on every refresh sweep, and when a
 new send meets a stale claim, the app removes that claim, ends a `running` send record whose job is no longer active as
-interrupted. After a crash pg-boss keeps the job active until
+interrupted, and ends a `queued` one whose job is gone as refused (nothing was sent). After a crash pg-boss keeps the job active until
 it expires (15 minutes), so the batch stays claimed until then.
 A payload with no `companyId` is refused when it is queued and again when it runs. "One waiting job per key" is per company:
 the queue keys each job by `<companyId>:<key>`, so one company's waiting job never stands in for another's. The

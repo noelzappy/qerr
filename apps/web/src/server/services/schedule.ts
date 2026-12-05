@@ -220,6 +220,8 @@ export async function endRefusedSend(scope: CompanyScope, deps: Pick<Deps, 'pris
 
 export const INTERRUPTED = 'Interrupted: the server stopped while this send was running. Some posts may have reached Buffer: look in Buffer and refresh the status before sending again';
 
+export const QUEUED_GONE = 'The send never started: its job is gone (the server stopped before it began)';
+
 type SettleDeps = Pick<Deps, 'prisma' | 'now' | 'jobs'>;
 
 // The pg-boss state of the job an activity run belongs to: null when it cannot be told (no run, no job id, no way to ask pg-boss, or
@@ -247,7 +249,8 @@ async function claimIsStale(scope: CompanyScope, deps: SettleDeps, claim: Claim)
 //  - its claim is removed when stale (claimIsStale); while a claim may still be held, nothing else is touched;
 //  - a record still `running` whose job is not active ends as done, stopped with INTERRUPTED, with what the deliveries show since it
 //    started (a delivery left in flight is already `unknown`: the engine writes that before each create, so every plan refuses it
-//    until a person has looked in Buffer); a record whose job cannot be told (no run to ask about) is display only and ends too.
+//    until a person has looked in Buffer); a record whose job cannot be told (no run to ask about) is display only and ends too;
+//  - a record still `queued` whose job pg-boss no longer holds (or has ended) ends refused: nothing was sent before `running`.
 // Every write is conditional on the row still being the one read. Answers whether a record was ended.
 async function settleSend(scope: CompanyScope, deps: SettleDeps, batchId: string): Promise<boolean> {
   const db = dbFor(deps, scope);
@@ -268,6 +271,10 @@ async function settleSend(scope: CompanyScope, deps: SettleDeps, batchId: string
     const touched = await db.delivery.findMany({ where: { post: { batchId }, updatedAt: { gte: new Date(run.at) } }, select: { status: true } });
     const n = (status: string) => touched.filter((d) => d.status === status).length;
     ended = { state: 'done', ...base, message: INTERRUPTED, summary: { created: n('created'), skipped: 0, refused: 0, failed: n('failed'), unknown: n('unknown'), stopped: INTERRUPTED, notAttempted: [], byAccount: {} } };
+  } else if (run.state === 'queued') {
+    const state = await jobStateOf(scope, deps, run.activityId);
+    if (state === null || ['created', 'retry', 'active'].includes(state)) return false;
+    ended = { state: 'refused', ...base, at: deps.now().toISOString(), message: `${QUEUED_GONE}. Nothing was sent` };
   }
   if (!ended) return false;
   const r = await db.companySetting.updateMany({ where: { key: row.key, value: { equals: row.value as Prisma.InputJsonValue } }, data: { value: JSON.parse(JSON.stringify(ended)) } });
