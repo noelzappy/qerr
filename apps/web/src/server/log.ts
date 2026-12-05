@@ -37,6 +37,16 @@ export function describeError(err: unknown, secrets: string[] = []): { name: str
   return { name: e?.name ?? 'Error', code: typeof e?.code === 'string' ? e.code : undefined, message: message.slice(0, 300) };
 }
 
+// Anything shaped like an email address. A mail server's refusal often repeats the recipient ("550 <a@b>: Recipient address
+// rejected"), and an address is personal data that has no place in a log.
+const EMAIL_ADDRESS = /[^\s<>()[\]"',;:@]+@[^\s<>()[\]"',;:@]+/g;
+
+/** describeError for a failed send: as describeError, with every email address in the message replaced too. */
+export function describeMailError(err: unknown, secrets: string[] = []): { name: string; code?: string; message: string } {
+  const d = describeError(err, secrets);
+  return { ...d, message: d.message.replace(EMAIL_ADDRESS, '[address]') };
+}
+
 // A request path for the log, with bearer tokens in it replaced: an invite token (/api/invites/<token>, not /accept) and a
 // password reset token (/api/auth/reset-password/<token>, /reset-password/<token>, /accept-invite/<token>).
 export function redactPath(pathname: string): string {

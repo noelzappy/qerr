@@ -1,7 +1,7 @@
 // Staff approve, decline, disable and re-enable companies, and turn the waitlist on and off. Every action is audited twice (the
 // staff log and the company's own log, as "Qerr staff"), approve and decline email every owner, and the company app follows the new
 // status on its very next request and job.
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { handlers } from '../../../web/src/server/jobs/index.js';
 import { dbFor, scopeOf } from '../../../web/src/server/scope.js';
 import { createTestApp, testDatabaseUrl, type TestApp, type TestCompany } from '../../../web/src/server/testing.js';
@@ -208,6 +208,25 @@ describe('approve and decline email every owner', () => {
     expect(res.status).toBe(200);
     expect(res.body).toMatchObject({ emailed: 0, notEmailed: 1 });
     expect(await statusOf(company.id)).toBe('active');
+  });
+
+  it('logs a failed email without the owner\'s address, even when the mail server repeats it', async () => {
+    const email = ownerEmail();
+    const company = await web.makeCompany({ status: 'waiting', ownerEmail: email });
+    const lines: string[] = [];
+    const send = vi.spyOn(s.mailer, 'send').mockImplementation(async (m) => { throw new Error(`550 <${m.to.toUpperCase()}>: Recipient address rejected`); });
+    const err = vi.spyOn(process.stderr, 'write').mockImplementation(((chunk: unknown) => { lines.push(String(chunk)); return true; }) as typeof process.stderr.write);
+    try {
+      expect((await staffApi().post(`/api/companies/${company.id}/approve`)).status).toBe(200);
+    } finally {
+      send.mockRestore();
+      err.mockRestore();
+    }
+    const out = lines.join('').toLowerCase();
+    expect(out).toContain('company.owner_email_failed');
+    expect(out).toContain('recipient address rejected');
+    expect(out).not.toContain(email.toLowerCase());
+    expect(out).not.toContain(email.split('@')[0]!.toLowerCase());
   });
 
   it('with no mail transport the approval still happens and nobody is emailed', async () => {

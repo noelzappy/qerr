@@ -1,7 +1,7 @@
 import net from 'node:net';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { logSecretsOf } from './config.js';
-import { describeError, registerLogSecrets } from './log.js';
+import { describeError, describeMailError, registerLogSecrets } from './log.js';
 import { accountExistsEmail, escapeHtml, createMailer, SMTP_LIMITS, linkEmail, verificationEmail, waitlistApprovedEmail, waitlistDeclinedEmail, waitlistReceivedEmail } from './mail.js';
 import { createTestApp, testConfig, type TestApp } from './testing.js';
 
@@ -159,6 +159,28 @@ describe('logs of a failed send', () => {
   // A mail server that refuses the recipient and repeats the address, in another case, as SMTP servers do.
   const refuseRecipient = () => vi.spyOn(t.mailer, 'send').mockImplementation(async (m) => {
     throw new Error(`550 5.1.1 <${m.to.toUpperCase()}>: Recipient address rejected (to ${m.to})`);
+  });
+
+  it('never write the recipient\'s address: reset request, sign-up (new and known address) and the waitlist email', async () => {
+    const known = await t.createUser('editor', { email: 'known.person@example.test' });
+    const loner = await t.createUser('editor', { company: null, email: 'loner.owner@example.test' });
+    const cookies = await t.signIn(loner);
+    const out = await logsOf(async () => {
+      refuseRecipient();
+      expect((await t.api().post('/api/auth/request-password-reset', { email: known.email })).status).toBe(200);
+      expect((await t.api().post('/api/auth/sign-up/email', { name: 'Kim', email: known.email })).status).toBe(200);
+      expect((await t.api().post('/api/auth/sign-up/email', { name: 'Kim', email: 'brand.new@example.test' })).status).toBe(200);
+      expect((await t.api(cookies).post('/api/companies', { name: 'Waiting Co' })).status).toBe(201);
+    });
+    for (const event of ['auth.reset_mail_failed', 'signup.mail_failed', 'company.waitlist_mail_failed']) expect(out).toContain(event);
+    expect(out).toContain('recipient address rejected');
+    for (const local of ['known.person', 'brand.new', 'loner.owner']) expect(out).not.toContain(local);
+    expect(out).not.toContain('example.test');
+  });
+
+  it('describeMailError replaces any address and the secrets it is given', () => {
+    const d = describeMailError(new Error('550 <Someone@Example.Test>: rejected; key abcdef123456'), ['abcdef123456']);
+    expect(d.message).toBe('550 <[address]>: rejected; key [hidden]');
   });
 
   it('hide the mail keys, the S3 secret and the encryption key in every logged error once the app has registered them', () => {

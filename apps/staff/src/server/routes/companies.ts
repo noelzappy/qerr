@@ -9,7 +9,7 @@
 import { Hono } from 'hono';
 import type { Prisma } from '@prisma/client';
 import type { StaffDeps, StaffEnv } from '../deps.js';
-import { describeError, logger } from '../log.js';
+import { describeMailError, logger } from '../log.js';
 import { waitlistApprovedEmail, waitlistDeclinedEmail } from '../mail.js';
 import { HttpError } from '../middleware.js';
 
@@ -151,8 +151,8 @@ async function emailOwners(
       await deps.mailer.send({ to: user.email, toName: user.name, ...message });
       emailed += 1;
     } catch (err) {
-      const secrets = [deps.config.zepto?.apiKey, deps.config.smtp?.pass].filter((x): x is string => Boolean(x));
-      logger.warn('company.owner_email_failed', { companyId, userId: user.id, action, ...describeError(err, secrets) });
+      const secrets = [deps.config.authSecret, deps.config.zepto?.apiKey, deps.config.smtp?.pass, user.email].filter((x): x is string => Boolean(x));
+      logger.warn('company.owner_email_failed', { companyId, userId: user.id, action, ...describeMailError(err, secrets) });
     }
   }
   return { emailed, notEmailed: owners.length - emailed };
