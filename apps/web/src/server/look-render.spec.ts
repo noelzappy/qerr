@@ -170,6 +170,32 @@ describe('a company that saved a brand but uploaded no logo yet', () => {
     await expect(brandForLook(t.scope, t.deps, await clean(), 'post' as never)).rejects.toThrow(/samples or the gate/);
   });
 
+  it('says so under the post editor\'s design pictures, and not once the logos are uploaded', async () => {
+    const was = process.env.CHROME_PATH;
+    process.env.CHROME_PATH = '/nonexistent/chrome'; // no picture is needed to know how they would be drawn
+    try {
+      connectLookRenderer(t.deps);
+      const api = await admin();
+      await saveBrand();
+      await api.put(`${BASE}/active`, { ref: 'shipped:loud' });
+      const editor = t.api(await t.signIn(await t.createUser('editor')));
+      const res = await editor.get('/api/looks/designs/statement');
+      expect(res.status).toBe(200);
+      expect(res.body.notice).toBe(NO_LOGO_WARNING);
+      for (const [which, file] of [['full', 'logo-full.png'], ['mark', 'logo-mark.png']] as const) {
+        const form = new FormData();
+        form.set('file', new File([new Uint8Array(fs.readFileSync(path.join(root, 'brands', 'demo', 'logos', file)))], file));
+        expect((await api.post(`/api/settings/brand/logo/${which}`, form)).status).toBe(200);
+      }
+      clearSampleCache();
+      const after = await editor.get('/api/looks/designs/statement');
+      expect(after.status).toBe(200);
+      expect(after.body.notice).toBeUndefined();
+    } finally {
+      if (was === undefined) delete process.env.CHROME_PATH; else process.env.CHROME_PATH = was;
+    }
+  });
+
   it('says so on each sample it draws', async () => {
     connectLookRenderer(t.deps);
     const api = await admin();

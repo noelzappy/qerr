@@ -375,7 +375,7 @@ export function createLookRenderer(deps: Deps): LookRenderer {
           got.set(i, { index: i, ok: d.ok, ...(d.image ? { image: d.image } : {}), ...(d.error ? { error: d.error } : {}) });
         });
       }
-      return { designs: [...got.values()].sort((a, b) => a.index - b.index) };
+      return { designs: [...got.values()].sort((a, b) => a.index - b.index), ...(bl.logoLeftOut ? { notice: NO_LOGO_WARNING } : {}) };
     },
 
     async previewComposition(req: CompositionPreviewRequest): Promise<CompositionPreview> {

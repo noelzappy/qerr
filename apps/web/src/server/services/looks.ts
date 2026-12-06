@@ -270,7 +270,8 @@ export interface LookRenderer {
   // The render checks (class `gate` in the render queue). Optional: without it a gate is validation only.
   gate?(req: GateRenderRequest): Promise<GateCheck[][]>;
   // A picture of each design of a kind (class `preview`, cached like the samples). Optional: without it the post editor names the designs.
-  designSamples?(req: DesignSamplesRequest): Promise<{ designs: DesignSample[]; superseded?: boolean }>;
+  // `notice`: one line about every picture (a brand with no logo yet: they are drawn without one).
+  designSamples?(req: DesignSamplesRequest): Promise<{ designs: DesignSample[]; superseded?: boolean; notice?: string }>;
 }
 // The connected renderer (the app connects the engine's at start; tests connect a stand-in); null answers the preview routes 501.
 let renderer: LookRenderer | null = null;

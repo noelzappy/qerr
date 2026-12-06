@@ -91,7 +91,7 @@ export function looksBriefRoute(deps: Deps): Hono<AppEnv> {
   // enabled, hasDraft, rule), no definitions: { look } or { look: null }. Its samples come from /designs/:kind below.
   app.get('/in-use', async (c) => c.json({ look: await looksFor(deps).inUse(companyScope(c)) }));
   // A picture of each design of one kind of the active look (sample copy), for the post editor's Design choice: { ref, designs: [{ index, ok,
-  // image?, error? }] }, { ref: null, designs: [] } with no look, 501 without a renderer (the editor then names the designs).
+  // image?, error? }], notice? }, { ref: null, designs: [] } with no look, 501 without a renderer (the editor then names the designs).
   app.get('/designs/:kind', async (c) => {
     const kind = c.req.param('kind');
     const eng = await lookEngine();
@@ -106,6 +106,7 @@ export function looksBriefRoute(deps: Deps): Hono<AppEnv> {
     return c.json({
       ref: active.ref,
       designs: answer.designs.slice(0, 20).map((d) => ({ index: d.index, ok: d.ok, ...(d.ok && d.image ? { image: d.image } : {}), ...(d.error ? { error: String(d.error).slice(0, 300) } : {}) })),
+      ...(answer.notice ? { notice: String(answer.notice).slice(0, 300) } : {}),
     });
   });
   return app;

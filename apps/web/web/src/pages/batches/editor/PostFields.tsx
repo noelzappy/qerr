@@ -69,7 +69,7 @@ export function PostFields({ design, onChange, direction, kinds, limits, offered
   const variants = kindInfo?.variants ?? [];
   const variant = typeof d.variant === 'number' ? d.variant : undefined;
   const lim = budgetsFor(limits ?? POST_LIMITS, kindInfo, variant);
-  const pictures = useDesignSamples(variants.length ? kind : undefined, direction);
+  const { pictures, notice: picturesNotice } = useDesignSamples(variants.length ? kind : undefined, direction);
   const set = (key: string, value: unknown) => onChange(withField(d, key, value));
   const needs = (f: string) => required.includes(f);
 
@@ -155,6 +155,10 @@ export function PostFields({ design, onChange, direction, kinds, limits, offered
       {body}
       {designs.length >= 2 && (
         <DesignChooser options={designs} value={variant} pictures={pictures} disabled={disabled} onChange={(v) => onChange(setVariant(d, v))} />
+      )}
+      {designs.length >= 2 && picturesNotice && Object.keys(pictures).length > 0 && (
+        // the server's line about every design picture (a brand with no logo yet: they are drawn without one)
+        <p className="text-[12.5px] text-muted-foreground">{picturesNotice}</p>
       )}
     </div>
   );
