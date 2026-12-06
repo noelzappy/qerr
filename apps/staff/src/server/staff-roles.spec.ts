@@ -46,6 +46,15 @@ describe('who is a staff admin', () => {
     expect((await s.api(await s.signIn(second)).get('/api/me')).body.staff.role).toBe('member');
   });
 
+  it('makes a new account an admin when no enabled admin is left', async () => {
+    const first = await s.createStaff();
+    // disabled by hand (disable-staff refuses the last admin)
+    await s.prisma.staffUser.update({ where: { id: first.id }, data: { disabled: true } });
+    const next = await s.createStaff();
+    expect(await role(next.id)).toBe('admin');
+    expect(await role((await s.createStaff()).id)).toBe('member');
+  });
+
   it('reads the role from the table on every request', async () => {
     await s.createStaff();
     const member = await s.createStaff();

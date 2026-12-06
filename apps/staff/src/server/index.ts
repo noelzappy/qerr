@@ -22,11 +22,13 @@ async function main() {
   // Pack checks and publishes run in this process: any a stopped process left queued or running cannot finish, so they fail now.
   const interrupted = await failInterruptedRuns(prisma);
   if (interrupted) logger.warn('pack.runs_interrupted', { count: interrupted });
-  const { app } = createStaffApp({ prisma, config, mailer: createMailer(config), storage, now: () => new Date() });
+  const { app, deps } = createStaffApp({ prisma, config, mailer: createMailer(config), storage, now: () => new Date() });
   const server = serve({ fetch: app.fetch, port: config.port }, (info) => logger.info('server.listening', { port: info.port }));
   const stop = async () => {
     logger.info('server.stopping');
     server.close();
+    // A run in progress fails now, and its Chrome is closed, rather than at the next start.
+    await deps.packs.shutdown().catch(() => undefined);
     await prisma.$disconnect().catch(() => {});
     process.exit(0);
   };

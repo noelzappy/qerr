@@ -112,7 +112,7 @@ account cannot sign in to the staff app, and a staff account cannot sign in to t
 
 A staff account is a staff admin or a member. Only a staff admin can change the storage settings (Storage page: save and
 test the connection); a member sees them, with the keys masked, and everything else in the staff app works the same for
-both. The first staff account made is an admin; every later one is a member. Make an account an admin, or a member again:
+both. The first staff account made is an admin (so is one made while every admin is disabled); every later one is a member. Make an account an admin, or a member again:
 
 ```sh
 npm run set-staff-role --workspace @qerr/staff -- --email ops@example.com --role admin
@@ -177,10 +177,14 @@ Checks and publishes run in the staff process, one at a time (one Chrome), each 
 (queued, running, done or failed) and progress; up to four more wait their turn, and a fifth is refused until one has
 finished. Uploading the same file while its run is still going joins that run. A run stops and fails with a message
 saying so when it takes more than an hour in all or more than ten minutes on one look; its Chrome is closed. A publish of
-a new pack that fails after writing files (a time cap, storage, or another pack taking the slug meanwhile) deletes the
-files it wrote under its own `packs/<packId>/` and nothing else; a failed new version of an existing pack leaves its files,
-which may share names with another publish's. If the staff app restarts during a run, the run is marked failed ("The staff
-app restarted during the check; upload the pack again") when it starts again.
+a new pack that fails after writing files (a time cap, storage, or another pack taking the slug meanwhile) waits for its
+uploads still in flight (up to a minute), then deletes the files it wrote under its own `packs/<packId>/` and nothing else.
+It keeps them when the database holds a row for that pack (the commit went through but its answer was lost) or cannot be
+read. A failed new version of an existing pack leaves its files, which may share names with another publish's. Stopping the
+staff app fails the run in progress and the waiting ones ("The staff app stopped during the check; upload the pack again")
+and closes its Chrome; if the process ends without that, the run is marked failed ("The staff app restarted during the
+check; upload the pack again") when it starts again. The staff app is meant to run as one process: a second one starting
+would mark the first one's runs failed.
 3. A new pack starts **hidden**. **List** offers it to companies (a pack with no version cannot be listed); **Hide** takes it out of the library again. Both are audited.
 
 Publishing writes only the pack's own rows and files: it changes no company's looks.

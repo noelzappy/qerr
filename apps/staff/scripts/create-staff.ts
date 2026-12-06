@@ -20,8 +20,8 @@ export interface NewStaff {
 }
 
 // The function the command runs. Writes a StaffUser and its credential StaffAccount (the password hashed as Better Auth hashes it
-// at sign-in), in one transaction. Never touches the company app's users. The first staff account of the deployment is an admin;
-// two first accounts made at once are kept apart by a lock on the staff table, so only one of them is.
+// at sign-in), in one transaction. Never touches the company app's users. The first staff account of the deployment is an admin (so is
+// one made while no enabled admin exists); two such accounts made at once are kept apart by a lock on the staff table, so only one is.
 export function createStaffCreator(prisma: PrismaClient) {
   return {
     async create(input: NewStaff): Promise<{ id: string; email: string; role: 'admin' | 'member' }> {
@@ -36,7 +36,8 @@ export function createStaffCreator(prisma: PrismaClient) {
       const hash = await hashPassword(input.password);
       const role = await prisma.$transaction(async (tx) => {
         await tx.$executeRaw`LOCK TABLE "staff_users" IN SHARE ROW EXCLUSIVE MODE`;
-        const role = (await tx.staffUser.count()) === 0 ? 'admin' as const : 'member' as const;
+        // An admin while there is no enabled admin (the first account, or one made when every admin is disabled): nobody is locked out.
+        const role = (await tx.staffUser.count({ where: { role: 'admin', disabled: false } })) === 0 ? 'admin' as const : 'member' as const;
         await tx.staffUser.create({ data: { id, email, name, emailVerified: true, role } });
         await tx.staffAccount.create({ data: { id: randomUUID(), userId: id, accountId: id, providerId: 'credential', password: hash } });
         return role;

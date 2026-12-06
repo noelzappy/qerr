@@ -17,8 +17,9 @@
 //                    file), then, in one transaction, the Pack (for a new slug), the PackVersion (version = max + 1), its PackFile rows
 //                    and the staff audit row. Publishing the same document again (same packHash) is a conflict; two publishes racing for
 //                    one version number meet the [packId, version] unique key and the loser fails. A publish of a new pack that fails
-//                    after writing files (the slug taken meanwhile, a time cap, storage) deletes the files it wrote under
-//                    packs/<its new id>/ and nothing else.
+//                    after writing files (the slug taken meanwhile, a time cap, storage) waits for its uploads still in flight, then
+//                    deletes the files it wrote under packs/<its new id>/ and nothing else, unless the database shows a row for that
+//                    pack (a commit whose answer was lost) or cannot be read.
 //   time caps        a whole run (RUN_LIMITS.runMs) and each look (RUN_LIMITS.lookMs). A run over either fails with a message that says
 //                    so; the gate is stopped and its Chrome closed.
 //   setStatus        listed (offered to companies; refused for a pack with no version) or hidden; audited.
@@ -49,18 +50,21 @@ export type PackStatus = (typeof PACK_STATUSES)[number];
 export const GATE_CACHE_MS = 60 * 60_000;
 export const GATE_CACHE_MAX = 4;
 // The time caps of one run: the whole run (from when it starts, Chrome's start and the files' upload included) and each look.
-export const RUN_LIMITS: Readonly<RunLimits> = Object.freeze({ runMs: 60 * 60_000, lookMs: 10 * 60_000 });
+export const RUN_LIMITS: Readonly<RunLimits> = Object.freeze({ runMs: 60 * 60_000, lookMs: 10 * 60_000, putSettleMs: 60_000 });
 // How many runs may wait behind the one running (each holds its document, up to 24 MB, in memory).
 export const MAX_WAITING_RUNS = 4;
 // How long, and for how many runs, the sample pictures of a finished run are kept for its status (memory only).
 export const RUN_PREVIEWS_KEEP_MS = GATE_CACHE_MS;
 export const RUN_PREVIEWS_MAX = 8;
 export const RESTARTED = 'The staff app restarted during the check; upload the pack again';
+export const SHUTTING_DOWN = 'The staff app stopped during the check; upload the pack again';
 export const RUN_KINDS = ['check', 'publish'] as const;
 export type RunKind = (typeof RUN_KINDS)[number];
 export type RunStatus = 'queued' | 'running' | 'done' | 'failed';
 
-export interface RunLimits { runMs: number; lookMs: number }
+// putSettleMs: how long a stopped publish waits for an upload already sent to storage to end before it deletes what it wrote, so a
+// late upload does not land after the delete.
+export interface RunLimits { runMs: number; lookMs: number; putSettleMs?: number }
 export type PackGate = (req: GateRequest) => Promise<CompositionGate[]>;
 // Gate answers by packHash (created with the app: StaffDeps.packGateCache).
 export type PackGateCache = Map<string, { at: number; gates: CompositionGate[] }>;
@@ -161,6 +165,14 @@ function raceAbort<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
   });
 }
 
+type StartResult = { ok: true; runId: string; status: RunStatus; joined: boolean } | { ok: false; status: 409 | 422 | 429; problems: string[] };
+// Waits for every promise to settle, or for ms, whichever is first.
+async function settle(list: Array<Promise<unknown>>, ms: number): Promise<void> {
+  let timer: NodeJS.Timeout | undefined;
+  await Promise.race([Promise.allSettled(list), new Promise<void>((r) => { timer = setTimeout(r, ms); })]);
+  clearTimeout(timer);
+}
+
 interface Job { id: string; kind: RunKind; key: string; hash: string; doc: PackDoc; staff: StaffMember }
 interface Outcome { status: 'done' | 'failed'; problems?: string[]; result?: Json; error?: string; previews?: PreviewView[] }
 interface RunContext { signal: AbortSignal; onLook: (done: number, total: number, name: string) => void; lookEnded: () => void }
@@ -174,6 +186,10 @@ export function createPackPublisher(deps: Pick<StaffDeps, 'prisma' | 'storage' |
   const waiting: Job[] = [];
   const active = new Map<string, string>();
   const kept = new Map<string, { at: number; previews: PreviewView[] }>();
+  // Starts of a run key still being recorded (between the check and the queue), so two at once make one run.
+  const starting = new Map<string, Promise<StartResult>>();
+  // The stop of the run in progress, for a shutdown.
+  let current: AbortController | null = null;
   let pumping: Promise<void> | null = null;
 
   function keep(id: string, previews: PreviewView[]) {
@@ -237,7 +253,7 @@ export function createPackPublisher(deps: Pick<StaffDeps, 'prisma' | 'storage' |
 
   // Starts a check or a publish of a document. -> 422 (with the problems) for a document that does not validate, 409 for one already
   // published, 429 when too many runs wait; otherwise the run's id (a run already going for the same document is joined).
-  async function start(staff: StaffMember, kind: RunKind, doc: unknown): Promise<{ ok: true; runId: string; status: RunStatus; joined: boolean } | { ok: false; status: 409 | 422 | 429; problems: string[] }> {
+  async function start(staff: StaffMember, kind: RunKind, doc: unknown): Promise<StartResult> {
     const valid = await validate(doc);
     if (!valid.hash) return { ok: false, status: 422, problems: valid.problems };
     const d = doc as PackDoc;
@@ -245,6 +261,22 @@ export function createPackPublisher(deps: Pick<StaffDeps, 'prisma' | 'storage' |
     const key = `${kind}:${hash}`;
     const joined = active.get(key);
     if (joined) return { ok: true, runId: joined, status: (await deps.prisma.packPublishRun.findUnique({ where: { id: joined }, select: { status: true } }))?.status as RunStatus ?? 'queued', joined: true };
+    // The same document a moment ago, still being recorded: its answer is this one's (a double click makes one run).
+    const opening = starting.get(key);
+    if (opening) {
+      const r = await opening;
+      return r.ok ? { ...r, joined: true } : r;
+    }
+    const opened = open(staff, kind, d, hash, key);
+    starting.set(key, opened);
+    try {
+      return await opened;
+    } finally {
+      starting.delete(key);
+    }
+  }
+
+  async function open(staff: StaffMember, kind: RunKind, d: PackDoc, hash: string, key: string): Promise<StartResult> {
     // The same document again is answered before anything is drawn.
     if (kind === 'publish') {
       const { same } = await alreadyPublished(d, hash);
@@ -291,6 +323,8 @@ export function createPackPublisher(deps: Pick<StaffDeps, 'prisma' | 'storage' |
     const ctx: RunContext = {
       signal: ac.signal,
       onLook: (done, total, name) => {
+        // A gate that starts a look as the run is stopped: no new timer, no progress after the run's end.
+        if (ac.signal.aborted) return;
         clearTimeout(lookTimer);
         lookTimer = setTimeout(() => stop(`Checking the look "${name}" took longer than ${minutes(limits.lookMs)}, so the check was stopped and its Chrome closed. Make that look simpler or split the pack, then upload it again.`), limits.lookMs);
         const looksTotal = Math.max(0, total);
@@ -299,7 +333,8 @@ export function createPackPublisher(deps: Pick<StaffDeps, 'prisma' | 'storage' |
       },
       lookEnded: () => clearTimeout(lookTimer),
     };
-    const whole = setTimeout(() => stop(`The ${job.kind} took longer than ${minutes(limits.runMs)}, so it was stopped and its Chrome closed. Split the pack into smaller ones and upload them again.`), limits.runMs);
+    const whole = setTimeout(() => stop(`The ${job.kind} took longer than ${minutes(limits.runMs)}, so it was stopped. Split the pack into smaller ones and upload them again.`), limits.runMs);
+    current = ac;
     let outcome: Outcome;
     try {
       await runs.update({ where: { id: job.id }, data: { status: 'running', startedAt: deps.now() } });
@@ -310,6 +345,7 @@ export function createPackPublisher(deps: Pick<StaffDeps, 'prisma' | 'storage' |
       clearTimeout(whole);
       clearTimeout(lookTimer);
       active.delete(job.key);
+      current = null;
     }
     await progress;
     if (outcome.previews) keep(job.id, outcome.previews);
@@ -360,10 +396,16 @@ export function createPackPublisher(deps: Pick<StaffDeps, 'prisma' | 'storage' |
     // save during the publish cannot split the version across two buckets).
     const storage = await pinStorage(deps.storage);
     const written: string[] = [];
+    // Uploads sent and not yet answered: a stopped run waits for them (up to putSettleMs) before it deletes what it wrote.
+    const inFlight = new Set<Promise<unknown>>();
     const put = async (key: string, bytes: Buffer, type: string) => {
       stopped();
       written.push(key);
-      await raceAbort(storage.putObject(key, bytes, type), ctx.signal);
+      const sent = storage.putObject(key, bytes, type);
+      const settled = sent.then(() => undefined, () => undefined);
+      inFlight.add(settled);
+      void settled.then(() => inFlight.delete(settled));
+      await raceAbort(sent, ctx.signal);
     };
     try {
       const files: Prisma.PackFileCreateManyVersionInput[] = [];
@@ -402,11 +444,31 @@ export function createPackPublisher(deps: Pick<StaffDeps, 'prisma' | 'storage' |
     } catch (e) {
       // Only a new pack's files: its folder is this run's own (a random id nobody else wrote under). A version of an existing pack that
       // lost its race may share file names with the winner's, so its files are left.
-      if (!existing) await removeWritten(storage, packId, written, job.id);
+      if (!existing) {
+        if (inFlight.size) await settle([...inFlight], limits.putSettleMs ?? RUN_LIMITS.putSettleMs!);
+        if (await nothingPublished(packId, job.id)) await removeWritten(storage, packId, written, job.id);
+      }
       // the slug taken by a pack made meanwhile, or the version number by another publish
       if (isUniqueViolation(e)) return { status: 'failed', error: raced(d.slug), problems: [raced(d.slug)] };
       throw e;
     }
+  }
+
+  // True only when the database shows no Pack and no version for packId. A transaction can fail on the client after the database
+  // committed it (the answer to COMMIT lost); then the version is published and its files must stay. When this read fails too, the
+  // files stay as well: a stray file is harmless, a published version without its files is not.
+  async function nothingPublished(packId: string, runId: string): Promise<boolean> {
+    try {
+      const [pack, version] = await Promise.all([
+        deps.prisma.pack.findUnique({ where: { id: packId }, select: { id: true } }),
+        deps.prisma.packVersion.findFirst({ where: { packId }, select: { id: true } }),
+      ]);
+      if (!pack && !version) return true;
+      logger.warn('pack.run_cleanup_skipped', { runId, packId, reason: 'rows exist for the pack' });
+    } catch (err) {
+      logger.warn('pack.run_cleanup_skipped', { runId, packId, reason: 'the rows could not be read', ...describeError(err, logSecretsOf(deps.config)) });
+    }
+    return false;
   }
 
   // Deletes what a failed publish wrote under packs/<packId>/ (a new pack's own folder), and nothing else.
@@ -435,6 +497,16 @@ export function createPackPublisher(deps: Pick<StaffDeps, 'prisma' | 'storage' |
   // Resolves when no run is waiting or running in this process (tests, and a clean stop).
   async function idle(): Promise<void> {
     while (pumping) await pumping;
+  }
+
+  // On SIGTERM: the waiting runs and the one in progress fail with SHUTTING_DOWN (its gate closes its Chrome), waiting up to `ms`.
+  async function shutdown(ms = 10_000): Promise<void> {
+    for (let job = waiting.shift(); job; job = waiting.shift()) {
+      active.delete(job.key);
+      await deps.prisma.packPublishRun.update({ where: { id: job.id }, data: { status: 'failed', error: SHUTTING_DOWN, finishedAt: deps.now() } }).catch(() => undefined);
+    }
+    if (current && !current.signal.aborted) current.abort(new RunStopped(SHUTTING_DOWN));
+    await settle([idle()], ms);
   }
 
   // -> the pack, null when there is none, or 'empty' when it would be listed with no version to import.
@@ -484,6 +556,6 @@ export function createPackPublisher(deps: Pick<StaffDeps, 'prisma' | 'storage' |
     return bytes;
   }
 
-  return { start, run, idle, setStatus, list, preview };
+  return { start, run, idle, shutdown, setStatus, list, preview };
 }
 export type PackPublisher = ReturnType<typeof createPackPublisher>;

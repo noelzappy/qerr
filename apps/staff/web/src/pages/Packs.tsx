@@ -8,6 +8,7 @@ import { runProgressText } from '../pack-run-view';
 
 const date = (iso: string) => new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 const POLL_MS = 2000;
+const MAX_POLL_FAILURES = 3;
 
 export function Packs() {
   const [packs, setPacks] = useState<PackItem[] | null>(null);
@@ -24,15 +25,21 @@ export function Packs() {
   }, []);
   useEffect(() => { void load(); }, [load]);
 
-  // The run in progress: asked for again every 2 seconds until it is done or failed, then its answer is shown.
+  // The run in progress: asked for again every 2 seconds until it is done or failed, then its answer is shown. A failed ask (a network
+  // blip) is tried again; the page gives up after MAX_POLL_FAILURES in a row.
+  const [pollFailures, setPollFailures] = useState(0);
   useEffect(() => {
     if (!run || run.status === 'done' || run.status === 'failed') return;
     let gone = false;
     const timer = setTimeout(() => {
-      getPackRun(run.id).then((next) => { if (!gone) setRun(next); }, (e: Error) => { if (!gone) { setError(e.message); setRun(null); setBusy(null); } });
+      getPackRun(run.id).then((next) => { if (!gone) { setPollFailures(0); setRun(next); } }, (e: Error) => {
+        if (gone) return;
+        if (pollFailures + 1 < MAX_POLL_FAILURES) { setPollFailures(pollFailures + 1); setRun({ ...run }); return; }
+        setError(`${e.message}. The ${run.kind} goes on on the server; check the pack list later.`); setRun(null); setBusy(null); setPollFailures(0);
+      });
     }, POLL_MS);
     return () => { gone = true; clearTimeout(timer); };
-  }, [run]);
+  }, [run, pollFailures]);
 
   useEffect(() => {
     if (!run || (run.status !== 'done' && run.status !== 'failed')) return;

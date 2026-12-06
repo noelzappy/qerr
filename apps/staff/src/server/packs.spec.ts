@@ -11,7 +11,7 @@ import { pathToFileURL } from 'node:url';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createTestApp, testDatabaseUrl, type TestApp } from '../../../web/src/server/testing.js';
 import type { CompositionGate, GateRequest } from './render.js';
-import { createPackPublisher, failInterruptedRuns, packKey, RESTARTED } from './services/pack-publish.js';
+import { createPackPublisher, failInterruptedRuns, packKey, RESTARTED, SHUTTING_DOWN } from './services/pack-publish.js';
 import { createStaffTestApp, STAFF_TEST_ORIGIN } from './testing.js';
 
 type Json = Record<string, any>; // any: pack documents are data the tests write hostile and odd values into
@@ -255,6 +255,16 @@ describe('POST /api/packs/upload', () => {
     expect(gateCalls).toHaveLength(2);
   });
 
+  it('makes one run of two identical uploads sent at the same moment', async () => {
+    const [a, b] = await Promise.all([send('/api/packs/upload', pack(), {}), send('/api/packs/upload', pack(), {})]);
+    expect([a.status, b.status]).toEqual([202, 202]);
+    expect(b.body.runId).toBe(a.body.runId);
+    expect([a.body.joined, b.body.joined].sort()).toEqual([false, true]);
+    await finished(a.body.runId);
+    expect(await s.prisma.packPublishRun.count()).toBe(1);
+    expect(gateCalls).toHaveLength(1);
+  });
+
   it('answers 404 for a run that does not exist or an id that is not one', async () => {
     expect((await s.api(cookies).get('/api/packs/runs/00000000-0000-4000-8000-000000000000')).status).toBe(404);
     expect((await s.api(cookies).get('/api/packs/runs/not-a-run')).status).toBe(404);
@@ -379,6 +389,37 @@ describe('POST /api/packs/publish', () => {
     expect(stored()).toEqual([`packs/${other.id}/1/files/keep.png`]);
   });
 
+  it('keeps the files when the transaction fails on the client after the database committed it', async () => {
+    const tx = s.prisma.$transaction.bind(s.prisma);
+    // the commit happens; its answer is lost on the way back
+    (s.prisma as any).$transaction = async (...a: unknown[]) => { await (tx as any)(...a); throw new Error('Connection terminated unexpectedly'); };
+    try {
+      const res = await publish(pack());
+      expect(res.body.status).toBe('failed');
+      expect(res.body.error).toMatch(/^The publish failed on our side/);
+    } finally {
+      (s.prisma as any).$transaction = tx;
+    }
+    const p = await s.prisma.pack.findUniqueOrThrow({ where: { slug: 'autumn-market' }, include: { versions: { include: { files: true } } } });
+    expect(p.versions).toHaveLength(1);
+    const keys = [p.versions[0]!.files[0]!.storageKey, ...(p.versions[0]!.previews as Json[]).map((x) => x.key as string)];
+    expect(stored()).toEqual(keys.sort());
+  });
+
+  it('keeps the files when the rows cannot be read after a failed transaction', async () => {
+    const tx = s.prisma.$transaction.bind(s.prisma);
+    const findFirst = s.prisma.packVersion.findFirst.bind(s.prisma.packVersion);
+    (s.prisma as any).$transaction = async () => { throw new Error('Connection terminated unexpectedly'); };
+    (s.prisma.packVersion as any).findFirst = async () => { throw new Error('the database is gone'); };
+    try {
+      expect((await publish(pack())).body.status).toBe('failed');
+    } finally {
+      (s.prisma as any).$transaction = tx;
+      (s.prisma.packVersion as any).findFirst = findFirst;
+    }
+    expect(stored().length).toBeGreaterThan(0);
+  });
+
   it('draws nothing again when the same document was just uploaded', async () => {
     await upload(pack());
     expect((await publish(pack())).body.status).toBe('done');
@@ -467,6 +508,17 @@ describe('runs in the background', () => {
     expect(gateCalls).toHaveLength(2);
   });
 
+  it('on shutdown, fails the run in progress and the waiting ones, and stops the gate', async () => {
+    hold = new Promise<void>(() => {});
+    const a = await send('/api/packs/upload', pack(), {});
+    const b = await send('/api/packs/upload', pack({ description: 'Another.' }), {});
+    await waitUntil('the gate runs', async () => gateCalls.length === 1);
+    await s.deps.packs.shutdown(5000);
+    for (const r of [a, b]) expect(await finished(r.body.runId)).toMatchObject({ status: 'failed', error: SHUTTING_DOWN });
+    expect(gateCalls[0]!.signal!.aborted).toBe(true);
+    expect(gateCalls).toHaveLength(1);
+  });
+
   it('marks every run a stopped staff process left queued or running as failed, and leaves finished ones', async () => {
     const data = { kind: 'check', slug: 'autumn-market', hash: 'a'.repeat(64), staffId };
     const queued = await s.prisma.packPublishRun.create({ data: { ...data, status: 'queued' } });
@@ -493,7 +545,7 @@ describe('the time caps', () => {
     return { status: res.status, body: await res.json() as Json };
   };
   beforeAll(async () => {
-    t = await createStaffTestApp({ databaseUrl: testDatabaseUrl(), packGate: standInGate, packRunLimits: { runMs: 400, lookMs: 250 } });
+    t = await createStaffTestApp({ databaseUrl: testDatabaseUrl(), packGate: standInGate, packRunLimits: { runMs: 400, lookMs: 250, putSettleMs: 3000 } });
   });
   beforeEach(async () => {
     t.reset();
@@ -512,17 +564,17 @@ describe('the time caps', () => {
     expect(gateCalls[0]!.signal!.aborted).toBe(true);
   });
 
-  it('fails a publish over the whole cap and deletes the files it wrote', async () => {
+  it('fails a publish over the whole cap and deletes the files it wrote, waiting for an upload still in flight', async () => {
     const put = t.storage.putObject.bind(t.storage);
-    // the first file is written, the next one never finishes
+    // the first file is written; the next one lands only after the cap has stopped the run, and must not outlive the cleanup
     let n = 0;
-    t.storage.putObject = (key, body, type) => (n++ === 0 ? put(key, body, type) : new Promise<void>(() => {}));
+    t.storage.putObject = (key, body, type) => (n++ === 0 ? put(key, body, type) : new Promise<void>((r) => setTimeout(() => r(put(key, body, type)), 900)));
     try {
       const res = await tSend('/api/packs/publish', pack(), { confirm: 'true' });
       expect(res.status).toBe(202);
       const run = await finished(res.body.runId as string, t, tCookies);
       expect(run.status).toBe('failed');
-      expect(run.error).toMatch(/^The publish took longer than 1 second, so it was stopped and its Chrome closed/);
+      expect(run.error).toMatch(/^The publish took longer than 1 second, so it was stopped\. /);
     } finally {
       t.storage.putObject = put;
     }
