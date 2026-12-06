@@ -1,8 +1,11 @@
-// The deployment's storage, set once here by a staff member (page "Storage") and read by both apps from the one PlatformStorage row.
+// The deployment's storage, set once here by a staff admin (page "Storage") and read by both apps from the one PlatformStorage row.
 //
 //   GET  /api/storage       the saved settings: driver, fields, the last four of the key id and secret, when and by whom. Never a key.
+//                           Any staff account.
 //   PUT  /api/storage       save. The key id and secret are optional when the row already holds them (absent = keep) and never come back.
-//   POST /api/storage/test  write, read back and delete one probe object under `_probe/<random>`, outside the public prefix.
+//                           Staff admins only; a member gets 403.
+//   POST /api/storage/test  write, read back and delete one probe object under `_probe/<random>`, outside the public prefix. Staff
+//                           admins only, like a save: it writes to the bucket and reloads the settings.
 //
 // The key id and secret are stored encrypted with APP_ENCRYPTION_KEY (crypto.ts, the company app's cipher). Every save and test is
 // audited with the staff id and field names, never a value. The app never changes a bucket's policy or ACLs.
@@ -14,7 +17,7 @@ import { encrypt, last4 } from '../crypto.js';
 import type { StaffDeps, StaffEnv } from '../deps.js';
 import { engineImport } from '../engine.js';
 import { describeError, logger } from '../log.js';
-import { HttpError } from '../middleware.js';
+import { HttpError, requireStaffAdmin } from '../middleware.js';
 import { isSettingsStorage, STORAGE_NOT_SET_UP } from '../storage/index.js';
 import { PLATFORM_STORAGE_ID, s3EnvOf, StorageNotConfiguredError } from '../storage/settings.js';
 
@@ -123,8 +126,11 @@ const PAGE_NAMES: Array<[RegExp, string]> = [
 ];
 export const pageNames = (message: string): string => PAGE_NAMES.reduce((m, [re, name]) => m.replace(re, name), message.replace(/^The storage settings are not usable:\s*/, ''));
 
+export const STORAGE_ADMIN_ONLY = 'Only a staff admin can change the storage settings or test the connection. Ask a staff admin to do it.';
+
 export function storageRoutes(deps: StaffDeps): Hono<StaffEnv> {
   const app = new Hono<StaffEnv>();
+  const adminOnly = requireStaffAdmin(STORAGE_ADMIN_ONLY);
   const row = () => deps.prisma.platformStorage.findUnique({ where: { id: PLATFORM_STORAGE_ID } });
 
   async function view() {
@@ -151,7 +157,7 @@ export function storageRoutes(deps: StaffDeps): Hono<StaffEnv> {
 
   app.get('/', async (c) => c.json(await view()));
 
-  app.put('/', async (c) => {
+  app.put('/', adminOnly, async (c) => {
     const parsed = body.safeParse(await c.req.json().catch(() => null));
     if (!parsed.success) {
       return c.json({ error: 'The storage settings are not valid', problems: parsed.error.issues.map((i) => ({ field: i.path.join('.'), message: i.message })) }, 400);
@@ -201,7 +207,7 @@ export function storageRoutes(deps: StaffDeps): Hono<StaffEnv> {
     return c.json(await view());
   });
 
-  app.post('/test', async (c) => {
+  app.post('/test', adminOnly, async (c) => {
     const staff = c.get('staff');
     const key = `${PROBE_AREA}/${randomBytes(24).toString('base64url')}`;
     const probe = Buffer.from(`Qerr storage probe ${deps.now().toISOString()}`);

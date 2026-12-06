@@ -5,7 +5,7 @@
 import { randomUUID } from 'node:crypto';
 import type { MiddlewareHandler } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
-import type { StaffDeps, StaffEnv } from './deps.js';
+import type { StaffDeps, StaffEnv, StaffRole } from './deps.js';
 
 export class HttpError extends Error {
   constructor(public status: 400 | 401 | 403 | 404 | 409 | 413 | 429 | 500 | 503, message: string) {
@@ -93,27 +93,37 @@ export const staffSessionGuard = (deps: Pick<StaffDeps, 'auth' | 'prisma'>): Mid
   const found = await deps.auth.api.getSession({ headers: c.req.raw.headers }).catch(() => null);
   if (found?.user) {
     const u = found.user as typeof found.user & { disabled?: boolean };
-    // Read the flag from the table, not a cached session payload, so an account disabled a moment ago is refused at once.
-    const row = await deps.prisma.staffUser.findUnique({ where: { id: u.id }, select: { disabled: true } });
+    // Read the flag and the role from the table, not a cached session payload, so an account disabled (or a role changed) a moment
+    // ago counts at once.
+    const row = await deps.prisma.staffUser.findUnique({ where: { id: u.id }, select: { disabled: true, role: true } });
     if (!row || row.disabled) {
       await deps.prisma.staffSession.deleteMany({ where: { userId: u.id } });
       throw new HttpError(401, 'Sign in to continue');
     }
-    c.set('staff', { id: u.id, email: u.email, name: u.name });
+    c.set('staff', { id: u.id, email: u.email, name: u.name, role: roleOf(row.role) });
     c.set('staffSession', { id: found.session.id });
   }
   await next();
 };
 
+// Anything but 'admin' is a member: a role this code does not know never grants more.
+const roleOf = (role: unknown): StaffRole => (role === 'admin' ? 'admin' : 'member');
+
 // Signed in as staff (a StaffSession), and the staff account not disabled; 401 otherwise. Sets 'staff' and 'staffSession'.
 export const requireStaff = (deps: Pick<StaffDeps, 'auth'>): MiddlewareHandler<StaffEnv> => async (c, next) => {
   if (!c.get('staff')) {
     const found = await deps.auth.api.getSession({ headers: c.req.raw.headers });
-    const u = found?.user as (NonNullable<typeof found>['user'] & { disabled?: boolean }) | undefined;
+    const u = found?.user as (NonNullable<typeof found>['user'] & { disabled?: boolean; role?: unknown }) | undefined;
     if (!found || !u || u.disabled) throw new HttpError(401, 'Sign in to continue');
-    c.set('staff', { id: u.id, email: u.email, name: u.name });
+    c.set('staff', { id: u.id, email: u.email, name: u.name, role: roleOf(u.role) });
     c.set('staffSession', { id: found.session.id });
   }
+  await next();
+};
+
+// A staff admin only (after requireStaff); a member gets 403 with `message`.
+export const requireStaffAdmin = (message: string): MiddlewareHandler<StaffEnv> => async (c, next) => {
+  if (c.get('staff')?.role !== 'admin') throw new HttpError(403, message);
   await next();
 };
 

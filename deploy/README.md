@@ -49,8 +49,8 @@ openssl rand -base64 32   # run once each for BETTER_AUTH_SECRET, STAFF_AUTH_SEC
 
 **Private files rely on unguessable URLs.** The bucket is publicly readable, so `<companyId>/vault/` and `<companyId>/renders/` objects are not access-controlled. What protects them is the key: every new private object gets a random 43-character segment (32 random bytes, base64url) in its path, for example `<companyId>/vault/<random>/<id>/<sha>-<name>`, kept in the database and never shown to the browser; the app hands out short-lived signed URLs only. Bucket listing is denied, so an object can be reached only by someone who was given its exact URL. Anyone who obtains a URL (a log, a screenshot, a forwarded link) can read that file until it is deleted, so treat the URLs as secrets and do not put anything in the vault that must stay confidential. Every private key also starts with the company's id; a key without it (written before companies) answers as not found. Moving private files to a bucket that is not publicly readable would remove this limit; that is not set up.
 
-**Storage is set in the staff app, not here.** No variable configures it. After the first staff sign-in, open Storage in the
-staff app and enter the S3-compatible bucket (Hetzner Object Storage was the target): endpoint (for example
+**Storage is set in the staff app, not here.** No variable configures it. After the first staff sign-in (the first staff
+account is a staff admin, the only kind that can change storage), open Storage in the staff app and enter the S3-compatible bucket (Hetzner Object Storage was the target): endpoint (for example
 `https://fsn1.your-objectstorage.com`), region (`fsn1`, the location; found from a Hetzner endpoint when left empty),
 bucket (for example `example-bucket`), public base URL (for example `https://example-bucket.fsn1.your-objectstorage.com`),
 the public prefix (for example `public/`; it must end with `/` and must not start with `packs/`, `_probe/` or a company id),
@@ -60,7 +60,7 @@ four characters. Both apps (company and staff) use the same row; the company app
 Set it before the deployment is in use: a later change of endpoint, bucket or prefix moves no file, so every picture, render
 and template pack already stored stays in the old place and can no longer be found (copy the files across first).
 Until storage is saved, the company app answers every upload, render and send with "Storage is not set up yet. A staff
-member sets it in the staff panel, Storage." Allow public read on the public prefix only (each company's media sits in
+admin sets it in the staff panel, Storage." Allow public read on the public prefix only (each company's media sits in
 `<public prefix><companyId>/`), in the bucket policy: the apps never change the bucket's policy or ACLs. Nothing has been
 sent to a real bucket yet.
 
@@ -107,8 +107,20 @@ npm run create-staff --workspace @qerr/staff -- --email ops@example.com --name "
 ```
 
 It asks for the password twice without showing it (at least 12 characters), or reads the first line of a pipe; it never
-takes the password from the command line or the environment, and prints only the email of the account it made. A company
+takes the password from the command line or the environment, and prints only the email of the account it made and its role. A company
 account cannot sign in to the staff app, and a staff account cannot sign in to the company app.
+
+A staff account is a staff admin or a member. Only a staff admin can change the storage settings (Storage page: save and
+test the connection); a member sees them, with the keys masked, and everything else in the staff app works the same for
+both. The first staff account made is an admin (so is one made while every admin is disabled); every later one is a member. Make an account an admin, or a member again:
+
+```sh
+npm run set-staff-role --workspace @qerr/staff -- --email ops@example.com --role admin
+```
+
+The last enabled admin can be neither made a member nor disabled: make another account an admin first. Each role change is
+written to the staff audit log. The new role counts from the account's next request. Accounts that existed before roles
+were added became admins.
 
 To take a staff account away, disable it (`--enable` turns it back on):
 
@@ -116,7 +128,7 @@ To take a staff account away, disable it (`--enable` turns it back on):
 npm run disable-staff --workspace @qerr/staff -- --email ops@example.com
 ```
 
-Disabling ends every session the account has at once. The staff app also refuses, on every request (its own routes and
+Disabling ends every session the account has at once. The last enabled staff admin cannot be disabled. The staff app also refuses, on every request (its own routes and
 the sign-in library's, such as changing the password), a session whose account is disabled however it was disabled, and
 ends that account's sessions when it sees one.
 
@@ -147,17 +159,32 @@ saved a production server refuses the upload with "Storage is not set up yet".
 
 1. **Upload** one `.json` pack file (format `qerr-pack/1`, at most 24 MB, its pictures and fonts inside it in base64) and
    press **Check**. The staff app checks it as the company app will (every look, rule and file: pictures are transparent
-   PNG or WebP, fonts OFL woff2, each checked against its sha256 and by its bytes) and then draws every composition of
+   PNG or WebP, fonts OFL woff2, each checked against its sha256 and by its bytes); a pack with problems there is
+   answered at once with them. A sound pack is then checked in the background: the staff app draws every composition of
    every look over the fictional demo brand (`brands/demo`) with sample, stress and short copy, under the same page checks
    as the company app's (fit, contrast, emptiness, glyphs and the rest). It draws one picture at a time with its own
-   Chrome, so a large pack takes minutes. The page shows each problem and the sample picture of each composition.
-   Nothing is stored.
-2. **Publish** sends the same file again (and asks first). It is refused unless the pack has no problems and every
+   Chrome, so a large pack takes minutes; the page shows a progress bar ("Checking look 3 of 8: Retail"), asks for news
+   every 2 seconds, and at the end shows each problem and the sample picture of each composition. Nothing is stored.
+2. **Publish** sends the same file again (and asks first). It runs in the background like a check, and draws nothing
+   again when the same file was checked within the hour. It is refused unless the pack has no problems and every
    composition passed. The files go to storage first, under `packs/<packId>/<version>/files/<sha256>.<ext>` and the sample
    pictures under `packs/<packId>/<version>/previews/`, then the rows (the pack itself, for a new slug, the version and its files) are written together; the version number is the
    pack's last one plus one. Publishing the same document again is refused before anything is drawn, as is a publish that loses the race for a
    version number to another staff member's (reload and look). A published version never changes. Each publish writes a
    row in the staff audit log with the staff member's id.
+
+Checks and publishes run in the staff process, one at a time (one Chrome), each recorded as a run with its status
+(queued, running, done or failed) and progress; up to four more wait their turn, and a fifth is refused until one has
+finished. Uploading the same file while its run is still going joins that run. A run stops and fails with a message
+saying so when it takes more than an hour in all or more than ten minutes on one look; its Chrome is closed. A publish of
+a new pack that fails after writing files (a time cap, storage, or another pack taking the slug meanwhile) waits for its
+uploads still in flight (up to a minute), then deletes the files it wrote under its own `packs/<packId>/` and nothing else.
+It keeps them when the database holds a row for that pack (the commit went through but its answer was lost) or cannot be
+read. A failed new version of an existing pack leaves its files, which may share names with another publish's. Stopping the
+staff app fails the run in progress and the waiting ones ("The staff app stopped during the check; upload the pack again")
+and closes its Chrome; if the process ends without that, the run is marked failed ("The staff app restarted during the
+check; upload the pack again") when it starts again. The staff app is meant to run as one process: a second one starting
+would mark the first one's runs failed.
 3. A new pack starts **hidden**. **List** offers it to companies (a pack with no version cannot be listed); **Hide** takes it out of the library again. Both are audited.
 
 Publishing writes only the pack's own rows and files: it changes no company's looks.

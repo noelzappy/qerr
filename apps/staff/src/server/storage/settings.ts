@@ -1,4 +1,4 @@
-// The deployment's storage, as a staff member set it in the staff panel (Storage): the one PlatformStorage row. `deps.storage` is a
+// The deployment's storage, as a staff admin set it in the staff panel (Storage): the one PlatformStorage row. `deps.storage` is a
 // SettingsStorage, a Storage like any other driver: it reads the row, decrypts the key id and secret (APP_ENCRYPTION_KEY), builds the
 // s3 or local driver (s3.ts, local.ts, unchanged) and keeps it until the row changes. The row is looked at again at most
 // every STORAGE_RECHECK_MS, so a staff save reaches this process within a few seconds.
@@ -25,9 +25,9 @@ import type { Storage } from './types.js';
 export const PLATFORM_STORAGE_ID = 'platform';
 export const STORAGE_RECHECK_MS = 5_000;
 export const DEFAULT_PUBLIC_PREFIX = 'public/';
-export const STORAGE_NOT_SET_UP = 'Storage is not set up yet. A staff member sets it in the staff panel, Storage.';
-const LOCAL_IN_PRODUCTION = 'Storage is set to a local directory, which a production server does not use. A staff member sets it in the staff panel, Storage.';
-const UNUSABLE = 'The storage settings cannot be used. A staff member checks them in the staff panel, Storage.';
+export const STORAGE_NOT_SET_UP = 'Storage is not set up yet. A staff admin sets it in the staff panel, Storage.';
+const LOCAL_IN_PRODUCTION = 'Storage is set to a local directory, which a production server does not use. A staff admin sets it in the staff panel, Storage.';
+const UNUSABLE = 'The storage settings cannot be used. A staff admin checks them in the staff panel, Storage.';
 
 export class StorageNotConfiguredError extends HttpError {
   constructor(message = STORAGE_NOT_SET_UP) {

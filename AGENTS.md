@@ -7,7 +7,8 @@ These apply to anyone who changes or runs this repository or a Qerr deployment.
    mail keys and `SEED_SECRETS_B64`. Buffer and AI keys
    live encrypted in the database: an owner or admin enters them in Settings (Buffer accounts; AI and search), and the app shows
    only their last four characters. The storage access key id and S3 secret access key live encrypted in the database too: a
-   staff member enters them once in the staff panel (Storage), and the staff panel shows only their last four characters. Never put a
+   staff admin enters them once in the staff panel (Storage) (approved by the owner on 5 Dec 2026: a staff member who is not an
+   admin sees the storage settings but cannot change them), and the staff panel shows only their last four characters. Never put a
    key in a file git tracks, a command line, a message, a test, a log line, a batch or a document, and never return one to the
    browser. Errors and logs are masked by the app and the engine; keep it that way.
 2. **Never send a batch live without the owner's explicit go-ahead in the conversation.** An earlier "yes" for drafts is
@@ -113,7 +114,8 @@ These apply to anyone who changes or runs this repository or a Qerr deployment.
     copies only the files about to be sent under `<public prefix><companyId>/...`; every read, signed link and delete of a private key
     refuses a key of another company as not found. It
     never changes the bucket's policy or ACLs; the public prefix must hold nothing but media meant to be posted. Storage is
-    platform wide and configured once, by a staff member in the staff panel (Storage); no environment variable configures it.
+    platform wide and configured once, by a staff admin in the staff panel (Storage) (approved by the owner on 5 Dec 2026); no
+    environment variable configures it.
     Never print the S3 secret or put it anywhere but the staff panel, which stores it encrypted in the database. The files of
     template packs live under `packs/<packId>/<version>/...`: shared by every company, read-only, written only by the staff app
     when it publishes a pack version, never under the public prefix and never copied into a company's vault; the app reads them

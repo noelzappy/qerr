@@ -1,4 +1,5 @@
-// Makes a Qerr staff account. Staff accounts are made only here, on the server: the staff app has no sign-up.
+// Makes a Qerr staff account. Staff accounts are made only here, on the server: the staff app has no sign-up. The very first staff
+// account is a staff admin; every later one is a member (make one an admin with set-staff-role).
 //
 //   npm run create-staff --workspace @qerr/staff -- --email ops@example.com --name "Ops person"
 //
@@ -19,10 +20,11 @@ export interface NewStaff {
 }
 
 // The function the command runs. Writes a StaffUser and its credential StaffAccount (the password hashed as Better Auth hashes it
-// at sign-in), in one transaction. Never touches the company app's users.
+// at sign-in), in one transaction. Never touches the company app's users. The first staff account of the deployment is an admin (so is
+// one made while no enabled admin exists); two such accounts made at once are kept apart by a lock on the staff table, so only one is.
 export function createStaffCreator(prisma: PrismaClient) {
   return {
-    async create(input: NewStaff): Promise<{ id: string; email: string }> {
+    async create(input: NewStaff): Promise<{ id: string; email: string; role: 'admin' | 'member' }> {
       const email = input.email.trim().toLowerCase();
       const name = input.name.trim();
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) throw new Error('Give a valid email address with --email');
@@ -32,11 +34,15 @@ export function createStaffCreator(prisma: PrismaClient) {
       if (await prisma.staffUser.findUnique({ where: { email }, select: { id: true } })) throw new Error('This email already has a staff account');
       const id = randomUUID();
       const hash = await hashPassword(input.password);
-      await prisma.$transaction([
-        prisma.staffUser.create({ data: { id, email, name, emailVerified: true } }),
-        prisma.staffAccount.create({ data: { id: randomUUID(), userId: id, accountId: id, providerId: 'credential', password: hash } }),
-      ]);
-      return { id, email };
+      const role = await prisma.$transaction(async (tx) => {
+        await tx.$executeRaw`LOCK TABLE "staff_users" IN SHARE ROW EXCLUSIVE MODE`;
+        // An admin while there is no enabled admin (the first account, or one made when every admin is disabled): nobody is locked out.
+        const role = (await tx.staffUser.count({ where: { role: 'admin', disabled: false } })) === 0 ? 'admin' as const : 'member' as const;
+        await tx.staffUser.create({ data: { id, email, name, emailVerified: true, role } });
+        await tx.staffAccount.create({ data: { id: randomUUID(), userId: id, accountId: id, providerId: 'credential', password: hash } });
+        return role;
+      });
+      return { id, email, role };
     },
   };
 }
@@ -108,7 +114,7 @@ async function main() {
   const prisma = createPrisma(databaseUrl);
   try {
     const made = await createStaffCreator(prisma).create({ email, name, password });
-    process.stdout.write(`Staff account created for ${made.email}\n`);
+    process.stdout.write(`Staff account created for ${made.email} (${made.role === 'admin' ? 'a staff admin: the first account' : 'a member'})\n`);
   } finally {
     await prisma.$disconnect();
   }

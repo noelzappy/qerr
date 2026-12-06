@@ -131,7 +131,15 @@ export interface GateFile {
   weights?: readonly [number, number];
   style?: 'normal' | 'italic';
 }
-export interface GateRequest { looks: Json[]; files: GateFile[]; chromePath?: string | null }
+export interface GateRequest {
+  looks: Json[];
+  files: GateFile[];
+  chromePath?: string | null;
+  // Called as each look's turn starts: how many looks are done, how many there are, and the look's name (or id).
+  onLook?: (done: number, total: number, name: string) => void;
+  // Aborting it stops the gate: Chrome is closed at once (its lock released) and the gate rejects with the signal's reason.
+  signal?: AbortSignal;
+}
 
 const SCENARIOS: readonly CopyScenario[] = ['sample', 'stress', 'minimal'];
 const JPEG_QUALITY = 80;
@@ -139,6 +147,7 @@ const FILE_EXT: Readonly<Record<string, string>> = { 'image/png': 'png', 'image/
 const PACK_REF = /^pack:([0-9a-f]{64})$/;
 
 // Every composition of every look, with sample, stress and minimal copy, in one Chrome run (queued with the previews: one Chrome).
+// req.onLook hears each look start; aborting req.signal closes Chrome and rejects with the signal's reason.
 export function gatePack(req: GateRequest): Promise<CompositionGate[]> {
   const run = queue.then(() => gateAll(req));
   queue = run.catch(() => undefined);
@@ -166,18 +175,23 @@ async function gateAll(req: GateRequest): Promise<CompositionGate[]> {
     engineImport<CoreMod>('core'), engineImport<BrandMod>('design/brand'), engineImport<ChromeMod>('design/chrome'),
     engineImport<RenderMod>('design/render'), engineImport<SpecMod>('design/spec'), engineImport<LookMod>('design/look'), engineImport<AssetsMod>('design/assets'),
   ]);
+  const signal = req.signal;
+  // The signal's reason when it was aborted: the gate stops at the next step, and Chrome was already closed (onAbort below).
+  const stopped = () => { if (signal?.aborted) throw signal.reason instanceof Error ? signal.reason : new Error('The check was stopped'); };
+  stopped();
   const root = core.ROOT;
   const base = loadBrandDemo(brandMod, root);
   const emoji = (base as Json).emoji === true;
-  const targets: Array<{ look: Json; kind: string; index: number; name: string; comp: Json }> = [];
-  for (const look of req.looks) {
+  const targets: Array<{ look: Json; lookAt: number; kind: string; index: number; name: string; comp: Json }> = [];
+  req.looks.forEach((look, lookAt) => {
     const seen: Record<string, number> = {};
     for (const c of Array.isArray(look.compositions) ? (look.compositions as Json[]) : []) {
       const kind = String(c?.kind ?? '');
       const index = (seen[kind] = (seen[kind] ?? -1) + 1);
-      targets.push({ look, kind, index, name: typeof c?.name === 'string' ? c.name : `${kind} ${index + 1}`, comp: c });
+      targets.push({ look, lookAt, kind, index, name: typeof c?.name === 'string' ? c.name : `${kind} ${index + 1}`, comp: c });
     }
-  }
+  });
+  const lookName = (look: Json) => String(typeof look.name === 'string' && look.name ? look.name : look.id ?? '').slice(0, 120);
   const failAll = (why: string): CompositionGate[] => targets.map((t) => ({
     lookId: String(t.look.id), kind: t.kind, index: t.index, name: t.name, passed: false, incomplete: true, checks: SCENARIOS.map((s) => ({ name: `render:${s}`, passed: false, message: why })),
   }));
@@ -187,6 +201,8 @@ async function gateAll(req: GateRequest): Promise<CompositionGate[]> {
 
   const runDir = path.join(root, 'out', 'staff-render', randomUUID());
   let browser: { close(): void } | null = null;
+  const onAbort = () => browser?.close();
+  signal?.addEventListener('abort', onAbort, { once: true });
   try {
     fs.mkdirSync(path.join(runDir, 'pack-files'), { recursive: true });
     // The pack's files, copied into this run (each checked again against its sha and its bytes before use) and named on the in-memory
@@ -204,9 +220,16 @@ async function gateAll(req: GateRequest): Promise<CompositionGate[]> {
       packFiles.push({ sha256: sha, kind: f.kind, file: rel, ...(f.weights ? { weights: f.weights } : {}), ...(f.style ? { style: f.style } : {}) });
     }
     browser = await chrome.Browser.launch({ chromePath });
+    // Stopped while waiting for Chrome's lock or starting it: closed in finally.
+    stopped();
     const out: CompositionGate[] = [];
     let n = 0;
+    let lookAt = -1;
     for (const t of targets) {
+      if (t.lookAt !== lookAt) {
+        lookAt = t.lookAt;
+        req.onLook?.(lookAt, req.looks.length, lookName(t.look));
+      }
       const own = t.look.origin === 'shipped' ? { ...t.look, origin: `copy:shipped:${String(t.look.id)}` } : t.look;
       const brand = { ...base, looks: [own], packFiles, style: { ...base.style, direction: String(t.look.id) } };
       const variant = lookMod.lookBrief(own).kinds[t.kind]?.variants.find((v) => v.index === t.index);
@@ -217,6 +240,7 @@ async function gateAll(req: GateRequest): Promise<CompositionGate[]> {
       for (const scenario of SCENARIOS) {
         if (!variant) { checks.push({ name: `render:${scenario}`, passed: false, message: `The look has no ${t.kind} design number ${t.index + 1}` }); continue; }
         if (missing) { checks.push({ name: `render:${scenario}`, passed: false, message: `The design places ${missing.ref.slice(0, 16)}…, which is not a file of the pack` }); continue; }
+        stopped();
         const file = path.join(runDir, `${n++}.jpg`);
         const d = await drawScenario({ render, spec, browser, brand, look: own, kind: t.kind, index: t.index, variant, scenario, graphics, file, root, tmpDir: path.join(runDir, 'tmp'), emoji });
         if (d.ok) {
@@ -230,7 +254,12 @@ async function gateAll(req: GateRequest): Promise<CompositionGate[]> {
       out.push({ lookId: String(t.look.id), kind: t.kind, index: t.index, name: t.name, passed: checks.every((c) => c.passed), checks, ...(preview ? { preview } : {}) });
     }
     return out;
+  } catch (e) {
+    // Chrome closed by the abort makes the draw in progress fail; the reason the gate stopped is the signal's.
+    stopped();
+    throw e;
   } finally {
+    signal?.removeEventListener('abort', onAbort);
     browser?.close();
     fs.rmSync(runDir, { recursive: true, force: true });
   }

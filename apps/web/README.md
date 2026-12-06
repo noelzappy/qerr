@@ -91,12 +91,12 @@ Then, as an admin, go through the guided setup. After the first sign-in an admin
 
 Every step can also be done later in Settings (Brand and look, Channels, AI and search), Templates, the Calendar and the Library.
 
-Storage is not set by an environment variable: a staff member sets it once in the staff app's Storage page (the one
+Storage is not set by an environment variable: a staff admin sets it once in the staff app's Storage page (the one
 `platform_storage` row, its key id and secret encrypted with `APP_ENCRYPTION_KEY`). The server reads that row
 (`src/server/storage/settings.ts`), builds the S3 or local driver from it and looks at the row again at most every five
 seconds, so a staff save reaches it within a few seconds. With nothing saved, development and tests write the files under
 `apps/web/.data/storage` (git-ignored, public prefix `public/`); in production every storage call is refused with 503 and
-"Storage is not set up yet. A staff member sets it in the staff panel, Storage." (an upload, a render or a send stops with
+"Storage is not set up yet. A staff admin sets it in the staff panel, Storage." (an upload, a render or a send stops with
 that message; nothing has reached Buffer). With local storage, private files are opened through signed, expiring app URLs;
 the public prefix is served unsigned at `/_local-public/`, like a public bucket. Local storage is for development and tests
 only: the staff panel refuses to save it in production.

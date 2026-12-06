@@ -91,7 +91,8 @@ In short:
    (`ZEPTOMAIL_API_KEY` and `MAIL_FROM`, or `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` and `MAIL_FROM`), then deploy.
    Without mail, nobody can sign up.
 3. In the `staff` container, from `/srv/qerr`, make a staff account
-   (`npm run create-staff --workspace @qerr/staff -- --email <you> --name "<name>"`) and sign in at `STAFF_URL`.
+   (`npm run create-staff --workspace @qerr/staff -- --email <you> --name "<name>"`) and sign in at `STAFF_URL`. The first
+   staff account is a staff admin; later ones are members until `set-staff-role` makes them admins.
 4. In the staff app, open Storage and enter the bucket (endpoint, region, bucket, public base URL, public prefix, access key
    id and secret key), save, and test the connection. Until then a production server answers every upload, render and send
    with "Storage is not set up yet".
@@ -145,7 +146,11 @@ the command line:
 ```sh
 npm run create-staff --workspace @qerr/staff -- --email ops@example.com --name "Ops person"   # after npm run build
 npm run disable-staff --workspace @qerr/staff -- --email ops@example.com                      # ends its sessions; --enable undoes it
+npm run set-staff-role --workspace @qerr/staff -- --email ops@example.com --role admin         # or --role member
 ```
+
+A staff account is a staff admin or a member. The first one made is an admin, later ones are members. Only an admin changes
+the storage settings; the last enabled admin can be neither made a member nor disabled.
 
 Its Companies page lists the companies waiting for approval, then the others. Staff approve or decline a waiting company
 (which emails its owners), disable or re-enable a company, and turn the platform's waitlist on or off. Every action is
@@ -153,11 +158,12 @@ written to the staff audit log and to the company's own audit log. Disabling a c
 are and refuses its requests and jobs from then on.
 
 Its Template packs page publishes template packs: a staff member uploads a pack file, the staff app checks it as the
-company app will and draws every design over the fictional demo brand with sample, stress and short words (one Chrome at a
-time), then publishes it as a new version once everything passed. A new pack starts hidden until staff list it. See
+company app will and draws every design over the fictional demo brand with sample, stress and short words (in the
+background, one Chrome at a time, with a progress bar on the page), then publishes it as a new version once everything passed. A new pack starts hidden until staff list it. See
 "Publishing a pack" in [deploy/README.md](deploy/README.md).
 
-Its Storage page sets the deployment's storage, once, for both apps: an S3-compatible bucket (endpoint, region, bucket,
+Its Storage page sets the deployment's storage, once, for both apps (a staff admin saves and tests it; a member sees it
+read-only): an S3-compatible bucket (endpoint, region, bucket,
 path-style addressing, public base URL, public prefix, access key id and secret key). The keys are stored encrypted with
 `APP_ENCRYPTION_KEY` and shown afterwards only by their last four characters; leaving them empty on a later save keeps the
 saved ones. The public prefix must end with `/` and must not start with `packs/`, `_probe/` or a company id. "Test the
@@ -196,7 +202,7 @@ message that names the variable, never its value. The main ones:
 | `APP_NAME` | The app's name in titles, emails and the sign-in page. Default `Qerr`. |
 | `ZEPTOMAIL_API_KEY`, `MAIL_FROM` or `SMTP_*` | Mail for sign-up, the waitlist, invites and password resets. Without it nobody can sign up. |
 | `STAFF_URL`, `STAFF_AUTH_SECRET` | The staff app only: its public address (another origin than `APP_URL`) and its own session secret, never the same as `BETTER_AUTH_SECRET`. The staff app also needs the company app's `APP_ENCRYPTION_KEY` (and `APP_ENCRYPTION_KEY_VERSION`, `APP_ENCRYPTION_KEY_OLD` when set). |
-| Storage | Not an environment variable: a staff member sets it once in the staff panel, Storage (an S3-compatible bucket: endpoint, region, bucket, public base URL, public prefix, access key id and secret key, stored encrypted). With nothing saved, development and tests use the folder `apps/web/.data/storage` and production refuses every storage call with "Storage is not set up yet". |
+| Storage | Not an environment variable: a staff admin sets it once in the staff panel, Storage (an S3-compatible bucket: endpoint, region, bucket, public base URL, public prefix, access key id and secret key, stored encrypted). With nothing saved, development and tests use the folder `apps/web/.data/storage` and production refuses every storage call with "Storage is not set up yet". |
 | `BRAND_DIR` | The engine's command-line tools and tests only. Default `brands/demo`. The apps never read it. |
 
 The full list, including rate limits, proxies and seeding, is in "Environment variables" in

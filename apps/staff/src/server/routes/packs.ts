@@ -2,16 +2,23 @@
 // picture of every composition, publish it as the next version, and list or hide a pack. Every route needs a staff session (app.ts mounts
 // this below requireStaff); a company user's session is not one. The two upload routes take bodies up to 32 MB (middleware.ts
 // BODY_LIMITS); the document itself is at most 24 MB (the engine's PACK_LIMITS). See deploy/README.md, "Publishing a pack".
-import { Hono } from 'hono';
+//
+//   POST /api/packs/upload          validate the document and start a check: 202 { runId } at once (422 with the problems when it
+//                                   does not validate). The check runs in the background (services/pack-publish.ts).
+//   POST /api/packs/publish         the same with confirm=true: start a publish. 409 when this document is already published.
+//   GET  /api/packs/runs/:id        a run's status, progress (looks checked of the total, the current look), problems, sample
+//                                   pictures and result. The page asks every 2 seconds until it is done or failed.
+import { Hono, type Context } from 'hono';
 import { z } from 'zod';
 import type { StaffDeps, StaffEnv } from '../deps.js';
 import { logger } from '../log.js';
 import { HttpError } from '../middleware.js';
-import { createPackPublisher, PACK_STATUSES } from '../services/pack-publish.js';
+import { PACK_STATUSES, type RunKind } from '../services/pack-publish.js';
 
 // The largest pack document (the engine's PACK_LIMITS.bytes).
 export const PACK_FILE_MAX = 24 * 1024 * 1024;
 const SLUG = /^[a-z0-9][a-z0-9-]{0,39}$/;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const statusBody = z.object({ status: z.enum(PACK_STATUSES) }).strict();
 
 // The one file of a multipart form (field "file"), read as JSON. A wrong shape is a 400 with a sentence; the bytes are not echoed.
@@ -32,26 +39,37 @@ async function readPack(c: { req: { parseBody(): Promise<Record<string, unknown>
 
 export function packRoutes(deps: StaffDeps): Hono<StaffEnv> {
   const app = new Hono<StaffEnv>();
-  const packs = createPackPublisher(deps);
+  const packs = deps.packs;
 
   app.get('/', async (c) => c.json(await packs.list()));
 
-  // Checks a pack and draws every composition; stores nothing.
+  const start = async (c: Context<StaffEnv>, kind: RunKind, doc: unknown) => {
+    const staff = c.get('staff');
+    const r = await packs.start(staff, kind, doc);
+    if (!r.ok) return c.json({ error: r.problems[0] ?? 'The pack was not accepted', problems: r.problems }, r.status);
+    logger.info('pack.run_started', { requestId: c.get('requestId'), staffId: staff.id, runId: r.runId, kind, joined: r.joined });
+    return c.json({ runId: r.runId, status: r.status, joined: r.joined }, 202);
+  };
+
+  // Starts a check: every composition drawn; stores nothing.
   app.post('/upload', async (c) => {
     const { doc } = await readPack(c);
-    const r = await packs.check(doc);
-    return c.json({ problems: r.problems, previews: r.gates.map(packs.view) });
+    return start(c, 'check', doc);
   });
 
-  // The same file again, with confirm=true: publishes it as the next version when it has no problems.
+  // The same file again, with confirm=true: starts a publish as the next version, which happens only when it has no problems.
   app.post('/publish', async (c) => {
     const { doc, form } = await readPack(c);
     if (form.confirm !== 'true') throw new HttpError(400, 'Publishing needs confirm=true with the file');
-    const staff = c.get('staff');
-    const r = await packs.publish(staff, doc);
-    if (!r.ok) return c.json({ error: r.problems[0] ?? 'The pack was not published', problems: r.problems, ...('previews' in r ? { previews: r.previews } : {}) }, r.status);
-    logger.info('pack.published', { requestId: c.get('requestId'), staffId: staff.id, slug: r.pack.slug, version: r.version });
-    return c.json(r, 201);
+    return start(c, 'publish', doc);
+  });
+
+  app.get('/runs/:id', async (c) => {
+    const id = c.req.param('id');
+    if (!UUID.test(id)) throw new HttpError(404, 'Not found');
+    const run = await packs.run(id);
+    if (!run) throw new HttpError(404, 'Not found');
+    return c.json(run);
   });
 
   app.post('/:slug/status', async (c) => {

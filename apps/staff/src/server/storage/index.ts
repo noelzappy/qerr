@@ -1,4 +1,4 @@
-// The staff app's storage: the settings a staff member saved in the Storage page, read from the database (settings.ts, a copy of
+// The staff app's storage: the settings a staff admin saved in the Storage page, read from the database (settings.ts, a copy of
 // the company app's). No environment variable configures storage. Nothing here changes a bucket's policy or ACLs.
 import type { PrismaClient } from '@prisma/client';
 import type { StaffConfig } from '../config.js';

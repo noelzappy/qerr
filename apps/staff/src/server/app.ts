@@ -12,10 +12,12 @@ import { companyRoutes } from './routes/companies.js';
 import { packRoutes } from './routes/packs.js';
 import { platformRoutes } from './routes/platform.js';
 import { storageRoutes } from './routes/storage.js';
+import { createPackPublisher } from './services/pack-publish.js';
 import { spaHandler } from './static.js';
 
 export function buildStaffDeps(input: StaffAppDeps): StaffDeps {
-  return { ...input, auth: createStaffAuth({ prisma: input.prisma, config: input.config }), limits: input.limits ?? createLimits(input.now), packGateCache: new Map() };
+  const base = { ...input, auth: createStaffAuth({ prisma: input.prisma, config: input.config }), limits: input.limits ?? createLimits(input.now), packGateCache: new Map() };
+  return { ...base, packs: createPackPublisher(base) };
 }
 
 export function createStaffApp(input: StaffAppDeps, options: { webDir?: string } = {}): { app: Hono<StaffEnv>; deps: StaffDeps } {

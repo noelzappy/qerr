@@ -14,7 +14,7 @@ import { loadConfig, type StaffConfig } from './config.js';
 import { createPrisma } from './db.js';
 import { createFakeMailer } from './mail.js';
 import { createMemoryStorage } from './storage/memory.js';
-import type { PackGate } from './services/pack-publish.js';
+import type { PackGate, RunLimits } from './services/pack-publish.js';
 import type { Storage } from './storage/types.js';
 import type { PrismaClient } from '@prisma/client';
 
@@ -52,14 +52,15 @@ export interface TestStaff {
 }
 
 // `storage`: what deps.storage is (default an in-memory storage); a spec of the Storage page passes the settings-backed one.
-export async function createStaffTestApp(options: { databaseUrl: string; config?: Record<string, string | undefined>; mailEnabled?: boolean; packGate?: PackGate; storage?: (prisma: PrismaClient, config: StaffConfig) => Storage }) {
+// `packRunLimits`: the time caps of a pack run (short ones to test them).
+export async function createStaffTestApp(options: { databaseUrl: string; config?: Record<string, string | undefined>; mailEnabled?: boolean; packGate?: PackGate; packRunLimits?: RunLimits; storage?: (prisma: PrismaClient, config: StaffConfig) => Storage }) {
   const config = staffTestConfig(options.databaseUrl, options.config);
   const prisma = createPrisma(config.databaseUrl);
   // Records what would have been sent (mailer.sent); mailer.fail makes every send throw.
   const mailer = createFakeMailer(options.mailEnabled ?? true);
   // An in-memory storage (storage.objects holds what was written); no disk, no network.
   const storage = createMemoryStorage();
-  const { app, deps } = createStaffApp({ prisma, config, mailer, storage: options.storage ? options.storage(prisma, config) : storage, now: () => new Date(), ...(options.packGate ? { packGate: options.packGate } : {}) });
+  const { app, deps } = createStaffApp({ prisma, config, mailer, storage: options.storage ? options.storage(prisma, config) : storage, now: () => new Date(), ...(options.packGate ? { packGate: options.packGate } : {}), ...(options.packRunLimits ? { packRunLimits: options.packRunLimits } : {}) });
   const creator = createStaffCreator(prisma);
   let counter = 0;
 

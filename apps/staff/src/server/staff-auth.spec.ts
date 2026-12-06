@@ -33,7 +33,7 @@ describe('staff sign-in', () => {
     expect(cookies).toMatch(/^qerr-staff\.session_token=/);
     const me = await s.api(cookies).get('/api/me');
     expect(me.status).toBe(200);
-    expect(me.body).toEqual({ staff: { id: staff.id, email: 'ops@qerr.test', name: 'Ops' } });
+    expect(me.body).toEqual({ staff: { id: staff.id, email: 'ops@qerr.test', name: 'Ops', role: 'admin' } });
     expect(await s.prisma.staffSession.count({ where: { userId: staff.id } })).toBe(2);
     // nothing landed in the company app's tables
     expect(await s.prisma.user.count()).toBe(0);

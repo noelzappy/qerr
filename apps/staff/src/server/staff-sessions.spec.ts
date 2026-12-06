@@ -104,6 +104,8 @@ describe('a staff account disabled while signed in', () => {
   });
 
   it('disable-staff ends every session at once and re-enabling lets the person sign in again', async () => {
+    // the first account is the admin, which is not the one disabled here
+    await s.createStaff({ name: 'First admin' });
     const staff = await s.createStaff({ email: 'Ops2@Qerr.Test' });
     const cookies = await s.signIn(staff);
     await s.signIn(staff);
