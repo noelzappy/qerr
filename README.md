@@ -215,7 +215,7 @@ Each company sets its brand in Settings, Brand and look: identity, logos, colour
 visual direction. Every value passes the engine's `validateBrand` before it is saved. The app writes each company's saved
 brand out as a pack under `state/brands/<companyId>/` and hands it to the engine and the AI on every call, so one company
 never draws with another's brand. Until a company saves a brand it draws with the fictional demo pack, `brands/demo`.
-Images are refused until the logos are uploaded. See "The brand" in [apps/web/README.md](apps/web/README.md).
+Post images are refused until the logos are uploaded; the look samples are drawn without a logo until then. See "The brand" in [apps/web/README.md](apps/web/README.md).
 
 Design references (Templates, Advanced, Inspiration) are pictures the team likes. The drafting model writes a style brief for
 each, and the briefs that are on guide every draft. They are taste, not facts. See "Design references" in
