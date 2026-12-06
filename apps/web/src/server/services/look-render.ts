@@ -96,13 +96,16 @@ function brandKeyOf(root: string, dir: string): string {
 export const NO_LOGO_WARNING = 'The brand has no logo yet, so the samples are drawn without one (Settings, Brand)';
 
 interface BrandForLook { brand: Json; key: string; logoLeftOut: boolean }
+type BrandUse = 'samples' | 'gate';
 // The company's brand with `look` as its design direction. A shipped look is drawn as a copy of itself, as a brand carries it.
 // A company that saved a brand but uploaded no logo yet: its folder carries the demo pack's logos only to stay valid, so its samples
 // (`samples`: previews, the setup and Templates strips, the post editor's designs, a draft's and a pack's tries) are drawn with no logo at
 // all (the engine's loadBrand withoutLogo: the look's logo is left out of the page and every check runs on the page as drawn). The gate
 // (`gate`) keeps the stand-in: it shows no picture, and its checks then measure the page with a logo in the look's corner, as a post will be
 // drawn once the company's own logo is uploaded.
-async function brandFor(scope: CompanyScope, deps: Deps, look: Json, use: 'samples' | 'gate' = 'samples'): Promise<BrandForLook> {
+// `use` is required, and checked: a caller that does not say gets an error, never the brand without its logo.
+async function brandFor(scope: CompanyScope, deps: Deps, look: Json, use: BrandUse): Promise<BrandForLook> {
+  if (use !== 'samples' && use !== 'gate') throw new Error('look renderer: say whether the brand is for samples or the gate');
   const { brand: eb } = await modules();
   const engine = await pipelineEngine();
   const state = await brandDirFor(deps, scope);
@@ -112,7 +115,7 @@ async function brandFor(scope: CompanyScope, deps: Deps, look: Json, use: 'sampl
   return { brand: { ...base, looks: [own], style: { ...base.style, direction: String(look.id) } }, key: brandKeyOf(engine.root, state.dir), logoLeftOut };
 }
 // For the tests: the brand a sample (or the gate) of `look` is drawn with for this company.
-export const brandForLook = (scope: CompanyScope, deps: Deps, look: Json, use: 'samples' | 'gate' = 'samples'): Promise<Json> => brandFor(scope, deps, look, use).then((b) => b.brand);
+export const brandForLook = (scope: CompanyScope, deps: Deps, look: Json, use: BrandUse): Promise<Json> => brandFor(scope, deps, look, use).then((b) => b.brand);
 
 // ---- drawing -----------------------------------------------------------------------------------------------------------------
 
@@ -127,10 +130,10 @@ const waitError = (status: 'expired' | 'busy'): string => (status === 'busy' ? B
 
 // Draws each job with ONE Chrome. `stop()` (checked before each picture) ends the run early: the rest are `skipped`.
 // `packVersionId`: the pack version the look came from; the files the look names are copied from it into this run (none for any other look).
-async function drawJobs(scope: CompanyScope, deps: Deps, look: Json, jobs: DrawJob[], opts: { withRects: boolean; stop?: () => boolean; brand?: BrandForLook; packVersionId?: string | null; use?: 'samples' | 'gate' }): Promise<Array<Drawn | null>> {
+async function drawJobs(scope: CompanyScope, deps: Deps, look: Json, jobs: DrawJob[], opts: { withRects: boolean; stop?: () => boolean; packVersionId?: string | null } & ({ brand: BrandForLook } | { use: BrandUse })): Promise<Array<Drawn | null>> {
   const { chrome, render, spec } = await modules();
   const engine = await pipelineEngine();
-  let bl = opts.brand ?? await brandFor(scope, deps, look, opts.use);
+  let bl = 'brand' in opts ? opts.brand : await brandFor(scope, deps, look, opts.use);
   const eng = (await lookEngine()) as unknown as { lookBrief(l: unknown): LookBrief } & EngineLookGraphics;
   const briefs = eng.lookBrief(look);
   const runDir = path.join(engine.root, 'out', 'look-render', randomUUID());
@@ -320,7 +323,7 @@ export function createLookRenderer(deps: Deps): LookRenderer {
       const briefs = eng.lookBrief(req.look);
       const kinds = req.kinds.filter((k) => briefs.kinds[k]?.variants.length);
       const samples = new Map<string, PreviewSample>();
-      const bl = await brandFor(req.scope, deps, req.look);
+      const bl = await brandFor(req.scope, deps, req.look, 'samples');
       const gk = await graphicsKey(req.scope, deps, req.look);
       const keyOf = (k: string) => `${req.scope.companyId}|${hash}|${bl.key}|${gk}|${k}`;
       const todo: string[] = [];
@@ -351,7 +354,7 @@ export function createLookRenderer(deps: Deps): LookRenderer {
       const hash = eng.lookHash(req.look);
       const count = eng.lookBrief(req.look).kinds[req.kind]?.variants.length ?? 0;
       if (!count) return { designs: [] };
-      const bl = await brandFor(req.scope, deps, req.look);
+      const bl = await brandFor(req.scope, deps, req.look, 'samples');
       const gk = await graphicsKey(req.scope, deps, req.look);
       const keyOf = (i: number) => `${req.scope.companyId}|${hash}|${bl.key}|${gk}|${req.kind}#${i}`;
       const got = new Map<number, DesignSample>();
@@ -377,7 +380,7 @@ export function createLookRenderer(deps: Deps): LookRenderer {
 
     async previewComposition(req: CompositionPreviewRequest): Promise<CompositionPreview> {
       const run = await submit({ companyId: req.scope.companyId, class: 'preview', supersedeKey: `design:${who(req.userId)}:${lookId(req.look)}`, deadline: Date.now() + PREVIEW_WAIT_MS },
-        () => drawJobs(req.scope, deps, req.look, [{ kind: req.kind, index: req.index, scenario: req.scenario }], { withRects: req.withRects, packVersionId: req.packVersionId }));
+        () => drawJobs(req.scope, deps, req.look, [{ kind: req.kind, index: req.index, scenario: req.scenario }], { withRects: req.withRects, packVersionId: req.packVersionId, use: 'samples' }));
       if (run.status === 'superseded') return { superseded: true };
       if (run.status !== 'done') return { error: waitError(run.status) };
       const d = run.value[0];

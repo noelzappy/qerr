@@ -164,6 +164,12 @@ describe('a company that saved a brand but uploaded no logo yet', () => {
     expect(html(await brandForLook(t.scope, t.deps, await clean(), 'gate'))).toMatch(/class="abs k-logo"/);
   });
 
+  it('never draws without the logo unless the caller says the brand is for samples', async () => {
+    await saveBrand();
+    await expect(brandForLook(t.scope, t.deps, await clean(), undefined as never)).rejects.toThrow(/samples or the gate/);
+    await expect(brandForLook(t.scope, t.deps, await clean(), 'post' as never)).rejects.toThrow(/samples or the gate/);
+  });
+
   it('says so on each sample it draws', async () => {
     connectLookRenderer(t.deps);
     const api = await admin();
