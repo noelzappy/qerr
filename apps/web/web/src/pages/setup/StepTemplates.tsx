@@ -357,8 +357,8 @@ export function StepTemplates({ status, reload, next }: StepProps) {
         <Notice tone="good">A look of your own is in use. Continue, or draft a new set.</Notice>
       )}
       {!status.steps.brand.logo && (mode === 'pick' || own || result) && (
-        // the samples are drawn with a placeholder logo until the brand has its own (the renderer says so only on an opened sample)
-        <Notice tone="info">The samples show a placeholder logo until you add yours on the <Link to="/setup/brand" className="underline">brand step</Link>. Posts are made only once it is there.</Notice>
+        // the samples are drawn without a logo until the brand has its own (the renderer says so only on an opened sample)
+        <Notice tone="info">The samples are drawn without a logo until you add yours on the <Link to="/setup/brand" className="underline">brand step</Link>. Posts are made only once it is there.</Notice>
       )}
       {body}
       <FormProblem error={error} />

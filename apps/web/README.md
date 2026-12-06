@@ -81,7 +81,7 @@ Then, as an admin, go through the guided setup. After the first sign-in an admin
    logic, typeface and which designs are on. Without the AI, or with "Pick another look", one of the shipped looks or a look
    from a listed pack (not the starter pack) is picked by hand. Either becomes the company's own (a shipped look is copied with
    `POST /api/settings/looks/duplicate`, a pack look imported) and is then offered like a drafted one: Tweak, then "Use it". Until the
-   brand has a logo, the step says that the samples show a placeholder logo.
+   brand has a logo, the step says that the samples are drawn without one.
 4. Channels: add a Buffer account and run Check on it, then choose the account and channel for each network.
 5. Occasions: the holidays and dates of the brand's country for the year ahead are suggested, none added until chosen, and the
    brand's own dates can be added.
@@ -397,7 +397,10 @@ How it reaches the engine (`src/server/services/brand-settings.ts`):
   draws its files (`pack:<sha256>`), they are read from storage (`packStorage`, sha-checked), written into the folder's
   `pack-files/<sha>.<ext>` and listed in its `brand.json` `packFiles` (`services/pack-files.ts`); a look preview, a pack try or a gate
   copies the drawn look's files into its own run instead. A stored file that no longer matches its sha refuses the folder, naming the pack.
-- **Before the logos exist.** Images are refused until the logos are uploaded.
+- **Before the logos exist.** Post images (renders, the post preview, a post's own design and Redesign with AI) are refused until the
+  logos are uploaded. The folder still lists the demo pack's logo files, only so that `brand.json` stays valid; the look samples (previews,
+  the setup and Templates strips, the post editor's design pictures, a drafted set's and a pack's tries) load the brand `withoutLogo` and
+  are drawn with no logo at all, saying so. No page ever shows the demo logo for a company that saved its own brand.
 - **Without a saved brand.** With no saved brand and no reference briefs, the company draws with the demo pack
   (`brands/demo`, whatever `BRAND_DIR` says) as it is, read-only; Settings, Brand says so (`drawnWith` in `GET /api/settings/brand`).
 - **A saved brand that cannot be written out.** When a company's saved brand cannot be written (storage or the database
@@ -644,7 +647,7 @@ it (its `key`) and sets the text's `overlap` in one step, and an outline for wor
 **Drawing a look** (`services/look-render.ts`, connected in `src/server/index.ts` with `connectLookRenderer`). Everything goes through the render queue
 (`services/render-queue.ts`: companies take turns, and within a company's turn previews go first, then gate jobs, then posts, under the engine's single Chrome lock; a newer request with the same key, one per person
 and look, replaces one still waiting; a preview that waits over 60 s is dropped; a gate over 5 minutes). The brand is the company's own (its folder from
-`brandDirFor`: its colours, fonts and logo; the sample cache is kept per company), with the look asked for as its direction; a brand with no logo yet draws a placeholder one and warns. The words are
+`brandDirFor`: its colours, fonts and logo; the sample cache is kept per company), with the look asked for as its direction; a saved brand with no logo yet is drawn with no logo at all (the engine's `loadBrand` `withoutLogo`: the look's logo is left out of the page and every check runs on the page as drawn; never the demo pack's logo) and each sample says "The brand has no logo yet, so the samples are drawn without one (Settings, Brand)". The gate's checks, which show no picture, still measure the page with the folder's stand-in logo in the look's corner, as a post will have once the company's own logo is uploaded. The words are
 neutral sample copy made from the look's own brief (`services/look-copy.ts`: no customer's text; the stress copy is tried at 100%, 85%, 70%, 60% and 50% of each limit and
 the longest that the engine accepts is the one drawn), the picture of a photo, event or offer is a synthetic one the engine ships
 (`design/assets/demo/`). The look and the design are validated by the engine (`resolveLook`, `validateDesign`) before any drawing; nothing here builds markup.

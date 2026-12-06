@@ -7,7 +7,8 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import { pipelineEngine } from './engine/pipeline.js';
 import { engineImport } from './engine/root.js';
 import { copyFor } from './services/look-copy.js';
-import { clearSampleCache, connectLookRenderer, renderStats, sampleCacheSize } from './services/look-render.js';
+import { brandForLook, clearSampleCache, connectLookRenderer, NO_LOGO_WARNING, renderStats, sampleCacheSize } from './services/look-render.js';
+import { renderPost } from './services/render.js';
 import { brandDirFor, currentSettings, resetBrandState } from './services/brand-settings.js';
 import { lookEngine, setLookRenderer, shippedLooks, type GateCheck, type GateRenderRequest } from './services/looks.js';
 import { createTestApp, type TestApp } from './testing.js';
@@ -137,6 +138,57 @@ describe('the real renderer (the engine and Chrome)', () => {
     expect(tooFar.status).toBe(422);
     expect(tooFar.body.details.join(' ')).toMatch(/variant/i);
   }, 120_000);
+});
+
+describe('a company that saved a brand but uploaded no logo yet', () => {
+  const demoLogo = (f: string) => fs.readFileSync(path.join(root, 'brands', 'demo', 'logos', f)).toString('base64');
+  const clean = async () => (await shippedLooks()).find((l) => l.id === 'clean')!;
+
+  it('draws its samples with no logo: neither demo logo file is in the page, while the gate keeps the stand-in', async () => {
+    await saveBrand();
+    expect((await brandDirFor(t.deps, t.scope)).logosMissing).toBe(true);
+    const render = await engineImport<{ preparePage(b: unknown, j: unknown): { S: unknown; out: Record<string, unknown> } }>('design/render');
+    const page = await engineImport<{ buildPage(o: Record<string, unknown>): string }>('design/page');
+    const html = (brand: unknown) => {
+      const { S, out } = render.preparePage(brand, { spec: { template: 'post', kind: 'statement', headline: 'Fresh bread, *every morning*' }, sizeName: 'feed' });
+      return page.buildPage({ brand, size: S, ...out });
+    };
+    // the Clean look puts the logo at the top left of every page
+    const samples = await brandForLook(t.scope, t.deps, await clean(), 'samples');
+    expect(samples.logos).toBeNull();
+    const drawn = html(samples);
+    expect(drawn).not.toMatch(/class="abs k-logo"/);
+    expect(drawn.includes(demoLogo('logo-full.png'))).toBe(false);
+    expect(drawn.includes(demoLogo('logo-mark.png'))).toBe(false);
+    // the gate shows no picture; it measures the page with a logo in the look's corner
+    expect(html(await brandForLook(t.scope, t.deps, await clean(), 'gate'))).toMatch(/class="abs k-logo"/);
+  });
+
+  it('says so on each sample it draws', async () => {
+    connectLookRenderer(t.deps);
+    const api = await admin();
+    await saveBrand();
+    const res = await api.post(`${BASE}/preview`, { ref: 'shipped:clean', kinds: ['statement'] });
+    expect(res.status).toBe(200);
+    expect(res.body.samples[0].ok).toBe(true);
+    expect(res.body.samples[0].warnings).toContain(NO_LOGO_WARNING);
+    expect(JSON.stringify(res.body)).not.toMatch(/placeholder logo/);
+  }, 120_000);
+
+  it('still gets no post image: the render and the post preview are refused until its own logo is uploaded', async () => {
+    const api = await admin();
+    await saveBrand();
+    const preview = await api.post('/api/posts/preview-design', { design: { template: 'post', kind: 'statement', headline: 'Fresh bread' } });
+    expect(preview.status).toBe(409);
+    expect(preview.body.error).toMatch(/Add your logo and its mark in Settings, Brand/);
+    const owner = await t.createUser('editor');
+    const batch = await t.db.batch.create({ data: { companyId: t.company.id, name: 'b-nologo', title: 'Batch', timezone: 'UTC', defaultTime: '09:00', defaultNetworks: ['instagram'], status: 'draft', ownerId: owner.id } });
+    const post = await t.db.post.create({ data: { companyId: t.company.id, batchId: batch.id, postKey: 'p1', position: 0, title: 'Post', date: '2027-06-01', time: '09:00', caption: 'Hello', networks: {}, design: { template: 'post', kind: 'statement', headline: 'Hello' }, media: [], renderStatus: 'queued', sources: [], warnings: [], status: 'draft' } });
+    await renderPost(t.deps, { companyId: t.company.id, postId: post.id });
+    const row = await t.db.post.findUniqueOrThrow({ where: { id: post.id } });
+    expect(row).toMatchObject({ renderStatus: 'failed', media: [] });
+    expect(row.renderError).toMatch(/Add your logo and its mark in Settings, Brand before images can be made/);
+  });
 });
 
 describe('the post editor\'s design pictures from the real renderer, on a server without Chrome', () => {

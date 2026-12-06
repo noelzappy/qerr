@@ -40,7 +40,7 @@ const PASSING = /unexpected error|could not be started|not installed|cannot be r
 type Json = Record<string, unknown>;
 const isObj = (v: unknown): v is Json => !!v && typeof v === 'object' && !Array.isArray(v);
 
-interface EngineBrandMod { loadBrand(o: { root: string; file: string }): Json & { style: Json } }
+interface EngineBrandMod { loadBrand(o: { root: string; file: string; withoutLogo?: boolean }): Json & { style: Json } }
 interface EngineChrome { Browser: { launch(o: { chromePath?: string | null }): Promise<{ close(): void }> }; findChrome(): string | null; NO_CHROME: string }
 interface EngineRenderMod {
   renderImage(browser: unknown, brand: Json, job: { spec: Json; sizeName: string; outFile: string }, o: { tmpDir: string; quality?: number }): Promise<{ warnings: string[]; notes: string[]; post?: { variant: number; fellBackFrom?: string | null }; els?: Array<{ el: string; x0: number; y0: number; x1: number; y1: number }> }>;
@@ -92,16 +92,27 @@ function brandKeyOf(root: string, dir: string): string {
   return key;
 }
 
-interface BrandForLook { brand: Json; key: string; placeholderLogo: boolean }
+// The warning on every sample drawn for a company that has saved a brand but uploaded no logo yet.
+export const NO_LOGO_WARNING = 'The brand has no logo yet, so the samples are drawn without one (Settings, Brand)';
+
+interface BrandForLook { brand: Json; key: string; logoLeftOut: boolean }
 // The company's brand with `look` as its design direction. A shipped look is drawn as a copy of itself, as a brand carries it.
-async function brandFor(scope: CompanyScope, deps: Deps, look: Json): Promise<BrandForLook> {
+// A company that saved a brand but uploaded no logo yet: its folder carries the demo pack's logos only to stay valid, so its samples
+// (`samples`: previews, the setup and Templates strips, the post editor's designs, a draft's and a pack's tries) are drawn with no logo at
+// all (the engine's loadBrand withoutLogo: the look's logo is left out of the page and every check runs on the page as drawn). The gate
+// (`gate`) keeps the stand-in: it shows no picture, and its checks then measure the page with a logo in the look's corner, as a post will be
+// drawn once the company's own logo is uploaded.
+async function brandFor(scope: CompanyScope, deps: Deps, look: Json, use: 'samples' | 'gate' = 'samples'): Promise<BrandForLook> {
   const { brand: eb } = await modules();
   const engine = await pipelineEngine();
   const state = await brandDirFor(deps, scope);
-  const base = eb.loadBrand({ root: engine.root, file: path.join(engine.root, state.dir, 'brand.json') });
+  const logoLeftOut = state.logosMissing && use === 'samples';
+  const base = eb.loadBrand({ root: engine.root, file: path.join(engine.root, state.dir, 'brand.json'), ...(logoLeftOut ? { withoutLogo: true } : {}) });
   const own = look.origin === 'shipped' ? { ...look, origin: `copy:shipped:${String(look.id)}` } : look;
-  return { brand: { ...base, looks: [own], style: { ...base.style, direction: String(look.id) } }, key: brandKeyOf(engine.root, state.dir), placeholderLogo: state.logosMissing };
+  return { brand: { ...base, looks: [own], style: { ...base.style, direction: String(look.id) } }, key: brandKeyOf(engine.root, state.dir), logoLeftOut };
 }
+// For the tests: the brand a sample (or the gate) of `look` is drawn with for this company.
+export const brandForLook = (scope: CompanyScope, deps: Deps, look: Json, use: 'samples' | 'gate' = 'samples'): Promise<Json> => brandFor(scope, deps, look, use).then((b) => b.brand);
 
 // ---- drawing -----------------------------------------------------------------------------------------------------------------
 
@@ -116,10 +127,10 @@ const waitError = (status: 'expired' | 'busy'): string => (status === 'busy' ? B
 
 // Draws each job with ONE Chrome. `stop()` (checked before each picture) ends the run early: the rest are `skipped`.
 // `packVersionId`: the pack version the look came from; the files the look names are copied from it into this run (none for any other look).
-async function drawJobs(scope: CompanyScope, deps: Deps, look: Json, jobs: DrawJob[], opts: { withRects: boolean; stop?: () => boolean; brand?: BrandForLook; packVersionId?: string | null }): Promise<Array<Drawn | null>> {
+async function drawJobs(scope: CompanyScope, deps: Deps, look: Json, jobs: DrawJob[], opts: { withRects: boolean; stop?: () => boolean; brand?: BrandForLook; packVersionId?: string | null; use?: 'samples' | 'gate' }): Promise<Array<Drawn | null>> {
   const { chrome, render, spec } = await modules();
   const engine = await pipelineEngine();
-  let bl = opts.brand ?? await brandFor(scope, deps, look);
+  let bl = opts.brand ?? await brandFor(scope, deps, look, opts.use);
   const eng = (await lookEngine()) as unknown as { lookBrief(l: unknown): LookBrief } & EngineLookGraphics;
   const briefs = eng.lookBrief(look);
   const runDir = path.join(engine.root, 'out', 'look-render', randomUUID());
@@ -213,6 +224,8 @@ async function curatedCopy(root: string, look: Json, scenario: CopyScenario, kin
   return entry ? { ...entry } : null;
 }
 
+const withNoLogo = (bl: BrandForLook, warnings: string[]): string[] => [...new Set([...warnings, ...(bl.logoLeftOut ? [NO_LOGO_WARNING] : [])])];
+
 async function drawOne(
   _chrome: EngineChrome, render: EngineRenderMod, spec: EngineSpecMod, browser: { close(): void }, bl: BrandForLook, briefs: LookBrief, look: Json,
   job: DrawJob, file: string, root: string, withRects: boolean, graphics: SpecGraphic[],
@@ -235,7 +248,7 @@ async function drawOne(
       const image = `data:image/jpeg;base64,${fs.readFileSync(file).toString('base64')}`;
       fs.rmSync(file, { force: true });
       const rects: CompositionRect[] = withRects ? (r.els ?? []).map((e) => ({ el: e.el, x: Math.round(e.x0 * 10) / 10, y: Math.round(e.y0 * 10) / 10, w: Math.round((e.x1 - e.x0) * 10) / 10, h: Math.round((e.y1 - e.y0) * 10) / 10 })) : [];
-      return { ok: true, fill: a.fill, image, warnings: [...new Set([...r.warnings, ...(bl.placeholderLogo ? ['The brand has no logo yet, so a placeholder logo is shown (Settings, Brand)'] : [])])], rects };
+      return { ok: true, fill: a.fill, image, warnings: withNoLogo(bl, r.warnings), rects };
     } catch (e) {
       if (e instanceof render.DesignError) {
         // The engine's refusal of this copy (it does not fit, an empty area, a rule of the design): the next, shorter or fuller, attempt is tried.
@@ -257,7 +270,7 @@ async function drawOne(
           const image = `data:image/jpeg;base64,${fs.readFileSync(file).toString('base64')}`;
           fs.rmSync(file, { force: true });
           const rects: CompositionRect[] = withRects ? (r.els ?? []).map((e) => ({ el: e.el, x: Math.round(e.x0 * 10) / 10, y: Math.round(e.y0 * 10) / 10, w: Math.round((e.x1 - e.x0) * 10) / 10, h: Math.round((e.y1 - e.y0) * 10) / 10 })) : [];
-          return { ok: true, image, warnings: [...new Set(r.warnings)], rects };
+          return { ok: true, image, warnings: withNoLogo(bl, r.warnings), rects };
         } catch (e) { if (!(e instanceof render.DesignError)) throw e; }
       }
     }
@@ -378,7 +391,7 @@ export function createLookRenderer(deps: Deps): LookRenderer {
       const unfinished = (why: string): GateCheck[][] => req.targets.map(() => scenarios.map((s) => ({ name: `render:${s}`, passed: false, message: why })));
       const startedAt = Date.now();
       const run = await submit({ companyId: req.scope.companyId, class: 'gate', supersedeKey: `gate:${who(req.userId)}:${lookId(req.look)}`, deadline: startedAt + GATE_WAIT_MS },
-        () => { const t0 = Date.now(); return drawJobs(req.scope, deps, req.look, jobs, { withRects: false, stop: () => Date.now() - t0 > GATE_RUN_MS, packVersionId: req.packVersionId }); });
+        () => { const t0 = Date.now(); return drawJobs(req.scope, deps, req.look, jobs, { withRects: false, stop: () => Date.now() - t0 > GATE_RUN_MS, packVersionId: req.packVersionId, use: 'gate' }); });
       if (run.status === 'superseded') return unfinished('A newer check of this look replaced this one');
       if (run.status === 'busy') return unfinished('The server is busy drawing other pictures. Run the checks again in a moment');
       if (run.status !== 'done') return unfinished('The checks waited too long for their turn. Run them again');
