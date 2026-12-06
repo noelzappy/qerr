@@ -1185,7 +1185,9 @@ and `routes/packs.ts` (`/api/packs`, see `apps/web/README.md`), and the own-look
   version only when `packHash` is new. Two servers starting at once leave one pack and one version: the unique keys (`slug`;
   `[packId, hash]`) turn the loser's write into a read of the winner's row. No company's look changes.
 - **Storage.** The staff app's publish stores a version's files under `packs/<packId>/<version>/files/<sha256>.<ext>` and its sample
-  pictures under `packs/<packId>/<version>/previews/`; nothing else writes there. These keys are not secret: every active
+  pictures under `packs/<packId>/<version>/previews/`; nothing else writes there. The publish is a background run in the staff process
+  (checks and publishes one at a time, with progress and time caps; deploy/README.md, "Publishing a pack"); a publish of a new pack that
+  fails after writing files deletes what it wrote under its own `packs/<packId>/` and nothing else. These keys are not secret: every active
   company may read them, they never change, and they hold no company's data, so unlike a company's private keys they carry no random
   segment. The company app reaches them only through `packStorage` (`storage/types.ts`: read, check and sign keys under `packs/`; no
   write, no delete), and the local driver's signed link serves a `packs/` key to a member of any active company. They are never under

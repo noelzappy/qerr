@@ -934,6 +934,32 @@ model PackVersion {
   @@map("pack_versions")
 }
 
+// One check or publish of a pack document in the staff app, run in the background one at a time (apps/staff
+// services/pack-publish.ts). `kind` is 'check' | 'publish' and `status` 'queued' | 'running' | 'done' | 'failed' (CHECKs in migration
+// 0003_pack_publish_runs). Progress is looks checked out of the total and the current look's name. `problems` holds what the pack must
+// fix; `result` a publish's version; `error` a message fit to show (never a stack or a secret). Runs left queued or running by a
+// staff process that stopped are marked failed when the next one starts. The sample pictures are kept in that process's memory only.
+model PackPublishRun {
+  id          String    @id @default(uuid())
+  kind        String
+  status      String    @default("queued")
+  slug        String
+  hash        String
+  staffId     String
+  looksDone   Int       @default(0)
+  looksTotal  Int       @default(0)
+  currentLook String?
+  problems    Json      @default("[]")
+  result      Json?
+  error       String?
+  createdAt   DateTime  @default(now())
+  startedAt   DateTime?
+  finishedAt  DateTime?
+
+  @@index([status])
+  @@map("pack_publish_runs")
+}
+
 // One file (picture or font) of a pack version, stored under packs/<packId>/<version>/<sha>.<ext>. Immutable like its version.
 // `kind` ('picture' | 'font') and `licence` are checked in the migration.
 model PackFile {

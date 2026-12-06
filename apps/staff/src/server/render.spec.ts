@@ -82,4 +82,25 @@ describe('the staff gate of a pack (gatePack)', () => {
       expect(gates[0]!.checks[0]!.message).toMatch(/does not match its sha256 or its type/);
     }
   });
+
+  it('tells each look as it starts, and when its signal is aborted closes Chrome at once and rejects with the reason', async () => {
+    const look = await oneDesignLook();
+    const ac = new AbortController();
+    const heard: Array<[number, number, string]> = [];
+    const run = gatePack({
+      looks: [look, { ...look, id: 'clean-again', name: 'Clean again' }], files: [], signal: ac.signal,
+      onLook: (done, total, name) => {
+        heard.push([done, total, name]);
+        // while the first look is being drawn
+        if (done === 0) setTimeout(() => ac.abort(new Error('Stopped by the test')), 300);
+      },
+    });
+    await expect(run).rejects.toThrow('Stopped by the test');
+    expect(heard).toEqual([[0, 2, 'Clean']]);
+    // Chrome's lock is free again: the next gate starts its own Chrome at once and draws
+    const started = Date.now();
+    const [g] = await gatePack({ looks: [look], files: [] });
+    expect(g!.passed).toBe(true);
+    expect(Date.now() - started).toBeLessThan(60_000);
+  }, 180_000);
 });

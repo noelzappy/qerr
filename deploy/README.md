@@ -159,17 +159,28 @@ saved a production server refuses the upload with "Storage is not set up yet".
 
 1. **Upload** one `.json` pack file (format `qerr-pack/1`, at most 24 MB, its pictures and fonts inside it in base64) and
    press **Check**. The staff app checks it as the company app will (every look, rule and file: pictures are transparent
-   PNG or WebP, fonts OFL woff2, each checked against its sha256 and by its bytes) and then draws every composition of
+   PNG or WebP, fonts OFL woff2, each checked against its sha256 and by its bytes); a pack with problems there is
+   answered at once with them. A sound pack is then checked in the background: the staff app draws every composition of
    every look over the fictional demo brand (`brands/demo`) with sample, stress and short copy, under the same page checks
    as the company app's (fit, contrast, emptiness, glyphs and the rest). It draws one picture at a time with its own
-   Chrome, so a large pack takes minutes. The page shows each problem and the sample picture of each composition.
-   Nothing is stored.
-2. **Publish** sends the same file again (and asks first). It is refused unless the pack has no problems and every
+   Chrome, so a large pack takes minutes; the page shows a progress bar ("Checking look 3 of 8: Retail"), asks for news
+   every 2 seconds, and at the end shows each problem and the sample picture of each composition. Nothing is stored.
+2. **Publish** sends the same file again (and asks first). It runs in the background like a check, and draws nothing
+   again when the same file was checked within the hour. It is refused unless the pack has no problems and every
    composition passed. The files go to storage first, under `packs/<packId>/<version>/files/<sha256>.<ext>` and the sample
    pictures under `packs/<packId>/<version>/previews/`, then the rows (the pack itself, for a new slug, the version and its files) are written together; the version number is the
    pack's last one plus one. Publishing the same document again is refused before anything is drawn, as is a publish that loses the race for a
    version number to another staff member's (reload and look). A published version never changes. Each publish writes a
    row in the staff audit log with the staff member's id.
+
+Checks and publishes run in the staff process, one at a time (one Chrome), each recorded as a run with its status
+(queued, running, done or failed) and progress; up to four more wait their turn, and a fifth is refused until one has
+finished. Uploading the same file while its run is still going joins that run. A run stops and fails with a message
+saying so when it takes more than an hour in all or more than ten minutes on one look; its Chrome is closed. A publish of
+a new pack that fails after writing files (a time cap, storage, or another pack taking the slug meanwhile) deletes the
+files it wrote under its own `packs/<packId>/` and nothing else; a failed new version of an existing pack leaves its files,
+which may share names with another publish's. If the staff app restarts during a run, the run is marked failed ("The staff
+app restarted during the check; upload the pack again") when it starts again.
 3. A new pack starts **hidden**. **List** offers it to companies (a pack with no version cannot be listed); **Hide** takes it out of the library again. Both are audited.
 
 Publishing writes only the pack's own rows and files: it changes no company's looks.

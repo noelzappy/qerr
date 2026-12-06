@@ -158,8 +158,8 @@ written to the staff audit log and to the company's own audit log. Disabling a c
 are and refuses its requests and jobs from then on.
 
 Its Template packs page publishes template packs: a staff member uploads a pack file, the staff app checks it as the
-company app will and draws every design over the fictional demo brand with sample, stress and short words (one Chrome at a
-time), then publishes it as a new version once everything passed. A new pack starts hidden until staff list it. See
+company app will and draws every design over the fictional demo brand with sample, stress and short words (in the
+background, one Chrome at a time, with a progress bar on the page), then publishes it as a new version once everything passed. A new pack starts hidden until staff list it. See
 "Publishing a pack" in [deploy/README.md](deploy/README.md).
 
 Its Storage page sets the deployment's storage, once, for both apps (a staff admin saves and tests it; a member sees it

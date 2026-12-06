@@ -172,21 +172,36 @@ async function sendPack(path: string, file: File, fields: Record<string, string>
   return fetch(path, { method: 'POST', credentials: 'same-origin', body: form });
 }
 
-// Checks a pack and draws every composition; the server stores nothing.
-export async function checkPack(file: File): Promise<PackCheckResult> {
-  return json<PackCheckResult>(await sendPack('/api/packs/upload', file), 'The pack could not be checked');
+// A check or a publish of a pack, run in the background on the server one at a time. Progress is looks checked out of the total and the
+// current look's name; previews are the gate's sample pictures (a check, or a publish the gate refused) while the server keeps them.
+export type PackRunStatus = 'queued' | 'running' | 'done' | 'failed';
+export interface PackRun {
+  id: string;
+  kind: 'check' | 'publish';
+  status: PackRunStatus;
+  slug: string;
+  progress: { looksDone: number; looksTotal: number; currentLook: string | null };
+  problems: string[];
+  previews: PackPreview[];
+  result: { version: number; pack: { slug: string; status: PackStatus } } | null;
+  error: string | null;
 }
 
-// Publishes the same file as the pack's next version. A refusal carries the problems.
-export async function publishPack(file: File): Promise<{ ok: true; version: number; pack: { slug: string; status: PackStatus } } | { ok: false; error: string; problems: string[] }> {
-  const res = await sendPack('/api/packs/publish', file, { confirm: 'true' });
-  if (res.ok) return (await res.json()) as { ok: true; version: number; pack: { slug: string; status: PackStatus } };
+// Starts a check (upload) or a publish of the file. -> the run's id, or the refusal (the document's problems, already published, too
+// many waiting) with its problems.
+export async function startPackRun(kind: 'check' | 'publish', file: File): Promise<{ ok: true; runId: string } | { ok: false; error: string; problems: string[] }> {
+  const res = await sendPack(kind === 'check' ? '/api/packs/upload' : '/api/packs/publish', file, kind === 'publish' ? { confirm: 'true' } : {});
+  if (res.status === 202) return { ok: true, runId: ((await res.json()) as { runId: string }).runId };
   try {
     const data = (await res.json()) as { error?: unknown; problems?: unknown };
-    return { ok: false, error: typeof data.error === 'string' ? data.error : 'The pack was not published', problems: Array.isArray(data.problems) ? data.problems.map(String) : [] };
+    return { ok: false, error: typeof data.error === 'string' ? data.error : 'The pack was not accepted', problems: Array.isArray(data.problems) ? data.problems.map(String) : [] };
   } catch {
-    return { ok: false, error: 'The pack was not published', problems: [] };
+    return { ok: false, error: 'The pack was not accepted', problems: [] };
   }
+}
+
+export async function getPackRun(id: string): Promise<PackRun> {
+  return json<PackRun>(await call('GET', `/api/packs/runs/${encodeURIComponent(id)}`), 'The check could not be read');
 }
 
 export async function setPackStatus(slug: string, status: PackStatus): Promise<PackStatus> {

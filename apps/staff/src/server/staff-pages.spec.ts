@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { companyConfirmation, otherCompanies, waitlistConfirmation } from '../../web/src/companies-view.js';
+import { runProgressText } from '../../web/src/pack-run-view.js';
 import { staffRoot } from './static.js';
 
 describe('the Companies page', () => {
@@ -42,5 +43,33 @@ describe('the Template packs page', () => {
     const page = fs.readFileSync(path.join(staffRoot(), 'web', 'src', 'pages', 'Packs.tsx'), 'utf8');
     expect(page).toMatch(/role="alertdialog"/);
     expect(page).not.toMatch(/window\.confirm|\bconfirm\(|dangerouslySetInnerHTML|innerHTML/);
+  });
+});
+
+describe('a pack run on the Template packs page', () => {
+  const progress = (looksDone: number, looksTotal: number, currentLook: string | null) => ({ looksDone, looksTotal, currentLook });
+  it('says which look is being checked, of how many, and waits or starts in words', () => {
+    expect(runProgressText({ kind: 'check', status: 'running', progress: progress(2, 8, 'Retail') })).toBe('Checking look 3 of 8: Retail');
+    expect(runProgressText({ kind: 'publish', status: 'running', progress: progress(0, 2, 'Clean') })).toBe('Checking look 1 of 2: Clean');
+    expect(runProgressText({ kind: 'check', status: 'queued', progress: progress(0, 8, null) })).toMatch(/^Waiting/);
+    expect(runProgressText({ kind: 'check', status: 'running', progress: progress(0, 8, null) })).toBe('Starting the check…');
+  });
+
+  it('asks the server every 2 seconds and stops when the run is done or failed, with a progress bar', () => {
+    const page = fs.readFileSync(path.join(staffRoot(), 'web', 'src', 'pages', 'Packs.tsx'), 'utf8');
+    expect(page).toMatch(/const POLL_MS = 2000;/);
+    expect(page).toMatch(/run\.status === 'done' \|\| run\.status === 'failed'\) return;/);
+    expect(page).toMatch(/<progress /);
+  });
+});
+
+describe('the Storage page', () => {
+  it('shows a member the settings read-only, with the reason, and offers save and test only to an admin', () => {
+    const app = fs.readFileSync(path.join(staffRoot(), 'web', 'src', 'App.tsx'), 'utf8');
+    expect(app).toMatch(/<Storage canChange=\{staff\.role === 'admin'\} \/>/);
+    const page = fs.readFileSync(path.join(staffRoot(), 'web', 'src', 'pages', 'Storage.tsx'), 'utf8');
+    expect(page).toMatch(/Only a staff admin can change the storage/);
+    expect(page.match(/<fieldset disabled=\{!canChange\}/g)).toHaveLength(2);
+    expect(page).toMatch(/\{canChange && \(\s*<p className="row">\s*<button type="submit"/);
   });
 });
