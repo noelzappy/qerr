@@ -28,13 +28,19 @@ describe('the brand pack in the web app', () => {
     expect(bytes.subarray(1, 4).toString('latin1')).toBe('PNG');
   });
 
-  it('the mail sender is the app by default; APP_NAME and MAIL_FROM_NAME override the names', () => {
+  it('the mail sender is the app by default; QERR_APP_NAME and MAIL_FROM_NAME override the names', () => {
     expect(testConfig().appName).toBe('Qerr');
     expect(testConfig().mailFromName).toBe('Qerr');
-    expect(testConfig({ APP_NAME: 'Studio hub' }).mailFromName).toBe('Studio hub');
-    const named = testConfig({ APP_NAME: 'Studio hub', MAIL_FROM_NAME: 'Studio' });
+    expect(testConfig({ QERR_APP_NAME: 'Studio hub' }).mailFromName).toBe('Studio hub');
+    const named = testConfig({ QERR_APP_NAME: 'Studio hub', MAIL_FROM_NAME: 'Studio' });
     expect(named.appName).toBe('Studio hub');
     expect(named.mailFromName).toBe('Studio');
+  });
+
+  it('ignores the APP_NAME a host sets: a hosting panel name never reaches the pages or the mail', () => {
+    const hosted = testConfig({ APP_NAME: 'qerr-cc-abcdef' });
+    expect(hosted.appName).toBe('Qerr');
+    expect(hosted.mailFromName).toBe('Qerr');
   });
 
   it('reads a brand file: an unknown time zone falls back to UTC, a logo outside the repository is ignored', () => {

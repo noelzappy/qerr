@@ -177,6 +177,11 @@ describe('configuration', () => {
     expect(() => loadConfig({ DATABASE_URL: url, STAFF_URL: STAFF_TEST_ORIGIN, STAFF_AUTH_SECRET: 'short', BETTER_AUTH_SECRET: 'y'.repeat(40) })).toThrow(/STAFF_AUTH_SECRET/);
   });
 
+  it('names the app from QERR_APP_NAME and ignores the APP_NAME a host sets', () => {
+    expect(staffTestConfig(url, { APP_NAME: 'qerr-cc-abcdef' }).appName).toBe('Qerr');
+    expect(staffTestConfig(url, { QERR_APP_NAME: 'Studio hub' }).appName).toBe('Studio hub');
+  });
+
   it('refuses to start on the company app origin', () => {
     expect(() => staffTestConfig(url, { STAFF_URL: 'http://localhost:3000/staff', APP_URL: 'http://localhost:3000' })).toThrow(/STAFF_URL must be another origin than APP_URL/);
   });

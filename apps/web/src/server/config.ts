@@ -21,7 +21,7 @@ const schema = z.object({
   MAIL_FROM: optional,
   MAIL_FROM_NAME: optional,
   // The name in page titles, emails and the sign-in page. Default: "Qerr".
-  APP_NAME: optional,
+  QERR_APP_NAME: optional,
   ZEPTOMAIL_API_KEY: optional,
   // Extra origins allowed to make state-changing requests (a dev server, for example). Comma separated.
   TRUSTED_ORIGINS: optional,
@@ -94,7 +94,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
   const appOrigin = new URL(appUrl).origin;
   if (e.ZEPTOMAIL_API_KEY && !e.MAIL_FROM) throw new Error('The environment is not usable:\n  - MAIL_FROM: required when ZEPTOMAIL_API_KEY is set (for example noreply@example.com)');
   const mailFrom = e.MAIL_FROM ?? 'no-reply@localhost';
-  const appName = e.APP_NAME ?? 'Qerr';
+  const appName = e.QERR_APP_NAME ?? 'Qerr';
   // The platform sends mail for every company, so its sender is the app, never one company's brand.
   const mailFromName = e.MAIL_FROM_NAME ?? appName;
   return {

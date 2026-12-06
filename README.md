@@ -199,7 +199,7 @@ message that names the variable, never its value. The main ones:
 | `CHROME_PATH` | The Chrome or Chromium binary the engine renders with (both apps: the staff app draws template pack previews). |
 | `RENDER_CONCURRENCY` | How many images are drawn at once, 1 to 16, default 1. Each render runs its own Chrome (300 to 500 MB). |
 | `RENDER_QUEUE_MAX`, `RENDER_QUEUE_MAX_PER_COMPANY` | How many previews may wait for a render, in all and per company, before the app answers "busy". |
-| `APP_NAME` | The app's name in titles, emails and the sign-in page. Default `Qerr`. |
+| `QERR_APP_NAME` | The app's name in titles, emails and the sign-in page. Default `Qerr`. A host's own `APP_NAME` is ignored. |
 | `ZEPTOMAIL_API_KEY`, `MAIL_FROM` or `SMTP_*` | Mail for sign-up, the waitlist, invites and password resets. Without it nobody can sign up. |
 | `STAFF_URL`, `STAFF_AUTH_SECRET` | The staff app only: its public address (another origin than `APP_URL`) and its own session secret, never the same as `BETTER_AUTH_SECRET`. The staff app also needs the company app's `APP_ENCRYPTION_KEY` (and `APP_ENCRYPTION_KEY_VERSION`, `APP_ENCRYPTION_KEY_OLD` when set). |
 | Storage | Not an environment variable: a staff admin sets it once in the staff panel, Storage (an S3-compatible bucket: endpoint, region, bucket, public base URL, public prefix, access key id and secret key, stored encrypted). With nothing saved, development and tests use the folder `apps/web/.data/storage` and production refuses every storage call with "Storage is not set up yet". |

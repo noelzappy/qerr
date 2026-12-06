@@ -23,7 +23,7 @@ const schema = z.object({
   RATE_LIMIT: z.enum(['on', 'off']).optional(),
   // Mail, read the same way as the company app's (apps/web/src/server/config.ts): approve and decline email the owners.
   // ZeptoMail is the primary transport; SMTP is the alternative; with neither, nothing is emailed and the page says so.
-  APP_NAME: optional,
+  QERR_APP_NAME: optional,
   ZEPTOMAIL_API_KEY: optional,
   MAIL_FROM: optional,
   MAIL_FROM_NAME: optional,
@@ -104,7 +104,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
   } catch (err) {
     throw unusable([`APP_ENCRYPTION_KEY: ${(err as Error).message}`]);
   }
-  const appName = e.APP_NAME ?? 'Qerr';
+  const appName = e.QERR_APP_NAME ?? 'Qerr';
   const mailFrom = e.MAIL_FROM ?? 'no-reply@localhost';
   const mailFromName = e.MAIL_FROM_NAME ?? appName;
   return {

@@ -678,7 +678,7 @@ The public routes:
 | `GET /api/brand` | a member of the active company | `{ name, website, timezone, logo, source }`: the company's brand for the app's frame. `logo` is `/api/brand/logo-mark.png?v=<folder>`, or `null` while the saved brand has no logos; `source` is `database` or `pack` (nothing saved yet). |
 | `GET /api/brand/logo-mark.png` | a member of the active company | The company's logo mark; 404 when there is none. Another company's mark is never reachable: the folder is the session's active company's. |
 
-`appName` is `APP_NAME`, or `Qerr`. A vault that has already been seeded is never replaced.
+`appName` is `QERR_APP_NAME`, or `Qerr`. A vault that has already been seeded is never replaced.
 
 ## Commands
 
@@ -728,7 +728,7 @@ that names the variable, never its value.
 | `APP_ENCRYPTION_KEY` | Base64 of 32 random bytes; encrypts stored Buffer and AI keys and the storage keys staff save (the staff app needs the same key) |
 | `APP_ENCRYPTION_KEY_VERSION`, `APP_ENCRYPTION_KEY_OLD` | Key rotation: the current key's version (default 1) and older keys as `version:base64,version:base64` |
 | `BRAND_DIR` | Not read by the web app. Only the engine's command-line tools and tests read it (a folder under `brands/`, default `brands/demo`). A company that has never saved a brand draws with `brands/demo`; a saved brand is written to `state/brands/<companyId>/<hash>/`. |
-| `APP_NAME` | The name in page titles, emails and the sign-in page. Default: `Qerr`. |
+| `QERR_APP_NAME` | The name in page titles, emails and the sign-in page. Default: `Qerr`. A host's own `APP_NAME` is ignored. |
 | `SEED_VAULT`, `SEED_BRAND`, `SEED_SECRETS_B64` | Read by the seed command (`npm run seed -- --company <slug> --pack brands/<name> [--secrets]`): `SEED_VAULT=0` leaves the vault out; `SEED_BRAND=0` leaves the pack's brand out; `SEED_SECRETS_B64` is read only with `--secrets`, a one-off for one company, removed from the environment straight after the run (see Seeding a new deployment) |
 | `TRUSTED_ORIGINS` | Extra origins allowed to make changes, comma separated (for the Vite dev server) |
 | `TRUSTED_PROXY_HOPS` | How many proxies in front of the app append to `X-Forwarded-For`, default 1 (Traefik on Dokploy). The client address is the Nth entry from the end; everything before it is caller-written and ignored. With no header the socket address is used. |
@@ -787,7 +787,7 @@ If both are set, ZeptoMail is used.
 |---|---|
 | `ZEPTOMAIL_API_KEY` | ZeptoMail send-mail token. Sent as `Authorization: Zoho-enczapikey <key>` to `https://api.zeptomail.com/v1.1/email`. Never logged. |
 | `MAIL_FROM` | Sender address, for example `noreply@example.com`. Required with `ZEPTOMAIL_API_KEY`, also used by SMTP. Without it the sender is `no-reply@localhost`. |
-| `MAIL_FROM_NAME` | Sender name. Default: the app's name (`APP_NAME`, default `Qerr`). Mail is the platform's, not one company's, so no company's brand name is used. |
+| `MAIL_FROM_NAME` | Sender name. Default: the app's name (`QERR_APP_NAME`, default `Qerr`). Mail is the platform's, not one company's, so no company's brand name is used. |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` | The SMTP alternative; port defaults to 587. A send fails after 30 seconds at most (10 to connect or to be greeted, 15 of silence on the socket: `SMTP_LIMITS` in `mail.ts`) |
 
 The invite link is returned to the inviter only when no email carried it: once the email is sent (`emailed: true`), the
