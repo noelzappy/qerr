@@ -49,7 +49,7 @@ function words(source: string, want: number, max: number): string {
 }
 // Sample copy (what the previews show) cut in the middle of a phrase ("from the first step to the") reads as broken: a cut that ends on a
 // small joining word loses it. Only the sample scenario is tidied, so the stress and minimal checks keep measuring exactly the length they ask for.
-const DANGLING = new Set(['a', 'an', 'the', 'to', 'of', 'and', 'or', 'from', 'for', 'with', 'by', 'in', 'on', 'at', 'is', 'it', 'its', 'how', 'who', 'that', 'this', 'every', 'before']);
+const DANGLING = new Set(['a', 'an', 'the', 'to', 'of', 'and', 'or', 'from', 'for', 'with', 'by', 'in', 'on', 'at', 'is', 'it', 'its', 'how', 'who', 'that', 'this', 'every', 'before', 'we', 'i', 'you', 'they', 'he', 'she', 'our', 'your', 'their', 'my']);
 function tidy(text: string): string {
   const whole = text.split(' ');
   while (whole.length > 2 && DANGLING.has(whole[whole.length - 1]!.toLowerCase())) whole.pop();
