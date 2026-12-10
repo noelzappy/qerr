@@ -6,6 +6,7 @@
 //   POST /api/packs/upload          validate the document and start a check: 202 { runId } at once (422 with the problems when it
 //                                   does not validate). The check runs in the background (services/pack-publish.ts).
 //   POST /api/packs/publish         the same with confirm=true: start a publish. 409 when this document is already published.
+//                                   Both answer 503 once the staff app has begun to stop (nothing is then started).
 //   GET  /api/packs/runs/:id        a run's status, progress (looks checked of the total, the current look), problems, sample
 //                                   pictures and result. The page asks every 2 seconds until it is done or failed.
 import { Hono, type Context } from 'hono';
