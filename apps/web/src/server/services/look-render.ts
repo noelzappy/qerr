@@ -59,7 +59,10 @@ const modules = (): Promise<{ brand: EngineBrandMod; chrome: EngineChrome; rende
 
 // ---- limits ----------------------------------------------------------------------------------------------------------------
 
-export const SAMPLE_CACHE_MAX = 64;          // pictures kept (a few hundred KB at most each)
+// The sample cache: at most this many pictures per company (one whole library of the starter pack, about 77, with room for the company's
+// In use, setup and look pages), and at most this many bytes in all (a picture is a few hundred KB at most).
+export const SAMPLE_CACHE_PER_COMPANY = 160;
+export const SAMPLE_CACHE_BYTES = 192 * 1024 * 1024;
 export const PREVIEW_WAIT_MS = 60_000;       // a preview that waits longer than this in the queue is dropped
 export const GATE_WAIT_MS = 5 * 60_000;      // a gate that waits longer than this in the queue is dropped
 export const GATE_RUN_MS = 150_000;          // once running, a gate stops starting new pictures after this long
@@ -296,19 +299,60 @@ async function graphicsKey(scope: CompanyScope, deps: Deps, look: Json): Promise
   return createHash('sha256').update(JSON.stringify([refs, items])).digest('hex').slice(0, 16);
 }
 
-// A small in-memory LRU of sample pictures by company + look hash + brand hash + kind (one company never gets a picture another drew). Only drawings that finished (a picture, or the engine's
-// own refusal of the look) are kept; a busy or broken Chrome is not.
-const cache = new Map<string, Drawn>();
-export const sampleCacheSize = (): number => cache.size;
+// An in-memory LRU of sample pictures by company + look hash + brand hash + kind (one company never gets a picture another drew). Only
+// drawings that finished (a picture, or the engine's own refusal of the look) are kept; a busy or broken Chrome is not. Bounded per company
+// (`perCompany` pictures: one company's oldest goes when it has more) and in bytes (`maxBytes`: the oldest picture of the company holding
+// the most bytes goes first), so one company browsing a whole library never pushes the others' pictures out.
+export function createSampleCache(opts: { perCompany: number; maxBytes: number }) {
+  const entries = new Map<string, { d: Drawn; bytes: number }>();
+  const per = new Map<string, { count: number; bytes: number }>();
+  let total = 0;
+  const companyOf = (k: string) => k.slice(0, k.indexOf('|'));
+  const sizeOf = (d: Drawn) => (d.image?.length ?? 0) + (d.error?.length ?? 0) + 256;
+  const drop = (k: string) => {
+    const e = entries.get(k);
+    if (!e) return;
+    entries.delete(k);
+    total -= e.bytes;
+    const c = per.get(companyOf(k))!;
+    c.count--; c.bytes -= e.bytes;
+    if (!c.count) per.delete(companyOf(k));
+  };
+  const oldestOf = (company: string): string | undefined => { for (const k of entries.keys()) if (companyOf(k) === company) return k; return undefined; };
+  return {
+    get(k: string): Drawn | undefined {
+      const e = entries.get(k);
+      if (!e) return undefined;
+      entries.delete(k); entries.set(k, e);
+      return e.d;
+    },
+    put(k: string, d: Drawn): void {
+      drop(k);
+      const company = companyOf(k), bytes = sizeOf(d);
+      entries.set(k, { d, bytes });
+      total += bytes;
+      const c = per.get(company) ?? { count: 0, bytes: 0 };
+      c.count++; c.bytes += bytes;
+      per.set(company, c);
+      while ((per.get(company)?.count ?? 0) > opts.perCompany) drop(oldestOf(company)!);
+      while (total > opts.maxBytes && entries.size > 1) {
+        let biggest = company, most = -1;
+        for (const [id, x] of per) if (x.bytes > most) { biggest = id; most = x.bytes; }
+        drop(oldestOf(biggest)!);
+      }
+    },
+    size: (): number => entries.size,
+    bytes: (): number => total,
+    clear: (): void => { entries.clear(); per.clear(); total = 0; },
+  };
+}
+const cache = createSampleCache({ perCompany: SAMPLE_CACHE_PER_COMPANY, maxBytes: SAMPLE_CACHE_BYTES });
+export const sampleCacheSize = (): number => cache.size();
 // How many Chrome runs the renderer started (tests: a cached picture starts none).
 export const renderStats = { runs: 0 };
 export const clearSampleCache = (): void => cache.clear();
-const cacheGet = (k: string): Drawn | undefined => { const v = cache.get(k); if (v) { cache.delete(k); cache.set(k, v); } return v; };
-function cachePut(k: string, v: Drawn): void {
-  cache.delete(k);
-  cache.set(k, v);
-  while (cache.size > SAMPLE_CACHE_MAX) cache.delete(cache.keys().next().value as string);
-}
+const cacheGet = (k: string): Drawn | undefined => cache.get(k);
+const cachePut = (k: string, v: Drawn): void => cache.put(k, v);
 
 // ---- the renderer ------------------------------------------------------------------------------------------------------------
 
