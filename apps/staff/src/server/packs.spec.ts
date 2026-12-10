@@ -568,6 +568,40 @@ describe('a stop of the staff app', () => {
     expect(gateCalls).toHaveLength(0);
   });
 
+  it('fails, rather than queues, a run whose row was written just as the stop began', async () => {
+    let publisher!: ReturnType<typeof createPackPublisher>;
+    let stopped: Promise<void> | null = null;
+    // The run's row is written, and the stop begins before start() goes on.
+    const runs = new Proxy(s.prisma.packPublishRun, {
+      get(target, key) {
+        if (key === 'create') {
+          return async (args: Parameters<typeof target.create>[0]) => {
+            const row = await target.create(args);
+            stopped = publisher.shutdown(1000);
+            return row;
+          };
+        }
+        const v = Reflect.get(target, key);
+        return typeof v === 'function' ? v.bind(target) : v;
+      },
+    });
+    const prisma = new Proxy(s.prisma, {
+      get(target, key) {
+        if (key === 'packPublishRun') return runs;
+        const v = Reflect.get(target, key);
+        return typeof v === 'function' ? v.bind(target) : v;
+      },
+    });
+    publisher = createPackPublisher({ ...s.deps, prisma, packGateCache: new Map() });
+    expect(await publisher.start(me(), 'check', pack())).toEqual({ ok: false, status: 503, problems: [STOPPING] });
+    await stopped;
+    await publisher.idle();
+    const rows = await s.prisma.packPublishRun.findMany();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ status: 'failed', error: SHUTTING_DOWN, finishedAt: expect.any(Date) });
+    expect(gateCalls).toHaveLength(0);
+  });
+
   it('is given longer to stop by the staff container than it waits', () => {
     const compose = fs.readFileSync(path.join(ROOT, 'deploy', 'docker-compose.yml'), 'utf8');
     const staff = compose.slice(compose.indexOf('\n  staff:'), compose.indexOf('\n  postgres:'));
