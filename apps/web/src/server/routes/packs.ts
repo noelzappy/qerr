@@ -14,7 +14,7 @@
 //   GET  /:slug/versions/:version/looks/:lookId/samples
 //                                             any member: a look with no stored previews (the starter pack's) drawn with the company's
 //                                             brand for the library, as try draws it, nothing stored: { samples }; 409 for a look with stored
-//                                             previews, 501 without a renderer
+//                                             previews, 404 for a look the version does not have (or a malformed id), 501 without a renderer
 //   POST /:slug/versions/:version/import      { lookId }: the look as a draft of the company's own (the whole version checked again):
 //                                             201 { look }
 // Packs are named by slug and versions by number; no row id of the library is answered.

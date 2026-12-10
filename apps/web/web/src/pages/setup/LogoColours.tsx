@@ -38,6 +38,14 @@ export function colourHint({ offered, drawnOwn }: { offered: number; drawnOwn: b
   return offered ? null : 'Upload your logo or read your website to see its colours here.';
 }
 
+// What a logo drawn from the name offers, against the brand's colours as they are now: the colours it holds beyond them and its white letter
+// (none while the colours are the ones it was drawn with; its old main or dark colour once the person picks another), and whether it
+// therefore holds only the brand's own colours.
+export function drawnLogoColours(found: string[], colours: Colours): { fromLogo: string[]; drawnOwn: boolean } {
+  const fromLogo = coloursBeyond(found, [...Object.values(colours), '#FFFFFF']);
+  return { fromLogo, drawnOwn: !fromLogo.length };
+}
+
 export function LogoColours({ view, onView, site, colours, onColours, onUploaded }: {
   view: BrandView;
   onView: (v: BrandView) => void;
@@ -53,9 +61,9 @@ export function LogoColours({ view, onView, site, colours, onColours, onUploaded
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const [bust, setBust] = useState(0);
-  const [fromLogo, setFromLogo] = useState<string[]>([]);
-  // the logo was drawn from the name here and holds only the colours it was drawn with
-  const [drawnOwn, setDrawnOwn] = useState(false);
+  // the colours read from an uploaded logo, or from one drawn from the name here (`drawn`, judged against the colours as they are now)
+  const [fromUpload, setFromUpload] = useState<string[]>([]);
+  const [drawn, setDrawn] = useState<string[] | null>(null);
   const [guessed, setGuessed] = useState(false);
   const [touched, setTouched] = useState<Set<keyof Colours>>(new Set());
   const [role, setRole] = useState<keyof Colours>('primary');
@@ -73,8 +81,8 @@ export function LogoColours({ view, onView, site, colours, onColours, onUploaded
   // Colours the logo holds: offered as swatches, and a first guess fills the roles nobody chose yet on this screen.
   async function readColours(file: Blob) {
     const found = await coloursOfImage(file).catch(() => [] as string[]);
-    setFromLogo(found);
-    setDrawnOwn(false);
+    setFromUpload(found);
+    setDrawn(null);
     if (!found.length) return;
     const guess = guessRoles(found, v.settings.colours);
     const out = { ...colours };
@@ -108,16 +116,12 @@ export function LogoColours({ view, onView, site, colours, onColours, onUploaded
   async function draw() {
     setBusy('draw'); setError(''); setNeedMark(false);
     try {
-      const drawnWith = { primary: colours.primary, dark: colours.dark };
-      const made = await simpleLogos(v.settings.name, drawnWith);
+      const made = await simpleLogos(v.settings.name, { primary: colours.primary, dark: colours.dark });
       await send('mark', made.mark, 'mark.png');
       await send('full', made.full, 'logo.png', { wordmarkFrom: made.wordmarkFrom, markGap: made.markGap });
       // read like an uploaded logo; what it holds beyond the colours it was drawn with (and its white letter) is offered, and no role is
       // guessed from it: it would only give the brand its own colours back
-      const found = await coloursOfImage(made.full).catch(() => [] as string[]);
-      const beyond = coloursBeyond(found, [drawnWith.primary, drawnWith.dark, ...Object.values(colours), '#FFFFFF']);
-      setFromLogo(beyond);
-      setDrawnOwn(!beyond.length);
+      setDrawn(await coloursOfImage(made.full).catch(() => [] as string[]));
       setGuessed(false);
       await done();
     } catch (err) {
@@ -129,6 +133,9 @@ export function LogoColours({ view, onView, site, colours, onColours, onUploaded
 
   const pick = (c: string) => { onColours({ ...colours, [role]: c }); setTouched(new Set(touched).add(role)); };
   const hasLogo = !!v.logos.full;
+  const fromDrawn = drawn ? drawnLogoColours(drawn, colours) : null;
+  const fromLogo = fromDrawn ? fromDrawn.fromLogo : fromUpload;
+  const drawnOwn = !!fromDrawn?.drawnOwn;
   const offered = [...new Set([...fromLogo, ...site])];
   const roleName = ROLES.find((r) => r.key === role)!.label.toLowerCase();
   const hint = colourHint({ offered: offered.length, drawnOwn });

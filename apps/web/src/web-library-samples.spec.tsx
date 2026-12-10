@@ -5,7 +5,7 @@ import { renderToString } from 'react-dom/server';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it } from 'vitest';
 import { ApiError } from '../web/src/api';
-import { createLibrarySamples, type LibraryLookTarget } from '../web/src/pages/templates/library-samples';
+import { createLibrarySamples, liveSamplesNote, type LibraryLookTarget } from '../web/src/pages/templates/library-samples';
 import { LibraryView } from '../web/src/pages/templates/PackLibrary';
 import type { LibraryPack } from '../web/src/pages/templates/templates-api';
 import type { PreviewSample } from '../web/src/pages/settings/looks/look-types';
@@ -90,6 +90,36 @@ describe('drawing the library\'s samples', () => {
     q.reset();
     q.want(look('clean'), watch().on);
     expect(r.asked).toEqual(['clean', 'loud', 'loud', 'clean']);
+  });
+
+  it('does not keep an answer that was on its way when the brand or the company changed', async () => {
+    const r = stubRenderer();
+    const q = createLibrarySamples(r.fetch);
+    const a = watch();
+    q.want(look('clean'), a.on);
+    q.reset();
+    r.pending.shift()!.answer(drawn(['statement']));
+    await tick();
+    // whoever waited is told, but nothing is kept: the next ask draws with the brand as it is now
+    expect(a.last().status).toBe('ready');
+    q.want(look('clean'), watch().on);
+    expect(r.asked).toEqual(['clean', 'clean']);
+  });
+
+  it('says a request replaced by a newer one could not be drawn, so the card offers to ask again, and says so when no picture was drawn', async () => {
+    const asked: string[] = [];
+    const q = createLibrarySamples(async (t) => { asked.push(t.lookId); return { samples: [], superseded: true }; });
+    const a = watch();
+    q.want(look('clean'), a.on);
+    await tick();
+    expect(a.last().status).toBe('error');
+    expect(liveSamplesNote(a.last())).toBe('failed');
+    q.want(look('clean'), watch().on);
+    expect(asked).toEqual(['clean', 'clean']);
+    const ready = (samples: PreviewSample[]): SampleState => ({ status: 'ready', samples, hash: 'x', error: '' });
+    expect(liveSamplesNote(ready([{ kind: 'statement', ok: false, error: 'The server is busy', warnings: [] }]))).toBe('failed');
+    expect(liveSamplesNote(ready(drawn(['statement'])))).toBe('drawn');
+    expect(liveSamplesNote({ status: 'loading', samples: [], hash: '', error: '' })).toBeNull();
   });
 
   it('stops asking on a server without a renderer, and says why on a failed request', async () => {

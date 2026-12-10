@@ -7,7 +7,7 @@ import {
   scopedStore, setupLinkForHomeStep, shouldLandOnSetup, STEPS, stepStates, templatesStart, typeInDraft, websiteHelp, type SetupStatus, type TemplateDraftResult,
 } from '../web/src/pages/setup/flow';
 import { coloursBeyond, dominantColours, guessRoles } from '../web/src/lib/logo-colours';
-import { colourHint } from '../web/src/pages/setup/LogoColours';
+import { colourHint, drawnLogoColours } from '../web/src/pages/setup/LogoColours';
 import type { BrandSettings } from '../web/src/pages/settings/brand-types';
 
 function status(over: { brandSaved?: boolean; done?: Partial<Record<keyof SetupStatus['steps'], boolean>>; skipped?: SetupStatus['progress']['skipped']; left?: boolean; finished?: boolean } = {}): SetupStatus {
@@ -347,6 +347,13 @@ describe('colours read from a logo', () => {
     expect(coloursBeyond(['#2F6B5A', '#E0115F', '#14213D'], Object.values(colours))).toEqual(['#E0115F']);
     // a colour a few steps off one of the brand's (a blended edge, a rounding) is the brand's
     expect(coloursBeyond(['#306C5B'], Object.values(colours))).toEqual([]);
+  });
+  it('judges a drawn logo against the colours as they are now: its old main colour is offered once another is picked', () => {
+    const colours = { primary: '#2F6B5A', accent: '#FFB300', dark: '#14213D', light: '#F5F7FB' };
+    const found = ['#2F6B5A', '#14213D', '#FFFFFF'];
+    expect(drawnLogoColours(found, colours)).toEqual({ fromLogo: [], drawnOwn: true });
+    // the person picks another main colour: the logo on file still holds the old one, so the hint no longer says it is all theirs
+    expect(drawnLogoColours(found, { ...colours, primary: '#E0115F' })).toEqual({ fromLogo: ['#2F6B5A'], drawnOwn: false });
   });
   it('says a drawn logo holds only the brand\'s own colours, rather than asking for a logo or offering them back', () => {
     expect(colourHint({ offered: 0, drawnOwn: true })).toMatch(/^Your logo was drawn in your own main and dark colours, so it has no others to offer\. Read your website/);

@@ -36,7 +36,8 @@ export function createLibrarySamples(fetch: Fetch) {
     const tell = (s: SampleState) => { for (const l of next.listeners) l(s); };
     tell({ ...IDLE, status: 'loading' });
     fetch(next.target).then((r) => {
-      if (r.superseded) { tell(IDLE); return; }
+      // replaced by a newer request for the same look (another tab, "Try with my brand"): the card can ask again
+      if (r.superseded) { tell({ ...IDLE, status: 'error', error: 'A newer request for these samples replaced this one.' }); return; }
       const state: SampleState = { status: 'ready', samples: r.samples, hash: next.key, error: '' };
       // kept only when every picture was drawn: one refused for a busy queue or a time-out is asked for again next time
       if (r.samples.every((s) => s.ok) && asked === generation) kept.set(next.key, state);
@@ -98,13 +99,22 @@ export function useOnScreen(ref: RefObject<Element | null>, enabled: boolean): b
   return on;
 }
 
-// A pack look's live samples while `target` is set and the card is on screen.
-export function useLibrarySamples(target: LibraryLookTarget | null, onScreen: boolean): SampleState {
+// A pack look's live samples while `target` is set and the card is on screen, and `retry` to ask again after an error or a picture that
+// could not be drawn.
+export function useLibrarySamples(target: LibraryLookTarget | null, onScreen: boolean): { state: SampleState; retry: () => void } {
   const [state, setState] = useState<SampleState>(IDLE);
+  const [attempt, setAttempt] = useState(0);
   const key = target ? libraryLookKey(target) : '';
   useEffect(() => {
     if (!target || !onScreen) return;
     return shared.want(target, setState);
-  }, [key, onScreen]); // eslint-disable-line react-hooks/exhaustive-deps
-  return state;
+  }, [key, onScreen, attempt]); // eslint-disable-line react-hooks/exhaustive-deps
+  return { state, retry: () => setAttempt((n) => n + 1) };
+}
+
+// What the card says under its samples: that they are drawn with the brand once any is, or that they could not be drawn (with Try again).
+export function liveSamplesNote(state: SampleState): 'drawn' | 'failed' | null {
+  if (state.status === 'error') return 'failed';
+  if (state.status !== 'ready') return null;
+  return state.samples.some((s) => s.ok) ? 'drawn' : 'failed';
 }

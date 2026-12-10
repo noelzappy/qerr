@@ -20,7 +20,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { kindName, kindOrder, kindsSummary, originText } from '../settings/looks/look-model';
 import { SampleStrip } from '../settings/looks/SampleStrip';
 import type { SampleState } from '../settings/looks/use-look-samples';
-import { useLibrarySamples, useOnScreen } from './library-samples';
+import { liveSamplesNote, useLibrarySamples, useOnScreen } from './library-samples';
 import { confirmUpdate, lookPreviews, templatesApi, updateMessage, waitingDesigns, type ImportedLook, type LibraryPack, type PackLook, type UpdateResult } from './templates-api';
 
 const IDLE: SampleState = { status: 'idle', samples: [], hash: '', error: '' };
@@ -64,11 +64,19 @@ function Previews({ pack, look }: { pack: LibraryPack; look: PackLook }) {
 function LiveSamples({ pack, look }: { pack: LibraryPack; look: PackLook }) {
   const ref = useRef<HTMLDivElement>(null);
   const onScreen = useOnScreen(ref, true);
-  const state = useLibrarySamples({ slug: pack.slug, version: pack.version, lookId: look.id }, onScreen);
+  const { state, retry } = useLibrarySamples({ slug: pack.slug, version: pack.version, lookId: look.id }, onScreen);
+  const note = liveSamplesNote(state);
   return (
     <div ref={ref} className="flex flex-col gap-1">
-      <SampleStrip state={state.status === 'idle' ? { ...state, status: 'loading' } : state} kinds={KINDS.filter((k) => (look.kinds[k] ?? 0) > 0)} lookName={look.name} compact />
-      {state.status === 'ready' && <p className="text-[12px] text-muted-foreground">Drawn with your brand.</p>}
+      <SampleStrip state={state.status === 'idle' ? { ...state, status: 'loading' } : state.status === 'error' ? { ...state, error: '' } : state}
+        kinds={KINDS.filter((k) => (look.kinds[k] ?? 0) > 0)} lookName={look.name} compact />
+      {note === 'drawn' && <p className="text-[12px] text-muted-foreground">Drawn with your brand.</p>}
+      {note === 'failed' && (
+        <p className="inline-flex flex-wrap items-baseline gap-x-2 text-[12px] text-muted-foreground" title={state.error || undefined}>
+          The samples could not be drawn.
+          <Button type="button" size="sm" variant="link" className="h-auto p-0 text-[12px] max-sm:min-h-11" onClick={retry}>Try again</Button>
+        </p>
+      )}
     </div>
   );
 }
