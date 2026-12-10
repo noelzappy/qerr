@@ -92,7 +92,7 @@ describe('drawing the library\'s samples', () => {
     expect(r.asked).toEqual(['clean', 'loud', 'loud', 'clean']);
   });
 
-  it('does not keep an answer that was on its way when the brand or the company changed', async () => {
+  it('drops an answer that was on its way when the brand changed: the card is not told it, and asks again', async () => {
     const r = stubRenderer();
     const q = createLibrarySamples(r.fetch);
     const a = watch();
@@ -100,10 +100,37 @@ describe('drawing the library\'s samples', () => {
     q.reset();
     r.pending.shift()!.answer(drawn(['statement']));
     await tick();
-    // whoever waited is told, but nothing is kept: the next ask draws with the brand as it is now
-    expect(a.last().status).toBe('ready');
-    q.want(look('clean'), watch().on);
+    // the answer drawn with the brand as it was is neither told nor kept: the card still waits, and is asked for again
+    expect(a.seen.every((s) => s.status !== 'ready')).toBe(true);
     expect(r.asked).toEqual(['clean', 'clean']);
+    r.pending.shift()!.answer(drawn(['quote']));
+    await tick();
+    expect(a.last()).toMatchObject({ status: 'ready', samples: drawn(['quote']) });
+  });
+
+  it('never shows company A\'s pictures on company B\'s card after a switch', async () => {
+    const r = stubRenderer();
+    const q = createLibrarySamples(r.fetch);
+    // company A's card asks; its request is being drawn with A's brand
+    const cardA = watch();
+    const leave = q.want(look('clean'), cardA.on);
+    // the person switches to company B: the caches are forgotten, A's card goes away and B's card for the same starter look asks
+    q.reset();
+    leave();
+    const cardB = watch();
+    q.want(look('clean'), cardB.on);
+    expect(q.waiting()).toEqual(['qerr-starter@1:clean']);
+    r.pending.shift()!.answer([{ kind: 'statement', ok: true, image: 'data:image/jpeg;base64,COMPANY-A', warnings: [] }]);
+    await tick();
+    expect(JSON.stringify(cardB.seen)).not.toContain('COMPANY-A');
+    expect(r.asked).toEqual(['clean', 'clean']);
+    r.pending.shift()!.answer([{ kind: 'statement', ok: true, image: 'data:image/jpeg;base64,COMPANY-B', warnings: [] }]);
+    await tick();
+    expect(cardB.last().samples[0]!.image).toContain('COMPANY-B');
+    // and A's answer was not kept for B either
+    const again = watch();
+    q.want(look('clean'), again.on);
+    expect(again.last().samples[0]!.image).toContain('COMPANY-B');
   });
 
   it('says a request replaced by a newer one could not be drawn, so the card offers to ask again, and says so when no picture was drawn', async () => {

@@ -21,28 +21,51 @@ export const libraryLookKey = (t: LibraryLookTarget): string => `${t.slug}@${t.v
 export function createLibrarySamples(fetch: Fetch) {
   const kept = new Map<string, SampleState>();
   const waiting: Array<{ key: string; target: LibraryLookTarget; listeners: Set<(s: SampleState) => void> }> = [];
-  let running: { key: string; listeners: Set<(s: SampleState) => void> } | null = null;
+  // the ask being drawn, and the generation it was asked in
+  let running: { key: string; gen: number; listeners: Set<(s: SampleState) => void> } | null = null;
   // a server without a renderer (501): nothing more is asked for until the cache is reset
   let unavailable = false;
-  // bumped by reset: an answer to an ask made before it is told to whoever waits for it, never kept
+  // bumped by reset (a change of brand or company): an answer to an ask made before it is drawn with the brand, or for the company, as it
+  // was, so it is never kept nor told to anyone; whoever waited for it asks again
   let generation = 0;
+  const enqueue = (key: string, target: LibraryLookTarget, listeners: Iterable<(s: SampleState) => void>) => {
+    let entry = waiting.find((w) => w.key === key);
+    if (!entry) { entry = { key, target, listeners: new Set() }; waiting.push(entry); }
+    for (const l of listeners) entry.listeners.add(l);
+    return entry;
+  };
+
+  // An ask whose answer was dropped goes back to the head of the queue, as itself (so a card that leaves still withdraws it), or into the
+  // newer ask for the same look
+  const askAgain = (entry: (typeof waiting)[number]) => {
+    if (!entry.listeners.size) return;
+    const newer = waiting.find((w) => w.key === entry.key);
+    if (newer) for (const l of entry.listeners) newer.listeners.add(l);
+    else waiting.unshift(entry);
+  };
 
   const pump = (): void => {
     if (running) return;
     const next = waiting.shift();
     if (!next) return;
-    running = { key: next.key, listeners: next.listeners };
     const asked = generation;
+    running = { key: next.key, gen: asked, listeners: next.listeners };
     const tell = (s: SampleState) => { for (const l of next.listeners) l(s); };
     tell({ ...IDLE, status: 'loading' });
     fetch(next.target).then((r) => {
+      // asked before a change of brand or company: dropped; those still waiting for it ask again (at the head of the queue)
+      if (asked !== generation) {
+        askAgain(next);
+        return;
+      }
       // replaced by a newer request for the same look (another tab, "Try with my brand"): the card can ask again
       if (r.superseded) { tell({ ...IDLE, status: 'error', error: 'A newer request for these samples replaced this one.' }); return; }
       const state: SampleState = { status: 'ready', samples: r.samples, hash: next.key, error: '' };
       // kept only when every picture was drawn: one refused for a busy queue or a time-out is asked for again next time
-      if (r.samples.every((s) => s.ok) && asked === generation) kept.set(next.key, state);
+      if (r.samples.every((s) => s.ok)) kept.set(next.key, state);
       tell(state);
     }).catch((e) => {
+      if (asked !== generation) { askAgain(next); return; }
       if (e instanceof ApiError && e.status === 501) { unavailable = true; tell({ ...IDLE, status: 'unavailable' }); return; }
       tell({ ...IDLE, status: 'error', error: errorMessage(e, 'The samples could not be drawn.') });
     }).finally(() => { running = null; pump(); });
@@ -53,17 +76,14 @@ export function createLibrarySamples(fetch: Fetch) {
     const hit = kept.get(key);
     if (hit) { onState(hit); return () => {}; }
     if (unavailable) { onState({ ...IDLE, status: 'unavailable' }); return () => {}; }
-    if (running?.key === key) {
+    if (running?.key === key && running.gen === generation) {
       running.listeners.add(onState);
       onState({ ...IDLE, status: 'loading' });
       const r = running;
       return () => { r.listeners.delete(onState); };
     }
-    let entry = waiting.find((w) => w.key === key);
-    if (!entry) { entry = { key, target, listeners: new Set() }; waiting.push(entry); }
-    entry.listeners.add(onState);
+    const mine = enqueue(key, target, [onState]);
     onState({ ...IDLE, status: 'loading' });
-    const mine = entry;
     pump();
     return () => {
       mine.listeners.delete(onState);
@@ -74,7 +94,8 @@ export function createLibrarySamples(fetch: Fetch) {
 
   return {
     want,
-    // the asks still waiting stay: they are drawn when their turn comes, with the brand as it is then
+    // the asks still waiting stay: they are drawn when their turn comes, with the brand and company as they are then; the one being
+    // drawn finishes, and its answer is dropped
     reset: (): void => { kept.clear(); unavailable = false; generation++; },
     waiting: (): string[] => waiting.map((w) => w.key),
     running: (): string | null => running?.key ?? null,
