@@ -183,6 +183,7 @@ const NOT_ROW_IDS: Record<string, string> = {
   '/api/settings/looks/fonts/:family/:file': 'a bundled font file by name, read from the company\'s own brand folder',
   '/api/packs/:slug/versions/:version': 'global, read-only catalogue: a pack by slug and a version by number, the same for every company (packs-scope.spec.ts)',
   '/api/packs/:slug/versions/:version/try': 'global, read-only catalogue: draws a pack look with the company\'s own brand, nothing stored (packs-scope.spec.ts)',
+  '/api/packs/:slug/versions/:version/looks/:lookId/samples': 'global, read-only catalogue: draws a pack look with no stored previews with the company\'s own brand, nothing stored (packs.spec.ts)',
   '/api/packs/:slug/versions/:version/import': 'global, read-only catalogue: copies a pack look into the company as its own new look (packs-scope.spec.ts)',
 };
 // A body that gets each route past its input checks, so the lookup of the id is what answers.

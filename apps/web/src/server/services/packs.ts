@@ -3,7 +3,8 @@
 // validatePackWithRules (the engine's validatePack plus each rule), validateLook and the interpreter. See docs/design.md ("Packs").
 //
 //   seedStarterPack(deps)    at start (index.ts): the engine's shipped looks as the listed pack `qerr-starter`, one version per hash
-//   packsFor(deps)           the library (list, one version), a pack look tried with the company's brand (nothing stored), import, the
+//   packsFor(deps)           the library (list, one version), a pack look tried with the company's brand (nothing stored), the
+//                            library's samples of a look with no stored previews (drawn the same way, for every role), import, the
 //                            company's imports with `updateAvailable`, and the update a person asks for (services/looks.ts does the writes)
 //   readPackFile(deps, ...)  one stored pack file, its sha256 recomputed and its bytes sniffed every time it is read
 //
@@ -114,14 +115,18 @@ const text = (v: unknown) => (typeof v === 'string' ? v : '');
 export function packsFor(deps: Pick<Deps, 'prisma' | 'storage'>, opts: { looks?: Looks } = {}) {
   const looks = opts.looks ?? looksFor(deps);
 
-  // The stored previews of a version ([{ lookId, kind, index, key }], drawn by the staff app with the demo brand), each with a signed link.
-  async function previewsOf(pack: Pack, v: PackVersion) {
+  // The stored previews of a version ([{ lookId, kind, index, key }], drawn by the staff app with the demo brand) that name a file of the
+  // version, unsigned.
+  function storedPreviews(pack: Pack, v: PackVersion): Json[] {
     const own = `packs/${pack.id}/${v.version}/`;
     const list = (Array.isArray(v.previews) ? (v.previews as unknown[]) : []).filter(isObj).slice(0, 200);
+    return list.filter((p) => typeof p.key === 'string' && p.key.startsWith(own) && typeof p.lookId === 'string' && typeof p.kind === 'string' && Number.isInteger(p.index));
+  }
+  // The stored previews of a version, each with a signed link.
+  async function previewsOf(pack: Pack, v: PackVersion) {
     const out: Array<{ lookId: string; kind: string; index: number; url: string }> = [];
-    for (const p of list) {
-      if (typeof p.key !== 'string' || !p.key.startsWith(own) || typeof p.lookId !== 'string' || typeof p.kind !== 'string' || !Number.isInteger(p.index)) continue;
-      try { out.push({ lookId: p.lookId, kind: p.kind, index: Number(p.index), url: await library(deps).presignGet(p.key, PREVIEW_TTL_SECONDS) }); } catch { /* a preview that cannot be signed is left out */ }
+    for (const p of storedPreviews(pack, v)) {
+      try { out.push({ lookId: String(p.lookId), kind: String(p.kind), index: Number(p.index), url: await library(deps).presignGet(String(p.key), PREVIEW_TTL_SECONDS) }); } catch { /* a preview that cannot be signed is left out */ }
     }
     return out;
   }
@@ -165,7 +170,7 @@ export function packsFor(deps: Pick<Deps, 'prisma' | 'storage'>, opts: { looks?:
   const rowOrigin = (slug: string, version: number) => `pack:${slug}@${version}`;
 
   // The listed packs, each with its latest version: its looks (id, name, description, designs per kind) and its stored previews (signed
-  // links; the starter pack has none: the library offers "try with my brand").
+  // links; the starter pack has none: the library draws its looks with the company's brand instead, sampleLook).
   async function listPacks() {
     const packs = await deps.prisma.pack.findMany({ where: { status: 'listed' }, orderBy: { createdAt: 'asc' }, take: 100, include: { versions: { orderBy: { version: 'desc' }, take: 1 } } });
     const out = [];
@@ -202,9 +207,23 @@ export function packsFor(deps: Pick<Deps, 'prisma' | 'storage'>, opts: { looks?:
   // is stored. The pack files it names are read from storage through readPackFile (sha256 and bytes checked) and copied into the render run
   // only (pack-files.ts). The caller checks there is a renderer (501 otherwise).
   async function tryLook(scope: CompanyScope, userId: string, slug: string, version: number, input: { lookId: string; kinds?: string[] }): Promise<{ samples: PreviewSample[]; superseded?: boolean }> {
+    const { version: v } = await listedVersion(slug, version);
+    return drawPackLook(scope, userId, v, input);
+  }
+
+  // The library's samples of a pack look whose version stores no previews of it (the starter pack is seeded with none), for every role:
+  // the look drawn with the company's own brand exactly as tryLook draws it (the same renderer, render queue and sample cache), one picture
+  // per kind it has, nothing stored. A look with stored previews is refused (409): the library shows those. The caller checks there is a
+  // renderer (501 otherwise).
+  async function sampleLook(scope: CompanyScope, userId: string, slug: string, version: number, lookId: string): Promise<{ samples: PreviewSample[]; superseded?: boolean }> {
+    const { pack, version: v } = await listedVersion(slug, version);
+    if (storedPreviews(pack, v).some((p) => p.lookId === lookId)) throw conflict('This look has stored previews');
+    return drawPackLook(scope, userId, v, { lookId });
+  }
+
+  async function drawPackLook(scope: CompanyScope, userId: string, v: VersionWithFiles, input: { lookId: string; kinds?: string[] }): Promise<{ samples: PreviewSample[]; superseded?: boolean }> {
     const renderer = lookRenderer();
     if (!renderer) throw new HttpError(500, 'No renderer');
-    const { version: v } = await listedVersion(slug, version);
     const look = structuredClone(lookOf(v.manifest, input.lookId));
     const eng = await lookEngine();
     const problems = eng.validateLook(look, 'look', { packFiles: packFilesOf(v.manifest) });
@@ -267,6 +286,6 @@ export function packsFor(deps: Pick<Deps, 'prisma' | 'storage'>, opts: { looks?:
     return looks.updateImportedLook(scope, actor, slug, { look: lookOf(doc, imp.packLookId), rules: isObj(doc.rules?.[imp.packLookId]) ? doc.rules[imp.packLookId] : undefined, rowOrigin: rowOrigin(pack.slug, v.version), provenance: { packVersionId: v.id, packLookId: imp.packLookId } });
   }
 
-  return { listPacks, getVersion, tryLook, importLook, listImports, updateImport };
+  return { listPacks, getVersion, tryLook, sampleLook, importLook, listImports, updateImport };
 }
 export type Packs = ReturnType<typeof packsFor>;

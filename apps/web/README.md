@@ -73,7 +73,8 @@ Then, as an admin, go through the guided setup. After the first sign-in an admin
    language come from the browser, and the country from the time zone (marked "From the time zone" until changed; it picks
    the holidays the occasions step suggests). Once the brand is saved the same step takes the logo (upload it, the small mark
    is cut from its left when it has one, or draw a simple pair from the name) and the colours by role, picked from the ones
-   read from the logo and the website.
+   read from the logo and the website. A logo drawn from the name is read the same way, but it holds only the main and dark
+   colours it was drawn with (and a white letter), so the step says so instead of offering them back.
 3. Templates: with the AI, "Draft my templates" drafts a look of the company's own from the website (`POST /api/templates/draft`)
    and shows what the AI made per kind of post, why a kind kept the look's own design, and any design that did not pass its
    checks (which blocks using the look until it is fixed or switched off); a draft that kept nothing shows the AI's stop
@@ -524,9 +525,10 @@ rowOrigin, provenance? })` in `services/looks.ts` is the one creator of an own l
 
 | Route | Does |
 |---|---|
-| `GET /api/packs` | any member: `{ packs: [{ slug, name, description, starter, version, publishedAt, looks: [{ id, name, description, kinds }], previews: [{ lookId, kind, index, url }] }] }`, the listed packs with their latest version (`kinds`: designs per kind; `previews`: the stored previews with signed links, none for the starter pack) |
+| `GET /api/packs` | any member: `{ packs: [{ slug, name, description, starter, version, publishedAt, looks: [{ id, name, description, kinds }], previews: [{ lookId, kind, index, url }] }] }`, the listed packs with their latest version (`kinds`: designs per kind; `previews`: the stored previews with signed links, none for the starter pack, whose looks the library draws live, below) |
 | `GET /api/packs/:slug/versions/:version` | any member: `{ pack: { ..., latest, looks: [{ id, name, description, origin, kinds: { <kind>: [{ index, name, describe }] }, rules }], files: [{ sha256, kind, name, licence, source, credit }], previews } }`; 404 for a hidden pack or a version it does not have |
 | `POST /api/packs/:slug/versions/:version/try` | owner or admin: `{ lookId, kinds? }`, the look drawn with the company's brand by the look preview renderer: `{ samples }`, nothing stored; 501 without a renderer |
+| `GET /api/packs/:slug/versions/:version/looks/:lookId/samples` | any member: a look with no stored previews (the starter pack's) drawn with the company's brand for the library, exactly as `try` draws it (the look preview renderer, the render queue's `preview` class and the sample cache): `{ samples }`, nothing stored; 409 for a look with stored previews, 404 for a look the version does not have, 501 without a renderer |
 | `POST /api/packs/:slug/versions/:version/import` | owner or admin: `{ lookId }`: 201 `{ look }`, the new draft own look; 422 with `details` when the version does not pass its checks (nothing is written), 409 at 20 looks |
 | `GET /api/packs/imports` | any member: `{ imports: [{ slug, name, status, pack: { slug, name }, version, lookId, edited, waiting, updateAvailable, latestVersion }] }`: `updateAvailable` when a newer listed version of the pack holds the same look; `waiting` the designs whose draft is not published yet (an update in place leaves the new version's designs there, and clears `updateAvailable` at once) |
 | `POST /api/packs/imports/:slug/update` | owner or admin: `{ confirm: true }`: `{ mode: 'in-place' \| 'new', look, reason? }` (above); 409 when nothing newer holds the look or the look was not imported; 404 for a look the company does not have |
@@ -539,7 +541,8 @@ below to them, and the page shows them no control for it).
 - **In use** (`InUse.tsx`): the look in use from `GET /api/looks/in-use`: its name, where it came from (`originText`: "From the Starter
   pack, version 2", "Based on Clean" for a copy, "Drafted from your website, starting from Clean"), and per kind of post each design with a sample picture
   (`GET /api/looks/designs/:kind`; a kind whose request was replaced by a newer one, failed, or drew no picture says so and offers
-  **Try again**), whether it is switched off or has a draft waiting, and its "when to use it" rule as sentences. Owners
+  **Try again**; while the company has no logo the tab says once, above the kinds, that the samples are drawn without one, with a link
+  to Settings, Brand, Logos for owners and admins), whether it is switched off or has a draft waiting, and its "when to use it" rule as sentences. Owners
   and admins also get: **Tweak** (`SimpleTweaks`, as in the setup: the brand's colours by role, colour logic, typeface, designs on or off;
   the colours only once the brand is saved, since they are saved with it) for an own look; **Make a copy to tweak** for a shipped look
   (`POST /api/settings/looks/duplicate`, then the copy's samples, tweaks and "Use it": publish, then `PUT .../active`); **Draft again
@@ -547,7 +550,11 @@ below to them, and the page shows them no control for it).
   with a link to the brand step, until the brand is saved); **Check and publish** after a change made the look a draft again; and **Edit rule** per design (the
   `TemplateRule` editor, `PATCH /api/settings/looks/:slug/compositions/:id/rule`).
 - **Library** (`PackLibrary.tsx`): the listed packs from `GET /api/packs`, the starter pack among them (for browsing and import; it is left
-  out only of the drafter's candidates and the setup's "pick another look"), each look with its stored previews; and the company's
+  out only of the drafter's candidates and the setup's "pick another look"), each look with its stored previews or, for a look with none
+  (the starter pack stores none), samples drawn with the company's brand (`.../looks/:lookId/samples`, `library-samples.ts`): nothing
+  is drawn at server start or for a card off screen; a card asks once it is on screen, the asks are answered one look at a time in the
+  order they came (the server's render queue still draws one Chrome at a time), a card scrolled away before its turn is not asked for,
+  and a look drawn whole is kept until the brand or the company changes; and the company's
   imported looks (`GET /api/packs/imports`) with how many designs wait to be published. Owners and admins also get **Try with my brand**
   (`POST .../try`), **Import** and **Update to version N**. An update is taken only through its confirm dialog (`templates-api.ts`
   `update` refuses without the dialog's confirmation for that look and version): for an edited look the dialog says the new version comes
@@ -647,7 +654,7 @@ it (its `key`) and sets the text's `overlap` in one step, and an outline for wor
 **Drawing a look** (`services/look-render.ts`, connected in `src/server/index.ts` with `connectLookRenderer`). Everything goes through the render queue
 (`services/render-queue.ts`: companies take turns, and within a company's turn previews go first, then gate jobs, then posts, under the engine's single Chrome lock; a newer request with the same key, one per person
 and look, replaces one still waiting; a preview that waits over 60 s is dropped; a gate over 5 minutes). The brand is the company's own (its folder from
-`brandDirFor`: its colours, fonts and logo; the sample cache is kept per company), with the look asked for as its direction; a saved brand with no logo yet is drawn with no logo at all (the engine's `loadBrand` `withoutLogo`: the look's logo is left out of the page and every check runs on the page as drawn; never the demo pack's logo) and each sample says "The brand has no logo yet, so the samples are drawn without one (Settings, Brand)". The gate's checks, which show no picture, still measure the page with the folder's stand-in logo in the look's corner, as a post will have once the company's own logo is uploaded. The words are
+`brandDirFor`: its colours, fonts and logo; the sample cache is kept per company: at most `SAMPLE_CACHE_PER_COMPANY` (160) pictures each, enough for one whole starter library with room for the company's other samples, and `SAMPLE_CACHE_BYTES` (192 MB) in all, the company holding the most bytes giving up its oldest first; so each company keeps a fair share: one company browsing loses its own pictures before another's, though at the byte cap the company holding the most may lose some), with the look asked for as its direction; a saved brand with no logo yet is drawn with no logo at all (the engine's `loadBrand` `withoutLogo`: the look's logo is left out of the page and every check runs on the page as drawn; never the demo pack's logo) and each sample says "The brand has no logo yet, so the samples are drawn without one (Settings, Brand)". The gate's checks, which show no picture, still measure the page with the folder's stand-in logo in the look's corner, as a post will have once the company's own logo is uploaded. The words are
 neutral sample copy made from the look's own brief (`services/look-copy.ts`: no customer's text; the stress copy is tried at 100%, 85%, 70%, 60% and 50% of each limit and
 the longest that the engine accepts is the one drawn), the picture of a photo, event or offer is a synthetic one the engine ships
 (`design/assets/demo/`). The look and the design are validated by the engine (`resolveLook`, `validateDesign`) before any drawing; nothing here builds markup.
@@ -1154,6 +1161,9 @@ choice lists the look's designs, and the field counters follow the chosen design
 also says which of the headline's marks it draws (`marks: { pills, icons }`), so the headline offers Pill and Icon only where a design of the
 kind draws them. `GET /api/looks/designs/:kind` (any signed-in person) draws each design of a kind of the active look with sample copy, one
 Chrome run in the render queue's `preview` class, cached like the samples; `{ ref: null, designs: [] }` with no look and 501 without a
-renderer, when the Design cards are named instead. Logic that needs no
+renderer, when the Design cards are named instead. The browser keeps each kind's answer for the session (`editor/use-design-samples.ts`)
+until the brand changes: every brand save, logo or font upload calls the app info's `reload` (`web/src/app-info.tsx`), which forgets the
+pictures drawn with the brand as it was (`forgetBrandPictures` in `web/src/lib/company-caches.ts`: these, the look samples and the
+swatches), so a "no logo yet" notice does not outlive the upload; a switch of company forgets them too. Logic that needs no
 browser is in `web/src/pages/settings/looks/look-model.ts` (the look pages' folder keeps its old name) (specs `src/web-look-model.spec.ts`, `web-look-brief.spec.ts`,
 `web-inspiration-fit.spec.ts`, `web-nav.spec.ts`).

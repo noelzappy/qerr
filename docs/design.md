@@ -1215,7 +1215,9 @@ and `routes/packs.ts` (`/api/packs`, see `apps/web/README.md`), and the own-look
 - **The Templates page** (`apps/web/web/src/pages/templates/`) is where people meet all this, in their own words: a **template** is one
   design of a kind of post, the **template set** is the look in use, and a **pack** is a set of ready-made looks. "In use" shows the
   look in use to every role (`GET /api/looks/in-use`: names, origins, designs and their rules, never a definition) with a sample of each
-  switched-on design; "Library" lists the packs, the starter pack included, and the company's imports. Only owners and admins try,
+  switched-on design; "Library" lists the packs, the starter pack included, and the company's imports. A pack look with no stored
+  previews (the starter pack stores none) is drawn there with the company's own brand, as trying draws it, once its card is on screen
+  and one look at a time. Only owners and admins try,
   import, update, tweak or change a rule. An update is taken only through its confirm dialog, which says, for an edited look, that the
   new version comes in as a new look beside it; after an update in place the page lists the designs still waiting to be published,
   since "update available" clears at once.

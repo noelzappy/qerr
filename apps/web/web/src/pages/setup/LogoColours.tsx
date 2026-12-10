@@ -1,5 +1,6 @@
 // The logo and colours part of the brand step: upload the logo (the small mark is cut from its left when it has one) or draw a simple
-// pair from the name, then choose the brand's colours from the ones the logo and the website hold. Uploads save at once through the
+// pair from the name, then choose the brand's colours from the ones the logo and the website hold (a logo drawn from the name is read
+// the same way, and holds only the colours it was drawn with: the step says so rather than offering them back). Uploads save at once through the
 // routes of Settings, Brand (POST /api/settings/brand/logo/full and /mark) and hand the brand back to the step; the colours are the
 // step's, saved with its words in one PUT /api/settings/brand.
 import { useId, useRef, useState } from 'react';
@@ -11,7 +12,7 @@ import { BusyButton, FormProblem, Notice } from '@/components/kit';
 import { cn } from '@/lib/utils';
 import type { BrandView } from '../settings/brand-types';
 import { measureLogo, simpleLogos } from '../settings/logo-tools';
-import { coloursOfImage, guessRoles, type Colours } from '@/lib/logo-colours';
+import { coloursBeyond, coloursOfImage, guessRoles, type Colours } from '@/lib/logo-colours';
 import { markFromLogo } from './logo-mark';
 import { SuggestedNote } from './parts';
 
@@ -25,6 +26,24 @@ export function Swatch({ colour, selected, onPick, label }: { colour: string; se
       className={cn('size-9 shrink-0 rounded-md border shadow-xs outline-none transition-transform focus-visible:ring-[3px] focus-visible:ring-ring/50 max-sm:size-11', onPick && 'hover:scale-105', selected && 'ring-2 ring-primary ring-offset-2 ring-offset-background')}
       style={{ background: colour }} />
   );
+}
+
+// The line under the swatches when there is something to say: what to do to see colours, or, for a logo drawn from the name, that it
+// holds only the brand's own colours (its main and dark ones, and a white letter), so it has none to offer. `drawnOwn`: the logo was
+// drawn here and holds no other colour.
+export function colourHint({ offered, drawnOwn }: { offered: number; drawnOwn: boolean }): string | null {
+  if (drawnOwn) {
+    return `Your logo was drawn in your own main and dark colours, so it has no others to offer.${offered ? '' : ' Read your website or upload your own logo to see more colours here.'}`;
+  }
+  return offered ? null : 'Upload your logo or read your website to see its colours here.';
+}
+
+// What a logo drawn from the name offers, against the brand's colours as they are now: the colours it holds beyond them and its white letter
+// (none while the colours are the ones it was drawn with; its old main or dark colour once the person picks another), and whether it
+// therefore holds only the brand's own colours.
+export function drawnLogoColours(found: string[], colours: Colours): { fromLogo: string[]; drawnOwn: boolean } {
+  const fromLogo = coloursBeyond(found, [...Object.values(colours), '#FFFFFF']);
+  return { fromLogo, drawnOwn: !fromLogo.length };
 }
 
 export function LogoColours({ view, onView, site, colours, onColours, onUploaded }: {
@@ -42,7 +61,9 @@ export function LogoColours({ view, onView, site, colours, onColours, onUploaded
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const [bust, setBust] = useState(0);
-  const [fromLogo, setFromLogo] = useState<string[]>([]);
+  // the colours read from an uploaded logo, or from one drawn from the name here (`drawn`, judged against the colours as they are now)
+  const [fromUpload, setFromUpload] = useState<string[]>([]);
+  const [drawn, setDrawn] = useState<string[] | null>(null);
   const [guessed, setGuessed] = useState(false);
   const [touched, setTouched] = useState<Set<keyof Colours>>(new Set());
   const [role, setRole] = useState<keyof Colours>('primary');
@@ -60,7 +81,8 @@ export function LogoColours({ view, onView, site, colours, onColours, onUploaded
   // Colours the logo holds: offered as swatches, and a first guess fills the roles nobody chose yet on this screen.
   async function readColours(file: Blob) {
     const found = await coloursOfImage(file).catch(() => [] as string[]);
-    setFromLogo(found);
+    setFromUpload(found);
+    setDrawn(null);
     if (!found.length) return;
     const guess = guessRoles(found, v.settings.colours);
     const out = { ...colours };
@@ -97,6 +119,10 @@ export function LogoColours({ view, onView, site, colours, onColours, onUploaded
       const made = await simpleLogos(v.settings.name, { primary: colours.primary, dark: colours.dark });
       await send('mark', made.mark, 'mark.png');
       await send('full', made.full, 'logo.png', { wordmarkFrom: made.wordmarkFrom, markGap: made.markGap });
+      // read like an uploaded logo; what it holds beyond the colours it was drawn with (and its white letter) is offered, and no role is
+      // guessed from it: it would only give the brand its own colours back
+      setDrawn(await coloursOfImage(made.full).catch(() => [] as string[]));
+      setGuessed(false);
       await done();
     } catch (err) {
       setError(errorMessage(err, 'The logo could not be drawn.'));
@@ -107,8 +133,12 @@ export function LogoColours({ view, onView, site, colours, onColours, onUploaded
 
   const pick = (c: string) => { onColours({ ...colours, [role]: c }); setTouched(new Set(touched).add(role)); };
   const hasLogo = !!v.logos.full;
+  const fromDrawn = drawn ? drawnLogoColours(drawn, colours) : null;
+  const fromLogo = fromDrawn ? fromDrawn.fromLogo : fromUpload;
+  const drawnOwn = !!fromDrawn?.drawnOwn;
   const offered = [...new Set([...fromLogo, ...site])];
   const roleName = ROLES.find((r) => r.key === role)!.label.toLowerCase();
+  const hint = colourHint({ offered: offered.length, drawnOwn });
 
   return (
     <section aria-labelledby="logo-title" className="flex flex-col gap-4 border-t pt-4">
@@ -174,7 +204,7 @@ export function LogoColours({ view, onView, site, colours, onColours, onUploaded
             </label>
           </div>
           {guessed && <SuggestedNote>The colours were matched from your logo. Pick another swatch to change one.</SuggestedNote>}
-          {!offered.length && <p className="text-[12.5px] text-muted-foreground">Upload your logo or read your website to see its colours here.</p>}
+          {hint && <p className="text-[12.5px] text-muted-foreground">{hint}</p>}
         </div>
       </div>
       <FormProblem error={error} />

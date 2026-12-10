@@ -25,7 +25,7 @@ vi.mock('../web/src/session', async (importOriginal) => ({
 }));
 
 const { Templates } = await import('../web/src/pages/Templates');
-const { InUseView, kindPictures } = await import('../web/src/pages/templates/InUse');
+const { InUseView, kindPictures, picturesNotice } = await import('../web/src/pages/templates/InUse');
 const { ApiError } = await import('../web/src/api');
 const { LibraryView, updateFlow } = await import('../web/src/pages/templates/PackLibrary');
 const { BrandColours } = await import('../web/src/pages/templates/SimpleTweaks');
@@ -217,6 +217,26 @@ describe('pictures', () => {
     </MemoryRouter>));
     expect(html).toContain('The samples could not be drawn');
     expect(html.match(/>Try again</g)).toHaveLength(1);
+  });
+
+  it('says once that the samples are drawn without a logo while the company has none, and not once both logos are uploaded', () => {
+    const NO_LOGO = 'The brand has no logo yet, so the samples are drawn without one (Settings, Brand)';
+    const ok = { index: 0, ok: true, image: 'data:image/png;base64,AA' };
+    // every kind's answer carries the same line: the tab says it once, not once per kind
+    const noLogo = { statement: kindPictures({ designs: [ok], notice: NO_LOGO }), quote: kindPictures({ designs: [ok], notice: NO_LOGO }) };
+    expect(noLogo.statement.notice).toBe(NO_LOGO);
+    expect(picturesNotice(noLogo)).toBe(NO_LOGO);
+    const drawn = (pictures: Record<string, import('../web/src/pages/templates/InUse').KindPictures>, isAdmin = false) => text(renderToString(<MemoryRouter>
+      <InUseView look={look} isAdmin={isAdmin} pictures={pictures} onRetry={noop} />
+    </MemoryRouter>));
+    expect(drawn(noLogo).split('The brand has no logo yet')).toHaveLength(2);
+    // an owner or admin gets the way to the logos
+    expect(drawn(noLogo, true)).toContain('href="/settings/brand/logos"');
+    // both logos uploaded: the server's answers carry no notice, and the tab says nothing about a logo
+    const withLogos = { statement: kindPictures({ designs: [ok] }), quote: kindPictures({ designs: [ok] }) };
+    expect(picturesNotice(withLogos)).toBeNull();
+    expect(drawn(withLogos)).not.toContain('no logo');
+    expect(drawn(withLogos, true)).not.toContain('href="/settings/brand/logos"');
   });
 
   it('numbers a design\'s picture among the switched-on designs of its kind, and gives a switched-off design none', () => {
