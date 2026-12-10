@@ -5,6 +5,9 @@
 //   GET  /api/packs                               the listed packs, each with its latest version's looks and stored previews (every role)
 //   GET  /api/packs/imports                       the company's imported looks, edited or not, with any newer version (every role)
 //   POST /api/packs/:slug/versions/:v/try         a pack look drawn with the company's brand, nothing stored (owners and admins)
+//   GET  /api/packs/:slug/versions/:v/looks/:id/samples
+//                                                 a pack look with no stored previews drawn with the company's brand for the library,
+//                                                 nothing stored (every role; library-samples.ts asks one look at a time)
 //   POST /api/packs/:slug/versions/:v/import      a pack look as a draft of the company's own (owners and admins)
 //   POST /api/templates/draft                    { website } a new template set drafted from the website (owners and admins)
 //   POST /api/packs/imports/:slug/update          { confirm: true } a newer version of an imported look (owners and admins), only
@@ -54,6 +57,8 @@ export const templatesApi = {
   imports: () => api.get<{ imports: ImportedLook[] }>('/api/packs/imports').then((r) => r.imports),
   tryLook: (slug: string, version: number, lookId: string, signal?: AbortSignal) =>
     api.post<{ samples: PreviewSample[]; superseded?: boolean }>(`${packPath(slug, version)}/try`, { lookId }, signal),
+  packSamples: (slug: string, version: number, lookId: string) =>
+    api.get<{ samples: PreviewSample[]; superseded?: boolean }>(`${packPath(slug, version)}/looks/${encodeURIComponent(lookId)}/samples`),
   importLook: (slug: string, version: number, lookId: string) => api.post<{ look: OwnDetail }>(`${packPath(slug, version)}/import`, { lookId }).then((r) => r.look),
   // Only with the update dialog's confirmation for this very look: anything else is refused here, before any request.
   update: async (imp: Pick<ImportedLook, 'slug' | 'latestVersion'>, confirmation: UpdateConfirmation | null | undefined): Promise<UpdateResult> => {

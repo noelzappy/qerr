@@ -525,9 +525,10 @@ rowOrigin, provenance? })` in `services/looks.ts` is the one creator of an own l
 
 | Route | Does |
 |---|---|
-| `GET /api/packs` | any member: `{ packs: [{ slug, name, description, starter, version, publishedAt, looks: [{ id, name, description, kinds }], previews: [{ lookId, kind, index, url }] }] }`, the listed packs with their latest version (`kinds`: designs per kind; `previews`: the stored previews with signed links, none for the starter pack) |
+| `GET /api/packs` | any member: `{ packs: [{ slug, name, description, starter, version, publishedAt, looks: [{ id, name, description, kinds }], previews: [{ lookId, kind, index, url }] }] }`, the listed packs with their latest version (`kinds`: designs per kind; `previews`: the stored previews with signed links, none for the starter pack, whose looks the library draws live, below) |
 | `GET /api/packs/:slug/versions/:version` | any member: `{ pack: { ..., latest, looks: [{ id, name, description, origin, kinds: { <kind>: [{ index, name, describe }] }, rules }], files: [{ sha256, kind, name, licence, source, credit }], previews } }`; 404 for a hidden pack or a version it does not have |
 | `POST /api/packs/:slug/versions/:version/try` | owner or admin: `{ lookId, kinds? }`, the look drawn with the company's brand by the look preview renderer: `{ samples }`, nothing stored; 501 without a renderer |
+| `GET /api/packs/:slug/versions/:version/looks/:lookId/samples` | any member: a look with no stored previews (the starter pack's) drawn with the company's brand for the library, exactly as `try` draws it (the look preview renderer, the render queue's `preview` class and the sample cache): `{ samples }`, nothing stored; 409 for a look with stored previews, 404 for a look the version does not have, 501 without a renderer |
 | `POST /api/packs/:slug/versions/:version/import` | owner or admin: `{ lookId }`: 201 `{ look }`, the new draft own look; 422 with `details` when the version does not pass its checks (nothing is written), 409 at 20 looks |
 | `GET /api/packs/imports` | any member: `{ imports: [{ slug, name, status, pack: { slug, name }, version, lookId, edited, waiting, updateAvailable, latestVersion }] }`: `updateAvailable` when a newer listed version of the pack holds the same look; `waiting` the designs whose draft is not published yet (an update in place leaves the new version's designs there, and clears `updateAvailable` at once) |
 | `POST /api/packs/imports/:slug/update` | owner or admin: `{ confirm: true }`: `{ mode: 'in-place' \| 'new', look, reason? }` (above); 409 when nothing newer holds the look or the look was not imported; 404 for a look the company does not have |
@@ -549,7 +550,11 @@ below to them, and the page shows them no control for it).
   with a link to the brand step, until the brand is saved); **Check and publish** after a change made the look a draft again; and **Edit rule** per design (the
   `TemplateRule` editor, `PATCH /api/settings/looks/:slug/compositions/:id/rule`).
 - **Library** (`PackLibrary.tsx`): the listed packs from `GET /api/packs`, the starter pack among them (for browsing and import; it is left
-  out only of the drafter's candidates and the setup's "pick another look"), each look with its stored previews; and the company's
+  out only of the drafter's candidates and the setup's "pick another look"), each look with its stored previews or, for a look with none
+  (the starter pack stores none), samples drawn with the company's brand (`.../looks/:lookId/samples`, `library-samples.ts`): nothing
+  is drawn at server start or for a card off screen; a card asks once it is on screen, the asks are answered one look at a time in the
+  order they came (the server's render queue still draws one Chrome at a time), a card scrolled away before its turn is not asked for,
+  and a look drawn whole is kept until the brand or the company changes; and the company's
   imported looks (`GET /api/packs/imports`) with how many designs wait to be published. Owners and admins also get **Try with my brand**
   (`POST .../try`), **Import** and **Update to version N**. An update is taken only through its confirm dialog (`templates-api.ts`
   `update` refuses without the dialog's confirmation for that look and version): for an edited look the dialog says the new version comes

@@ -1,12 +1,13 @@
 // Templates, Library: the template packs Qerr publishes (GET /api/packs), the starter pack among them, for browsing and import; and the
 // company's imported looks (GET /api/packs/imports) with any newer version of their pack. Every role browses the packs and their stored
-// previews. Owners and admins also get:
+// previews; a look with none stored (the starter pack's) is drawn with the company's brand once its card is on screen, one look at a time
+// (library-samples.ts). Owners and admins also get:
 //   Try with my brand    POST /api/packs/:slug/versions/:v/try (a pack look drawn with the company's brand, nothing stored)
 //   Import               POST /api/packs/:slug/versions/:v/import (a draft look of the company's own; its pack's rules come with it)
 //   Update to version N  only through its dialog (updateMessage; templatesApi.update needs the dialog's confirmation), then
 //                        POST /api/packs/imports/:slug/update: in place as drafts for an unedited look, a new look beside an edited one
 // An update in place clears "update available" at once, while its designs still wait to be published: the list says how many wait.
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { Download, Eye, RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
@@ -19,6 +20,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { kindName, kindOrder, kindsSummary, originText } from '../settings/looks/look-model';
 import { SampleStrip } from '../settings/looks/SampleStrip';
 import type { SampleState } from '../settings/looks/use-look-samples';
+import { useLibrarySamples, useOnScreen } from './library-samples';
 import { confirmUpdate, lookPreviews, templatesApi, updateMessage, waitingDesigns, type ImportedLook, type LibraryPack, type PackLook, type UpdateResult } from './templates-api';
 
 const IDLE: SampleState = { status: 'idle', samples: [], hash: '', error: '' };
@@ -55,6 +57,19 @@ function Previews({ pack, look }: { pack: LibraryPack; look: PackLook }) {
         </li>
       ))}
     </ul>
+  );
+}
+
+// A look with no stored previews, drawn with the company's brand once its card is on screen (library-samples.ts).
+function LiveSamples({ pack, look }: { pack: LibraryPack; look: PackLook }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const onScreen = useOnScreen(ref, true);
+  const state = useLibrarySamples({ slug: pack.slug, version: pack.version, lookId: look.id }, onScreen);
+  return (
+    <div ref={ref} className="flex flex-col gap-1">
+      <SampleStrip state={state.status === 'idle' ? { ...state, status: 'loading' } : state} kinds={KINDS.filter((k) => (look.kinds[k] ?? 0) > 0)} lookName={look.name} compact />
+      {state.status === 'ready' && <p className="text-[12px] text-muted-foreground">Drawn with your brand.</p>}
+    </div>
   );
 }
 
@@ -100,11 +115,13 @@ export interface LibraryViewProps {
   onImport?: (pack: LibraryPack, look: PackLook) => void;
   onUpdate?: (imp: ImportedLook) => void;
   notice?: React.ReactNode;
+  // the samples of a look with no stored previews (PackLibrary: LiveSamples); without it the card says none are stored
+  live?: (pack: LibraryPack, look: PackLook) => ReactNode;
 }
 export const lookKey = (pack: Pick<LibraryPack, 'slug' | 'version'>, look: Pick<PackLook, 'id'>) => `${pack.slug}@${pack.version}:${look.id}`;
 
 // The tab as drawn from what was loaded (no requests of its own), so it can be tested for each role.
-export function LibraryView({ packs, imports, isAdmin, inUseSlug = null, trying = null, trySamples = IDLE, busy = '', onTry, onImport, onUpdate, notice }: LibraryViewProps) {
+export function LibraryView({ packs, imports, isAdmin, inUseSlug = null, trying = null, trySamples = IDLE, busy = '', onTry, onImport, onUpdate, notice, live }: LibraryViewProps) {
   return (
     <div className="flex flex-col gap-6">
       {notice}
@@ -151,6 +168,7 @@ export function LibraryView({ packs, imports, isAdmin, inUseSlug = null, trying 
                   {trying === key
                     ? <SampleStrip state={trySamples} kinds={KINDS.filter((k) => (look.kinds[k] ?? 0) > 0)} lookName={look.name} compact />
                     : hasPreviews ? <Previews pack={pack} look={look} />
+                      : live ? live(pack, look)
                       : <p className="text-[12px] text-muted-foreground">{isAdmin ? 'No previews are stored for this look: try it with your brand to see it.' : 'No previews are stored for this look.'}</p>}
                 </li>
               );
@@ -233,7 +251,7 @@ export function PackLibrary({ isAdmin }: { isAdmin: boolean }) {
     <>
       <LibraryView packs={packs.data} imports={imports.data} isAdmin={isAdmin} inUseSlug={inUse.data?.slug ?? null} trying={tryingKey} trySamples={trySamples} busy={busy}
         onTry={(p, l) => setTrying(tryingKey === lookKey(p, l) ? null : { slug: p.slug, version: p.version, lookId: l.id })}
-        onImport={(p, l) => void importLook(p, l)} onUpdate={flow.onUpdate}
+        onImport={(p, l) => void importLook(p, l)} onUpdate={flow.onUpdate} live={(p, l) => <LiveSamples pack={p} look={l} />}
         notice={<>{outcome && <UpdateOutcome result={outcome.result} from={outcome.from} />}<FormProblem error={error} /></>} />
       {isAdmin && (
         <ConfirmAction open={!!updating} title={message?.title ?? ''} confirmLabel={message?.confirmLabel ?? 'Update'}

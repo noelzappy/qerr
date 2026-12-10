@@ -177,6 +177,55 @@ describe('trying a pack look', () => {
   });
 });
 
+describe('the library\'s samples of a look with no stored previews', () => {
+  const stub = (drawn: Json[]) => setLookRenderer({ preview: async (req) => { drawn.push(req); return { samples: req.kinds.map((kind) => ({ kind, ok: true, image: `data:image/jpeg;base64,${kind}`, warnings: [] })) }; } } as LookRenderer);
+
+  it('draws a starter pack look with the company\'s brand for any member, one picture per kind it has, and stores nothing', async () => {
+    await seedStarterPack(t.deps);
+    const drawn: Json[] = [];
+    stub(drawn);
+    const editor = t.api(await t.signIn(await t.createUser('editor')));
+    const { packs } = (await editor.get('/api/packs')).body;
+    const starter = packs.find((p: Json) => p.slug === STARTER_SLUG);
+    // the starter pack stores no previews: the library asks for samples
+    expect(starter.previews).toEqual([]);
+    const look = starter.looks[0];
+    const before = { objects: t.storage.objects.size, looks: await dbFor(t.deps, t.scope).brandLook.count() };
+    const res = await editor.get(`/api/packs/${STARTER_SLUG}/versions/${starter.version}/looks/${look.id}/samples`);
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    expect(drawn).toHaveLength(1);
+    expect(drawn[0]!.scope).toEqual(t.scope);
+    expect(drawn[0]!.look.id).toBe(look.id);
+    expect(drawn[0]!.packVersionId).toBeTruthy();
+    expect([...drawn[0]!.kinds].sort()).toEqual(Object.keys(look.kinds).sort());
+    expect(res.body.samples.map((x: Json) => x.kind)).toEqual(drawn[0]!.kinds);
+    expect({ objects: t.storage.objects.size, looks: await dbFor(t.deps, t.scope).brandLook.count() }).toEqual(before);
+    // a look the version does not have, or a malformed id
+    expect((await editor.get(`/api/packs/${STARTER_SLUG}/versions/${starter.version}/looks/no-such-look/samples`)).status).toBe(404);
+    expect((await editor.get(`/api/packs/${STARTER_SLUG}/versions/${starter.version}/looks/Bad_Id/samples`)).status).toBe(404);
+    expect(drawn).toHaveLength(1);
+  });
+
+  it('refuses a look whose previews are stored (the library shows those), and draws one of the same version that has none', async () => {
+    // a published version never changes: the pack row first, so its version is published with a preview under its own key
+    const pack = await t.prisma.pack.create({ data: { slug: 'test-pack', name: 'Test pack', description: 'Two looks for the tests', status: 'listed' } });
+    await publish(testPack(), { previews: [{ lookId: 'loud', kind: 'statement', index: 0, key: `packs/${pack.id}/1/loud-statement-0.jpg` }] });
+    const drawn: Json[] = [];
+    stub(drawn);
+    const api = await admin();
+    expect((await api.get('/api/packs/test-pack/versions/1/looks/loud/samples')).status).toBe(409);
+    expect(drawn).toHaveLength(0);
+    expect((await api.get('/api/packs/test-pack/versions/1/looks/clean/samples')).status).toBe(200);
+    expect(drawn).toHaveLength(1);
+  });
+
+  it('answers 501 without a renderer', async () => {
+    await seedStarterPack(t.deps);
+    const editor = t.api(await t.signIn(await t.createUser('editor')));
+    expect((await editor.get(`/api/packs/${STARTER_SLUG}/versions/1/looks/clean/samples`)).status).toBe(501);
+  });
+});
+
 describe('importing a pack look', () => {
   it('makes a draft own look with the pack\'s provenance, the look as the pack has it and the pack\'s rules per design', async () => {
     const doc = testPack();

@@ -1,6 +1,7 @@
 // The template library in the company app (services/packs.ts), mounted at /api/packs. Every route needs a member of an active company
-// (requireCompany); trying, importing and updating are for owners and admins (an editor gets 403, on the server). The packs and their
-// versions are one global, read-only catalogue (every company reads the same); the imports are the company's own looks.
+// (requireCompany); trying, importing and updating are for owners and admins (an editor gets 403, on the server); the library's samples
+// of a look with no stored previews are for every role. The packs and their versions are one global, read-only catalogue (every company
+// reads the same); the imports are the company's own looks.
 //
 //   GET  /                                    the listed packs, each with its latest version's looks and signed preview links
 //   GET  /imports                             the company's imported looks: { slug, name, status, pack, version, lookId, edited,
@@ -10,13 +11,17 @@
 //   GET  /:slug/versions/:version             one version: its looks with their designs per kind and rules, its files (no bytes)
 //   POST /:slug/versions/:version/try         { lookId, kinds? }: the look drawn with the company's brand, nothing stored: { samples };
 //                                             501 without a renderer
+//   GET  /:slug/versions/:version/looks/:lookId/samples
+//                                             any member: a look with no stored previews (the starter pack's) drawn with the company's
+//                                             brand for the library, as try draws it, nothing stored: { samples }; 409 for a look with stored
+//                                             previews, 501 without a renderer
 //   POST /:slug/versions/:version/import      { lookId }: the look as a draft of the company's own (the whole version checked again):
 //                                             201 { look }
 // Packs are named by slug and versions by number; no row id of the library is answered.
 import { Hono } from 'hono';
 import { z } from 'zod';
 import type { AppEnv, Deps } from '../deps.js';
-import { readJson } from '../http.js';
+import { notFound, readJson } from '../http.js';
 import { requireCompany, requireRole } from '../middleware.js';
 import { lookRenderer, PREVIEW_UNAVAILABLE } from '../services/looks.js';
 import { packsFor } from '../services/packs.js';
@@ -50,6 +55,14 @@ export function packRoutes(deps: Deps): Hono<AppEnv> {
     if (!lookRenderer()) return c.json({ error: PREVIEW_UNAVAILABLE }, 501);
     const body = await readJson(c, tryBody);
     const r = await packs.tryLook(companyScope(c), c.get('user').id, c.req.param('slug'), versionOf(c.req.param('version')), body);
+    return c.json({ samples: r.samples, ...(r.superseded ? { superseded: true } : {}) });
+  });
+
+  app.get('/:slug/versions/:version/looks/:lookId/samples', async (c) => {
+    if (!lookRenderer()) return c.json({ error: PREVIEW_UNAVAILABLE }, 501);
+    const id = lookId.safeParse(c.req.param('lookId'));
+    if (!id.success) throw notFound('That look is not in this version of the pack');
+    const r = await packs.sampleLook(companyScope(c), c.get('user').id, c.req.param('slug'), versionOf(c.req.param('version')), id.data);
     return c.json({ samples: r.samples, ...(r.superseded ? { superseded: true } : {}) });
   });
 
