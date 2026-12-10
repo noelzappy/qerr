@@ -31,7 +31,7 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const clone = (v) => JSON.parse(JSON.stringify(v));
 const SOFT = { ...clone(shippedLooks().soft), id: 'surfaces', origin: 'copy:shipped:soft', name: 'Surfaces' };
 const PX = (x, y, w?, h?) => ({ px: { x, y, w, h } });
-const HOSTILE = ['"><script>window.__pwn=1</script>', 'javascript:alert(1)', 'url(http://evil.example/x.png)', 'red;background:url(x)', '</style>', '__proto__', 'constructor', 'a‮b', 'x'.repeat(5000)];
+const HOSTILE = ['"><script>window.__pwn=1</script>', 'javascript:alert(1)', 'url(http://evil.example/x.png)', 'red;background:url(x)', '</style>', '__proto__', 'constructor', 'a\u202eb', 'x'.repeat(5000)];
 const PIXEL = 'data:image/png;base64,iVBORw0KGgo=';
 const ctx = { size: SIZES.feed, brand: loadBrand({ dir: testBrandDir() }), image: () => PIXEL, imageSize: () => ({ w: 600, h: 600 }) };
 
@@ -52,7 +52,7 @@ const errs = (l) => validateLook(l, 'look', {});
 const says = (l, re, what) => {
   const e = errs(l);
   assert.ok(e.some((x) => re.test(x)), `${what}: expected ${re} in ${e.join(' | ')}`);
-  for (const x of e) assert.ok(x.length <= 200 && !/<script|javascript:|evil\.example|‮|xxxxxxxx/.test(x), `${what}: not echoed: ${x.slice(0, 80)}`);
+  for (const x of e) assert.ok(x.length <= 200 && !/<script|javascript:|evil\.example|\u202e|xxxxxxxx/.test(x), `${what}: not echoed: ${x.slice(0, 80)}`);
 };
 
 // ==================================================================================================== 1. crossing, no Chrome

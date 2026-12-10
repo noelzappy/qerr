@@ -19,13 +19,13 @@ import { renderImage } from './lib/design/render.ts';
 import { testBrandDir } from './testlib/brand.ts';
 
 const brand = loadBrand({ dir: testBrandDir() });
-const ZWJ_FAMILY = '👨‍👩‍👧', TONE = '👍🏽', FLAG = '🇬🇭', KEYCAP = '1️⃣', TAG_FLAG = '🏴󠁧󠁢󠁳󠁣󠁴󠁿';
+const ZWJ_FAMILY = '👨\u200d👩\u200d👧', TONE = '👍🏽', FLAG = '🇬🇭', KEYCAP = '1️⃣', TAG_FLAG = '🏴󠁧󠁢󠁳󠁣󠁴󠁿';
 
 test('emojiIn: real emoji (single, skin tones, flags, keycaps, ZWJ sequences, tag flags) are counted; broken clusters are not emoji', () => {
   assert.deepEqual(emojiIn(`Hi 🎉 ${TONE} ${FLAG} ${KEYCAP} ${ZWJ_FAMILY} ${TAG_FLAG}`).emoji, ['🎉', TONE, FLAG, KEYCAP, ZWJ_FAMILY, TAG_FLAG]);
   assert.deepEqual(emojiIn('© 2026 Tallyho™ ☺ ❤ ↔'), { emoji: [], bad: 0 }, 'plain text symbols stay text');
   assert.deepEqual(emojiIn('\u{1F3FD}').emoji, ['\u{1F3FD}'], 'a skin tone swatch on its own is a standard emoji');
-  for (const broken of ['a‍b', '\u{1F1EC}', 'x\u{E0067}\u{E007F}', `${TONE}\u{1F3FD}`, '️', 'a⃣'])
+  for (const broken of ['a\u200db', '\u{1F1EC}', 'x\u{E0067}\u{E007F}', `${TONE}\u{1F3FD}`, '️', 'a⃣'])
     assert.ok(emojiIn(broken).bad > 0, `broken: ${JSON.stringify(broken)}`);
   assert.equal(hasEmoji('plain words'), false);
   assert.equal(hasEmoji('yes 🎉'), true);
@@ -37,8 +37,8 @@ test('emoji in a post: refused when the brand has them off; on, at most three re
   assert.match(post({ headline: 'Vote now 🗳️' }, undefined).join(), /emoji are off/, 'off unless turned on');
   assert.deepEqual(post({ headline: `Vote now 🗳️ ${TONE}${ZWJ_FAMILY}` }, true), []);
   assert.match(post({ headline: 'Vote 🗳️🎉🙌🔥' }, true).join(), /headline has 4 emoji; the most is 3/);
-  assert.match(post({ sub: 'a‍b' }, true).join(), /sub has a character that is not a standard emoji/);
-  assert.match(post({ sub: 'a‍b' }, false).join(), /sub has an emoji; emoji are off/);
+  assert.match(post({ sub: 'a\u200db' }, true).join(), /sub has a character that is not a standard emoji/);
+  assert.match(post({ sub: 'a\u200db' }, false).join(), /sub has an emoji; emoji are off/);
   // every text field, the list items, info values and picture captions
   for (const [k, v] of [['label', 'New 🎉'], ['tag', '🎉'], ['cta', 'Join 🙌']]) assert.match(post({ [k]: v }, false).join(), new RegExp(`${k} has an emoji`));
   assert.match(postProblems({ template: 'post', kind: 'list', headline: 'Steps', items: ['One 🎉', 'Two'] }, 'design', {}).join(), /items\[0\] has an emoji/);
@@ -53,7 +53,7 @@ test('emoji in a post: refused when the brand has them off; on, at most three re
 });
 
 test('emoji messages never echo the text; hostile and odd input is refused cleanly', () => {
-  const nasty = `</style><script>x</script>🎉🎉🎉🎉 ${'‮'}`;
+  const nasty = `</style><script>x</script>🎉🎉🎉🎉 ${'\u202e'}`;
   for (const on of [true, false]) {
     const m = emojiProblem(nasty, 'headline', on);
     assert.ok(m && !m.includes('<') && !m.includes('🎉') && m.length < 200, m);
@@ -61,7 +61,7 @@ test('emoji messages never echo the text; hostile and odd input is refused clean
   assert.equal(emojiProblem('plain', 'headline', false), null);
   assert.equal(limitEmoji('A 🎉 B 🙌 C 🔥 D 💥', { on: true }), 'A 🎉 B 🙌 C 🔥 D');
   assert.equal(limitEmoji('A 🎉 B', { on: false }), 'A B');
-  assert.equal(limitEmoji('a‍b 🎉', { on: true }), 'ab 🎉', 'a stray joiner is dropped');
+  assert.equal(limitEmoji('a\u200db 🎉', { on: true }), 'ab 🎉', 'a stray joiner is dropped');
   assert.equal(limitEmoji(42), 42);
   assert.equal(EMOJI_MAX, 3);
 });

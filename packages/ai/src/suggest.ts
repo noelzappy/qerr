@@ -15,7 +15,7 @@ import { IMAGE_MEDIA_TYPES } from './providers.ts';
 import { MAX_REFERENCE_BYTES } from './reference.ts';
 import { htmlToText } from './safe-fetch.ts';
 
-const CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f​-‏‪-‮⁠-⁤﻿]/g;
+const CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff]/g;
 const EMOJI = /\p{Extended_Pictographic}/u;
 const oneLine = (s) => String(s ?? '').replace(CONTROL, '').replace(/\s+/g, ' ').trim();
 // Paragraph text: line breaks kept (at most one blank line), everything else as oneLine.

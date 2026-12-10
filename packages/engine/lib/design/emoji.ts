@@ -9,7 +9,7 @@ export const EMOJI_MAX = 3;
 const RGI = /^\p{RGI_Emoji}$/v;
 const RGI_G = /\p{RGI_Emoji}/gv;
 // what makes a cluster look like an emoji: a pictograph, a regional indicator, a joiner, the emoji selector, the keycap mark, a skin tone, a tag
-const MARKS = /[\p{Extended_Pictographic}\p{Regional_Indicator}‍️⃣\p{Emoji_Modifier}\u{E0020}-\u{E007F}]/u;
+const MARKS = /[\p{Extended_Pictographic}\p{Regional_Indicator}\u200d\ufe0f\u20e3\p{Emoji_Modifier}\u{E0020}-\u{E007F}]/u;
 const MARKS_G = new RegExp(MARKS.source, 'gu');
 const PLAIN_SYMBOL =/^\p{Extended_Pictographic}$/u;
 const PRESENTED = /\p{Emoji_Presentation}/u;

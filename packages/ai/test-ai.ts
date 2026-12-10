@@ -274,7 +274,7 @@ test('fetchPage: follows a public redirect, strips scripts and styles, caps size
   assert.equal(p.truncated, true);
   await assert.rejects(fetchPage('https://a.example/bin', { transport: fromFetch(fakeFetch(new Response('x', { headers: { 'content-type': 'application/pdf' } }))), lookup: PUBLIC }), /Not a text page/);
   await assert.rejects(fetchPage('https://a.example/loop', { transport: fromFetch(fakeFetch(() => new Response(null, { status: 302, headers: { location: 'https://a.example/loop' } }))), lookup: PUBLIC, maxRedirects: 2 }), /Too many redirects/);
-  assert.equal(htmlToText('<p>a​\u0007b</p>').text, 'ab');
+  assert.equal(htmlToText('<p>a\u200b\u0007b</p>').text, 'ab');
 });
 
 test('pinned lookup: only checked addresses come back, mixed or private answers are refused', async () => {

@@ -43,7 +43,7 @@ test('a chart takes 2 to 12 points, or one point and a total for a donut or prog
   bad(S([1, 2], { highlight: 0.5 }), /index of a point/);
 });
 
-const HOSTILE_STRINGS = ['<script>alert(1)</script>', '"><img src=x onerror=alert(1)>', 'red;background:url(//evil.example/x)', '</style>', 'javascript:alert(1)', '{{x}}', '[[pill]]', '*em*', 'a\nb', 'a\u0000b', 'a‮b', 'a b', 'x'.repeat(15), 'x'.repeat(100000)];
+const HOSTILE_STRINGS = ['<script>alert(1)</script>', '"><img src=x onerror=alert(1)>', 'red;background:url(//evil.example/x)', '</style>', 'javascript:alert(1)', '{{x}}', '[[pill]]', '*em*', 'a\nb', 'a\u0000b', 'a\u202eb', 'a b', 'x'.repeat(15), 'x'.repeat(100000)];
 const HOSTILE_NUMBERS = [NaN, Infinity, -Infinity, '12', '1e3', null, true, {}, [], 1e10, -1e10, 0.001, 1.005e-7, Number.MAX_VALUE, Number.MIN_VALUE];
 test('hostile data is refused with a short message that never repeats it', () => {
   const seen = (msgs, v) => { const t = String(v); if (t.length > 3) for (const m of msgs) assert.ok(!m.includes(t.slice(0, 12)), `echoed ${t.slice(0, 20)}: ${m}`); for (const m of msgs) assert.ok(m.length < 300, m); };
@@ -253,7 +253,7 @@ test('the kit draws the chart from numbers and escaped words only: hostile label
     assert.match(m[2], /^fill:(?:none|var\(--c-[a-z-]+\))(?:;stroke:var\(--c-[a-z-]+\);stroke-width:[0-9.]+px;stroke-linecap:(?:round|butt);stroke-linejoin:round)?(?:;opacity:0\.\d+)?$/, m[2]);
   }
   // a chart whose data was not checked (it reaches the kit raw) is no chart at all
-  for (const raw of [{ series: [{ value: NaN }, { value: 1 }] }, { series: [{ value: 1, label: 'a‮b' }, { value: 2 }] }, { kind: 'pie', series: [{ value: 1 }, { value: 2 }] }]) assert.equal(chartOf(raw), null);
+  for (const raw of [{ series: [{ value: NaN }, { value: 1 }] }, { series: [{ value: 1, label: 'a\u202eb' }, { value: 2 }] }, { kind: 'pie', series: [{ value: 1 }, { value: 2 }] }]) assert.equal(chartOf(raw), null);
   assert.deepEqual(chartOf({ series: [{ label: 'R&D', value: 1 }, { value: 2 }] }).labels, ['R&amp;D', '']);
   assert.equal(chartOf({ series: [{ label: '<i>', value: 1 }, { value: 2 }] }), null);
 });

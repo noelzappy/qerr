@@ -266,7 +266,7 @@ test('charts: hostile labels, kinds, units, numbers and a hostile currency never
         { type: 'chart', place: { px: { x: 64, y: 500, w: 952, h: 500 } }, kinds: ['bar', 'hbar', 'line', 'area', 'spark', 'donut', 'progress'], axis: 'grid', radius: 12 },
       ] }] };
   const draw = (chart, b = brand) => renderPostWithLook(look, { template: 'post', kind: 'figure', name: 'sec', big: '12', chart }, { size: SIZES.feed, brand: b, image: () => PIXEL, imageSize: () => ({ w: 600, h: 600 }) }, { shipped: false }).body;
-  for (const h of [...HOSTILE, 'a‮b', 'x'.repeat(15)]) {
+  for (const h of [...HOSTILE, 'a\u202eb', 'x'.repeat(15)]) {
     for (const chart of [{ kind: h, series: [{ value: 1 }, { value: 2 }] }, { unit: h, series: [{ value: 1 }, { value: 2 }] }, { highlight: h, series: [{ value: 1 }, { value: 2 }] },
       { series: [{ label: h, value: 1 }, { value: 2 }] }, { series: [{ value: h }, { value: 2 }] }, { series: [{ value: 1, [h]: 1 }, { value: 2 }] }] as any[]) {
       const e = validateDesign({ template: 'post', kind: 'figure', big: '12', chart }, 'design');

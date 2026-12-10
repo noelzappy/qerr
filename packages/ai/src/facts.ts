@@ -38,7 +38,7 @@ export function quotesIn(text) {
 export const quoteIsSourced = (quote, sourceText) => flat(sourceText).includes(flat(quote));
 
 // Brand spelling fixes and emoji removal, leaving web addresses alone.
-export const EMOJI_G = /[\p{Extended_Pictographic}\u{1F1E6}-\u{1F1FF}‍️]/gu;
+export const EMOJI_G = /[\p{Extended_Pictographic}\u{1F1E6}-\u{1F1FF}\u200d\ufe0f]/gu;
 export function fixSpelling(text, rules) {
   const keep = [];
   let t = String(text).replace(WEB_ADDRESS, (m) => { keep.push(m); return `\u0000${keep.length - 1}\u0000`; });

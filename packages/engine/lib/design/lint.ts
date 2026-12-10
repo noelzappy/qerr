@@ -1,5 +1,5 @@
 // Brand text rules, as warnings. They never block a render; the owner decides.
-const EMOJI = /[\p{Extended_Pictographic}\u{1F1E6}-\u{1F1FF}️‍]/u;
+const EMOJI = /[\p{Extended_Pictographic}\u{1F1E6}-\u{1F1FF}\ufe0f\u200d]/u;
 // A web address: a full URL, or a bare domain (letters for the top-level part) with an optional path. Addresses are written
 // in lower case on purpose, so they are taken out before the spelling rules run.
 export const WEB_ADDRESS = /https?:\/\/\S+|\b[\w-]+(?:\.[\w-]+)*\.[a-z]{2,24}\b(?:\/\S*)?/gi;
