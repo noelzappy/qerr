@@ -111,24 +111,26 @@ takes the password from the command line or the environment, and prints only the
 account cannot sign in to the staff app, and a staff account cannot sign in to the company app.
 
 A staff account is a staff admin or a member. Only a staff admin can change the storage settings (Storage page: save and
-test the connection); a member sees them, with the keys masked, and everything else in the staff app works the same for
-both. The first staff account made is an admin (so is one made while every admin is disabled); every later one is a member. Make an account an admin, or a member again:
+test the connection) and staff accounts (Staff page); a member sees both pages read-only, with the storage keys masked, and
+everything else in the staff app works the same for both. The first staff account made is an admin (so is one made while
+every admin is disabled); every later one is a member.
+
+A staff admin changes roles on the staff app's Staff page, which lists every staff account (name, email, role, enabled or
+disabled): **Make admin**, **Make member**, **Disable** and **Enable**, each asked in the page first. The same changes can be
+made on the server, which is the way back in when no admin can sign in:
 
 ```sh
-npm run set-staff-role --workspace @qerr/staff -- --email ops@example.com --role admin
+npm run set-staff-role --workspace @qerr/staff -- --email ops@example.com --role admin   # or --role member
+npm run disable-staff --workspace @qerr/staff -- --email ops@example.com                 # --enable turns it back on
 ```
 
-The last enabled admin can be neither made a member nor disabled: make another account an admin first. Each role change is
-written to the staff audit log. The new role counts from the account's next request. Accounts that existed before roles
-were added became admins.
+The page and the commands share one function and one lock on the staff table, so two changes at once are made one after
+the other: the last enabled admin can be neither made a member nor disabled (make another account an admin first), and
+nobody can disable their own account on the page. Each change is written to the staff audit log (on the page, with the
+admin who made it). The new role counts from the account's next request. Accounts that existed before roles were added
+became admins.
 
-To take a staff account away, disable it (`--enable` turns it back on):
-
-```sh
-npm run disable-staff --workspace @qerr/staff -- --email ops@example.com
-```
-
-Disabling ends every session the account has at once. The last enabled staff admin cannot be disabled. The staff app also refuses, on every request (its own routes and
+Disabling ends every session the account has at once. The staff app also refuses, on every request (its own routes and
 the sign-in library's, such as changing the password), a session whose account is disabled however it was disabled, and
 ends that account's sessions when it sees one.
 
@@ -182,9 +184,11 @@ uploads still in flight (up to a minute), then deletes the files it wrote under 
 It keeps them when the database holds a row for that pack (the commit went through but its answer was lost) or cannot be
 read. A failed new version of an existing pack leaves its files, which may share names with another publish's. Stopping the
 staff app fails the run in progress and the waiting ones ("The staff app stopped during the check; upload the pack again")
-and closes its Chrome; if the process ends without that, the run is marked failed ("The staff app restarted during the
-check; upload the pack again") when it starts again. The staff app is meant to run as one process: a second one starting
-would mark the first one's runs failed.
+and closes its Chrome, waiting (up to ten seconds) for a Chrome still starting so that none is left running (the compose
+file gives the `staff` container 30 seconds to stop, and the `app` container 60); an upload or publish that arrives once
+the stop has begun is refused (503) and starts nothing. If the process ends without that, the run is marked failed ("The
+staff app restarted during the check; upload the pack again") when it starts again. The staff app is meant to run as one
+process: a second one starting would mark the first one's runs failed.
 3. A new pack starts **hidden**. **List** offers it to companies (a pack with no version cannot be listed); **Hide** takes it out of the library again. Both are audited.
 
 Publishing writes only the pack's own rows and files: it changes no company's looks.

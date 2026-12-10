@@ -1,5 +1,5 @@
 // Makes a Qerr staff account. Staff accounts are made only here, on the server: the staff app has no sign-up. The very first staff
-// account is a staff admin; every later one is a member (make one an admin with set-staff-role).
+// account is a staff admin; every later one is a member (make one an admin on the Staff page, or with set-staff-role).
 //
 //   npm run create-staff --workspace @qerr/staff -- --email ops@example.com --name "Ops person"
 //
@@ -10,6 +10,7 @@ import { pathToFileURL } from 'node:url';
 import { hashPassword } from 'better-auth/crypto';
 import type { PrismaClient } from '@prisma/client';
 import { MAX_STAFF_PASSWORD_LENGTH, MIN_STAFF_PASSWORD_LENGTH } from '../src/server/auth.js';
+import { lockStaff } from '../src/server/services/staff-accounts.js';
 
 export { MIN_STAFF_PASSWORD_LENGTH };
 
@@ -21,7 +22,8 @@ export interface NewStaff {
 
 // The function the command runs. Writes a StaffUser and its credential StaffAccount (the password hashed as Better Auth hashes it
 // at sign-in), in one transaction. Never touches the company app's users. The first staff account of the deployment is an admin (so is
-// one made while no enabled admin exists); two such accounts made at once are kept apart by a lock on the staff table, so only one is.
+// one made while no enabled admin exists); two such accounts made at once are kept apart by the lock on the staff table every change to
+// staff accounts takes (lockStaff), so only one is.
 export function createStaffCreator(prisma: PrismaClient) {
   return {
     async create(input: NewStaff): Promise<{ id: string; email: string; role: 'admin' | 'member' }> {
@@ -35,7 +37,7 @@ export function createStaffCreator(prisma: PrismaClient) {
       const id = randomUUID();
       const hash = await hashPassword(input.password);
       const role = await prisma.$transaction(async (tx) => {
-        await tx.$executeRaw`LOCK TABLE "staff_users" IN SHARE ROW EXCLUSIVE MODE`;
+        await lockStaff(tx);
         // An admin while there is no enabled admin (the first account, or one made when every admin is disabled): nobody is locked out.
         const role = (await tx.staffUser.count({ where: { role: 'admin', disabled: false } })) === 0 ? 'admin' as const : 'member' as const;
         await tx.staffUser.create({ data: { id, email, name, emailVerified: true, role } });

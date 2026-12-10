@@ -1,27 +1,13 @@
 // The companies: the waiting ones first (approve or decline), then every company (disable or re-enable), and the waitlist switch.
 // Staff see only what the owner entered at sign-up. Every change asks for confirmation first, in the page, and is audited on the
 // server. A waiting company is listed once, in the waiting table.
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { changeCompany, getWaitlist, listCompanies, setWaitlist, type ActionResult, type CompanyAction, type CompanyItem } from '../api';
 import { companyConfirmation, otherCompanies, waitlistConfirmation, type Confirmation } from '../companies-view';
+import { Confirm } from '../components/Confirm';
 
 // What is waiting for a yes: a change to a company, or the waitlist switch.
 type Pending = { confirmation: Confirmation; run: () => Promise<void> };
-
-// The in-page confirmation: the question, a button that does it and one that does not. Focus starts on "Cancel".
-function Confirm({ pending, onCancel, onConfirm }: { pending: Pending; onCancel: () => void; onConfirm: () => void }) {
-  const cancel = useRef<HTMLButtonElement>(null);
-  useEffect(() => { cancel.current?.focus(); }, [pending]);
-  return (
-    <div className="confirm" role="alertdialog" aria-labelledby="confirm-question" onKeyDown={(e) => { if (e.key === 'Escape') onCancel(); }}>
-      <p id="confirm-question">{pending.confirmation.question}</p>
-      <div className="row">
-        <button type="button" className={pending.confirmation.danger ? 'danger' : undefined} onClick={onConfirm}>{pending.confirmation.confirmLabel}</button>
-        <button type="button" ref={cancel} className="secondary" onClick={onCancel}>Cancel</button>
-      </div>
-    </div>
-  );
-}
 
 const ACTIONS: Record<CompanyItem['status'], CompanyAction[]> = {
   waiting: ['approve', 'decline'],
@@ -136,7 +122,7 @@ export function Companies() {
       <h1>Companies</h1>
       {notice && <p role="status" className="notice">{notice}</p>}
       {error && <p role="alert" className="error">{error}</p>}
-      {pending && <Confirm pending={pending} onCancel={() => setPending(null)} onConfirm={() => { const p = pending; setPending(null); void p.run(); }} />}
+      {pending && <Confirm confirmation={pending.confirmation} onCancel={() => setPending(null)} onConfirm={() => { const p = pending; setPending(null); void p.run(); }} />}
 
       <section>
         <h2>Waiting for approval</h2>

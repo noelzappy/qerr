@@ -6,12 +6,13 @@
 // upload joins the run going; a run over its time cap fails and cleans up; runs a stopped process left behind are failed at start; staff
 // list and hide a pack. The gate (render.ts gatePack, real Chrome) is replaced by a stand-in here: render.spec.ts draws a real pack.
 import crypto from 'node:crypto';
+import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createTestApp, testDatabaseUrl, type TestApp } from '../../../web/src/server/testing.js';
 import type { CompositionGate, GateRequest } from './render.js';
-import { createPackPublisher, failInterruptedRuns, packKey, RESTARTED, SHUTTING_DOWN } from './services/pack-publish.js';
+import { createPackPublisher, failInterruptedRuns, packKey, RESTARTED, SHUTDOWN_MS, SHUTTING_DOWN, STOPPING } from './services/pack-publish.js';
 import { createStaffTestApp, STAFF_TEST_ORIGIN } from './testing.js';
 
 type Json = Record<string, any>; // any: pack documents are data the tests write hostile and odd values into
@@ -100,6 +101,8 @@ function pack(extra: Json = {}): Json {
     ...extra,
   };
 }
+// The signed-in staff member, as a publisher of its own is given it.
+const me = () => ({ id: staffId, email: 'ops@qerr.test', name: 'Ops', role: 'admin' as const });
 const compositions = (doc: Json) => doc.looks.reduce((n: number, l: Json) => n + l.compositions.length, 0);
 
 // `who`: the Cookie header, or null for none.
@@ -509,12 +512,14 @@ describe('runs in the background', () => {
   });
 
   it('on shutdown, fails the run in progress and the waiting ones, and stops the gate', async () => {
+    // A publisher of its own: once stopped, it refuses every new run.
+    const publisher = createPackPublisher({ ...s.deps, packGateCache: new Map() });
     hold = new Promise<void>(() => {});
-    const a = await send('/api/packs/upload', pack(), {});
-    const b = await send('/api/packs/upload', pack({ description: 'Another.' }), {});
+    const a = await publisher.start(me(), 'check', pack());
+    const b = await publisher.start(me(), 'check', pack({ description: 'Another.' }));
     await waitUntil('the gate runs', async () => gateCalls.length === 1);
-    await s.deps.packs.shutdown(5000);
-    for (const r of [a, b]) expect(await finished(r.body.runId)).toMatchObject({ status: 'failed', error: SHUTTING_DOWN });
+    await publisher.shutdown(5000);
+    for (const r of [a, b]) expect(await s.prisma.packPublishRun.findUniqueOrThrow({ where: { id: r.ok ? r.runId : '' } })).toMatchObject({ status: 'failed', error: SHUTTING_DOWN });
     expect(gateCalls[0]!.signal!.aborted).toBe(true);
     expect(gateCalls).toHaveLength(1);
   });
@@ -530,6 +535,124 @@ describe('runs in the background', () => {
     }
     expect(RESTARTED).toBe('The staff app restarted during the check; upload the pack again');
     expect((await s.prisma.packPublishRun.findUniqueOrThrow({ where: { id: done.id } })).status).toBe('done');
+  });
+});
+
+describe('a stop of the staff app', () => {
+  it('refuses a new upload with 503 once the stop has begun, and records, queues and launches nothing', async () => {
+    const t = await createStaffTestApp({ databaseUrl: testDatabaseUrl(), packGate: standInGate });
+    try {
+      const who = await t.signIn(await t.createStaff());
+      await t.deps.packs.shutdown(1000);
+      const form = new FormData();
+      form.set('file', new File([JSON.stringify(pack())], 'pack.json', { type: 'application/json' }));
+      const res = await t.app.request('/api/packs/upload', { method: 'POST', headers: { origin: STAFF_TEST_ORIGIN, cookie: who }, body: form });
+      expect(res.status).toBe(503);
+      expect(((await res.json()) as Json).error).toBe(STOPPING);
+      expect(await t.prisma.packPublishRun.count()).toBe(0);
+      expect(gateCalls).toHaveLength(0);
+    } finally {
+      await t.close();
+    }
+  });
+
+  it('refuses a start the stop lands in the middle of, and leaves no run queued', async () => {
+    const publisher = createPackPublisher({ ...s.deps, packGateCache: new Map() });
+    // the stop begins while the start is still validating the document
+    const starting = publisher.start(me(), 'check', pack());
+    const stopped = publisher.shutdown(1000);
+    expect(await starting).toEqual({ ok: false, status: 503, problems: [STOPPING] });
+    await stopped;
+    await publisher.idle();
+    expect(await s.prisma.packPublishRun.count({ where: { status: { in: ['queued', 'running'] } } })).toBe(0);
+    expect(gateCalls).toHaveLength(0);
+  });
+
+  it('fails, rather than queues, a run whose row was written just as the stop began', async () => {
+    let publisher!: ReturnType<typeof createPackPublisher>;
+    let stopped: Promise<void> | null = null;
+    // The run's row is written, and the stop begins before start() goes on.
+    const runs = new Proxy(s.prisma.packPublishRun, {
+      get(target, key) {
+        if (key === 'create') {
+          return async (args: Parameters<typeof target.create>[0]) => {
+            const row = await target.create(args);
+            stopped = publisher.shutdown(1000);
+            return row;
+          };
+        }
+        const v = Reflect.get(target, key);
+        return typeof v === 'function' ? v.bind(target) : v;
+      },
+    });
+    const prisma = new Proxy(s.prisma, {
+      get(target, key) {
+        if (key === 'packPublishRun') return runs;
+        const v = Reflect.get(target, key);
+        return typeof v === 'function' ? v.bind(target) : v;
+      },
+    });
+    publisher = createPackPublisher({ ...s.deps, prisma, packGateCache: new Map() });
+    expect(await publisher.start(me(), 'check', pack())).toEqual({ ok: false, status: 503, problems: [STOPPING] });
+    await stopped;
+    await publisher.idle();
+    const rows = await s.prisma.packPublishRun.findMany();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ status: 'failed', error: SHUTTING_DOWN, finishedAt: expect.any(Date) });
+    expect(gateCalls).toHaveLength(0);
+  });
+
+  it('is given longer to stop by the staff container than it waits', () => {
+    const compose = fs.readFileSync(path.join(ROOT, 'deploy', 'docker-compose.yml'), 'utf8');
+    const staff = compose.slice(compose.indexOf('\n  staff:'), compose.indexOf('\n  postgres:'));
+    const grace = /stop_grace_period: (\d+)s/.exec(staff);
+    expect(grace, 'the staff service sets stop_grace_period').not.toBeNull();
+    // the wait, then disconnecting from the database and exiting
+    expect(Number(grace![1]) * 1000).toBeGreaterThanOrEqual(SHUTDOWN_MS + 10_000);
+  });
+
+  // A stand-in for the real gate's Chrome: launching takes until `launched` resolves, and only then can the gate see the stop and close
+  // it (the real gate's finally). Nothing here races the stop signal, as Chrome's launch does not.
+  function slowLaunchGate(launched: Promise<void>, chrome: { up: boolean; closed: boolean }) {
+    return async (req: GateRequest): Promise<CompositionGate[]> => {
+      gateCalls.push(req);
+      await launched;
+      chrome.up = true;
+      try {
+        if (req.signal?.aborted) throw req.signal.reason;
+        return [];
+      } finally {
+        chrome.closed = true;
+      }
+    };
+  }
+
+  it('waits for a Chrome still launching, then closes it, before it returns', async () => {
+    let launch!: () => void;
+    const chrome = { up: false, closed: false };
+    const publisher = createPackPublisher({ ...s.deps, packGate: slowLaunchGate(new Promise<void>((r) => { launch = r; }), chrome), packGateCache: new Map() });
+    const r = await publisher.start(me(), 'check', pack());
+    await waitUntil('the gate starts', async () => gateCalls.length === 1);
+    let returned = false;
+    const stopped = publisher.shutdown(5000).then(() => { returned = true; });
+    await new Promise((res) => setTimeout(res, 100));
+    // the run is already failed, but Chrome is still launching: the stop has not returned
+    expect(returned).toBe(false);
+    launch();
+    await stopped;
+    expect(chrome).toEqual({ up: true, closed: true });
+    expect(await s.prisma.packPublishRun.findUniqueOrThrow({ where: { id: r.ok ? r.runId : '' } })).toMatchObject({ status: 'failed', error: SHUTTING_DOWN });
+  });
+
+  it('gives up waiting for a launch that never ends, so a stop never hangs', async () => {
+    const chrome = { up: false, closed: false };
+    const publisher = createPackPublisher({ ...s.deps, packGate: slowLaunchGate(new Promise<void>(() => {}), chrome), packGateCache: new Map() });
+    await publisher.start(me(), 'check', pack());
+    await waitUntil('the gate starts', async () => gateCalls.length === 1);
+    const at = Date.now();
+    await publisher.shutdown(300);
+    expect(Date.now() - at).toBeLessThan(2000);
+    expect(chrome.up).toBe(false);
   });
 });
 

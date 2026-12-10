@@ -3,7 +3,7 @@ export interface Staff {
   id: string;
   email: string;
   name: string;
-  // Only an admin may change the storage settings.
+  // Only an admin may change the storage settings and staff accounts.
   role: 'admin' | 'member';
 }
 
@@ -207,4 +207,27 @@ export async function getPackRun(id: string): Promise<PackRun> {
 export async function setPackStatus(slug: string, status: PackStatus): Promise<PackStatus> {
   const res = await call('POST', `/api/packs/${encodeURIComponent(slug)}/status`, { status });
   return (await json<{ status: PackStatus }>(res, 'The pack was not changed')).status;
+}
+
+// A staff account as the Staff page lists it.
+export interface StaffAccount {
+  id: string;
+  name: string;
+  email: string;
+  role: 'admin' | 'member';
+  disabled: boolean;
+  createdAt: string;
+}
+
+export async function listStaffAccounts(): Promise<StaffAccount[]> {
+  return json<StaffAccount[]>(await call('GET', '/api/staff'), 'The staff accounts could not be loaded');
+}
+
+// Staff admins only: the server answers a member 403.
+export async function setStaffAccountRole(id: string, role: StaffAccount['role']): Promise<StaffAccount> {
+  return json<StaffAccount>(await call('POST', `/api/staff/${encodeURIComponent(id)}/role`, { role }), 'The role was not changed');
+}
+
+export async function setStaffAccountEnabled(id: string, enabled: boolean): Promise<StaffAccount> {
+  return json<StaffAccount>(await call('POST', `/api/staff/${encodeURIComponent(id)}/${enabled ? 'enable' : 'disable'}`, {}), 'The change was not made');
 }

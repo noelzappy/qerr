@@ -1,12 +1,13 @@
-// The staff app: sign in, then the Companies, Template packs or Storage page (tabs in the header; few screens, so no router).
+// The staff app: sign in, then the Companies, Template packs, Storage or Staff page (tabs in the header; few screens, so no router).
 import { useEffect, useState } from 'react';
 import { me, signOut, type Staff } from './api';
 import { Companies } from './pages/Companies';
 import { Packs } from './pages/Packs';
 import { SignIn } from './pages/SignIn';
+import { Staff as StaffPage } from './pages/Staff';
 import { Storage } from './pages/Storage';
 
-type Page = 'companies' | 'packs' | 'storage';
+type Page = 'companies' | 'packs' | 'storage' | 'staff';
 
 export function App() {
   const [staff, setStaff] = useState<Staff | null | undefined>(undefined);
@@ -30,11 +31,15 @@ export function App() {
           {tab('companies', 'Companies')}
           {tab('packs', 'Template packs')}
           {tab('storage', 'Storage')}
+          {tab('staff', 'Staff')}
         </nav>
         <span className="who">{staff.name} ({staff.email}){staff.role === 'admin' ? ' · staff admin' : ''}</span>
         <button type="button" onClick={() => signOut().then(() => setStaff(null))}>Sign out</button>
       </header>
-      {page === 'companies' ? <Companies /> : page === 'packs' ? <Packs /> : <Storage canChange={staff.role === 'admin'} />}
+      {page === 'companies' ? <Companies />
+        : page === 'packs' ? <Packs />
+        : page === 'storage' ? <Storage canChange={staff.role === 'admin'} />
+        : <StaffPage me={staff} onSelfChanged={() => void load()} />}
     </div>
   );
 }

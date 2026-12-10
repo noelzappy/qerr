@@ -58,6 +58,10 @@ export const RUN_PREVIEWS_KEEP_MS = GATE_CACHE_MS;
 export const RUN_PREVIEWS_MAX = 8;
 export const RESTARTED = 'The staff app restarted during the check; upload the pack again';
 export const SHUTTING_DOWN = 'The staff app stopped during the check; upload the pack again';
+// How long a stop waits, by default, for the run in progress and its gate (deploy/docker-compose.yml gives the staff container longer).
+export const SHUTDOWN_MS = 10_000;
+// The answer (503) to an upload or a publish that arrives after the staff app has begun to stop.
+export const STOPPING = 'The staff app is stopping; upload the pack again in a minute, once it has restarted';
 export const RUN_KINDS = ['check', 'publish'] as const;
 export type RunKind = (typeof RUN_KINDS)[number];
 export type RunStatus = 'queued' | 'running' | 'done' | 'failed';
@@ -165,7 +169,7 @@ function raceAbort<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
   });
 }
 
-type StartResult = { ok: true; runId: string; status: RunStatus; joined: boolean } | { ok: false; status: 409 | 422 | 429; problems: string[] };
+type StartResult = { ok: true; runId: string; status: RunStatus; joined: boolean } | { ok: false; status: 409 | 422 | 429 | 503; problems: string[] };
 // Waits for every promise to settle, or for ms, whichever is first.
 async function settle(list: Array<Promise<unknown>>, ms: number): Promise<void> {
   let timer: NodeJS.Timeout | undefined;
@@ -191,6 +195,12 @@ export function createPackPublisher(deps: Pick<StaffDeps, 'prisma' | 'storage' |
   // The stop of the run in progress, for a shutdown.
   let current: AbortController | null = null;
   let pumping: Promise<void> | null = null;
+  // Set by shutdown(): from then on start() refuses (503) and nothing is queued or launched.
+  let stopping = false;
+  // The gate calls not yet settled, themselves rather than their race with the run's stop: a gate stopped while its Chrome is still
+  // launching settles only once that Chrome is up and closed again, and shutdown() waits for that before the process exits.
+  const gatesInFlight = new Set<Promise<unknown>>();
+  const refusedStopping = (): StartResult => ({ ok: false, status: 503, problems: [STOPPING] });
 
   function keep(id: string, previews: PreviewView[]) {
     const now = deps.now().getTime();
@@ -215,7 +225,13 @@ export function createPackPublisher(deps: Pick<StaffDeps, 'prisma' | 'storage' |
     }));
     // The Chrome CHROME_PATH names (config.chromePath), else the one the engine finds. The gate is raced with the run's stop signal, so
     // a run over its cap ends even if the gate were slow to stop; the real gate closes its Chrome on the signal.
-    const gates = await raceAbort(runGate({ looks: doc.looks, files, chromePath: deps.config.chromePath ?? null, onLook: ctx.onLook, signal: ctx.signal }), ctx.signal);
+    // A run stopped before its gate starts launches nothing.
+    if (ctx.signal.aborted) throw ctx.signal.reason;
+    const work = runGate({ looks: doc.looks, files, chromePath: deps.config.chromePath ?? null, onLook: ctx.onLook, signal: ctx.signal });
+    const settled = work.then(() => undefined, () => undefined);
+    gatesInFlight.add(settled);
+    void settled.then(() => gatesInFlight.delete(settled));
+    const gates = await raceAbort(work, ctx.signal);
     ctx.lookEnded();
     // Only a whole answer is kept; a run the renderer could not finish (no Chrome, a file that lies) is drawn again next time.
     if (gates.length && !gates.some((g) => g.incomplete)) {
@@ -252,9 +268,12 @@ export function createPackPublisher(deps: Pick<StaffDeps, 'prisma' | 'storage' |
   }
 
   // Starts a check or a publish of a document. -> 422 (with the problems) for a document that does not validate, 409 for one already
-  // published, 429 when too many runs wait; otherwise the run's id (a run already going for the same document is joined).
+  // published, 429 when too many runs wait, 503 once the staff app is stopping (nothing is then queued or launched); otherwise the run's
+  // id (a run already going for the same document is joined).
   async function start(staff: StaffMember, kind: RunKind, doc: unknown): Promise<StartResult> {
+    if (stopping) return refusedStopping();
     const valid = await validate(doc);
+    if (stopping) return refusedStopping();
     if (!valid.hash) return { ok: false, status: 422, problems: valid.problems };
     const d = doc as PackDoc;
     const hash = valid.hash;
@@ -293,8 +312,14 @@ export function createPackPublisher(deps: Pick<StaffDeps, 'prisma' | 'storage' |
       keep(row.id, hit.map(view));
       return { ok: true, runId: row.id, status: 'done', joined: false };
     }
+    if (stopping) return refusedStopping();
     if (waiting.length >= MAX_WAITING_RUNS) return { ok: false, status: 429, problems: [`${waiting.length} packs are already waiting to be checked; try again when one has finished`] };
     const row = await deps.prisma.packPublishRun.create({ data: { ...base, status: 'queued' } });
+    // A shutdown that began while the row was being written: the run is failed at once, never queued.
+    if (stopping) {
+      await deps.prisma.packPublishRun.update({ where: { id: row.id }, data: { status: 'failed', error: SHUTTING_DOWN, finishedAt: deps.now() } }).catch(() => undefined);
+      return refusedStopping();
+    }
     active.set(key, row.id);
     waiting.push({ id: row.id, kind, key, hash, doc: d, staff });
     pump();
@@ -303,10 +328,10 @@ export function createPackPublisher(deps: Pick<StaffDeps, 'prisma' | 'storage' |
 
   // Runs the waiting runs one after another (one Chrome).
   function pump() {
-    if (pumping) return;
+    if (pumping || stopping) return;
     pumping = (async () => {
       try {
-        for (let job = waiting.shift(); job; job = waiting.shift()) await execute(job);
+        for (let job = stopping ? undefined : waiting.shift(); job; job = stopping ? undefined : waiting.shift()) await execute(job);
       } finally {
         pumping = null;
       }
@@ -499,14 +524,22 @@ export function createPackPublisher(deps: Pick<StaffDeps, 'prisma' | 'storage' |
     while (pumping) await pumping;
   }
 
-  // On SIGTERM: the waiting runs and the one in progress fail with SHUTTING_DOWN (its gate closes its Chrome), waiting up to `ms`.
-  async function shutdown(ms = 10_000): Promise<void> {
+  // On SIGTERM: new runs are refused (503), the waiting runs and the one in progress fail with SHUTTING_DOWN, and the gate is stopped.
+  // Waits, up to `ms` in all, for the run to end and for the gate itself to settle: a gate stopped while its Chrome is still launching
+  // closes that Chrome only once the launch returns, so the process must not exit before then. The bound keeps a stop from hanging.
+  async function shutdown(ms = SHUTDOWN_MS): Promise<void> {
+    stopping = true;
+    const end = Date.now() + ms;
     for (let job = waiting.shift(); job; job = waiting.shift()) {
       active.delete(job.key);
       await deps.prisma.packPublishRun.update({ where: { id: job.id }, data: { status: 'failed', error: SHUTTING_DOWN, finishedAt: deps.now() } }).catch(() => undefined);
     }
     if (current && !current.signal.aborted) current.abort(new RunStopped(SHUTTING_DOWN));
-    await settle([idle()], ms);
+    const quiet = async () => {
+      await idle();
+      while (gatesInFlight.size) await Promise.allSettled([...gatesInFlight]);
+    };
+    await settle([quiet()], Math.max(0, end - Date.now()));
   }
 
   // -> the pack, null when there is none, or 'empty' when it would be listed with no version to import.

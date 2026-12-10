@@ -62,6 +62,9 @@ services:
       dockerfile: Dockerfile
     command: ["staff"]
     restart: unless-stopped
+    # On a stop or redeploy the staff app waits up to 10 s for a pack run to end and a Chrome still starting to be closed
+    # (services/pack-publish.ts shutdown); Docker's own default of 10 s would kill it first.
+    stop_grace_period: 30s
     depends_on:
       app:
         condition: service_healthy

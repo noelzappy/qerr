@@ -92,7 +92,8 @@ In short:
    Without mail, nobody can sign up.
 3. In the `staff` container, from `/srv/qerr`, make a staff account
    (`npm run create-staff --workspace @qerr/staff -- --email <you> --name "<name>"`) and sign in at `STAFF_URL`. The first
-   staff account is a staff admin; later ones are members until `set-staff-role` makes them admins.
+   staff account is a staff admin; later ones are members until a staff admin makes them admins on the Staff page (or
+   `set-staff-role` does).
 4. In the staff app, open Storage and enter the bucket (endpoint, region, bucket, public base URL, public prefix, access key
    id and secret key), save, and test the connection. Until then a production server answers every upload, render and send
    with "Storage is not set up yet".
@@ -150,7 +151,7 @@ npm run set-staff-role --workspace @qerr/staff -- --email ops@example.com --role
 ```
 
 A staff account is a staff admin or a member. The first one made is an admin, later ones are members. Only an admin changes
-the storage settings; the last enabled admin can be neither made a member nor disabled.
+the storage settings and staff accounts; the last enabled admin can be neither made a member nor disabled.
 
 Its Companies page lists the companies waiting for approval, then the others. Staff approve or decline a waiting company
 (which emails its owners), disable or re-enable a company, and turn the platform's waitlist on or off. Every action is
@@ -169,6 +170,12 @@ path-style addressing, public base URL, public prefix, access key id and secret 
 saved ones. The public prefix must end with `/` and must not start with `packs/`, `_probe/` or a company id. "Test the
 connection" writes, reads back and deletes one file under `_probe/`. Each save and test is written to the staff audit log
 (who, and which fields changed, never a value). The company app follows a save within a few seconds.
+
+Its Staff page lists the staff accounts (name, email, role, enabled or disabled). A staff admin makes an account an admin
+or a member and disables or enables it, as the `set-staff-role` and `disable-staff` commands do on the server; a member
+sees the list read-only. Disabling ends the account's sessions at once; nobody can disable their own account, and the last
+enabled admin is never made a member or disabled. Each change is written to the staff audit log. Accounts are still made
+only on the server, with `create-staff`.
 
 To run it locally, after the company app has migrated the database:
 
