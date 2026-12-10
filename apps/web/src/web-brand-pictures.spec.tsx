@@ -5,7 +5,7 @@ import { renderToString } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { api } from '../web/src/api';
 import { AppInfoProvider, useAppInfo } from '../web/src/app-info';
-import { BRAND_PICTURE_RESETS, COMPANY_CACHE_RESETS, forgetBrandPictures } from '../web/src/lib/company-caches';
+import { BRAND_PICTURE_RESETS, clearCompanyCaches, COMPANY_CACHE_RESETS, forgetBrandPictures } from '../web/src/lib/company-caches';
 import { loadDesignSamples, resetDesignSamplesCache } from '../web/src/pages/batches/editor/use-design-samples';
 import { resetSampleCache } from '../web/src/pages/settings/looks/use-look-samples';
 
@@ -52,6 +52,31 @@ describe('the post editor\'s design pictures after a change of the brand', () =>
     s.upload();
     reload();
     expect((await loadDesignSamples('quote', 'own:clean'))?.notice).toBeUndefined();
+  });
+
+  it('drops an answer still on its way when the brand or the company changes, so the old pictures never come back', async () => {
+    for (const change of [forgetBrandPictures, clearCompanyCaches]) {
+      resetDesignSamplesCache();
+      const asked: Array<(v: unknown) => void> = [];
+      let logos = false;
+      vi.spyOn(api, 'get').mockImplementation((url: string) => {
+        if (!url.startsWith('/api/looks/designs/')) return Promise.resolve({} as never);
+        const answer = { ref: 'shipped:loud', designs: [picture], ...(logos ? {} : { notice: NO_LOGO }) };
+        return new Promise((resolve) => { asked.push(() => resolve(answer as never)); });
+      });
+      // asked while the company has no logo (or for the company before a switch); it waits in the render queue
+      const late = loadDesignSamples('statement', 'shipped:loud');
+      // the logos are uploaded meanwhile (or the person switches company), and the answer arrives after
+      logos = true;
+      change();
+      asked.shift()!(undefined);
+      expect(await late).toBeNull();
+      // nothing was kept from it: the next ask goes to the server and gets the brand as it is now
+      const fresh = loadDesignSamples('statement', 'shipped:loud');
+      asked.shift()!(undefined);
+      expect((await fresh)?.notice).toBeUndefined();
+      vi.restoreAllMocks();
+    }
   });
 
   it('forgets the look samples too, and every brand cache is one a company switch forgets', () => {

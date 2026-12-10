@@ -11,28 +11,32 @@ type Answer = { ref: string | null; designs: DesignPicture[]; superseded?: boole
 export type DesignSamples = { designs: DesignPicture[]; notice?: string };
 const kept = new Map<string, DesignSamples>();
 let unavailableUntil = 0;
+// bumped by every reset: an answer to a request made before it (drawn with the brand as it was, or for the company before a switch) is
+// dropped, never kept or shown
+let generation = 0;
 // The pictures are drawn with the company's brand (its colours, logo and name), and two companies on one shipped look share a key:
 // switching company forgets them (lib/company-caches.ts), and so does a change of the brand (a picture drawn without a logo, and the
 // notice that says so, is not shown again once the logo is uploaded).
-export const resetDesignSamplesCache = (): void => { kept.clear(); unavailableUntil = 0; };
+export const resetDesignSamplesCache = (): void => { kept.clear(); unavailableUntil = 0; generation++; };
 
 const keyOf = (kind: string, lookRef: string) => `${lookRef}|${kind}`;
 
 // The pictures of one kind of the look `lookRef`: the kept answer, or one request (kept once it answers). null when nothing could be had
-// (a newer request replaced this one, no renderer, a failed request).
+// (a newer request replaced this one, the brand or the company changed while it was asked, no renderer, a failed request).
 export async function loadDesignSamples(kind: string, lookRef: string): Promise<DesignSamples | null> {
   const key = keyOf(kind, lookRef);
   const hit = kept.get(key);
   if (hit) return hit;
   if (Date.now() < unavailableUntil) return null;
+  const asked = generation;
   try {
     const a = await api.get<Answer>(`/api/looks/designs/${encodeURIComponent(kind)}`);
-    if (a.superseded) return null;
+    if (a.superseded || asked !== generation) return null;
     const answer: DesignSamples = { designs: a.designs, ...(a.notice ? { notice: a.notice } : {}) };
     kept.set(key, answer);
     return answer;
   } catch (err) {
-    if (err instanceof ApiError && err.status === 501) unavailableUntil = Date.now() + 60_000;
+    if (err instanceof ApiError && err.status === 501 && asked === generation) unavailableUntil = Date.now() + 60_000;
     return null;
   }
 }
