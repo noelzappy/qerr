@@ -19,6 +19,7 @@ import { VAULT_REF } from './look-desc.ts';
 import { hasAlpha, sniff } from './assets.ts';
 import { pngSize, webpSize } from './checks.ts';
 import { fontCodepoints } from './font-cmap.ts';
+import { fontWeightRange } from './font-weights.ts';
 import { MAX_PACK_FONT_BYTES } from './pack-files.ts';
 import { shippedLooks } from './directions/index.ts';
 
@@ -87,6 +88,8 @@ function plainText(v: unknown, max: number, path: string, errs: string[], { requ
 }
 
 // ---- files ----
+// A font entry's weights: [lightest, heaviest], whole numbers from 100 to 900, lightest first.
+const isWeightRange = (w: unknown): w is [number, number] => Array.isArray(w) && w.length === 2 && w.every((x) => Number.isInteger(x) && x >= 100 && x <= 900) && w[0] <= w[1];
 function decode(data: unknown, path: string, errs: string[]): Buffer | null {
   if (typeof data !== 'string' || data.length % 4 !== 0 || !BASE64.test(data)) { errs.push(`${path}: must be the file's bytes in base64`); return null; }
   const buf = Buffer.from(data, 'base64');
@@ -119,7 +122,14 @@ function fileBytes(f: Record<string, unknown>, p: string, errs: string[]) {
     errs.push(`${p}.data: ${sig === 'true' || sig === 'OTTO' || sig === '\0\x01\0\0' ? 'is a TrueType or OpenType file; a pack font is a woff2 file' : 'is not a woff2 font (its bytes say otherwise)'}`);
     return;
   }
-  try { fontCodepoints(buf); } catch { errs.push(`${p}.data: has no character map the engine can read; every character a page draws is checked against it`); }
+  try { fontCodepoints(buf); } catch { errs.push(`${p}.data: has no character map the engine can read; every character a page draws is checked against it`); return; }
+  // the weights the entry declares are ones the file really has: a variable font's weight axis, or a static font's one weight
+  let real: [number, number];
+  try { real = fontWeightRange(buf); } catch { errs.push(`${p}.data: its weights cannot be read from the file (no weight axis and no OS/2 weight class the engine can read)`); return; }
+  const w = f.weights;
+  if (!isWeightRange(w)) return; // reported by fileProblems
+  const [lo, hi] = real, has = lo === hi ? `only the weight ${lo}` : `the weights ${lo} to ${hi}`;
+  if (w[0] < lo || w[1] > hi) errs.push(`${p}.weights: says ${w[0] === w[1] ? w[0] : `${w[0]} to ${w[1]}`}, but the file has ${has}; declare weights within that range`);
 }
 
 function fileProblems(f: unknown, i: number, opts: { withData?: boolean }, seen: Set<string>, errs: string[]) {
@@ -139,8 +149,7 @@ function fileProblems(f: unknown, i: number, opts: { withData?: boolean }, seen:
   plainText(f.source, FILE_TEXT.source, `${p}.source`, errs);
   plainText(f.credit, FILE_TEXT.credit, `${p}.credit`, errs, { required: typeof f.licence === 'string' && NEEDS_CREDIT.includes(f.licence) });
   if (kind === 'font') {
-    const w = f.weights;
-    if (!Array.isArray(w) || w.length !== 2 || !w.every((x) => Number.isInteger(x) && x >= 100 && x <= 900) || w[0] > w[1]) errs.push(`${p}.weights: must be [lightest, heaviest], whole numbers from 100 to 900, lightest first`);
+    if (!isWeightRange(f.weights)) errs.push(`${p}.weights: must be [lightest, heaviest], whole numbers from 100 to 900, lightest first`);
     if (f.style !== 'normal' && f.style !== 'italic') errs.push(`${p}.style: must be normal or italic`);
   } else {
     if (f.weights !== undefined) errs.push(`${p}.weights: only a font has weights`);

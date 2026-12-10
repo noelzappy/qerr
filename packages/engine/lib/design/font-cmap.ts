@@ -2,7 +2,8 @@
 // only: a woff2 file is a Brotli stream (node:zlib) of tables after a small directory; the cmap table is never transformed, so reading it
 // needs no glyph decoding. A plain TrueType or OpenType file (an sfnt) is read too. Formats 4 (the basic plane) and 12 (every plane) are
 // understood, which is what every font the engine ships or a brand can upload carries; a code point that maps to glyph 0 (`.notdef`, the
-// empty box a browser draws for a missing character) counts as absent. Pure, and cached by the file's bytes.
+// empty box a browser draws for a missing character) counts as absent. Pure, and cached by the file's bytes. `fontTables` reads any other
+// untransformed table the same way (font-weights.ts reads `fvar` and `OS/2`).
 import zlib from 'node:zlib';
 import crypto from 'node:crypto';
 
@@ -23,42 +24,62 @@ function base128(buf, at) {
   throw new Error('font: a length is too long');
 }
 
-// The cmap table of a woff2 file, as a Buffer.
-function woff2Cmap(buf) {
+// The tables of a woff2 file named in `tags`, as Buffers ({ tag: Buffer }; a tag the file lacks is left out). Only an untransformed
+// table can be read this way: glyf, loca and hmtx may be transformed, every table this file reads (cmap, OS/2, fvar) never is.
+function woff2Tables(buf, tags) {
   if (buf.length < 48) throw new Error('font: too short for a woff2 file');
   const numTables = buf.readUInt16BE(12), compressed = buf.readUInt32BE(20);
   if (buf.toString('latin1', 4, 8) === 'ttcf') throw new Error('font: a woff2 font collection is not supported');
   const at = { i: 48 };
-  let offset = 0, cmap = null;
+  let offset = 0;
+  const found = {};
   for (let t = 0; t < numTables; t += 1) {
-    const flags = buf[at.i++], idx = flags & 0x3f, version = (flags >> 6) & 3;
+    const flags = buf[at.i++];
+    if (flags === undefined) throw new Error('font: the table directory is cut short');
+    const idx = flags & 0x3f, version = (flags >> 6) & 3;
     let tag;
     if (idx === 63) { tag = buf.toString('latin1', at.i, at.i + 4); at.i += 4; } else tag = KNOWN[idx];
     const orig = base128(buf, at);
     // glyf and loca are transformed unless their version is 3; any other table is transformed unless its version is 0
     const transformed = tag === 'glyf' || tag === 'loca' ? version !== 3 : version !== 0;
     const length = transformed ? base128(buf, at) : orig;
-    if (tag === 'cmap') cmap = { offset, length };
+    if (tags.includes(tag) && !transformed) found[tag] = { offset, length };
     offset += length;
   }
-  if (!cmap) throw new Error('font: no cmap table');
+  const want = Object.entries<any>(found);
+  if (!want.length) return {};
   if (at.i + compressed > buf.length) throw new Error('font: the compressed data is cut short');
   const data = zlib.brotliDecompressSync(buf.subarray(at.i, at.i + compressed), { maxOutputLength: MAX_FONT_BYTES });
-  if (cmap.offset + cmap.length > data.length) throw new Error('font: the cmap table is cut short');
-  return data.subarray(cmap.offset, cmap.offset + cmap.length);
+  const out = {};
+  for (const [tag, r] of want) {
+    if (r.offset + r.length > data.length) throw new Error(`font: the ${tag} table is cut short`);
+    out[tag] = data.subarray(r.offset, r.offset + r.length);
+  }
+  return out;
 }
 
-function sfntCmap(buf) {
-  const n = buf.readUInt16BE(4);
+function sfntTables(buf, tags) {
+  if (buf.length < 12) throw new Error('font: too short for a font file');
+  const n = buf.readUInt16BE(4), out = {};
+  if (12 + n * 16 > buf.length) throw new Error('font: the table directory is cut short');
   for (let t = 0; t < n; t += 1) {
-    const r = 12 + t * 16;
-    if (buf.toString('latin1', r, r + 4) === 'cmap') {
-      const off = buf.readUInt32BE(r + 8), len = buf.readUInt32BE(r + 12);
-      if (off + len > buf.length) throw new Error('font: the cmap table is cut short');
-      return buf.subarray(off, off + len);
-    }
+    const r = 12 + t * 16, tag = buf.toString('latin1', r, r + 4);
+    if (!tags.includes(tag)) continue;
+    const off = buf.readUInt32BE(r + 8), len = buf.readUInt32BE(r + 12);
+    if (off + len > buf.length) throw new Error(`font: the ${tag} table is cut short`);
+    out[tag] = buf.subarray(off, off + len);
   }
-  throw new Error('font: no cmap table');
+  return out;
+}
+
+// The tables named in `tags` of a woff2, TrueType or OpenType file: { tag: Buffer }, a tag the file lacks left out. Throws on a file that
+// is none of these or is cut short.
+export function fontTables(bytes, tags: readonly string[]): Record<string, Buffer> {
+  const buf = Buffer.isBuffer(bytes) ? bytes : Buffer.from(bytes);
+  const sig = buf.toString('latin1', 0, 4);
+  if (sig === 'wOF2') return woff2Tables(buf, tags);
+  if (sig === '\0\x01\0\0' || sig === 'OTTO' || sig === 'true') return sfntTables(buf, tags);
+  throw new Error('font: not a woff2, TrueType or OpenType file');
 }
 
 // The code points of one cmap subtable that map to a real glyph, as sorted [lo, hi] ranges.
@@ -101,10 +122,8 @@ const merge = (ranges) => {
 
 // [lo, hi] ranges of the code points the font draws: the union of its Unicode subtables (platform 0, or 3 with encoding 1 or 10).
 export function fontCodepoints(bytes) {
-  const buf = Buffer.isBuffer(bytes) ? bytes : Buffer.from(bytes);
-  const sig = buf.toString('latin1', 0, 4);
-  const c = sig === 'wOF2' ? woff2Cmap(buf) : (sig === '\0\x01\0\0' || sig === 'OTTO' || sig === 'true') ? sfntCmap(buf) : null;
-  if (!c) throw new Error('font: not a woff2, TrueType or OpenType file');
+  const c = fontTables(bytes, ['cmap']).cmap;
+  if (!c) throw new Error('font: no cmap table');
   const n = c.readUInt16BE(2), all = [];
   let found = false;
   for (let t = 0; t < n; t += 1) {

@@ -6,10 +6,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import zlib from 'node:zlib';
 import { PACK_FORMAT, PACK_LIMITS, packHash, shippedPack, validatePack } from './lib/design/pack.ts';
 import type { PackDocument, PackFileEntry } from './lib/design/pack.ts';
 import { pngBytes } from './testlib/png.ts';
 import { MAX_PACK_FONT_BYTES } from './lib/design/pack-files.ts';
+import { fontWeightRange } from './lib/design/font-weights.ts';
 
 const sha = (b: Buffer) => crypto.createHash('sha256').update(b).digest('hex');
 // A 2x2 RGBA PNG drawn in code (a transparent graphic), and one of the engine's own OFL woff2 fonts.
@@ -134,6 +136,82 @@ test('fonts: OFL only, woff2 only, with a character map, a weight range and a st
   refused(validatePack(pack({ files: [font(FONT, { style: 'oblique' as any })] })), 'files[0].style'); // any: a hostile style
   refused(validatePack(pack({ files: [font(FONT, { mediaType: 'font/ttf' })] })), 'files[0].mediaType');
   refused(validatePack(pack({ files: [font(FONT, { credit: '' })] })), 'files[0].credit', /empty/);
+});
+
+// A woff2 file built here from the tables given (none transformed): the 48-byte header, the table directory (each a known tag's index and
+// its length in UIntBase128) and the tables' bytes in one Brotli stream.
+const KNOWN_INDEX: Record<string, number> = { cmap: 0, 'OS/2': 6, fvar: 47 };
+function woff2Of(tables: [string, Buffer][]): Buffer {
+  const b128 = (n: number) => { const out = [n & 0x7f]; for (n >>>= 7; n; n >>>= 7) out.unshift(0x80 | (n & 0x7f)); return Buffer.from(out); };
+  const dir = Buffer.concat(tables.flatMap(([tag, t]) => [Buffer.from([KNOWN_INDEX[tag]]), b128(t.length)]));
+  const data = zlib.brotliCompressSync(Buffer.concat(tables.map(([, t]) => t)));
+  const head = Buffer.alloc(48);
+  head.write('wOF2', 0, 'latin1'); head.writeUInt32BE(0x00010000, 4); head.writeUInt32BE(48 + dir.length + data.length, 8);
+  head.writeUInt16BE(tables.length, 12); head.writeUInt32BE(data.length, 20);
+  return Buffer.concat([head, dir, data]);
+}
+// a character map with one format 4 subtable: "A" (U+0041) to glyph 1
+function cmapTable(): Buffer {
+  const sub = Buffer.alloc(32);
+  sub.writeUInt16BE(4, 0); sub.writeUInt16BE(32, 2); sub.writeUInt16BE(4, 6); // format, length, segCountX2
+  sub.writeUInt16BE(0x41, 14); sub.writeUInt16BE(0xffff, 16); // endCode
+  sub.writeUInt16BE(0x41, 20); sub.writeUInt16BE(0xffff, 22); // startCode (after the reserved pad)
+  sub.writeInt16BE(1 - 0x41, 24); sub.writeInt16BE(1, 26); // idDelta
+  const head = Buffer.alloc(12);
+  head.writeUInt16BE(1, 2); head.writeUInt16BE(3, 4); head.writeUInt16BE(1, 6); head.writeUInt32BE(12, 8);
+  return Buffer.concat([head, sub]);
+}
+const os2Table = (weight: number) => { const t = Buffer.alloc(78); t.writeUInt16BE(4, 0); t.writeUInt16BE(weight, 4); return t; };
+function fvarTable(min: number, max: number): Buffer {
+  const t = Buffer.alloc(36);
+  t.writeUInt16BE(1, 0); t.writeUInt16BE(16, 4); t.writeUInt16BE(2, 6); t.writeUInt16BE(1, 8); t.writeUInt16BE(20, 10);
+  t.write('wght', 16, 'latin1'); t.writeInt32BE(min * 65536, 20); t.writeInt32BE(min * 65536, 24); t.writeInt32BE(max * 65536, 28);
+  return t;
+}
+
+test('fonts: the weights a font entry declares are held to the weights its file really has', () => {
+  const anton = fs.readFileSync(new URL('./design/fonts/anton/anton-v27-normal-latin.woff2', import.meta.url));
+  const plex = fs.readFileSync(new URL('./design/fonts/ibm-plex-mono-v23-500-latin.woff2', import.meta.url));
+  const source = fs.readFileSync(new URL('./design/fonts/source-serif-4/source-serif-4-v15-normal-latin.woff2', import.meta.url));
+  // the engine's own files read their true range: a variable font's weight axis, a static font's one weight class
+  assert.deepEqual(fontWeightRange(FONT), [100, 900]);
+  assert.deepEqual(fontWeightRange(source), [200, 900]);
+  assert.deepEqual(fontWeightRange(anton), [400, 400]);
+  assert.deepEqual(fontWeightRange(plex), [500, 500]);
+  // inside the range passes, outside it is refused, naming what the file has
+  assert.deepEqual(validatePack(pack({ files: [font(FONT, { weights: [100, 900] })] }), { withData: true }), []);
+  assert.deepEqual(validatePack(pack({ files: [font(source, { weights: [300, 700] })] }), { withData: true }), []);
+  assert.deepEqual(validatePack(pack({ files: [font(anton, { weights: [400, 400] })] }), { withData: true }), []);
+  refused(validatePack(pack({ files: [font(anton, { weights: [400, 700] })] })), 'files[0].weights', /says 400 to 700, but the file has only the weight 400/);
+  refused(validatePack(pack({ files: [font(plex, { weights: [400, 400] })] })), 'files[0].weights', /says 400, but the file has only the weight 500/);
+  refused(validatePack(pack({ files: [font(source, { weights: [100, 900] })] })), 'files[0].weights', /says 100 to 900, but the file has the weights 200 to 900/);
+  // a file built here: a weight axis from 300 to 600, and a static weight class of 700
+  const axis = woff2Of([['cmap', cmapTable()], ['OS/2', os2Table(400)], ['fvar', fvarTable(300, 600)]]);
+  assert.deepEqual(fontWeightRange(axis), [300, 600]);
+  assert.deepEqual(validatePack(pack({ files: [font(axis, { weights: [300, 600] })] }), { withData: true }), []);
+  refused(validatePack(pack({ files: [font(axis, { weights: [300, 700] })] })), 'files[0].weights', /the weights 300 to 600/);
+  assert.deepEqual(fontWeightRange(woff2Of([['cmap', cmapTable()], ['OS/2', os2Table(700)]])), [700, 700]);
+});
+
+test('fonts: a file whose weights cannot be read is refused cleanly, never thrown out of the validator', () => {
+  const anton = fs.readFileSync(new URL('./design/fonts/anton/anton-v27-normal-latin.woff2', import.meta.url));
+  // cut short at any point: refused with a problem about its data, never a throw
+  for (const n of [4, 20, 47, 48, 60, 200, Math.floor(anton.length / 2), anton.length - 100]) {
+    const problems = validatePack(pack({ files: [font(anton.subarray(0, n))] }));
+    refused(problems, 'files[0].data');
+  }
+  // a character map but no OS/2 table and no weight axis; an OS/2 table cut short; a weight class of 0; a broken weight axis
+  const cases: [Buffer, RegExp][] = [
+    [woff2Of([['cmap', cmapTable()]]), /no OS\/2/],
+    [woff2Of([['cmap', cmapTable()], ['OS/2', Buffer.alloc(4)]]), /cut short/],
+    [woff2Of([['cmap', cmapTable()], ['OS/2', os2Table(0)]]), /out of range/],
+    [woff2Of([['cmap', cmapTable()], ['OS/2', os2Table(400)], ['fvar', fvarTable(600, 300)]]), /out of range/],
+    [woff2Of([['cmap', cmapTable()], ['OS/2', os2Table(400)], ['fvar', fvarTable(300, 600).subarray(0, 24)]]), /cut short/],
+  ];
+  for (const [bytes, why] of cases) {
+    assert.throws(() => fontWeightRange(bytes), why);
+    refused(validatePack(pack({ files: [font(bytes)] })), 'files[0].data', /its weights cannot be read from the file/);
+  }
 });
 
 test('looks: held by validateLook, with pack origins, plain words and no vault pictures', () => {

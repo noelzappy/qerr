@@ -1162,7 +1162,11 @@ Each file is sniffed by its bytes, its sha256 recomputed and compared, and:
 - a **font** (`kind: "font"`) is a woff2 file (the engine embeds woff2 only; TrueType and OpenType files are refused), at most 2 MB,
   under the SIL Open Font License (`OFL-1.1`, nothing else), with a character map the engine reads (`font-cmap.ts`; a font without
   one is refused, since every character a page draws is checked against it), its weight range `weights: [min, max]` (100 to 900) and
-  `style` (`normal` or `italic`);
+  `style` (`normal` or `italic`). The weight range is never taken on trust: with the bytes present, the file's own range is read
+  (`fontWeightRange` in `lib/design/font-weights.ts`: a variable font's `wght` axis in its `fvar` table, else a static font's one
+  `usWeightClass` in its `OS/2` table; neither table is transformed in a woff2, so nothing is rebuilt), and declared weights outside it are
+  refused, naming what the file has. A file whose weights cannot be read (no weight axis and no `OS/2` table, a table cut short, a value out
+  of range, a truncated file) is refused as a problem, never thrown out of the validator;
 - `name` is a plain file name (`[A-Za-z0-9._-]`, up to 80, not starting with `.`); `source` says where the file came from (plain words,
   up to 300); `credit` (up to 200) is required for `OFL-1.1` and `CC-BY-4.0`.
 
@@ -1241,8 +1245,8 @@ it is never written into a page). A pack file is named by the sha256 of its byte
   `validateDesign(..., { look, packFiles })`) take the files the brand carries, `{ sha256, kind, weights?, style? }` (the `LookPackFile` type
   of `lib/design/look-validate.ts`; other keys of an entry are ignored). Without `packFiles`, a look that names any pack file is refused; with
   it, each must be listed as the kind its place takes: a graphic a picture, a font role a font. A pack font role's weights must lie within the
-  weights the file covers (`weights` of the entry, 400 when it gives none), the type styles and texts set in that role use only weights the
-  role lists (as for a library font), and an italic file cannot be a role's face. `validateBrand` passes the brand file's own `packFiles`.
+  weights the file covers (`weights` of the entry, 400 when it gives none, checked against the file itself when the pack was stored), the
+  type styles and texts set in that role use only weights the role lists (as for a library font), and an italic file cannot be a role's face. `validateBrand` passes the brand file's own `packFiles`.
 - **Which files a look uses.** `lookPackFiles(look)` lists the shas (fonts first, then pictures); `compositionPackRefs(comp)` the pack
   pictures one composition places. `postComposition`, `postCompositionGraphics`, `postCompositionDevice`, `usedComposition`, `pictureUses`
   and `resolveLook` take `{ packFiles }` too; `lib/design-render.ts`, the batch validator and the AI library pass the brand file's.

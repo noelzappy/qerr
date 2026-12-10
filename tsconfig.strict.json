@@ -12,6 +12,7 @@
     "packages/engine/lib/design/look-static.ts",
     "packages/engine/lib/design/look-desc.ts",
     "packages/engine/lib/design/look-elements.ts",
-    "packages/engine/lib/design/pack.ts"
+    "packages/engine/lib/design/pack.ts",
+    "packages/engine/lib/design/font-weights.ts"
   ]
 }
