@@ -687,9 +687,18 @@ function packFontRules(spec: Record<string, any>, p: string, ctx: ValidateContex
   const f = ctx.packFiles?.find((x) => x.sha256 === packSha(spec.file));
   if (!f || f.kind !== 'font') return;
   if (f.style === 'italic') push(errs, ctx, `${p}.file`, 'is an italic font; a font role takes an upright one');
-  const [lo, hi] = packWeights(f);
-  for (const w of Array.isArray(spec.weights) ? spec.weights : []) if (Number.isFinite(w) && (w < lo || w > hi)) push(errs, ctx, `${p}.weights`, `${show(w)} is outside the weights the pack's font has (${lo === hi ? lo : `${lo} to ${hi}`})`);
+  const [lo, hi] = packWeights(f), has = lo === hi ? lo : `${lo} to ${hi}`;
+  const listed = (Array.isArray(spec.weights) ? spec.weights : []).filter((w: unknown) => Number.isFinite(w));
+  for (const w of listed) if (w < lo || w > hi) push(errs, ctx, `${p}.weights`, `${show(w)} is outside the weights the pack's font has (${has})`);
+  // the weight shift dial moves every weight the page sets (directions/look-tokens.ts): it may not carry one past what the file has, which
+  // the page would otherwise refuse at every render
+  const shift = ctx.look?.dials?.weightShift;
+  if (!Number.isFinite(shift) || shift === 0) return;
+  const moved = [...new Set(listed.filter((w: number) => w >= lo && w <= hi).map((w: number) => shiftedWeight(w, shift)))].filter((w) => w < lo || w > hi);
+  if (moved.length) push(errs, ctx, 'dials.weightShift', `${show(shift)} sets ${p} at ${list(moved)}, outside the weights the pack's font has (${has}); use a smaller shift or other weights`);
 }
+// A weight as the page sets it with the weight shift dial: the same sum the tokens and the font embedding use, held to 100 to 900.
+export const shiftedWeight = (w: number, shift: number) => Math.min(900, Math.max(100, Math.round(w + shift)));
 // The weights a pack's font file covers: [lighter, heavier], 400 when the entry gives none.
 export const packWeights = (f: LookPackFile): [number, number] => (Array.isArray(f.weights) && f.weights.length === 2 ? [f.weights[0], f.weights[1]] : [400, 400]);
 

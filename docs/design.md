@@ -1246,7 +1246,10 @@ it is never written into a page). A pack file is named by the sha256 of its byte
   of `lib/design/look-validate.ts`; other keys of an entry are ignored). Without `packFiles`, a look that names any pack file is refused; with
   it, each must be listed as the kind its place takes: a graphic a picture, a font role a font. A pack font role's weights must lie within the
   weights the file covers (`weights` of the entry, 400 when it gives none, checked against the file itself when the pack was stored), the
-  type styles and texts set in that role use only weights the role lists (as for a library font), and an italic file cannot be a role's face. `validateBrand` passes the brand file's own `packFiles`.
+  type styles and texts set in that role use only weights the role lists (as for a library font), and an italic file cannot be a role's face.
+  The look's weight shift dial (`dials.weightShift`) moves every weight the page sets; a shift that would carry one of a pack font role's
+  weights past the weights its file covers is refused at `dials.weightShift`, naming the weights it would set, so the look fails at
+  validation rather than at every render. `validateBrand` passes the brand file's own `packFiles`.
 - **Which files a look uses.** `lookPackFiles(look)` lists the shas (fonts first, then pictures); `compositionPackRefs(comp)` the pack
   pictures one composition places. `postComposition`, `postCompositionGraphics`, `postCompositionDevice`, `usedComposition`, `pictureUses`
   and `resolveLook` take `{ packFiles }` too; `lib/design-render.ts`, the batch validator and the AI library pass the brand file's.

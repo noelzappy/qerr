@@ -105,6 +105,25 @@ test('a font role from the pack: listed as a font with the weights it uses; a pi
   assert.ok(validateLook(extra, 'look', { packFiles: LIST }).some((m) => /"url" is not a setting/.test(m)));
 });
 
+test('the weight shift dial cannot carry a pack font past the weights its file has: the look is refused at validation, not at render', () => {
+  // the file covers 400 to 700; the display role lists 600 and 700
+  const mid: LookPackFile[] = LIST.map((f) => (f.kind === 'font' ? { ...f, weights: [400, 700] as const } : f));
+  const shifted = (shift) => { const l = packLook({ graphic: null }); l.dials = { ...l.dials, weightShift: shift }; return l; };
+  assert.deepEqual(validateLook(shifted(0), 'look', { packFiles: mid }), []);
+  // lighter by 100 sets 500 and 600: inside
+  assert.deepEqual(validateLook(shifted(-100), 'look', { packFiles: mid }), []);
+  // heavier by 100 would set 800 (700 + 100), which the file does not have
+  const heavier = validateLook(shifted(100), 'look', { packFiles: mid });
+  assert.ok(heavier.some((m) => /dials\.weightShift 100 sets fonts\.display at 800, outside the weights the pack's font has \(400 to 700\)/.test(m)), heavier.join(' / '));
+  assert.ok(!heavier.some((m) => /at 700/.test(m)), 'only the weights past the range are named');
+  // a file from 600 to 900: lighter by 100 would set 500 (600 - 100)
+  const heavyFile: LookPackFile[] = LIST.map((f) => (f.kind === 'font' ? { ...f, weights: [600, 900] as const } : f));
+  const lighter = validateLook(shifted(-100), 'look', { packFiles: heavyFile });
+  assert.ok(lighter.some((m) => /dials\.weightShift -100 sets fonts\.display at 500, outside the weights the pack's font has \(600 to 900\)/.test(m)), lighter.join(' / '));
+  // a file from 100 to 900 takes a shift that stays inside it
+  assert.deepEqual(validateLook(shifted(100), 'look', { packFiles: LIST }), []);
+});
+
 test('lookPackFiles lists the shas a look uses; compositionGraphicRefs keeps to vault ids and compositionPackRefs lists the pack pictures', () => {
   const look = packLook();
   assert.deepEqual(lookPackFiles(look), [FONT_SHA, PIC_SHA]);
