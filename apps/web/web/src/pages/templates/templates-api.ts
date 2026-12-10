@@ -1,6 +1,7 @@
 // The calls of the Templates page (In use, Library) and the words of its update dialog, kept apart from the screens so they can be tested.
 //   GET  /api/looks/in-use                        the look in use: name, origin, designs with their rules (every role; no definitions)
-//   GET  /api/looks/designs/:kind                 a picture of each switched-on design of one kind of the look in use (every role)
+//   GET  /api/looks/designs/:kind                 a picture of each switched-on design of one kind of the look in use (every role), and
+//                                                 `notice` when they are drawn without a logo (the company has none yet)
 //   GET  /api/packs                               the listed packs, each with its latest version's looks and stored previews (every role)
 //   GET  /api/packs/imports                       the company's imported looks, edited or not, with any newer version (every role)
 //   POST /api/packs/:slug/versions/:v/try         a pack look drawn with the company's brand, nothing stored (owners and admins)
@@ -46,7 +47,7 @@ const packPath = (slug: string, version: number) => `/api/packs/${encodeURICompo
 
 export const templatesApi = {
   inUse: () => api.get<{ look: InUseLook | null }>('/api/looks/in-use').then((r) => r.look),
-  designs: (kind: string) => api.get<{ ref: string | null; designs: DesignPicture[]; superseded?: boolean }>(`/api/looks/designs/${encodeURIComponent(kind)}`),
+  designs: (kind: string) => api.get<{ ref: string | null; designs: DesignPicture[]; superseded?: boolean; notice?: string }>(`/api/looks/designs/${encodeURIComponent(kind)}`),
   // A new draft of the template set from the website (owners and admins; the run is read at GET /api/templates/draft/:activityId)
   draft: (website: string) => api.post<{ activityId: string | null }>('/api/templates/draft', { website }),
   packs: () => api.get<{ packs: LibraryPack[] }>('/api/packs').then((r) => r.packs),

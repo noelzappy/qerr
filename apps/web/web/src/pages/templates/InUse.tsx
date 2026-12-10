@@ -32,20 +32,26 @@ import { SimpleTweaks } from './SimpleTweaks';
 import { designsByKind } from './simple-tweaks';
 import { pictureIndex, templatesApi, type DesignPicture, type InUseDesign, type InUseLook } from './templates-api';
 
-// The pictures of one kind: drawing, drawn, not drawn (it can be asked for again), or not available on this server.
-export interface KindPictures { status: 'loading' | 'ready' | 'unavailable' | 'error'; pictures: DesignPicture[] }
+// The pictures of one kind: drawing, drawn, not drawn (it can be asked for again), or not available on this server. `notice`: the server's
+// one line about every picture of the kind (a company with no logo yet: they are drawn without one).
+export interface KindPictures { status: 'loading' | 'ready' | 'unavailable' | 'error'; pictures: DesignPicture[]; notice?: string }
 
 type Problem = { path: string; message: string };
 
 // A kind's answer as its pictures. A request replaced by a newer one (the same person's other tab), a kind none of whose pictures could be
 // drawn (a busy queue, a time-out) and a failed request are each `error`, which the tab offers to ask again; a server without a renderer
 // (501) is `unavailable`.
-export function kindPictures(answer: { designs: DesignPicture[]; superseded?: boolean } | null, error?: unknown): KindPictures {
+export function kindPictures(answer: { designs: DesignPicture[]; superseded?: boolean; notice?: string } | null, error?: unknown): KindPictures {
   if (!answer) return { status: error instanceof ApiError && error.status === 501 ? 'unavailable' : 'error', pictures: [] };
   if (answer.superseded) return { status: 'error', pictures: [] };
-  if (answer.designs.length > 0 && answer.designs.every((d) => !d.ok)) return { status: 'error', pictures: answer.designs };
-  return { status: 'ready', pictures: answer.designs };
+  const notice = answer.notice ? { notice: answer.notice } : {};
+  if (answer.designs.length > 0 && answer.designs.every((d) => !d.ok)) return { status: 'error', pictures: answer.designs, ...notice };
+  return { status: 'ready', pictures: answer.designs, ...notice };
 }
+
+// The line the server says about every sample (the same for each kind, so the tab says it once), or null.
+export const picturesNotice = (pictures: Record<string, KindPictures>): string | null =>
+  Object.values(pictures).find((p) => p.status !== 'loading' && p.notice)?.notice ?? null;
 
 // A picture of each switched-on design of each kind of the look in use, and `retry` to ask for one kind's again. `version` changes when the
 // look does (a tweak, a publish), so the pictures are asked for again.
@@ -139,6 +145,7 @@ export function InUseView({ look, isAdmin, pictures, kinds, entries = [], busy =
   const counts = Object.fromEntries(groups.map((g) => [g.kind, g.designs.filter((d) => d.enabled).length]));
   const from = originText(look.origin, (r) => (look.pack && r === `pack:${look.pack.slug}` ? look.pack.name : look.basedOn?.ref === r ? look.basedOn.name : null));
   const waiting = look.compositions.filter((c) => c.hasDraft);
+  const notice = picturesNotice(pictures);
   const off = !!busy;
   return (
     <div className="flex flex-col gap-5">
@@ -193,6 +200,12 @@ export function InUseView({ look, isAdmin, pictures, kinds, entries = [], busy =
       </section>
 
       {children}
+
+      {notice && (
+        <p role="note" className="text-[12.5px] text-muted-foreground">
+          {notice}.{isAdmin && <> <Link className="font-medium text-foreground underline underline-offset-2" to="/settings/brand/logos">Upload your logo</Link></>}
+        </p>
+      )}
 
       {groups.map((g) => {
         const status = pictures[g.kind]?.status;
