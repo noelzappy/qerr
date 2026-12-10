@@ -111,24 +111,26 @@ takes the password from the command line or the environment, and prints only the
 account cannot sign in to the staff app, and a staff account cannot sign in to the company app.
 
 A staff account is a staff admin or a member. Only a staff admin can change the storage settings (Storage page: save and
-test the connection); a member sees them, with the keys masked, and everything else in the staff app works the same for
-both. The first staff account made is an admin (so is one made while every admin is disabled); every later one is a member. Make an account an admin, or a member again:
+test the connection) and staff accounts (Staff page); a member sees both pages read-only, with the storage keys masked, and
+everything else in the staff app works the same for both. The first staff account made is an admin (so is one made while
+every admin is disabled); every later one is a member.
+
+A staff admin changes roles on the staff app's Staff page, which lists every staff account (name, email, role, enabled or
+disabled): **Make admin**, **Make member**, **Disable** and **Enable**, each asked in the page first. The same changes can be
+made on the server, which is the way back in when no admin can sign in:
 
 ```sh
-npm run set-staff-role --workspace @qerr/staff -- --email ops@example.com --role admin
+npm run set-staff-role --workspace @qerr/staff -- --email ops@example.com --role admin   # or --role member
+npm run disable-staff --workspace @qerr/staff -- --email ops@example.com                 # --enable turns it back on
 ```
 
-The last enabled admin can be neither made a member nor disabled: make another account an admin first. Each role change is
-written to the staff audit log. The new role counts from the account's next request. Accounts that existed before roles
-were added became admins.
+The page and the commands share one function and one lock on the staff table, so two changes at once are made one after
+the other: the last enabled admin can be neither made a member nor disabled (make another account an admin first), and
+nobody can disable their own account on the page. Each change is written to the staff audit log (on the page, with the
+admin who made it). The new role counts from the account's next request. Accounts that existed before roles were added
+became admins.
 
-To take a staff account away, disable it (`--enable` turns it back on):
-
-```sh
-npm run disable-staff --workspace @qerr/staff -- --email ops@example.com
-```
-
-Disabling ends every session the account has at once. The last enabled staff admin cannot be disabled. The staff app also refuses, on every request (its own routes and
+Disabling ends every session the account has at once. The staff app also refuses, on every request (its own routes and
 the sign-in library's, such as changing the password), a session whose account is disabled however it was disabled, and
 ends that account's sessions when it sees one.
 

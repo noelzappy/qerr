@@ -33,7 +33,7 @@ export function createStaffAuth({ prisma, config }: { prisma: PrismaClient; conf
       additionalFields: {
         // input: false means no request can set it; only server code can.
         disabled: { type: 'boolean', required: false, defaultValue: false, input: false },
-        // 'admin' | 'member'; set only by the scripts (create-staff, set-staff-role) and the migration.
+        // 'admin' | 'member'; set only by server code (create-staff, the Staff page and set-staff-role: services/staff-accounts.ts) and the migration.
         role: { type: 'string', required: false, defaultValue: 'member', input: false },
       },
     },

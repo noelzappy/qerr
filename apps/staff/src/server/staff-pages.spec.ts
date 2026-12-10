@@ -5,6 +5,7 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { companyConfirmation, otherCompanies, waitlistConfirmation } from '../../web/src/companies-view.js';
 import { runProgressText } from '../../web/src/pack-run-view.js';
+import { staffChanges, staffConfirmation } from '../../web/src/staff-view.js';
 import { staffRoot } from './static.js';
 
 describe('the Companies page', () => {
@@ -20,6 +21,26 @@ describe('the Companies page', () => {
     expect(waitlistConfirmation(false).danger).toBe(true);
     const page = fs.readFileSync(path.join(staffRoot(), 'web', 'src', 'pages', 'Companies.tsx'), 'utf8');
     expect(page).not.toMatch(/window\.confirm|\bconfirm\(/);
+  });
+});
+
+describe('the Staff page', () => {
+  it('offers an admin a role change for every account, and disabling every enabled account but their own', () => {
+    expect(staffChanges({ id: 'me', role: 'admin', disabled: false }, 'me')).toEqual(['make-member']);
+    expect(staffChanges({ id: 'a', role: 'admin', disabled: false }, 'me')).toEqual(['make-member', 'disable']);
+    expect(staffChanges({ id: 'm', role: 'member', disabled: true }, 'me')).toEqual(['make-admin', 'enable']);
+  });
+
+  it('asks in the page before a change, naming the account, and marks the ones that take something away', () => {
+    expect(staffConfirmation('make-admin', 'Ada', false)).toEqual({ question: expect.stringContaining('Make Ada a staff admin?'), confirmLabel: 'Yes, make admin', danger: false });
+    expect(staffConfirmation('disable', 'Ada', false).danger).toBe(true);
+    expect(staffConfirmation('make-member', 'Ada', true).question).toMatch(/^Make yourself a member\?/);
+    const page = fs.readFileSync(path.join(staffRoot(), 'web', 'src', 'pages', 'Staff.tsx'), 'utf8');
+    expect(page).not.toMatch(/window\.confirm|\bconfirm\(|dangerouslySetInnerHTML|innerHTML/);
+    // a member sees it read-only, as the Storage page
+    expect(page).toMatch(/canChange = me\.role === 'admin'/);
+    const app = fs.readFileSync(path.join(staffRoot(), 'web', 'src', 'App.tsx'), 'utf8');
+    expect(app).toMatch(/tab\('staff', 'Staff'\)/);
   });
 });
 
