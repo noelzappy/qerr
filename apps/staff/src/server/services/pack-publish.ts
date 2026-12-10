@@ -58,6 +58,8 @@ export const RUN_PREVIEWS_KEEP_MS = GATE_CACHE_MS;
 export const RUN_PREVIEWS_MAX = 8;
 export const RESTARTED = 'The staff app restarted during the check; upload the pack again';
 export const SHUTTING_DOWN = 'The staff app stopped during the check; upload the pack again';
+// How long a stop waits, by default, for the run in progress and its gate (deploy/docker-compose.yml gives the staff container longer).
+export const SHUTDOWN_MS = 10_000;
 // The answer (503) to an upload or a publish that arrives after the staff app has begun to stop.
 export const STOPPING = 'The staff app is stopping; upload the pack again in a minute, once it has restarted';
 export const RUN_KINDS = ['check', 'publish'] as const;
@@ -525,7 +527,7 @@ export function createPackPublisher(deps: Pick<StaffDeps, 'prisma' | 'storage' |
   // On SIGTERM: new runs are refused (503), the waiting runs and the one in progress fail with SHUTTING_DOWN, and the gate is stopped.
   // Waits, up to `ms` in all, for the run to end and for the gate itself to settle: a gate stopped while its Chrome is still launching
   // closes that Chrome only once the launch returns, so the process must not exit before then. The bound keeps a stop from hanging.
-  async function shutdown(ms = 10_000): Promise<void> {
+  async function shutdown(ms = SHUTDOWN_MS): Promise<void> {
     stopping = true;
     const end = Date.now() + ms;
     for (let job = waiting.shift(); job; job = waiting.shift()) {

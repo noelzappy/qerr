@@ -184,10 +184,11 @@ uploads still in flight (up to a minute), then deletes the files it wrote under 
 It keeps them when the database holds a row for that pack (the commit went through but its answer was lost) or cannot be
 read. A failed new version of an existing pack leaves its files, which may share names with another publish's. Stopping the
 staff app fails the run in progress and the waiting ones ("The staff app stopped during the check; upload the pack again")
-and closes its Chrome, waiting (up to ten seconds) for a Chrome still starting so that none is left running; an upload or
-publish that arrives once the stop has begun is refused (503) and starts nothing. If the process ends without that, the
-run is marked failed ("The staff app restarted during the check; upload the pack again") when it starts again. The staff app is meant to run as one process: a second one starting
-would mark the first one's runs failed.
+and closes its Chrome, waiting (up to ten seconds) for a Chrome still starting so that none is left running (the compose
+file gives the `staff` container 30 seconds to stop, and the `app` container 60); an upload or publish that arrives once
+the stop has begun is refused (503) and starts nothing. If the process ends without that, the run is marked failed ("The
+staff app restarted during the check; upload the pack again") when it starts again. The staff app is meant to run as one
+process: a second one starting would mark the first one's runs failed.
 3. A new pack starts **hidden**. **List** offers it to companies (a pack with no version cannot be listed); **Hide** takes it out of the library again. Both are audited.
 
 Publishing writes only the pack's own rows and files: it changes no company's looks.

@@ -6,12 +6,13 @@
 // upload joins the run going; a run over its time cap fails and cleans up; runs a stopped process left behind are failed at start; staff
 // list and hide a pack. The gate (render.ts gatePack, real Chrome) is replaced by a stand-in here: render.spec.ts draws a real pack.
 import crypto from 'node:crypto';
+import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createTestApp, testDatabaseUrl, type TestApp } from '../../../web/src/server/testing.js';
 import type { CompositionGate, GateRequest } from './render.js';
-import { createPackPublisher, failInterruptedRuns, packKey, RESTARTED, SHUTTING_DOWN, STOPPING } from './services/pack-publish.js';
+import { createPackPublisher, failInterruptedRuns, packKey, RESTARTED, SHUTDOWN_MS, SHUTTING_DOWN, STOPPING } from './services/pack-publish.js';
 import { createStaffTestApp, STAFF_TEST_ORIGIN } from './testing.js';
 
 type Json = Record<string, any>; // any: pack documents are data the tests write hostile and odd values into
@@ -565,6 +566,15 @@ describe('a stop of the staff app', () => {
     await publisher.idle();
     expect(await s.prisma.packPublishRun.count({ where: { status: { in: ['queued', 'running'] } } })).toBe(0);
     expect(gateCalls).toHaveLength(0);
+  });
+
+  it('is given longer to stop by the staff container than it waits', () => {
+    const compose = fs.readFileSync(path.join(ROOT, 'deploy', 'docker-compose.yml'), 'utf8');
+    const staff = compose.slice(compose.indexOf('\n  staff:'), compose.indexOf('\n  postgres:'));
+    const grace = /stop_grace_period: (\d+)s/.exec(staff);
+    expect(grace, 'the staff service sets stop_grace_period').not.toBeNull();
+    // the wait, then disconnecting from the database and exiting
+    expect(Number(grace![1]) * 1000).toBeGreaterThanOrEqual(SHUTDOWN_MS + 10_000);
   });
 
   // A stand-in for the real gate's Chrome: launching takes until `launched` resolves, and only then can the gate see the stop and close
