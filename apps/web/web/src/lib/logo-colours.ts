@@ -94,6 +94,14 @@ export function guessRoles(found: string[], current: Colours): Colours {
   return { primary, accent, dark, light };
 }
 
+// The colours of `found` that are not one of `own` (or within `within` of one, in RGB): what a logo adds to the colours it was drawn
+// with. A logo drawn from the name (settings/logo-tools.ts simpleLogos) is the brand's main and dark colours and a white letter, so it
+// adds nothing.
+export function coloursBeyond(found: string[], own: string[], within = 32): string[] {
+  const mine = own.filter((h) => /^#[0-9a-f]{6}$/i.test(h)).map(rgbOf);
+  return found.filter((h) => !mine.some((m) => distance(m, rgbOf(h)) < within));
+}
+
 // The colours of an image file, read with a canvas at a small size (enough for the main colours, quick on a phone).
 export async function coloursOfImage(file: Blob, max = 6): Promise<string[]> {
   const url = URL.createObjectURL(file);

@@ -6,7 +6,8 @@ import {
   loadDraftRun, loadSiteColours, lookChoices, nextStep, occasionWindow, prevStep, providerBody, readBudget, readSiteColours, readSuggestion, resumeStep, saveDraft, saveDraftRun, saveSiteColours, takeLook,
   scopedStore, setupLinkForHomeStep, shouldLandOnSetup, STEPS, stepStates, templatesStart, typeInDraft, websiteHelp, type SetupStatus, type TemplateDraftResult,
 } from '../web/src/pages/setup/flow';
-import { dominantColours, guessRoles } from '../web/src/lib/logo-colours';
+import { coloursBeyond, dominantColours, guessRoles } from '../web/src/lib/logo-colours';
+import { colourHint } from '../web/src/pages/setup/LogoColours';
 import type { BrandSettings } from '../web/src/pages/settings/brand-types';
 
 function status(over: { brandSaved?: boolean; done?: Partial<Record<keyof SetupStatus['steps'], boolean>>; skipped?: SetupStatus['progress']['skipped']; left?: boolean; finished?: boolean } = {}): SetupStatus {
@@ -333,6 +334,27 @@ describe('colours read from a logo', () => {
   it('drops colours too rare to matter, and gives nothing for an empty picture', () => {
     expect(dominantColours(px([[10, 123, 79, 255, 100], [200, 30, 30, 255, 1]]))).toEqual(['#0A7B4F']);
     expect(dominantColours(px([[0, 0, 0, 0, 20]]))).toEqual([]);
+  });
+  it('reads a logo drawn from the name like an uploaded one, and finds in it only the colours it was drawn with', () => {
+    const colours = { primary: '#2F6B5A', accent: '#FFB300', dark: '#14213D', light: '#F5F7FB' };
+    // simpleLogos: a rounded square in the main colour with a white letter, then the name in the dark colour; the rest transparent, and the
+    // letters' edges blended (too few of each to count)
+    const drawn = px([[47, 107, 90, 255, 400], [255, 255, 255, 255, 90], [20, 33, 61, 255, 300], [0, 0, 0, 0, 900], [151, 181, 172, 255, 6], [90, 100, 120, 255, 5]]);
+    const found = dominantColours(drawn);
+    expect(found).toEqual(expect.arrayContaining(['#2F6B5A', '#14213D', '#FFFFFF']));
+    expect(coloursBeyond(found, [colours.primary, colours.dark, ...Object.values(colours), '#FFFFFF'])).toEqual([]);
+    // an uploaded logo with a colour of its own: that one is offered
+    expect(coloursBeyond(['#2F6B5A', '#E0115F', '#14213D'], Object.values(colours))).toEqual(['#E0115F']);
+    // a colour a few steps off one of the brand's (a blended edge, a rounding) is the brand's
+    expect(coloursBeyond(['#306C5B'], Object.values(colours))).toEqual([]);
+  });
+  it('says a drawn logo holds only the brand\'s own colours, rather than asking for a logo or offering them back', () => {
+    expect(colourHint({ offered: 0, drawnOwn: true })).toMatch(/^Your logo was drawn in your own main and dark colours, so it has no others to offer\. Read your website/);
+    expect(colourHint({ offered: 0, drawnOwn: true })).not.toMatch(/Upload your logo or/);
+    // the website's colours are offered: the line says only where the logo's are
+    expect(colourHint({ offered: 3, drawnOwn: true })).toBe('Your logo was drawn in your own main and dark colours, so it has no others to offer.');
+    expect(colourHint({ offered: 0, drawnOwn: false })).toBe('Upload your logo or read your website to see its colours here.');
+    expect(colourHint({ offered: 2, drawnOwn: false })).toBeNull();
   });
   it('guesses the roles, keeping a role the logo has nothing for', () => {
     const current = { primary: '#2F6B5A', accent: '#FFB300', dark: '#14213D', light: '#F5F7FB' };

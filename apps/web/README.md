@@ -73,7 +73,8 @@ Then, as an admin, go through the guided setup. After the first sign-in an admin
    language come from the browser, and the country from the time zone (marked "From the time zone" until changed; it picks
    the holidays the occasions step suggests). Once the brand is saved the same step takes the logo (upload it, the small mark
    is cut from its left when it has one, or draw a simple pair from the name) and the colours by role, picked from the ones
-   read from the logo and the website.
+   read from the logo and the website. A logo drawn from the name is read the same way, but it holds only the main and dark
+   colours it was drawn with (and a white letter), so the step says so instead of offering them back.
 3. Templates: with the AI, "Draft my templates" drafts a look of the company's own from the website (`POST /api/templates/draft`)
    and shows what the AI made per kind of post, why a kind kept the look's own design, and any design that did not pass its
    checks (which blocks using the look until it is fixed or switched off); a draft that kept nothing shows the AI's stop
