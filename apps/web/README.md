@@ -1155,6 +1155,9 @@ choice lists the look's designs, and the field counters follow the chosen design
 also says which of the headline's marks it draws (`marks: { pills, icons }`), so the headline offers Pill and Icon only where a design of the
 kind draws them. `GET /api/looks/designs/:kind` (any signed-in person) draws each design of a kind of the active look with sample copy, one
 Chrome run in the render queue's `preview` class, cached like the samples; `{ ref: null, designs: [] }` with no look and 501 without a
-renderer, when the Design cards are named instead. Logic that needs no
+renderer, when the Design cards are named instead. The browser keeps each kind's answer for the session (`editor/use-design-samples.ts`)
+until the brand changes: every brand save, logo or font upload calls the app info's `reload` (`web/src/app-info.tsx`), which forgets the
+pictures drawn with the brand as it was (`forgetBrandPictures` in `web/src/lib/company-caches.ts`: these, the look samples and the
+swatches), so a "no logo yet" notice does not outlive the upload; a switch of company forgets them too. Logic that needs no
 browser is in `web/src/pages/settings/looks/look-model.ts` (the look pages' folder keeps its old name) (specs `src/web-look-model.spec.ts`, `web-look-brief.spec.ts`,
 `web-inspiration-fit.spec.ts`, `web-nav.spec.ts`).

@@ -8,7 +8,8 @@
 //   Voice and spelling  how the brand sounds and how its images should look (the AI follows both), names to spell exactly
 //   Advanced            a brand.json fragment, the dot map, importing a brand pack
 // The settings are ONE form state across all sections, saved with the Save bar. Uploads (logos, fonts) and the Advanced
-// section are saved the moment they are done, and say so next to the control.
+// section are saved the moment they are done, and say so next to the control. Every change saved calls the app info's reload, which
+// reads the brand again for the frame and forgets the pictures drawn with the brand as it was.
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Link, Navigate, useLocation, useParams } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -154,6 +155,7 @@ export function BrandSettingsPage() {
       form.set('file', file, file.name);
       form.set('family', family);
       setView(await api.upload<BrandView>(`/api/settings/brand/font?role=${role}`, form));
+      appInfo.reload();
       status.markSaved(key);
     } catch (err) {
       status.setError(key, errorMessage(err));
@@ -171,6 +173,7 @@ export function BrandSettingsPage() {
     try {
       const next = await api.post<BrandView>('/api/settings/brand/google-font', { role, family });
       setView(next);
+      appInfo.reload();
       if (role !== 'body') setS((cur) => (cur ? { ...cur, style: { ...cur.style, type: { ...cur.style.type, [role]: { ...cur.style.type[role], font: next.settings.style.type[role].font } } } } : next.settings));
       status.markSaved(key);
     } catch (err) {
@@ -253,7 +256,7 @@ export function BrandSettingsPage() {
           open={!!removingFont} danger confirmLabel="Remove the font"
           title={`Remove the ${removingFont ? FONT_WORD[removingFont] : ''} font?`}
           message={<>The font file is deleted from this server straight away, and {removingFont ? `${FONT_WORD[removingFont]} text` : 'text'} goes back to {removingFont ? FONT_FALLBACK[removingFont] : 'the built-in font'}. You can choose or upload it again later.</>}
-          onConfirm={async () => { if (!removingFont) return; setView(await api.delete<BrandView>(`/api/settings/brand/font?role=${removingFont}`)); setRemovingFont(null); }}
+          onConfirm={async () => { if (!removingFont) return; setView(await api.delete<BrandView>(`/api/settings/brand/font?role=${removingFont}`)); appInfo.reload(); setRemovingFont(null); }}
           onCancel={() => setRemovingFont(null)}
         />
       </FieldProblemsProvider>

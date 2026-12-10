@@ -18,6 +18,15 @@ export function clearCompanyCaches(): void {
   for (const reset of COMPANY_CACHE_RESETS) reset();
 }
 
+// The caches of pictures and colours drawn with the company's brand: the post editor's design pictures (and their "no logo yet" notice),
+// the look samples and the brand's swatches. A change of the brand (a save, a logo, a font) forgets them, so nothing drawn with the brand
+// as it was is shown again; the app info's reload (app-info.tsx), which every brand change calls, does it.
+export const BRAND_PICTURE_RESETS: ReadonlyArray<() => void> = [resetDesignSamplesCache, resetSampleCache, resetSwatchesCache];
+
+export function forgetBrandPictures(): void {
+  for (const reset of BRAND_PICTURE_RESETS) reset();
+}
+
 /** The session provider calls this on every change of who the tab works as: when the person or their company is not the same
  * (a switch, a sign-out or a lost session, another person signing in, the only company chosen automatically, an invite accepted,
  * a company left), every company cache is forgotten. True when it cleared. */
