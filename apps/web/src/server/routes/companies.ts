@@ -1,5 +1,17 @@
 // The companies a person belongs to, and choosing which one this session works in. Signed in, no company needed: these answer
 // for a company in any state, so a waiting company's members can see it waits.
+//
+//   GET   /api/companies           the person's companies, with role and status
+//   POST  /api/companies           { name, website? } makes a company the caller owns and works in
+//   GET   /api/companies/current   { company: { id, name, slug, website } } of the session's active company, for any member
+//                                  (404 / 403 as for any company route); the website is not in the list above
+//   PATCH /api/companies/current   { name?, website? } (at least one) changes the session's active company: owner or admin only,
+//                                  and only while the company is active (403 for a waiting, declined or disabled one, 404 with no
+//                                  company chosen, 409 from the company-header check for a company the person is not in). An empty
+//                                  website clears it. The slug never
+//                                  changes. A value equal to the stored one is a no-op with no audit row; otherwise one
+//                                  `company.update` row records the changed fields before and after. Answers
+//                                  { company: { id, name, slug, website } }.
 import { Prisma } from '@prisma/client';
 import { Hono } from 'hono';
 import { z } from 'zod';
@@ -8,7 +20,7 @@ import type { AppEnv, CompanyStatus, Deps } from '../deps.js';
 import { HttpError, readJson } from '../http.js';
 import { describeMailError, logger } from '../log.js';
 import { waitlistReceivedEmail } from '../mail.js';
-import { requireMember, requireUser } from '../middleware.js';
+import { requireActiveCompany, requireMember, requireRole, requireUser } from '../middleware.js';
 import { membershipOf, membershipsOf, scopeOf, type CompanyListItem } from '../scope.js';
 import { dropResetLinks } from '../member-reset.js';
 
@@ -40,6 +52,12 @@ const createBody = z.object({
   name: z.string().trim().min(1, 'Enter the company name').max(100),
   website: website.optional().default(''),
 });
+
+// What a company's owner or admin may change. The slug is a stable identifier and is not here.
+const updateBody = z.object({
+  name: createBody.shape.name.optional(),
+  website: website.optional(),
+}).strict().refine((b) => b.name !== undefined || b.website !== undefined, { message: 'Send a name or a website to change' });
 
 /** The slug a company name starts from: lower-case letters, digits and single hyphens, at most 40 characters. */
 export function slugBase(name: string): string {
@@ -121,6 +139,31 @@ export function companyRoutes(deps: Deps): Hono<AppEnv> {
     } finally {
       creating.delete(user.id);
     }
+  });
+
+  const publicCompany = { id: true, name: true, slug: true, website: true } as const;
+  // The usual company stack (requireCompany) for both methods; the role is added on the write.
+  app.use('/current', requireMember(deps), requireActiveCompany);
+  app.get('/current', async (c) => {
+    const company = await deps.prisma.company.findUnique({ where: { id: c.get('member')!.companyId }, select: publicCompany });
+    return company ? c.json({ company }) : c.json({ error: 'Not found' }, 404);
+  });
+
+  // Changes the name and website of the session's company. the stack above: a member of an active company (404/403 otherwise), and
+  // an owner or admin (403 for an editor).
+  app.patch('/current', requireRole('owner', 'admin'), async (c) => {
+    const body = await readJson(c, updateBody);
+    const member = c.get('member')!;
+    const before = await deps.prisma.company.findUnique({ where: { id: member.companyId }, select: publicCompany });
+    if (!before) return c.json({ error: 'Not found' }, 404);
+    const data: { name?: string; website?: string | null } = {};
+    const changes: Record<string, { from: string | null; to: string | null }> = {};
+    if (body.name !== undefined && body.name !== before.name) { data.name = body.name; changes.name = { from: before.name, to: body.name }; }
+    if (body.website !== undefined && body.website !== before.website) { data.website = body.website; changes.website = { from: before.website, to: body.website }; }
+    if (!Object.keys(changes).length) return c.json({ company: before });
+    const company = await deps.prisma.company.update({ where: { id: before.id }, data, select: publicCompany });
+    await audit(scopeOf(company.id), deps, c.get('user'), 'company.update', 'company', company.id, { changes });
+    return c.json({ company });
   });
   return app;
 }

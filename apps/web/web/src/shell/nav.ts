@@ -1,7 +1,7 @@
 // The one place the navigation is defined. Add a page here (and a <Route> in App.tsx) or it has no menu entry.
 //   MAIN      the sidebar's five pages: Home, Batches, Library, Templates, Calendar (Settings is the shell's own entry)
 //   SETTINGS  the settings pages, in groups; admin-only groups and items are hidden from editors
-import { Activity, History, House, Images, Layers, LayoutTemplate, CalendarHeart, Palette, Route, SlidersHorizontal, Sparkles, Users, type LucideIcon } from 'lucide-react';
+import { Activity, Building2, History, House, Images, Layers, LayoutTemplate, CalendarHeart, Palette, Route, SlidersHorizontal, Sparkles, Users, type LucideIcon } from 'lucide-react';
 
 export interface NavItem { to: string; label: string; icon: LucideIcon; end?: boolean; adminOnly?: boolean }
 export interface NavSection { title: string; adminOnly?: boolean; items: NavItem[] }
@@ -25,6 +25,7 @@ export const SETTINGS: NavSection[] = [
     title: 'Organisation',
     adminOnly: true,
     items: [
+      { to: '/settings/company', label: 'Company', icon: Building2 },
       { to: '/settings/team', label: 'Team', icon: Users },
       { to: '/settings/channels', label: 'Channels', icon: Route },
       { to: '/settings/ai', label: 'AI and search', icon: Sparkles },

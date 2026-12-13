@@ -33,6 +33,7 @@ import { CreateCompany } from './pages/CreateCompany';
 import { Waitlist } from './pages/Waitlist';
 import { SetupPage } from './pages/setup/SetupPage';
 import { ResetPassword } from './pages/ResetPassword';
+import { CompanyPage } from './pages/settings/Company';
 import { Team } from './pages/settings/Team';
 import { LibraryItemPage } from './pages/library/LibraryItemPage';
 import { UploadPage } from './pages/library/UploadPage';
@@ -102,6 +103,7 @@ export function App() {
             </Route>
             <Route element={<SettingsShell admin />}>
               <Route path="/settings/brand/:section?" element={<BrandSettingsPage />} />
+              <Route path="/settings/company" element={<CompanyPage />} />
               <Route path="/settings/team" element={<Team />} />
               <Route path="/settings/channels" element={<ChannelsPage />} />
               <Route path="/settings/ai" element={<AiSettings />} />

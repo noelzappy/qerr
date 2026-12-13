@@ -23,7 +23,7 @@ describe('the settings menu', () => {
     expect(labels(true)).toEqual([
       ['You', ['Preferences']],
       ['Brand', ['Brand and look']],
-      ['Organisation', ['Team', 'Channels', 'AI and search']],
+      ['Organisation', ['Company', 'Team', 'Channels', 'AI and search']],
       ['Records', ['Activity', 'Audit log']],
     ]);
     const tos = SETTINGS.flatMap((s) => s.items.map((i) => i.to));

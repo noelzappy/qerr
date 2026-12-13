@@ -135,7 +135,7 @@ The pages are in `web/src/pages`, the shared pieces in `web/src/components` and 
   has "In use" and "Library" tabs (**The Templates page** below) and, for owners and admins only, an **Advanced** link to the look editor at
   `/templates/advanced` (tabs Looks, Series `/templates/advanced/series`, Inspiration `/templates/advanced/inspiration`; the pages
   `/templates/advanced/add-design`, `/templates/advanced/:slug` and `/templates/advanced/:slug/designs/:id`), guarded for admins
-  (`isAdvancedPath`). Settings groups: You (Preferences), Brand (Brand and look), Organisation (Team, Channels, AI and search) and
+  (`isAdvancedPath`). Settings groups: You (Preferences), Brand (Brand and look), Organisation (Company, Team, Channels, AI and search) and
   Records (Activity, for every role, at `/activity` and `/activity/:id`; Audit log, admins only). Old addresses redirect inside the app:
   `/create` to `/batches`, `/publish` to `/batches?tab=publish`, `/vault` to `/library?tab=facts`, `/settings/looks...` to
   `/templates/advanced...`, `/settings/references` to `/templates/advanced/inspiration`. Settings has a "Back to the app" link. Ctrl/Cmd+K opens a
@@ -876,6 +876,15 @@ calls, search, settings, the brand profile, looks, series, design references, ac
 in one at a time, the session's **active company** (`sessions.activeCompanyId`), chosen with `POST /api/session/company`
 `{ companyId }` (404 for a company the person is not in, alike for an unknown one). `GET /api/companies` lists the person's
 companies with their role and the company's status; `GET /api/me` answers `{ user, companies, active }`.
+`GET /api/companies/current` answers `{ company: { id, name, slug, website } }` for the active company (any member of an active
+company). `PATCH /api/companies/current { name?, website? }` (owners and admins; at least one field, no other; the same name rule and
+website normalisation as creating a company; an empty `website` clears it; 403 for an editor or a company that is not active, 404
+with no company chosen) changes them and answers the same shape. The slug never changes. A value equal to the stored one is a no-op;
+otherwise one `company.update` audit row records the changed fields as `{ changes: { name?: { from, to }, website?: { from, to } } }`.
+It is a path on `/api/companies` because that family already answers about the person's companies, and `current` names the session's
+one, as `/api/session/company` does; unlike the list and `POST /api/companies`, it is a company route and is checked by the
+`x-qerr-company` header like the others. The page is Settings, Company (`/settings/company`, owners and admins:
+`web/src/pages/settings/Company.tsx`); after a save the session is read again, so the company switcher shows the new name.
 
 A company is `waiting`, `active`, `declined` or `disabled` (a CHECK constraint in the migration). Every company route sits
 behind `requireCompany(deps, ...roles)` (`src/server/middleware.ts`): no session 401; no active company, or one the person

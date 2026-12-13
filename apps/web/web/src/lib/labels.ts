@@ -34,6 +34,7 @@ export const SEARCH_KIND_LABEL: Record<string, string> = { brave: 'Brave Search'
 // Audit actions, written as what happened. Unknown ones fall back to the code with the dots and underscores softened.
 const ACTIONS: Record<string, string> = {
   'company.create': 'Created the company',
+  'company.update': 'Changed the company name or website',
   'company.approve': 'Staff approved the company',
   'company.decline': 'Staff declined the company',
   'company.disable': 'Staff disabled the company',
