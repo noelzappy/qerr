@@ -61,7 +61,9 @@ export async function suggestBlocker(scope: CompanyScope, deps: Pick<Deps, 'pris
 
 type AiFailure = { name?: string; code?: unknown; message?: unknown };
 
-// The library's refusals as answers a person can act on. Provider details stay in the log.
+// The library's refusals as answers a person can act on. A provider's own reason (a spent credit balance, a revoked key) goes
+// back with the answer, masked like the log line, so the person sees why without reading the server log. AI failures answer 503,
+// never 502: a proxy in front of the app (Cloudflare) may put its own page in place of an origin 502, and the reason with it.
 function aiProblem(err: unknown, secrets: string[], what: string): HttpError {
   const e = (err ?? {}) as AiFailure;
   const code = e.name === 'AIError' && typeof e.code === 'string' ? e.code : null;
@@ -71,8 +73,8 @@ function aiProblem(err: unknown, secrets: string[], what: string): HttpError {
   if (code === 'unsafe_url') return new HttpError(422, `Qerr only reads public websites. ${message}`.slice(0, 300));
   if (code === 'site') return new HttpError(422, message.slice(0, 300));
   logger.warn('ai.suggest_failed', { what, ...describeError(err, secrets) });
-  if (code === 'invalid_output' || code === 'truncated') return new HttpError(502, 'The AI\'s answer could not be used. Try again.');
-  if (code) return new HttpError(502, 'The AI provider did not answer. Try again in a moment, or ask an admin to check Settings, AI and search.');
+  if (code === 'invalid_output' || code === 'truncated') return new HttpError(503, 'The AI\'s answer could not be used. Try again.');
+  if (code) return new HttpError(503, `The AI provider answered with an error: ${message.slice(0, 300)}. If it does not pass, ask an admin to check Settings, AI and search.`);
   return new HttpError(500, 'Something went wrong on our side. Try again, and tell an admin if it keeps happening.');
 }
 

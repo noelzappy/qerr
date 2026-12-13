@@ -1086,8 +1086,9 @@ Suggestions a person reviews; nothing is saved by these routes (`src/server/rout
 
 The two AI suggestions use the provider ticked for drafting, answer `409` with the reason before anything is fetched or sent when there is none, no
 budget is set or the budget is used up, save one `ai_calls` row per call with the person who asked (a page read is a `fetch` row),
-write `ai.suggest_brand_from_site` or `ai.describe_picture` to the audit log (no page text, no picture), and answer `502` when the
-AI's answer could not be used after one retry. In the web app, Brand and look, Voice and spelling has "Suggest from website"
+write `ai.suggest_brand_from_site` or `ai.describe_picture` to the audit log (no page text, no picture), and answer `503` when the
+AI's answer could not be used after one retry, or with the provider's own reason (keys masked) when the provider refused the
+call. They never answer `502`: a proxy in front of the app may replace an origin `502` with its own page, and the reason with it. In the web app, Brand and look, Voice and spelling has "Suggest from website"
 (`components/suggest/BrandSiteSuggest.tsx`), and the upload page has "Describe with AI" on each picture and "Describe all with AI"
 (`components/suggest/PictureSuggest.tsx`); a used suggestion fills the editable field and is marked as the AI's.
 

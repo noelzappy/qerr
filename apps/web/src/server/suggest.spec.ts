@@ -154,16 +154,27 @@ describe('POST /api/suggest/brand-from-site', () => {
     expect(res.body.error).toMatch(/could not be read: .*404/);
   });
 
-  it('an answer outside the schema is sent back once, then refused with a 502; a colour not on the page is never returned', async () => {
+  it('an answer outside the schema is sent back once, then refused with a 503; a colour not on the page is never returned', async () => {
     const { admin } = await setup();
     fake.site = () => page(HOME);
     fake.fetch = async () => reply({ tagline: 'x'.repeat(300), script: '<script>alert(1)</script>' });
     const res = await admin.post('/api/suggest/brand-from-site', { website: 'kettle.example' });
-    expect(res.status).toBe(502);
+    expect(res.status).toBe(503);
     expect(res.body.error).toBe('The AI\'s answer could not be used. Try again.');
     expect(fake.aiCalls).toHaveLength(2);
     expect(fake.aiCalls[1].messages.at(-1).content).toMatch(/tagline: 300 characters, the most is 120/);
     expect(fake.aiCalls[1].messages.at(-1).content).toMatch(/script: is not an allowed field/);
+  });
+
+  it('passes the provider\'s own refusal back with a 503 (never a 502 a proxy may replace), with the key masked', async () => {
+    const { admin } = await setup();
+    fake.site = () => page(HOME);
+    fake.fetch = async () => new Response(JSON.stringify({ type: 'error', error: { type: 'invalid_request_error', message: `Your credit balance is too low to access the Anthropic API (key ${KEY}).` } }), { status: 400, headers: { 'content-type': 'application/json' } });
+    const res = await admin.post('/api/suggest/brand-from-site', { website: 'kettle.example' });
+    expect(res.status).toBe(503);
+    expect(res.body.error).toMatch(/^The AI provider answered with an error: .*400.*credit balance is too low/);
+    expect(res.body.error).toMatch(/Settings, AI and search\.$/);
+    expect(res.body.error).not.toContain(KEY);
   });
 
   it('answers 409 when the AI is not set up or the budget is missing or used up, before the site is read', async () => {
@@ -318,7 +329,7 @@ describe('POST /api/suggest/picture-description', () => {
     const { editor } = await setup();
     fake.fetch = async () => reply({ description: 'A cup.', tags: ['Bad Tag'] });
     const res = await editor.post('/api/suggest/picture-description', form(PNG));
-    expect(res.status).toBe(502);
+    expect(res.status).toBe(503);
     expect(fake.aiCalls).toHaveLength(2);
   });
 
