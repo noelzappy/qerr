@@ -59,11 +59,28 @@ export async function suggestBlocker(scope: CompanyScope, deps: Pick<Deps, 'pris
   return null;
 }
 
-type AiFailure = { name?: string; code?: unknown; message?: unknown };
+type AiFailure = { name?: string; code?: unknown; message?: unknown; status?: unknown };
 
-// The library's refusals as answers a person can act on. A provider's own reason (a spent credit balance, a revoked key) goes
-// back with the answer, masked like the log line, so the person sees why without reading the server log. AI failures answer 503,
-// never 502: a proxy in front of the app (Cloudflare) may put its own page in place of an origin 502, and the reason with it.
+const CHECK = 'An admin checks it in Settings, AI and search.';
+
+// What a provider's refusal means, from its HTTP status and a fixed test of its text; never the text itself.
+function providerRefusal(status: number | null, message: string): string {
+  const said = status ? ` (it answered ${status})` : '';
+  if (status === 402 || /credit balance|insufficient_quota|billing/i.test(message)) {
+    return `The AI provider's account has no credit left${said}. An admin tops it up, or picks another provider in Settings, AI and search.`;
+  }
+  if (status === 401 || status === 403) return `The AI provider refused the key${said}. ${CHECK}`;
+  if (status === 429) return `The AI provider is limiting requests${said}. Try again in a few minutes.`;
+  if (status === 404) return `The AI provider does not know the model${said}. ${CHECK}`;
+  if (status !== null && status >= 500) return `The AI provider is having problems${said}. Try again in a moment.`;
+  if (status !== null) return `The AI provider refused the request${said}. ${CHECK}`;
+  return `The AI provider did not answer. Try again in a moment; if it keeps happening, ${CHECK.charAt(0).toLowerCase()}${CHECK.slice(1)}`;
+}
+
+// The library's refusals as answers a person can act on. A provider's refusal is named by its kind (no credit, a refused key, a
+// rate limit, an unknown model, the provider down), chosen from the status alone: the provider's own text stays in the log, because
+// a provider's address is an admin setting and its replies are never echoed to the browser. AI failures answer 503, never 502: a
+// proxy in front of the app (Cloudflare) may put its own page in place of an origin 502, and the reason with it.
 function aiProblem(err: unknown, secrets: string[], what: string): HttpError {
   const e = (err ?? {}) as AiFailure;
   const code = e.name === 'AIError' && typeof e.code === 'string' ? e.code : null;
@@ -74,7 +91,7 @@ function aiProblem(err: unknown, secrets: string[], what: string): HttpError {
   if (code === 'site') return new HttpError(422, message.slice(0, 300));
   logger.warn('ai.suggest_failed', { what, ...describeError(err, secrets) });
   if (code === 'invalid_output' || code === 'truncated') return new HttpError(503, 'The AI\'s answer could not be used. Try again.');
-  if (code) return new HttpError(503, `The AI provider answered with an error: ${message.slice(0, 300)}. If it does not pass, ask an admin to check Settings, AI and search.`);
+  if (code) return new HttpError(503, providerRefusal(typeof e.status === 'number' ? e.status : null, message));
   return new HttpError(500, 'Something went wrong on our side. Try again, and tell an admin if it keeps happening.');
 }
 

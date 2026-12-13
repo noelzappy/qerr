@@ -166,15 +166,15 @@ describe('POST /api/suggest/brand-from-site', () => {
     expect(fake.aiCalls[1].messages.at(-1).content).toMatch(/script: is not an allowed field/);
   });
 
-  it('passes the provider\'s own refusal back with a 503 (never a 502 a proxy may replace), with the key masked', async () => {
+  it('names a provider\'s refusal by its kind with a 503 (never a 502 a proxy may replace), never echoing the provider\'s text', async () => {
     const { admin } = await setup();
     fake.site = () => page(HOME);
     fake.fetch = async () => new Response(JSON.stringify({ type: 'error', error: { type: 'invalid_request_error', message: `Your credit balance is too low to access the Anthropic API (key ${KEY}).` } }), { status: 400, headers: { 'content-type': 'application/json' } });
     const res = await admin.post('/api/suggest/brand-from-site', { website: 'kettle.example' });
     expect(res.status).toBe(503);
-    expect(res.body.error).toMatch(/^The AI provider answered with an error: .*400.*credit balance is too low/);
-    expect(res.body.error).toMatch(/Settings, AI and search\.$/);
+    expect(res.body.error).toBe('The AI provider\'s account has no credit left (it answered 400). An admin tops it up, or picks another provider in Settings, AI and search.');
     expect(res.body.error).not.toContain(KEY);
+    expect(res.body.error).not.toMatch(/Anthropic API/);
   });
 
   it('answers 409 when the AI is not set up or the budget is missing or used up, before the site is read', async () => {
