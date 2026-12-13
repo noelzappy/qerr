@@ -38,8 +38,9 @@ These apply to anyone who changes or runs this repository or a Qerr deployment.
    place, organisation or amount in them: `packages/engine/design/assets/demo/` (drawn by `brands/demo/make-assets.ts`)
    and the pictures a fictional brand pack's own `make-assets.ts` draws inside that pack's folder (such as
    `brands/kettleworks/pictures/`). Never commit a photograph into a pack.
-8. **Do not claim what you have not seen.** Qerr has never run against the real Buffer API or a real S3 bucket. Do not
-   write that something works with Buffer or Hetzner, or mark a point confirmed in `docs/buffer-api-notes.md`, unless a
+8. **Do not claim what you have not seen.** The owner has run Qerr in production with a real bucket (Test
+   connection) and real Buffer drafts, never live (reported in December 2026); nothing else has been tried for real. Do not
+   write that something else works with Buffer or Hetzner, or mark a point confirmed in `docs/buffer-api-notes.md`, unless a
    real run showed it.
 9. **Keep the engine (`packages/engine`) and the AI library (`packages/ai`) dependency-free** (Node 22.18+, standard
    library only; the AI library may depend on `@qerr/engine` and nothing else). They are TypeScript run directly by Node's

@@ -7,9 +7,9 @@ What Qerr relies on in Buffer's API, where it came from, and how much of it is c
 ## Status of this information
 
 Everything below was taken from Buffer's public developer documentation (<https://developers.buffer.com>) on
-2026-11-20, when the code was written, because no API key existed. **Only the three points marked confirmed under "What
-is not confirmed" have been checked against a live Buffer account** (a read-only check on 22 Nov 2026); no post, draft or
-other mutation has been sent. The tests use a fake Buffer that was built from the same documentation, so they prove Qerr is consistent
+2026-11-20, when the code was written, because no API key existed. **Only the points marked confirmed under "What is not
+confirmed" have been checked against a live Buffer account**: a read-only check on 22 Nov 2026, and the owner's production
+run reported in December 2026, which sent real drafts (never a live post) and found them working. No live post has been sent. The tests use a fake Buffer that was built from the same documentation, so they prove Qerr is consistent
 with its own assumptions, not with Buffer.
 
 The way to turn assumptions into facts is the first run against real Buffer: Check on the account in Settings, then
@@ -120,15 +120,20 @@ Treat each of these as unverified until the first run against real Buffer proves
 
 On 22 Nov 2026 a read-only check ran against real Buffer with two keys: the two queries the account check uses (organisations,
 then each organisation's channels), nothing else. It confirmed points 1, 2 and 15, marked below. No post, draft or other
-mutation was sent, so everything else stays unconfirmed.
+mutation was sent.
+
+In December 2026 the owner reported a production run that sent real drafts to Buffer and found them working. It confirmed
+point 3 and the draft half of point 4, marked below. The details the report did not cover (the due time a draft keeps, the
+asset and metadata fields, media fetching) stay unconfirmed.
 
 1. Confirmed 22 Nov 2026: the endpoint and bearer authentication.
 2. Confirmed 22 Nov 2026: `account { organizations { id name } }` and the `channels` query with `id name displayName service
    isQueuePaused`, and that `service` holds the network name. Values seen: `instagram`, `linkedin`, `facebook`, `twitter`,
    `tiktok`, `youtube`.
-3. The `createPost` mutation, the `PostActionSuccess` and `MutationError` result types, and that `post { id text dueAt }`
-   exists.
-4. `saveToDraft`, `mode: customScheduled` and `schedulingType: automatic` together produce a draft with the given time.
+3. Confirmed December 2026 (the owner's production run): the `createPost` mutation and its `PostActionSuccess` answer. Still
+   unconfirmed: the `MutationError` result type and that `post { id text dueAt }` exists.
+4. Confirmed December 2026 (the owner's production run): `saveToDraft`, `mode: customScheduled` and `schedulingType: automatic`
+   together produce a draft. Still unconfirmed: that the draft keeps the given time.
 5. That drafts keep the due time, and that the same call without `saveToDraft` creates a scheduled post.
 6. The `asset` input names (`image`, `video`, `url`, `metadata`) and that `thumbnailOffset` is read in milliseconds.
 7. The Instagram and Facebook metadata input types and their fields, and that `shouldShareToFeed` is accepted on every

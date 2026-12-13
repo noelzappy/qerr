@@ -61,8 +61,8 @@ Set it before the deployment is in use: a later change of endpoint, bucket or pr
 and template pack already stored stays in the old place and can no longer be found (copy the files across first).
 Until storage is saved, the company app answers every upload, render and send with "Storage is not set up yet. A staff
 admin sets it in the staff panel, Storage." Allow public read on the public prefix only (each company's media sits in
-`<public prefix><companyId>/`), in the bucket policy: the apps never change the bucket's policy or ACLs. Nothing has been
-sent to a real bucket yet.
+`<public prefix><companyId>/`), in the bucket policy: the apps never change the bucket's policy or ACLs. The owner has
+used a real bucket in production (Test connection, then real Buffer drafts), reported in December 2026.
 
 Not normally variables: Buffer keys and AI provider keys are entered in the app's admin page and stored encrypted (or seeded once, section 4a).
 `DATABASE_URL`, `PORT` and `CHROME_PATH` are set by the compose file.
