@@ -8,8 +8,9 @@ What Qerr relies on in Buffer's API, where it came from, and how much of it is c
 
 Everything below was taken from Buffer's public developer documentation (<https://developers.buffer.com>) on
 2026-11-20, when the code was written, because no API key existed. **Only the points marked confirmed under "What is not
-confirmed" have been checked against a live Buffer account**: a read-only check on 22 Nov 2026, and the owner's production
-run reported in December 2026, which sent real drafts (never a live post) and found them working. No live post has been sent. The tests use a fake Buffer that was built from the same documentation, so they prove Qerr is consistent
+confirmed" have been checked against a live Buffer account**: a read-only check on 22 Nov 2026, the owner's production
+run reported in December 2026, which sent real drafts and found them working, and the live posts the owner reported on
+23 December 2026. The tests use a fake Buffer that was built from the same documentation, so they prove Qerr is consistent
 with its own assumptions, not with Buffer.
 
 The way to turn assumptions into facts is the first run against real Buffer: Check on the account in Settings, then
@@ -126,6 +127,10 @@ In December 2026 the owner reported a production run that sent real drafts to Bu
 point 3 and the draft half of point 4, marked below. The details the report did not cover (the due time a draft keeps, the
 asset and metadata fields, media fetching) stay unconfirmed.
 
+On 23 December 2026 the owner reported that Qerr publishes live posts to SusuPaa's channels, on every network linked in
+Buffer (Qerr sends to four: Instagram, LinkedIn, Facebook and X). It confirms the live half of point 5, marked below. The
+report gave no detail on fields, media, times or carousels, so the other points stay as they were.
+
 1. Confirmed 22 Nov 2026: the endpoint and bearer authentication.
 2. Confirmed 22 Nov 2026: `account { organizations { id name } }` and the `channels` query with `id name displayName service
    isQueuePaused`, and that `service` holds the network name. Values seen: `instagram`, `linkedin`, `facebook`, `twitter`,
@@ -134,7 +139,8 @@ asset and metadata fields, media fetching) stay unconfirmed.
    unconfirmed: the `MutationError` result type and that `post { id text dueAt }` exists.
 4. Confirmed December 2026 (the owner's production run): `saveToDraft`, `mode: customScheduled` and `schedulingType: automatic`
    together produce a draft. Still unconfirmed: that the draft keeps the given time.
-5. That drafts keep the due time, and that the same call without `saveToDraft` creates a scheduled post.
+5. Confirmed 23 December 2026 (the owner's live posts): the same call without `saveToDraft` creates a post that goes out. Still
+   unconfirmed: that drafts keep the due time.
 6. The `asset` input names (`image`, `video`, `url`, `metadata`) and that `thumbnailOffset` is read in milliseconds.
 7. The Instagram and Facebook metadata input types and their fields, and that `shouldShareToFeed` is accepted on every
    Instagram type.

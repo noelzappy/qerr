@@ -14,7 +14,7 @@ is a second fictional test brand, a savings-club app, and `brands/northbeam` a t
 command imports a pack's brand and `vault.json` into one named company. See "The brand" below.
 
 The tests run against a fake Buffer and local or fake storage. In December 2026 the owner reported a production run with a
-real bucket and real Buffer drafts that worked; no live post has been sent. What that run confirmed, and what is still
+real bucket and real Buffer drafts that worked, and on 23 December 2026 that Qerr publishes live posts to SusuPaa's channels. What those runs confirmed, and what is still
 unconfirmed, is in [docs/buffer-api-notes.md](../../docs/buffer-api-notes.md).
 
 ## Requirements
