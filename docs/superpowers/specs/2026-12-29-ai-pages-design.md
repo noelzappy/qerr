@@ -1,6 +1,6 @@
 # AI pages: the AI writes each post's image as a web page
 
-Status: waiting for the owner's approval. Not built. The owner chose the whole-page approach on 29 Dec 2026.
+Status: approved by the owner on 29 Dec 2026, starting with the trial. Not built. The owner chose the whole-page approach on 29 Dec 2026.
 
 ## Intent and why
 
@@ -52,9 +52,17 @@ that cannot, step 4 uses the check results only.
 "Draft with AI" makes AI pages by default. Until the cleanup, the post page can switch between the AI page and the look's design. Changing
 a post's words asks the AI to fit the page to them again and takes an approval back.
 
+## Pictures
+
+The AI may edit the post's picture to fit its design, with CSS, canvas or WebGL: crop, mask, cut out by colour or edge, recolour, grade, blend,
+blur, add grain or depth, and place type behind or in front of it (asked for by the owner on 29 Dec 2026). The file in the vault never
+changes; only the page's image does. It may also draw its own illustrations and scenes in code. My call, for the owner to correct: it must
+not change what a photograph says is true, so no altered faces or bodies, no changed screens, documents or amounts, nobody added or removed.
+A person still approves every post.
+
 ## Checks
 
-Kept: contrast measured on the pixels, no cut-off or covered words, picture enlargement, a glyph for every character, exact image size, the
+Kept: contrast measured on the pixels, no cut-off words and none covered beyond reading, picture enlargement, a glyph for every character, exact image size, the
 logo present and undistorted.
 
 New: every visible word must come from the post's words or the brand's name and address, and the post's headline, figure or quotation and
