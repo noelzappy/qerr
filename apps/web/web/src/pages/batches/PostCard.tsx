@@ -20,6 +20,7 @@ import { NETWORKS } from './labels';
 import { carouselPages } from './media-groups';
 import { goesTo, readNetworks } from './networks';
 import { mediaLabel, NetworkRow, PostChips, PostConfirms, postProblem, UploadInput, usePostActions } from './post-parts';
+import { AiImageTag } from './AiImage';
 import type { BatchView, DeliveryRow, MediaView, PostDetail, PostSummary } from './types';
 import { dayLabel, useInView } from './util';
 
@@ -124,7 +125,8 @@ export function PostCard({ summary, batch, version, onChanged, deliveries, highl
             ? (load.error ? <div className="flex size-full items-center justify-center"><ImageOff className="size-4 text-muted-foreground" aria-hidden="true" /></div> : <Skeleton className="size-full rounded-none" role="status" aria-label="Loading the post" />)
             : <Picture post={post} first={first} carousel={pages !== null} working={working} onFail={pictureFailed} onView={() => setViewing(0)} />}
           {pages !== null && <CarouselBadge pages={pages} />}
-          <AiDesignTag ai={post ? post.aiDesigned === true : summary.aiDesigned === true} used={post ? post.ownDesignUsed !== false : summary.ownDesignUsed !== false} />
+          <AiImageTag page={(post ?? summary).aiPage} />
+          {(post ?? summary).aiPage?.state !== 'on' && <AiDesignTag ai={post ? post.aiDesigned === true : summary.aiDesigned === true} used={post ? post.ownDesignUsed !== false : summary.ownDesignUsed !== false} />}
         </div>
 
         <div className="flex min-w-0 flex-1 flex-col gap-1.5 p-3">

@@ -9,6 +9,7 @@ import { useDocumentTitle, useLoad } from '../../hooks';
 import { FailureText } from '@/components/failure-text';
 import { blockerKind, errorMessage, fieldErrors, tidyBlocker } from '../../lib/errors';
 import { splitNotes } from '../../lib/post-notes';
+import { AiImage, aiImageShown } from './AiImage';
 import { BusyButton, EmptyBlock, FilledTag, FormProblem, Hint, LoadingBlock, MoreMenu, Notice, PageHeader, SelectField, TextField, ToneBadge } from '@/components/kit';
 import { occasionOptions } from './post-occasion';
 import { useCalendarEntries } from '../library/RuleEditor';
@@ -141,6 +142,7 @@ function PostEditor({ batch, detail, setDetail, reload, deliveries }: { batch: B
   // While the image is being made, ask again every few seconds so it shows up here.
   const render = post?.renderStatus ?? 'none';
   const working = render === 'queued' || render === 'rendering';
+  const aiShown = aiImageShown(post, design);
   useEffect(() => {
     if (!working) return;
     const t = setInterval(() => { void reload(); }, 3000);
@@ -377,8 +379,9 @@ function PostEditor({ batch, detail, setDetail, reload, deliveries }: { batch: B
             </button>
           </div>
           <div id="post-preview" className={cn('flex flex-col gap-4', !showPreview && 'max-lg:hidden')}>
-            <PreviewPane design={design} preview={preview} />
-            {post && <TwoDesigns post={post} batchId={batch.id} dirty={dirty} onSwitched={adopt} />}
+            {aiShown ? <img src={aiShown.url ?? undefined} alt={`${post?.title ?? 'The post'}: the AI image`} className={cn('block aspect-[4/5] w-full rounded-md border bg-muted object-cover', working && 'opacity-50')} /> : <PreviewPane design={design} preview={preview} />}
+            {post && <AiImage post={post} dirty={dirty} onChanged={(next) => { if (next) adopt(next); else void reload(); }} />}
+            {post && post.aiPage?.state !== 'on' && <TwoDesigns post={post} batchId={batch.id} dirty={dirty} onSwitched={adopt} />}
             {post && <SavedPictures post={post} working={working} onDrop={a.setDropping} />}
             {warnings.length > 0 && <Notice tone="warn" title="Worth a look:"><ul className="mt-1.5 list-disc space-y-1 pl-[18px]">{warnings.map((w, i) => <li key={i} className="[overflow-wrap:anywhere]">{w}</li>)}</ul></Notice>}
           </div>

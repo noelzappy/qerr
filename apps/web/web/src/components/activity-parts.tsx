@@ -65,6 +65,7 @@ export function runSummary(run: ActivityRun): string {
     case 'render-post': return typeof r.files === 'number' ? `${r.files} images` : '';
     case 'refresh-delivery': return typeof r.checked === 'number' ? `${r.checked} checked` : '';
     case 'redesign-batch': return typeof r.designed === 'number' ? `${r.designed} of ${num(r.of)} posts designed` : '';
+    case 'write-pages': return typeof r.made === 'number' ? `${r.made} of ${num(r.of)} images made` : '';
     case 'draft-template-set': return typeof r.aiCompositions === 'number' ? `${r.aiCompositions} templates drafted` : '';
     default: return '';
   }
@@ -176,6 +177,15 @@ export function RunResult({ run }: { run: ActivityRun }) {
     return <p><strong>{num(r.checked)}</strong> {num(r.checked) === 1 ? 'delivery' : 'deliveries'} checked in Buffer{num(r.unknown) > 0 && <>, <strong>{num(r.unknown)}</strong> could not be found there</>}.</p>;
   }
   if (run.kind === 'refresh-sweep') return <p>{num(r.batches)} {num(r.batches) === 1 ? 'batch was' : 'batches were'} queued for a status check.</p>;
+  if (run.kind === 'write-pages') {
+    const skipped = list(r.skipped);
+    return (
+      <div className="flex flex-col gap-4">
+        <p>The AI made <strong>{num(r.made)}</strong> of {num(r.of)} images.{skipped.length > 0 && ' The other posts keep the look\'s design.'}</p>
+        {skipped.length > 0 && <Section title="Not made"><Bullets items={skipped.map((s) => `${str(s.postKey)}: ${lines(s.reasons).join('; ')}`)} /></Section>}
+      </div>
+    );
+  }
   if (run.kind === 'rewrite-post') return <RewriteResult r={r} />;
   return null;
 }
