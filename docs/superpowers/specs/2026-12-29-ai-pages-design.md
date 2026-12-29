@@ -68,6 +68,17 @@ logo present and undistorted.
 New: every visible word must come from the post's words or the brand's name and address, and the post's headline, figure or quotation and
 its sub must appear whole. Text is real HTML text: drawing text on a canvas is switched off, so it can always be read and checked.
 
+Colour (asked for by the owner on 29 Dec 2026): the engine measures and the AI judges.
+
+- The engine draws the page twice, with and without its words, and compares each text's colour with the pixels really behind it, photograph
+  and art included. Targets stay the brand's own (never below 3:1). White on white, or amber on white, fails with the text, its ratio and
+  the ratio it needs, and goes back to the AI to fix. The logo and any mark that carries meaning are held to 3:1.
+- A text the engine cannot measure (a gradient fill, a blend mode, near-transparent words) fails too; it is never passed unmeasured.
+- The AI looks at the drawn page for what numbers miss: clashing colours, a muddy grade, a photo that does not sit in the palette, ragged
+  cut-out edges, large areas that melt into each other.
+- The page kept is the best one that passes every measured check, not the last one written. If none passes, no image is attached and the
+  post says why. The AI's opinion can never overrule a failed measurement.
+
 Dropped for AI pages: the grid, three sizes of type, fixed colour roles and the emptiness limit. The look-and-improve step judges those.
 
 ## Safety
