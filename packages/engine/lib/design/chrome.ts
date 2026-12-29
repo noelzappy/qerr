@@ -193,6 +193,19 @@ export class Browser {
         if (r.exceptionDetails) throw new Error(`page script failed: ${r.exceptionDetails.exception?.description ?? r.exceptionDetails.text}`);
         return r.result.value;
       },
+      // The page's own DevTools channel, for a caller that needs more (ai-page.ts): one command, and the events of this page only.
+      send,
+      on: (method, fn) => { this.listeners.push((m) => { if (m.method === method && m.sessionId === sessionId) fn(m.params); }); },
+      // A second JavaScript world on the same document: the page's own scripts can neither see nor change what runs in it.
+      async isolated() {
+        const { frameTree } = await send('Page.getFrameTree');
+        const { executionContextId } = await send('Page.createIsolatedWorld', { frameId: frameTree.frame.id, worldName: 'qerr' });
+        return async (expression) => {
+          const r = await send('Runtime.evaluate', { expression, contextId: executionContextId, awaitPromise: true, returnByValue: true }, 60000);
+          if (r.exceptionDetails) throw new Error(`check script failed: ${r.exceptionDetails.exception?.description ?? r.exceptionDetails.text}`);
+          return r.result.value;
+        };
+      },
       async screenshotPng() {
         const r = await send('Page.captureScreenshot', { format: 'png', fromSurface: true, clip: { x: 0, y: 0, width, height, scale: 1 } });
         return Buffer.from(r.data, 'base64');

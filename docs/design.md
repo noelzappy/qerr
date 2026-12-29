@@ -86,6 +86,32 @@ markup**. This matters because the texts may be written by a program from web re
 - **Nothing is sent anywhere.** Rendering needs no key and no network. The render job draws into a temporary folder
   under `out/` (ignored by git), stores the images in private storage under `<companyId>/renders/`, and removes the folder.
 
+## AI pages
+
+A single post's whole image can be a web page the AI wrote (`lib/design/ai-page.ts`; the design and its reasons are in
+`docs/superpowers/specs/2026-12-29-ai-pages-design.md`). It does not go through a look. `drawAiPage(input)` takes the fragment, the fonts and
+logo `aiPageKit(brand, words)` gives, the post's pictures as `data:` URIs, the words, and the brand's contrast targets, and returns
+`{ ok, jpeg, problems }`: a 1080 by 1350 JPG, and every reason the page may not be used, in sentences the AI can act on.
+
+What a page may use: HTML, CSS, SVG, canvas, WebGL, and Three.js when the caller passes its source. `{{picture}}`, `{{cutout}}`,
+`{{logo:ink}}` and `{{logo:white}}` stand for the files; `PICTURE` and `CUTOUT` are the same in script; `FIT('#line', 900)` sets a line exactly
+900 px wide. Chance and the clock are fixed and animation stops after a second, so a page is the same picture every time.
+
+What is measured, on the finished picture:
+
+- **Words.** The post's texts are there once, whole and in order, and nothing is added (the website and brand name may be). Figures keep
+  their points, commas and signs. Words on a canvas, in a picture or added by CSS are refused. No text under 26 px, off the page, cut off, on
+  another text, or touching the line below.
+- **Contrast.** The page is drawn with its words, without them, and as words alone, so each letter's own pixels are compared with what is
+  behind them, at the worst five percent. Faint, blended, covered and gradient-filled letters are judged as they are drawn. The target is the
+  brand's, never below 3:1; the logo's wordmark needs 3:1.
+- **Clutter.** At most 5% of the area behind a text may be sharp edges: enough contrast is not enough over a busy photo.
+- **Files.** The post's picture is used, keeps its proportions and is not enlarged past the limit. The logo is upright, whole and at least 180 px
+  wide. Every letter comes from an embedded font, asked of Chrome itself.
+- **Safety.** Anything the page tries to load is refused and reported. The checks run where the page's own script cannot reach them.
+
+Not measured: a picture enlarged on a canvas or in WebGL, the contrast of marks that are not words, and whether the design is any good.
+
 ## Sizes
 
 A post and a carousel of post pages are drawn at one size, `feed` (1080 x 1350, 4:5), for the Instagram, Facebook and LinkedIn feeds.
