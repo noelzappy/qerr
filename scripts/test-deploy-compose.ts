@@ -37,3 +37,17 @@ for (const [name, config] of [['app', 'apps/web/src/server/config.ts'], ['staff'
     assert.match(service(name), /^\s+SMTP_PORT: \$\{SMTP_PORT:-587\}$/m);
   });
 }
+
+// The renderer runs script the AI wrote (AGENTS.md rule 11): nothing in its container may be worth reaching, and nothing outside it reachable.
+test('the renderer container has no network, no settings beyond its own two paths, a read-only disk, and only the socket\'s volume', () => {
+  const block = service('renderer');
+  for (const line of ['network_mode: none', 'read_only: true', 'cap_drop: [ALL]', 'security_opt: ["no-new-privileges:true"]']) assert.ok(block.includes(`    ${line}\n`), line);
+  assert.match(block, /^ {4}pids_limit: \d+$/m);
+  assert.match(block, /^ {4}mem_limit: \d+m/m);
+  assert.ok(!/^ {4}(networks|env_file|ports|expose|privileged|cap_add|secrets|depends_on):/m.test(block));
+  const list = (key: string) => new RegExp(`^ {4}${key}:\\n((?: {6}.*\\n?)+)`, 'm').exec(block)![1]!.trim().split('\n').map((l) => l.trim());
+  assert.deepEqual(list('environment').map((l) => l.split(':')[0]).sort(), ['CHROME_PATH', 'HOME', 'RENDERER_SOCKET']);
+  assert.deepEqual(list('volumes'), ['- renderer_socket:/run/qerr']);
+  assert.ok(service('app').includes('RENDERER_SOCKET: /run/qerr/renderer.sock') && service('app').includes('- renderer_socket:/run/qerr'));
+  assert.ok(!service('staff').includes('renderer_socket'));
+});

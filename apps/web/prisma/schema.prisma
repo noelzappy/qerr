@@ -454,6 +454,9 @@ model Post {
   // The post's other design, kept when the AI redesigned it (or a person switched back), so a person can switch per post:
   // { design, media: the render entries of its images, copied under their own keys, savedAt, ai: whether it is the AI's }.
   designAlt    Json?
+  // The page the AI wrote for the post's image, or why there is none (services/ai-page-model.ts):
+  // { html, key: what the post said then, on, idea, failed?, savedAt }.
+  aiPage       Json?
   // list of { rel, key, sha256, size, contentType, kind } under <companyId>/renders/<random>/<batchId>/...
   media        Json       @default("[]")
   // 'none' | 'queued' | 'rendering' | 'ok' | 'failed'

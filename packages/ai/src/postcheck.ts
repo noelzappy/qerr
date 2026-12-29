@@ -12,6 +12,7 @@ import { applySeriesSlot, seriesMark, seriesRefProblems } from '@qerr/engine/des
 import { lookOfBrand } from '@qerr/engine/design/directions/index';
 import { EMPHASIS_FIELDS, directionKinds, emphasisIn, kindBrief } from './direction.ts';
 import { standAloneProblems } from './standalone.ts';
+import { copiedRun } from './copied.ts';
 import { occasionNumberKeys } from './occasions.ts';
 import type { NamedOccasion, OccasionPeriod } from './occasions.ts';
 import { WEB_FACT_WARNING } from './draft-tools.ts';
@@ -439,6 +440,13 @@ export function checkPost(raw: RawPost, ctx: PostCheckContext): PostCheckResult 
     const bad = unsourcedNumbers(text, allowed);
     if (bad.length) reasons.push(`${where} has ${bad.length === 1 ? 'a number' : 'numbers'} not found in its sources: ${bad.join(', ')}`);
     for (const q of quotesIn(text)) if (!quoteIsSourced(q, sourceText)) reasons.push(`${where} contains a quotation not found in its sources: "${q.slice(0, 60)}"`);
+  }
+  // the vault's own sentences are facts to say afresh, not copy (copied.ts); a quotation, the tagline and a phrase a fact requires stay exact
+  const facts = sourceItems.filter((i) => !MEDIA_KINDS.includes(i.kind as string));
+  const exempt = [ctx.brand?.tagline, ...facts.flatMap((i) => ctx.rules?.world.facts.get(i.id)?.mustInclude ?? [])].filter((p): p is string => typeof p === 'string');
+  for (const { where, text } of [...texts.filter((t) => t.where.endsWith('caption')), ...imageFields.filter((f) => !/quote/.test(f.field)).map((f) => ({ where: `image text (${f.field})`, text: f.text }))]) {
+    const run = facts.map((i) => copiedRun(text, String(i.body ?? ''), { exempt })).find(Boolean);
+    if (run) reasons.push(`${where} repeats "${run.slice(0, 160)}" from its source word for word; say it in your own words`);
   }
   // a chart's numbers are claims like the figures: every value (and a total) must be in a cited item; data a cited item calls illustrative
   // is said to be illustrative on the image and in the caption, as figures are (for example "Illustrative figures." in the sub line)

@@ -10,6 +10,7 @@ import { getSetting, SETTING_BUDGET, spentThisMonth } from '../services/ai-confi
 import { approvalReport } from '../services/approval.js';
 import { approveAll, approvePost, loadPost, MAX_UPLOAD_BYTES, patchPost, patchPostInput, removeMedia, removePost, requestRender, restorePost, unapprovePost, uploadMedia } from '../services/posts.js';
 import { postView } from '../services/post-view.js';
+import { switchPage } from '../services/ai-pages.js';
 import { ownDesignProblems, ownDesignStart, previewOwnDesign, saveOwnDesign, switchDesign } from '../services/ai-design.js';
 import { dbFor, companyScope, storageOf, type CompanyScope } from '../scope.js';
 
@@ -65,6 +66,13 @@ export function reviewRoutes(deps: Deps): Hono<AppEnv> {
   app.post('/:id/design/switch', async (c) => {
     const id = c.req.param('id');
     await switchDesign(companyScope(c), deps, c.get('user'), id);
+    return c.json(await detail(companyScope(c), id));
+  });
+  // The AI's image of the post, or the look's design instead. The post is drawn again; approval is taken back.
+  app.post('/:id/page/switch', async (c) => {
+    const id = c.req.param('id');
+    const { on } = await readJson(c, z.strictObject({ on: z.boolean() }));
+    await switchPage(companyScope(c), deps, c.get('user'), id, on);
     return c.json(await detail(companyScope(c), id));
   });
   // The post's own design in the design editor: what is wrong with a draft of it, its real picture, and saving it (the post is drawn again).

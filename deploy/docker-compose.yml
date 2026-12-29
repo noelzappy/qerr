@@ -30,6 +30,8 @@ services:
       # APP_ENCRYPTION_KEY_OLD: ${APP_ENCRYPTION_KEY_OLD:-}
       # Storage is not an environment variable: a staff member sets it once in the staff app, Storage (stored encrypted).
       CHROME_PATH: /usr/local/bin/chromium-container
+      # The socket of the renderer service, below. Without it no AI page is drawn (the posts keep their look's design).
+      RENDERER_SOCKET: /run/qerr/renderer.sock
       # How many images are drawn at once (1 to 16, one Chrome each), and how many previews may wait before the app answers "busy".
       RENDER_CONCURRENCY: ${RENDER_CONCURRENCY:-1}
       RENDER_QUEUE_MAX: ${RENDER_QUEUE_MAX:-50}
@@ -49,9 +51,42 @@ services:
       BRAVE_SEARCH_API_KEY: ${BRAVE_SEARCH_API_KEY:-}
       TAVILY_API_KEY: ${TAVILY_API_KEY:-}
       EXA_API_KEY: ${EXA_API_KEY:-}
+    volumes:
+      - renderer_socket:/run/qerr
     networks:
       - default
       - dokploy-network
+
+  # Draws the images the AI writes as web pages (docs/design.md, "AI pages"). Their script is not trusted, so this container has no network,
+  # none of the keys, no database and no storage, and its disk is read-only. Only the app reaches it, through a socket on a shared volume.
+  # Give it no other environment variable, volume or network.
+  renderer:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    command: ["renderer"]
+    restart: unless-stopped
+    network_mode: none
+    read_only: true
+    tmpfs:
+      - /tmp:size=512m,mode=1777
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 256
+    mem_limit: 1536m       # one page at a time, each in a Chromium of its own that is stopped after 20 seconds
+    cpus: 2
+    environment:
+      RENDERER_SOCKET: /run/qerr/renderer.sock
+      CHROME_PATH: /usr/local/bin/chromium-container
+      HOME: /tmp
+    volumes:
+      - renderer_socket:/run/qerr
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('net').connect(process.env.RENDERER_SOCKET).on('connect',()=>process.exit(0)).on('error',()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
 
   # The staff app (apps/staff): Qerr staff sign in here to see the companies. Its own address (STAFF_URL, another origin than
   # APP_URL), its own port and its own session secret (STAFF_AUTH_SECRET). It reads BETTER_AUTH_SECRET only to refuse to start
@@ -121,6 +156,7 @@ services:
 
 volumes:
   social_pgdata:
+  renderer_socket:
 
 networks:
   dokploy-network:

@@ -43,6 +43,7 @@ openssl rand -base64 32   # run once each for BETTER_AUTH_SECRET, STAFF_AUTH_SEC
 | `ZEPTOMAIL_API_KEY`, `MAIL_FROM`, `MAIL_FROM_NAME` | **for sign-up** | Mail. Sign-up, invites, password resets and the emails staff send when they approve or decline a company go through ZeptoMail's HTTP API, or through SMTP (next row) when there is no ZeptoMail key. The compose file gives these to the staff container too, with `QERR_APP_NAME`. `MAIL_FROM` is the sender address, for example `noreply@example.com`; `MAIL_FROM_NAME` defaults to the app's name (`QERR_APP_NAME`, default `Qerr`), never a company's. **Without mail (neither ZeptoMail nor SMTP), sign-up answers 503, so no first account can be made**; the team page then shows each invite link to copy instead of emailing it. |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` | for sign-up, instead of ZeptoMail | An SMTP server for the same mail, used when `ZEPTOMAIL_API_KEY` is unset. `SMTP_PORT` defaults to 587; `SMTP_USER` and `SMTP_PASS` are optional. Needs `MAIL_FROM` too. The compose file gives these to both containers. |
 | `RENDER_CONCURRENCY` | no | How many images the app draws at the same time, 1 to 16, default 1. Each runs its own Chromium, which takes about 300 to 500 MB of memory, so raise `mem_limit` (and `shm_size`) in the compose file with it: about 1.5 GB for 1, plus 500 MB for each one more. Render jobs beyond it wait their turn in the database queue, company by company, so a burst of work slows down instead of running the server out of memory, and one company's batch does not hold another's. |
+| `RENDERER_SOCKET` | set by the compose file | The socket of the `renderer` service, which draws the images the AI writes as web pages. Without it (or when that service is down) no AI page is drawn: the posts keep their look's design and say why. |
 | Staff previews | for pack publishing | The staff container draws template pack previews with its own Chromium (same image, `CHROME_PATH`, `shm_size` 512m, `mem_limit` 1536m). It draws **one preview at a time**: its render lock files are its own (inside the container), `RENDER_CONCURRENCY` is not passed to it, and previews wait in a queue in the process, so it never runs more than one Chrome. Previews are drawn over the fictional demo brand, never a company's. |
 | `RENDER_QUEUE_MAX` | no | How many previews (the post editor, the layout editor and the Templates pages) may wait for a free render, 0 to 10000, default 50. One more is answered at once with "The server is busy drawing other pictures. Try again in a moment" (HTTP 503) instead of queuing. Post renders are never refused. |
 | `RENDER_QUEUE_MAX_PER_COMPANY` | no | How many of one company's previews may wait at once, 1 to 10000, default half of `RENDER_QUEUE_MAX` rounded up. Past it that company is answered "busy" at once while others can still queue. |
@@ -270,6 +271,12 @@ and DNS switched off, all text escaped. It never browses the web. The container 
 database is on a separate container and nothing but the proxy can reach the app. Risk accepted: a Chromium exploit
 through a rendered page would not be contained by the browser sandbox, only by the container.
 
+That reasoning does not cover the pages the AI writes ("AI pages" in `docs/design.md`): they run script the engine did not build. They are drawn
+only in the `renderer` service: no network (`network_mode: none`), no keys or other settings, no database or storage, a read-only disk with a
+small `/tmp`, no Linux capabilities, a process and memory limit, and a fresh Chromium for every page, stopped after 20 seconds. The app reaches
+it through a Unix socket on the `renderer_socket` volume and gets a JPG and a list of problems back. It takes up to 1.5 GB of memory while it
+draws. Never give this service another variable, volume or network.
+
 `shm_size` is 512 MB and the app is limited to 1.5 GB (`mem_limit`); raise it if renders are killed.
 
 ## Checking the set-up
@@ -277,6 +284,7 @@ through a rendered page would not be contained by the browser sandbox, only by t
 `deploy/check.sh` (needs Docker) lints the compose file with throwaway values, builds the real image, starts the stack
 under the project name `qerr-local` (containers `qerr-local-app-1`, `qerr-local-staff-1` and `qerr-local-postgres-1`,
 no host ports) and checks that the app runs as non-root, Chromium starts, the engine renders a `text` page, `/healthz`
-answers 200 and the login page loads, and that the staff app becomes healthy and serves its page. It passes in
+answers 200 and the login page loads, that the staff app becomes healthy and serves its page, and that the renderer has no network
+and no keys and draws a page for the app. It passes in
 nothing from any `.env` file, and it removes the containers, the volume and the network it made when it ends. Its render
 check draws with the demo pack.

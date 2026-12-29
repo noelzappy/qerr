@@ -23,6 +23,7 @@ import { aiFor } from './ai-jobs.js';
 import { problemsOf, renderTitle } from './batches.js';
 import { attachGraphics, copyVaultFile, photosOfDesign, withoutVaultIds } from './design-images.js';
 import { brandDirFor } from './brand-settings.js';
+import { asAiPage } from './ai-page-model.js';
 import { asMedia, type MediaEntry } from './post-model.js';
 import { loadPost, patchPost } from './posts.js';
 import { DESIGN_WARNING_PREFIX } from './render.js';
@@ -104,9 +105,12 @@ export async function switchDesign(scope: CompanyScope, deps: Deps, actor: Actor
   const designWarnings = post.warnings.filter((w) => w.startsWith(DESIGN_WARNING_PREFIX));
   const newAlt: DesignAlt = { design: current, media: kept, warnings: designWarnings, savedAt: deps.now().toISOString() };
   const wasApproved = post.status === 'approved';
+  const page = asAiPage(post.aiPage);
   await dbFor(deps, scope).post.update({
     where: { id: post.id },
     data: {
+      // a person who chooses between the look's designs wants one of them, not the AI's page
+      ...(page?.on ? { aiPage: { ...page, on: false } as unknown as Prisma.InputJsonValue } : {}),
       design: next as Prisma.InputJsonValue, designAlt: newAlt as unknown as Prisma.InputJsonValue,
       ...(sameWords
         ? { media: [...alt.media, ...media.filter((m) => m.source !== 'render')] as unknown as Prisma.InputJsonValue, renderStatus: 'ok', renderError: null, warnings: [...post.warnings.filter((w) => !w.startsWith(DESIGN_WARNING_PREFIX)), ...alt.warnings] }

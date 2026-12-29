@@ -94,6 +94,10 @@ These apply to anyone who changes or runs this repository or a Qerr deployment.
     design (`design.composition`, written by the AI designer or a person) is one composition of the look's schema, held to the same
     validator as the look's own compositions and to every check on the finished page; when a check refuses it, the post is drawn with
     the look's design and says why. Never let either skip a check or set an allowance (`overlap`, `backdrop`, `levels`) to pass.
+    An AI page (approved by the owner on 29 Dec 2026) is a single post's whole image written by the AI as HTML, CSS and script, canvas,
+    WebGL and Three.js included; it may crop, grade and blend the post's own picture. It is drawn and measured by
+    `packages/engine/lib/design/ai-page.ts`: words, contrast on the pixels, clutter, overlap, enlargement, fonts and the logo. A page that
+    fails is never a post's image, and no model's opinion overrules a measurement. Never loosen one to get a page through.
     Look at every rendered image before you call it done. One Chrome at a time: do not run renders in parallel. A
     deployment may set `RENDER_CONCURRENCY` above 1 (approved by the owner on 22 Nov 2026) so its server draws several images at
     once, held to that many by the engine's lock; leave it at 1 on development machines and in agent work. A
@@ -105,7 +109,11 @@ These apply to anyone who changes or runs this repository or a Qerr deployment.
     `packages/engine/lib/design/spec.ts`, the page's Content-Security-Policy or the request blocking in
     `packages/engine/lib/design/chrome.ts`, and keep `packages/engine/test-design-security.ts` green. A post's own design and its art
     are data too: they reach the page only through the interpreter, after validation, as numbers, palette roles and fixed lists; the AI
-    designer never writes HTML, CSS, script or a picture.
+    designer never writes HTML, CSS, script or a picture. The one place where HTML and script the AI wrote may run is an AI page
+    (approved by the owner on 29 Dec 2026), and only like this: drawn by `drawAiPage` in a fresh Chrome that is stopped after a time limit,
+    under a policy that loads nothing but `data:` files, and in production only inside the renderer, a process with no network, no
+    secrets, no database and no storage. It is never shown as live HTML in anyone's browser and never put in another page. Keep
+    `packages/engine/test-ai-page.ts` green.
 12. **Keep paths relative to the repository.** No absolute paths, no references to other projects or folders on one
     machine. `BRAND_DIR`, every company's brand folder (`state/brands/<companyId>/<hash>/`) and every brand file path are relative to
     the repository root and stay inside it.

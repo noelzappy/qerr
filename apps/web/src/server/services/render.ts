@@ -19,6 +19,9 @@ import { StorageNotConfiguredError } from '../storage/settings.js';
 import { privateKey } from '../storage/types.js';
 import { enqueueTracked, readableError, trackRun, type RunHandle } from './activity.js';
 import { submit } from './render-queue.js';
+import { pageInUse } from './ai-page-model.js';
+import { drawPostPage } from './page-draw.js';
+import { RendererUnavailable } from './page-renderer.js';
 import { ruleProblems } from './post-rules.js';
 import { BrandUnavailable, brandDirFor } from './brand-settings.js';
 import { attachGraphics, copyVaultFile, designProblems, photosOfDesign, withoutVaultIds } from './design-images.js';
@@ -27,6 +30,8 @@ import { dbFor, pinnedStorageOf, storageOf, scopeOf, type CompanyScope } from '.
 
 export const DESIGN_WARNING_PREFIX = 'Design check: ';
 // The start of the design warning a post carries when its own design (the AI's, or one edited from it) could not be drawn and the look's drew it.
+// The start of the design warning a post carries when the AI's page passed once and does not now (the brand or a check changed since).
+export const PAGE_NOT_USED = "the AI's image was not used, so the look's design drew it: ";
 export const OWN_DESIGN_NOT_USED = "the post's own design was not used, so the look's design drew it: ";
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 
@@ -76,7 +81,9 @@ async function renderNow(scope: CompanyScope, deps: Deps, postId: string, handle
     if (post.renderStatus !== 'none') await dbFor(deps, scope).post.update({ where: { id: post.id }, data: { renderStatus: 'none', renderError: null } });
     return;
   }
-  const designAtStart = JSON.stringify(post.design);
+  const drawnFrom = (p: Pick<Post, 'design' | 'aiPage'>) => JSON.stringify([p.design, pageInUse(p)?.html ?? null]);
+  const designAtStart = drawnFrom(post);
+  const page = pageInUse(post);
   await dbFor(deps, scope).post.update({ where: { id: post.id }, data: { renderStatus: 'rendering', renderError: null } });
 
   handle.progress({ step: 'Checking the design' });
@@ -108,7 +115,8 @@ async function renderNow(scope: CompanyScope, deps: Deps, postId: string, handle
       photo.node.image = await copyVaultFile(storageOf(deps, scope), photo.item, runDir, ++n);
     }
     // The brand graphics and cut-outs the active look's chosen composition places, found in the vault and copied the same way.
-    const graphicIssues = await attachGraphics(scope, deps, spec, { runDir, brandDir: brand.dir });
+    // (An AI page places none; without it they are found just before the look's design is drawn.)
+    const graphicIssues = page ? [] : await attachGraphics(scope, deps, spec, { runDir, brandDir: brand.dir });
     if (graphicIssues.length) return await fail(scope, deps, post, graphicIssues.join('; '), handle);
 
     // The usage rules the design decides (post-rules.ts, only 'design'): where each vault picture is drawn, a picture's topics, and the
@@ -123,7 +131,13 @@ async function renderNow(scope: CompanyScope, deps: Deps, postId: string, handle
     // The folio is the post's number in its batch (removed posts do not count).
     const siblings = await dbFor(deps, scope).post.findMany({ where: { batchId: post.batchId, status: { not: 'removed' } }, select: { id: true }, orderBy: { position: 'asc' } });
     const at = siblings.findIndex((s) => s.id === post.id);
-    const result = await engine.renderDesignBlock({
+    // The AI's page, drawn and measured again; one that no longer passes gives way to the look's design, and the post says why.
+    const drawn = page ? await drawPostPage(deps, { html: page.html, design: withoutVaultIds(spec), brandDir: brand.dir, outDir: path.join(runDir, 'out') }) : null;
+    if (drawn && !drawn.result) {
+      const issues = await attachGraphics(scope, deps, spec, { runDir, brandDir: brand.dir });
+      if (issues.length) return await fail(scope, deps, post, issues.join('; '), handle);
+    }
+    const result = drawn?.result ?? await engine.renderDesignBlock({
       ...(at >= 0 ? { folio: { n: at + 1, total: siblings.length } } : {}),
       root: engine.root,
       brandDir: brand.dir,
@@ -150,14 +164,15 @@ async function renderNow(scope: CompanyScope, deps: Deps, postId: string, handle
     const dropOwn = () => Promise.all(uploaded.map((u) => storage.deleteObject(u.key).catch(() => undefined)));
     // The post may have changed while Chrome worked. A newer design has its own queued job; do not overwrite it with old pictures.
     const latest = await dbFor(deps, scope).post.findUnique({ where: { id: post.id } });
-    if (!latest || latest.status === 'removed' || JSON.stringify(latest.design) !== designAtStart) { await dropOwn(); return; }
+    if (!latest || latest.status === 'removed' || drawnFrom(latest) !== designAtStart) { await dropOwn(); return; }
 
     const before = asMedia(latest.media);
     const kept = before.filter((m) => m.source === 'upload');
     const stale = before.filter((m) => m.source === 'render' && !uploaded.some((u) => u.key === m.key));
     // a post's own design that the page refused: the look's design drew it, and the post says so (OWN_DESIGN_NOT_USED, read by the post card)
     const ownNote = result.ownDesign?.asked && !result.ownDesign.used ? [`${OWN_DESIGN_NOT_USED}${(result.ownDesign.reasons[0] ?? 'it could not be drawn').slice(0, 400)}`] : [];
-    const warnings = [...latest.warnings.filter((w) => !w.startsWith(DESIGN_WARNING_PREFIX)), ...[...new Set([...ownNote, ...result.warnings])].map((w) => `${DESIGN_WARNING_PREFIX}${w}`)];
+    const pageNote = drawn && !drawn.result ? [`${PAGE_NOT_USED}${drawn.problems[0]!.slice(0, 400)}`] : [];
+    const warnings = [...latest.warnings.filter((w) => !w.startsWith(DESIGN_WARNING_PREFIX)), ...[...new Set([...pageNote, ...ownNote, ...result.warnings])].map((w) => `${DESIGN_WARNING_PREFIX}${w}`)];
     const wasApproved = latest.status === 'approved';
     // Written only over the post as it was just read (its status and updatedAt, as patchPost does): an approval, an upload or an edit that
     // lands between that read and this write is never overwritten, nor its file left out of the post. Then this render's result is dropped:
@@ -187,7 +202,7 @@ async function renderNow(scope: CompanyScope, deps: Deps, postId: string, handle
   } catch (err) {
     logger.error('render.failed', { postId, ...describeError(err, [deps.config.authSecret]) });
     // Storage not set up (or its settings unusable) is said as it is: a staff member fixes it in the staff panel.
-    await fail(scope, deps, post, err instanceof StorageNotConfiguredError ? err.message : 'The images could not be made because of an unexpected error. Try again, and tell an admin if it keeps happening', handle);
+    await fail(scope, deps, post, err instanceof StorageNotConfiguredError || err instanceof RendererUnavailable ? err.message : 'The images could not be made because of an unexpected error. Try again, and tell an admin if it keeps happening', handle);
   } finally {
     await fs.rm(runDir, { recursive: true, force: true });
   }

@@ -17,6 +17,8 @@ import { pronounLean, standAloneProblems } from './src/standalone.ts';
 import { createAI, loadPrompt, validateBatch } from './testlib/brand.ts';
 import { openWorld } from './testlib/rules.ts';
 
+import { REASONING_ROOM } from './src/providers.ts';
+
 const KEY = 'sk-ant-TESTKEY-1234567890abcdef';
 const res = (status, body, headers: any = {}) => new Response(typeof body === 'string' ? body : JSON.stringify(body), { status, headers: { 'content-type': 'application/json', ...headers } });
 const anthropicOk = (input, usage = { input_tokens: 1000, output_tokens: 500 }) => res(200, { content: [{ type: 'tool_use', name: 'respond', input }], usage, stop_reason: 'tool_use' });
@@ -168,6 +170,46 @@ test('a cut-off answer is reported, not retried', async () => {
   const f = fakeFetch(res(200, { content: [{ type: 'tool_use', name: 'respond', input: { answer: 'x' } }], usage: { input_tokens: 1, output_tokens: 1 }, stop_reason: 'max_tokens' }));
   await assert.rejects(complete({ provider: anthropic, system: 's', messages: [{ role: 'user', content: 'q' }], schema: SCHEMA, fetch: f }), (e: any) => e.code === 'truncated');
   assert.equal(f.calls.length, 1);
+});
+
+// ---------- models that reason before they answer (their reasoning counts against max_tokens) ----------
+const hetzner = { ...oai, baseUrl: 'https://inference.hetzner.com/v1', model: 'zai-org/GLM-5.3' };
+const oaiAnswer = (content, finish = 'stop', reasoning = 0) => res(200, { choices: [{ message: { content }, finish_reason: finish }], usage: { prompt_tokens: 10, completion_tokens: 20 + reasoning, completion_tokens_details: { reasoning_tokens: reasoning } } });
+const askOnce = (provider, f, extra: any = {}) => complete({ provider, system: 's', messages: [{ role: 'user', content: 'q' }], schema: SCHEMA, maxTokens: 4500, fetch: f, sleep: noSleep, ...extra });
+
+test('openai-compatible: the output limit leaves room for reasoning on top of the answer', async () => {
+  const f = fakeFetch(oaiAnswer('{"answer":"x"}'));
+  await askOnce(oai, f);
+  assert.equal(f.calls[0].body.max_tokens, 4500 + REASONING_ROOM);
+  assert.equal(f.calls[0].body.reasoning_effort, undefined); // only a service known to take it is sent it
+});
+
+test('openai-compatible: a model with a lower output limit is asked again with the answer\'s own limit', async () => {
+  const f = fakeFetch(res(400, { error: { message: 'max_tokens is too large: 20500. This model supports at most 16384 completion tokens' } }), oaiAnswer('{"answer":"x"}'));
+  assert.deepEqual((await askOnce(oai, f)).data, { answer: 'x' });
+  assert.equal(f.calls[1].body.max_tokens, 4500);
+});
+
+test('hetzner: reasoning is asked for at high, and an answer it cuts off is asked for once more at low', async () => {
+  const f = fakeFetch(oaiAnswer(null, 'length', 20480), oaiAnswer('{"answer":"x"}'));
+  const out = await askOnce(hetzner, f);
+  assert.deepEqual(out.data, { answer: 'x' });
+  assert.deepEqual(f.calls.map((c) => c.body.reasoning_effort), ['high', 'low']);
+  assert.equal(out.calls, 2); // both paid calls are counted
+  assert.equal(out.usage.outputTokens, 20500 + 20);
+});
+
+test('hetzner: an answer cut off at low too is reported, with what the reasoning used', async () => {
+  const f = fakeFetch(oaiAnswer(null, 'length', 20480), oaiAnswer('{"ans', 'length', 300));
+  await assert.rejects(askOnce(hetzner, f), (e: any) => e.code === 'truncated' && /cut off at 20500 tokens/.test(e.message) && /300 of them on reasoning/.test(e.message));
+  assert.equal(f.calls.length, 2);
+});
+
+test('openai-compatible: a request that timed out is not sent again', async () => {
+  let n = 0;
+  const f = (_url, init) => { n++; return new Promise((_, reject) => init.signal.addEventListener('abort', () => reject(new Error('aborted')))); };
+  await assert.rejects(askOnce(hetzner, f, { timeoutMs: 20 }), (e: any) => e.code === 'timeout');
+  assert.equal(n, 1);
 });
 
 // ---------- search ----------
@@ -446,7 +488,7 @@ test('draftBatch: a good post passes, the vault photo is resolved by id, the bat
   assert.deepEqual(p.warnings, []);
   assert.deepEqual(batch.defaultNetworks, ['instagram', 'linkedin', 'facebook', 'x']);
   assert.deepEqual(validateBatch(batch, { fallbackName: 'x' }).errors, []);
-  assert.equal(notes.promptVersion, 'draft-24');
+  assert.equal(notes.promptVersion, 'draft-25');
   assert.equal(notes.model, 'claude-sonnet-5-5');
   assert.equal(notes.usage.costUsd > 0, true);
   // the model got data, not a path: the vault block names ids and the system prompt is the versioned file
@@ -747,7 +789,7 @@ test('rewrite: returns a revised post through the same checks, keeps the id and 
   assert.equal(out.id, '01-numbers');
   assert.equal(out.networks.instagram.type, 'post');
   assert.equal(out.networks.x, undefined);
-  assert.equal(out.notes.promptVersion, 'rewrite-10');
+  assert.equal(out.notes.promptVersion, 'rewrite-11');
   assert.deepEqual(validateBatch({ name: 't', timezone: 'UTC', defaultTime: '09:00', mediaRoot: 'media/t', posts: [out] }, { fallbackName: 't' }).errors, []);
 });
 
@@ -835,12 +877,12 @@ test('postcheck: a design that is not a post is rejected with a reason that name
   });
 });
 
-test('direction brand: gets draft-24 with the engine\'s kinds and budgets, and no layouts, screens or old templates', async () => {
+test('direction brand: gets draft-25 with the engine\'s kinds and budgets, and no layouts, screens or old templates', async () => {
   await withDirection('thin', async (root) => {
     const vault = [...VAULT, { id: 'scr-1', kind: 'screen', title: 'Passbook', body: 'The passbook.', status: 'confirmed', file: 'design/assets/screens/p.png', framing: 'phone' }];
     const { f, ai } = draftIn(root, { posts: [dirPost()] }, { posts: [] });
     const { batch, notes } = await ai.draftBatch(req({ vault }));
-    assert.equal(notes.promptVersion, 'draft-24');
+    assert.equal(notes.promptVersion, 'draft-25');
     assert.equal(f.calls[0].body.system, loadPrompt('draft').text);
     assert.match(f.calls[0].body.system, /never use the same kind three posts running/);
     const asked = askedOf(f);
@@ -1060,10 +1102,10 @@ test('named series: numbers follow the date order with no gap, a wrong kind is r
   });
 });
 
-test('the prompts are one text for every brand: draft-24 and rewrite-10 design every post as a post of the look', () => {
+test('the prompts are one text for every brand: draft-25 and rewrite-11 design every post as a post of the look', () => {
   const draft = loadPrompt('draft'), rewrite = loadPrompt('rewrite');
-  assert.equal(draft.version, 'draft-24');
-  assert.equal(rewrite.version, 'rewrite-10');
+  assert.equal(draft.version, 'draft-25');
+  assert.equal(rewrite.version, 'rewrite-11');
   assert.match(draft.text, /Only confirmed, current items/);
   assert.match(draft.text, /Choose the KIND from the content/);
   assert.match(rewrite.text, /KEEP the post's `kind`/);
@@ -1102,7 +1144,7 @@ test('rewrite: a revision that leaves a bare figure is sent back with the stand-
     const f = fakeFetch(anthropicOk(bare), anthropicOk(cleanPost()));
     const ai = createAI({ providers: [anthropic], fetch: f, now: NOW, prices: PRICES, sleep: noSleep });
     const out = await ai.rewrite({ post: original, instruction: 'Make it warmer', vault: VAULT, rules: openWorld(VAULT) });
-    assert.equal(out.notes.promptVersion, 'rewrite-10');
+    assert.equal(out.notes.promptVersion, 'rewrite-11');
     assert.equal(f.calls.length, 2);
     const retry = JSON.stringify(f.calls[1].body.messages);
     assert.match(retry, /a figure needs a sub/);
@@ -1121,7 +1163,7 @@ test('rewrite for a direction brand: keeps the post design within the budgets, a
     const out = await ai.rewrite({ post: original, instruction: 'Make it shorter', vault: VAULT, rules: openWorld(VAULT) });
     assert.equal(out.id, '01-notes');
     assert.equal(out.design.kind, 'statement');
-    assert.equal(out.notes.promptVersion, 'rewrite-10');
+    assert.equal(out.notes.promptVersion, 'rewrite-11');
     assert.equal(f.calls[0].body.system, loadPrompt('rewrite').text);
     assert.equal(askedOf(f).design.direction, 'thin');
     const old = anthropicOk(good({ caption: 'Agents record each deposit on their phone.\n\n#AcmeSavings', design: { template: 'closing', headline: 'Old' }, sources: ['fact-1'] }));
@@ -1465,7 +1507,7 @@ test('a look with pills, icons, an info block, a button and round pictures: the 
     const f = fakeFetch(anthropicOk({ posts: [offerPost()] }), anthropicOk({ posts: [] }));
     const ai = createAI({ providers: [anthropic], fetch: f, now: NOW, prices: PRICES, sleep: noSleep });
     const { batch, notes } = await ai.draftBatch(req());
-    assert.equal(notes.promptVersion, 'draft-24');
+    assert.equal(notes.promptVersion, 'draft-25');
     assert.match(f.calls[0].body.system, /\[\[words\]\]` sets one or two runs of 1 to 3 words in a pill/);
     const k = askedOf(f).design.kinds;
     assert.match(k.offer.fields.headline.pills, /\[\[words\]\]/);
@@ -1523,7 +1565,7 @@ test('a look that draws a chart: the model is told its kinds, counts and shape, 
     const f = fakeFetch(anthropicOk({ posts: [chartPost()] }), anthropicOk({ posts: [] }));
     const ai = createAI({ providers: [anthropic], fetch: f, now: NOW, prices: PRICES, sleep: noSleep });
     const { batch, notes } = await ai.draftBatch(req({ vault: [...VAULT, POTS] }));
-    assert.equal(notes.promptVersion, 'draft-24');
+    assert.equal(notes.promptVersion, 'draft-25');
     assert.match(f.calls[0].body.system, /`chart` \(when the kind lists it, mostly for a `figure`\)/);
     assert.match(f.calls[0].body.system, /When the cited items call their figures illustrative, say so on the image/);
     const k = askedOf(f).design.kinds;
@@ -1596,7 +1638,7 @@ test('a look with an avatar and a phone: the model is told the avatar\'s shape a
     const f = fakeFetch(anthropicOk({ posts: [quotePost(), phonePost({ date: '2026-12-04' })] }), anthropicOk({ posts: [] }));
     const ai = createAI({ providers: [anthropic], fetch: f, now: NOW, prices: PRICES, sleep: noSleep });
     const { batch, notes } = await ai.draftBatch(req({ vault: PICS_VAULT, count: 2 }));
-    assert.equal(notes.promptVersion, 'draft-24');
+    assert.equal(notes.promptVersion, 'draft-25');
     assert.match(f.calls[0].body.system, /`avatar` \(when the kind lists it\): ONE picture of the person quoted/);
     assert.match(f.calls[0].body.system, /Put a screen only in such a variant, named with `"variant"`/);
     const asked = askedOf(f), k = asked.design.kinds;
@@ -1713,7 +1755,7 @@ test('draftBatch with the Clean look: a figure that explains itself passes; a ba
     const f = fakeFetch(anthropicOk({ posts }), anthropicOk({ posts: [replacement] }), anthropicOk({ posts: [] }));
     const ai = createAI({ providers: [anthropic], fetch: f, now: NOW, prices: PRICES, sleep: noSleep });
     const { batch, notes } = await ai.draftBatch(req({ count: 2 }));
-    assert.equal(notes.promptVersion, 'draft-24');
+    assert.equal(notes.promptVersion, 'draft-25');
     assert.deepEqual(batch.posts.map((p) => p.id), ['ok', 'fixed']);
     const by = Object.fromEntries(notes.rejected.map((r) => [r.id, r.reasons.join(' ')]));
     assert.match(by.a, /a figure needs a sub/);

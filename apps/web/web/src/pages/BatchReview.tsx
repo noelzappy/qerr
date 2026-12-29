@@ -190,13 +190,13 @@ function ReviewView({ data, reload, deliveriesByPost, focusPost, command, onComm
     }
   }
 
-  // Redesign with AI: the AI composes a new design for each single post, keeping its words; each post keeps the design it had to switch back.
-  async function redesign() {
+  // Make images with AI: the AI writes the whole image of each single post, keeping its words; the look's design stays to switch back to.
+  async function makeImages() {
     setBusy(true);
     setError('');
     try {
-      const r = await api.post<{ queued: boolean; alreadyQueued: boolean }>(`/api/batches/${batch.id}/redesign`, {});
-      toast.success(r.alreadyQueued ? 'A redesign of this batch is already on its way. Activity shows how far it is' : 'The AI is designing the posts. Each keeps its words, and its old design to switch back to. Activity shows how far it is');
+      const r = await api.post<{ queued: boolean; alreadyQueued: boolean }>(`/api/batches/${batch.id}/pages`, {});
+      toast.success(r.alreadyQueued ? 'AI images of this batch are already on their way. Activity shows how far they are' : 'The AI is making the images. Each post keeps its words, and the look\'s design to switch back to. Activity shows how far it is');
     } catch (e) {
       setError(errorMessage(e));
     } finally {
@@ -247,7 +247,7 @@ function ReviewView({ data, reload, deliveriesByPost, focusPost, command, onComm
             <BusyButton variant="outline" onClick={addPost}>Add a post</BusyButton>
             <MoreMenu label="More batch actions" items={[
               ...(!primaryIsApproveAll ? [{ label: 'Approve all without warnings', onSelect: () => void approveAll(), disabled: busy || live.length === 0 }] : []),
-              { label: 'Redesign with AI', onSelect: () => void redesign(), disabled: busy || !live.some((p) => p.hasDesign) },
+              { label: 'Make images with AI', onSelect: () => void makeImages(), disabled: busy || !live.some((p) => p.hasDesign) },
             ]} />
           </div>
           {shown.length > 0 && (

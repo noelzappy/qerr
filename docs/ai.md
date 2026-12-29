@@ -18,7 +18,7 @@ await ai.draftTemplateSet({ brandDir, website, brand, candidates, fonts, check }
 - `brandDir` (every task, required): the brand folder the task works for, relative to the repository root (for example
   `brands/demo`, or the folder the web app writes a saved brand to), kept inside it. A task without one is refused (`AIError`,
   `code: 'config'`) before any call is made. The library has no brand of its own and reads no environment variable, so one
-  process can work for several brands; `findOccasions`, `designBatch` and `draftTemplateSet` take it too.
+  process can work for several brands; `findOccasions`, `designBatch`, `draftTemplateSet` and `writePages` take it too.
 
 - `draftBatch` returns `batch`, the engine's batch JSON (see [batch-format.md](batch-format.md)) with a `design` block on
   each post, every post carrying `sources: [vaultItemId]` and `warnings: [string]`.
@@ -33,6 +33,10 @@ await ai.draftTemplateSet({ brandDir, website, brand, candidates, fonts, check }
 - `providers`: `[{ id, kind: 'anthropic' | 'openai-compatible', baseUrl, model, apiKey, tasks: ['draft','research','rewrite'], prices?, temperature? }]`.
   Keys arrive already decrypted. The first provider whose `tasks` lists the task is used. `openai-compatible` needs a `baseUrl`
   (it calls `{baseUrl}/chat/completions`); Anthropic defaults to `https://api.anthropic.com`.
+  Reasoning counts against an `openai-compatible` service's `max_tokens`, so each request adds 16,000 tokens to the room its answer needs (a
+  model that refuses the larger limit is asked again without them), waits up to 300 seconds, and is not sent again after a timeout. To
+  `inference.hetzner.com` it also sends `reasoning_effort: "high"`; an answer still cut off is asked for once more at `"low"`. This
+  follows Hetzner's documentation and was run only against fakes.
 - `search`: `{ kind: 'brave' | 'tavily' | 'exa', apiKey }`. Needed for `research` only.
 - `budget`: `{ monthlyLimitUsd, spentUsd }`. Before every model or search call, `spentUsd >= monthlyLimitUsd` throws
   `AIError` with `code: 'budget'`. Spend is counted inside the instance from each call's estimated cost; `ai.spentUsd()` reads it.
@@ -308,6 +312,8 @@ A kind changed by the model is shown in the post's `warnings`.
    - images are written as `vault:<id>` and replaced by that item's `file`; any other path, URL or non-photo item is rejected;
    - every number in the captions and image text must appear in the cited `sources` (so `85,000+` matches "more than
      85,000 deposits");
+     no caption or image text may repeat eight or more words in a row from a cited fact (`src/copied.ts`; figures, names, quotations,
+     the tagline and phrases the fact requires do not count);
      quotations of three words or more must appear in a source; the post must cite at least one item that exists;
    - a picture used twice in the batch, or one that shows another currency (see "The brand"), is rejected;
    - a `post` image that does not stand alone (a bare figure, a generic label, a headline leaning on a pronoun; see "Every image
@@ -432,6 +438,25 @@ number absent from the pages, or duplicate a vault item or an earlier candidate.
 - Keys are only sent in headers (or Tavily's bearer header), never put in URLs, logs or errors.
 - Drafts only ever come back as data; nothing here sends anything to Buffer.
 
+## AI pages (`src/pages.ts`)
+
+`writePages({ brandDir, posts, fonts, targets, maxUpscale?, recent?, check, onProgress? })` writes each post's whole image as an HTML page (see design.md, "AI pages",
+for how a page is drawn and measured). The library never runs a page: `check(id, html)` is the app's drawing, and returns
+`{ problems, image }`. Only a version without a measured problem can be kept.
+
+- **posts**: `{ id, design, about, picture?: { image: { mediaType, data }, width, height } }[]`, 1 to 40. `takesPage(design)` says which posts can have one: single
+  posts in the `feed` size alone, without a chart (drawn from validated numbers), a portrait (`avatar`, which needs recorded consent) or a `gallery`.
+  `pageWords(design, brand)` gives the words: `must` (headline, figure and unit, quotation and who said it, sub, items, info) `may` (label, tag, meta, cta, website, name, step numbers) and `steps` (the items, whose order is checked).
+- **Order of calls**: a note on each picture (`page-picture`), one call that gives every post of the batch its own direction (`page-direction`), then for each post
+  a page (`page`), its drawing, a review of the drawn image (`page-review`, a score of 1 to 10 with changes) and at most two better versions (`PAGE_ROUNDS`). Four posts
+  are written at the same time. A version that passes with a score of 8 or more ends the post's rounds; so does the first that passes when nothing can look at it.
+- **Which model**: the draft provider and the company's next provider with another model each write every post, side by side; one provider alone writes when there is no other. A model that sees then chooses between the (at most four) best versions that pass (`page-choice`). A page that timed out is asked for once more with little reasoning, and so is every later page of the run. One whose model refuses pictures ("not a multimodal model", as Hetzner answers for GLM 5.3) is asked again without them, once, and works
+  from the notes and the measured faults; the company's other providers are tried for the notes and the reviews.
+- **Kept**: the passing version that was chosen; without a choice, the one with the best score, not the last one. None gives `html: null` with the reasons. A spent budget keeps what is made and starts no further post.
+- **Result**: `{ results: { id, html, reasons, direction, tries, score }[], notes }`. `recent` (`{ image?, idea? }[]`) is what the new images must not repeat.
+
+The prompts are `page.md`, `page-direction.md`, `page-review.md`, `page-choice.md` and `page-picture.md`; a brand pack's own `prompts/` may replace any of them.
+
 ## The AI designer (`src/design.ts`)
 
 `designBatch(rt, { posts, check?, onProgress? })` composes each post's design in the look's own composition schema
@@ -550,7 +575,10 @@ Vault photos are offered to the library with a made-up path named after their id
 the render job copies the real file from the private bucket. If the AI fails, the monthly budget is used up or the answer does
 not pass the checks, no batch is made and the reason is written to the audit log as `ai.draft_batch.failed`.
 
-Draft with AI's Design choice (AI-designed) and Redesign with AI on a batch call `designBatch` through the `redesign-batch` work
+The `write-pages` work (`src/server/services/ai-pages.ts`; Draft with AI by default, and Make images with AI on a batch or a post) calls `writePages`: the app
+supplies the posts' pictures, the latest images and the drawing and measuring (`check`), and keeps a page that passes. See the web app's README, "AI images".
+
+A draft whose brief has `design: "ai"` and `POST /api/batches/:id/redesign` call `designBatch` through the `redesign-batch` work
 (`src/server/services/ai-design.ts`): the app probes each post's picture, supplies the trial render as `check`, and saves a design that passes as
 the post's own, keeping the post's other design to switch back to. See the web app's README, "The AI designer".
 

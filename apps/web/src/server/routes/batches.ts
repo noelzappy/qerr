@@ -10,6 +10,7 @@ import { draftBriefSchema, draftTitle, findWebOccasions, periodOccasions } from 
 import { enqueueTracked } from '../services/activity.js';
 import { aiReadiness } from '../services/ai-config.js';
 import { batchView, countPosts, postSummary } from '../services/post-view.js';
+import { requestPages } from '../services/ai-pages.js';
 import { requestRedesign } from '../services/ai-design.js';
 import { actorOf, dbFor, companyScope, storageOf, type CompanyScope } from '../scope.js';
 
@@ -113,6 +114,19 @@ export function batchesRoutes(deps: Deps): Hono<AppEnv> {
     if (missing === 'budget') throw new HttpError(409, 'No monthly AI budget is set, so the AI cannot run. Ask an admin to set one in Settings, AI and search');
     const { jobId, activityId } = await requestRedesign(companyScope(c), deps, actor, b.id, body.postIds);
     await audit(companyScope(c), deps, actor, 'ai.redesign_requested', 'batch', b.id, { queued: jobId !== null, posts: body.postIds?.length ?? null });
+    return c.json({ queued: jobId !== null, alreadyQueued: jobId === null, activityId }, 202);
+  });
+
+  // AI images: the AI writes the whole image of the batch's single posts (or the ones named). Queued; refused when no provider or budget can run it.
+  app.post('/:id/pages', async (c) => {
+    const actor = c.get('user');
+    const b = await load(companyScope(c), c.req.param('id'));
+    const body = await readJson(c, redesignInput);
+    const { missing } = await aiReadiness(companyScope(c), deps, 'draft');
+    if (missing === 'provider') throw new HttpError(409, 'No AI provider is set up for drafting, which makes images too. Ask an admin to add one in Settings, AI and search');
+    if (missing === 'budget') throw new HttpError(409, 'No monthly AI budget is set, so the AI cannot run. Ask an admin to set one in Settings, AI and search');
+    const { jobId, activityId } = await requestPages(companyScope(c), deps, actor, b.id, body.postIds);
+    await audit(companyScope(c), deps, actor, 'ai.pages_requested', 'batch', b.id, { queued: jobId !== null, posts: body.postIds?.length ?? null });
     return c.json({ queued: jobId !== null, alreadyQueued: jobId === null, activityId }, 202);
   });
 

@@ -5,6 +5,7 @@ import { runAnalyseReference, runDraftBatch, runResearch, runRewrite } from '../
 import { pruneSystemRuns, refuseRun } from '../services/activity.js';
 import { renderPost } from '../services/render.js';
 import { runRedesign } from '../services/ai-design.js';
+import { runWritePages } from '../services/ai-pages.js';
 import { runDraftTemplateSet } from '../services/template-draft.js';
 import { endInterruptedSends, endRefusedSend, refreshDeliveries, sendBatch } from '../services/schedule.js';
 import type { CompanyJobName, JobName, JobPayloads } from './types.js';
@@ -27,6 +28,7 @@ const NAMED: Record<CompanyJobName, NamedRow | null> = {
   'refresh-delivery': { field: 'batchId', model: 'batch', what: 'batch' },
   'send-batch': { field: 'batchId', model: 'batch', what: 'batch' },
   'redesign-batch': { field: 'batchId', model: 'batch', what: 'batch' },
+  'write-pages': { field: 'batchId', model: 'batch', what: 'batch' },
   'analyse-reference': { field: 'referenceId', model: 'designReference', what: 'design reference' },
   'draft-batch': null,
   'research-run': null,
@@ -36,7 +38,7 @@ const NAMED: Record<CompanyJobName, NamedRow | null> = {
 // Who started a job, by job. 'required': the payload must name a person (a send, a draft, a redesign); 'optional': checked when
 // named; 'none': the job has no actor (render-post, refresh-delivery; refresh-sweep is the timer and has no company either).
 const ACTOR: Record<CompanyJobName, 'required' | 'optional' | 'none'> = {
-  'send-batch': 'required', 'draft-batch': 'required', 'redesign-batch': 'required', 'draft-template-set': 'required',
+  'send-batch': 'required', 'draft-batch': 'required', 'redesign-batch': 'required', 'draft-template-set': 'required', 'write-pages': 'required',
   'rewrite-post': 'optional', 'research-run': 'optional', 'analyse-reference': 'optional',
   'render-post': 'none', 'refresh-delivery': 'none',
 };
@@ -45,7 +47,7 @@ const ACTOR: Record<CompanyJobName, 'required' | 'optional' | 'none'> = {
 const REFUSED_TITLE: Record<CompanyJobName, string> = {
   'render-post': 'Render', 'rewrite-post': 'Rewrite', 'refresh-delivery': 'Buffer status check', 'send-batch': 'Send batch to Buffer',
   'redesign-batch': 'Redesign with AI', 'analyse-reference': 'Describe design reference', 'draft-batch': 'AI draft', 'research-run': 'Research run',
-  'draft-template-set': 'Draft templates from the website',
+  'draft-template-set': 'Draft templates from the website', 'write-pages': 'AI images',
 };
 
 export const REFUSED_NO_COMPANY = 'Refused: the job names no company';
@@ -174,6 +176,10 @@ export const handlers: Handlers = {
     const scope = await jobScope(deps, 'redesign-batch', payload);
     if (scope) await runRedesign(deps, { ...payload, companyId: scope.companyId });
   },
+  writePages: async (deps, payload) => {
+    const scope = await jobScope(deps, 'write-pages', payload);
+    if (scope) await runWritePages(deps, { ...payload, companyId: scope.companyId });
+  },
   draftTemplateSet: async (deps, payload) => {
     const scope = await jobScope(deps, 'draft-template-set', payload);
     if (scope) await runDraftTemplateSet(deps, { ...payload, companyId: scope.companyId });
@@ -191,6 +197,7 @@ const KEYS: Record<JobName, keyof Handlers> = {
   'analyse-reference': 'analyseReference',
   'redesign-batch': 'redesignBatch',
   'draft-template-set': 'draftTemplateSet',
+  'write-pages': 'writePages',
 };
 
 export const handlerFor = (name: JobName): JobHandler<JobName> => handlers[KEYS[name]] as JobHandler<JobName>;

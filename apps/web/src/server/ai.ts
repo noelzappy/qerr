@@ -59,6 +59,19 @@ export interface DesignPostInput { id: string; design: unknown; picture?: { w: n
 export interface DesignBatchInput extends BrandFolder { posts: DesignPostInput[]; check?: (id: string, composition: Record<string, unknown>) => Promise<string[]>; onProgress?: (p: AiProgress) => void }
 export interface DesignResult { id: string; composition: Record<string, unknown> | null; reasons: string[]; why?: string; tries: number }
 export interface DesignBatchResult { results: DesignResult[]; notes?: Record<string, unknown> }
+// The page writer (packages/ai src/pages.ts): each post's whole image as an HTML page, or null with the reasons. `check` draws and measures one.
+export interface PageImage { mediaType: string; data: string }
+export interface WritePagesInput extends BrandFolder {
+  posts: Array<{ id: string; design: unknown; about: string; picture?: { image: PageImage; width: number; height: number } }>;
+  fonts: Array<{ family: string; weights: string; italic: boolean }>;
+  targets: { large: number; body: number };
+  maxUpscale?: number;
+  recent: Array<{ image?: PageImage; idea?: string }>;
+  check: (id: string, html: string) => Promise<{ problems: string[]; image: PageImage | null }>;
+  onProgress?: (p: AiProgress) => void;
+}
+export interface PageResult { id: string; html: string | null; reasons: string[]; direction: { idea?: string } | null; tries: number; score?: number | null }
+export interface WritePagesResult { results: PageResult[]; notes?: Record<string, unknown> }
 // The template drafter (packages/ai src/template-set.ts): a look picked from `candidates` for the website, its settings adapted and the first
 // composition of each kind recomposed, each held to `check` (the app's gate); nothing is stored by the library. `ref` is `shipped:<id>` or
 // `pack:<versionId>:<lookId>`, internal to the job. `website` is read by the library's safe page reader.
@@ -90,6 +103,7 @@ export interface AI {
   findOccasions(input: FindOccasionsInput): Promise<FindOccasionsResult>;
   designBatch(input: DesignBatchInput): Promise<DesignBatchResult>;
   draftTemplateSet(input: DraftTemplateSetInput): Promise<TemplateSetDraft>;
+  writePages(input: WritePagesInput): Promise<WritePagesResult>;
 }
 
 export interface AiModule {
@@ -99,6 +113,13 @@ export interface AiModule {
 export async function loadAI(): Promise<AiModule> {
   const { createAI } = await aiImport<AiModule>();
   return { createAI };
+}
+
+// Which posts can have a page of their own and the words such a page shows (packages/ai src/pages.ts; no AI and no network, never faked).
+interface PageRulesModule { takesPage(design: unknown): boolean; pageWords(design: unknown, brand: { name?: string; website?: string }): { must: string[]; may: string[]; steps: string[] } }
+export async function loadPageRules(): Promise<PageRulesModule> {
+  const { takesPage, pageWords } = await aiImport<PageRulesModule>();
+  return { takesPage, pageWords };
 }
 
 // The library's safe page reader with no AI at all: a website read (public http(s) only, every redirect checked, the connection pinned to

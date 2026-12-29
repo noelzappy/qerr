@@ -43,6 +43,10 @@ export interface AiDraftNotes {
   tools?: { calls?: number; searches?: Array<{ tool: string; query: string; results: number }>; vaultItemsFound?: number; foundOnTheWeb?: Array<{ id: string; title: string; sourceUrl: string; citedBy?: string[] }> };
 }
 
+// The AI's own image of a post: in use (on), kept beside the look's design (off), made for other words (stale), not made (failed), or
+// refused by a check when the post was last drawn. `reasons`: why there is none, or why the last try gave none.
+export interface AiPageView { state: 'on' | 'off' | 'stale' | 'failed' | 'refused'; reasons: string[]; idea: string | null; savedAt: string }
+
 export interface PostSummary {
   id: string;
   postKey: string;
@@ -59,6 +63,7 @@ export interface PostSummary {
   aiDesigned?: boolean;
   ownDesignUsed?: boolean | null;
   hasOtherDesign?: boolean;
+  aiPage?: AiPageView | null;
   mediaCount: number;
   thumbnailUrl: string | null;
 }
@@ -102,6 +107,7 @@ export interface PostView {
   otherDesign?: { aiDesigned: boolean; media: MediaView[]; savedAt: string | null } | null;
   aiDesigned?: boolean;
   ownDesignUsed?: boolean | null;
+  aiPage?: AiPageView | null;
   renderStatus: RenderStatus;
   renderError: string | null;
   sources: string[];
