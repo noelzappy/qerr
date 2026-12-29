@@ -25,15 +25,15 @@ export function createRuntime({ providers = [], search, budget, log, prices = {}
   const summarise = (m) => ({ calls: m.calls, inputTokens: m.tokensKnown ? m.inputTokens : null, outputTokens: m.tokensKnown ? m.outputTokens : null, costUsd: m.costKnown ? m.costUsd : null, cost: m.costKnown ? m.costUsd : 'unknown', ...(m.toolCalls ? { toolCalls: m.toolCalls } : {}), ...(m.searches ? { searches: m.searches } : {}) });
 
   // `using` names the provider's task when it differs from the task logged (a reference analysis uses the draft provider).
+  // `provider` names the provider itself (one of `providers()`), for a task that tries more than one.
   // `tools` ([{ name, description, schema, run }]) may be called up to `maxToolCalls` times; the budget is checked before every
   // round trip, and every tool call is logged (kind "tool", no cost of its own; a web search inside one logs its own "search").
-  async function llm(task, { system, messages, schema, maxTokens, temperature, validate, using = task, tools, maxToolCalls }: any, meter) {
-    const provider = list.find((p) => p?.tasks?.includes(using));
+  async function llm(task, { system, messages, schema, maxTokens, temperature, validate, using = task, provider = list.find((p) => p?.tasks?.includes(using)), tools, maxToolCalls, lowEffort }: any, meter) {
     if (!provider) throw new AIError(`No AI provider is set up for the "${using}" task`, { code: 'config' });
     guard();
     try {
       return await complete({
-        provider, system, messages, schema, maxTokens, temperature: temperature ?? provider.temperature, validate, task, prices: { ...(provider.prices ?? {}), ...prices }, fetch, sleep, timeoutMs,
+        provider, system, messages, schema, maxTokens, temperature: temperature ?? provider.temperature, validate, task, lowEffort, prices: { ...(provider.prices ?? {}), ...prices }, fetch, sleep, timeoutMs,
         ...(tools?.length ? {
           tools, maxToolCalls, beforeCall: guard,
           onTool: (t) => {
@@ -75,6 +75,8 @@ export function createRuntime({ providers = [], search, budget, log, prices = {}
 
   return {
     llm, newMeter, summarise, now, root,
+    // The provider of a task first, then the others that use another model: a task that needs a second opinion, or a model that reads pictures.
+    providers: (task) => { const first = list.find((p) => p?.tasks?.includes(task)); return first ? [first, ...list.filter((p, i) => p && p.model !== first.model && list.findIndex((q) => q?.model === p.model) === i)] : []; },
     searchWeb: (task, query, opts) => web(task, (s) => s.search(query, opts), 'search'),
     // Page reads are not logged one by one as paid calls (they cost nothing), only as "fetch".
     readPage: async (url) => {

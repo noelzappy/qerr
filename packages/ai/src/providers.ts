@@ -26,6 +26,9 @@ const OPENAI_TIMEOUT_MS = 300000;
 // https://docs.hetzner.com/ai/inference-api/models/models-and-licences/ Other services may refuse the field, so it is not sent to them.
 const takesEffort = (provider) => { try { return provider.kind === 'openai-compatible' && new URL(provider.baseUrl).hostname === 'inference.hetzner.com'; } catch { return false; } };
 
+// Whether a provider refused a request because its model reads no pictures (Hetzner for GLM 5.3: "... is not a multimodal model").
+export const refusesPictures = (e) => e instanceof AIError && [400, 404, 415, 422].includes(e.status) && /multi-?modal|image|vision|picture/i.test(e.message);
+
 const trimSlash = (s) => String(s).replace(/\/+$/, '');
 
 // prices: { "<model>": { inputPerMTok, outputPerMTok } } in USD, supplied by the caller. Unknown model -> null.
@@ -167,6 +170,7 @@ function toolResults(kind, results) {
 const MAX_RESULT_CHARS = 20000;
 const resultText = (v) => { const t = typeof v === 'string' ? v : JSON.stringify(v ?? null); return t.length > MAX_RESULT_CHARS ? `${t.slice(0, MAX_RESULT_CHARS)}…` : t; };
 
+// lowEffort: ask for little reasoning from the start, where the provider takes that setting.
 // complete({ provider, system, messages, schema, maxTokens, temperature, validate, task, onCall, prices, tools, maxToolCalls, beforeCall, onTool, ... })
 //   -> { data, usage: { inputTokens, outputTokens, costUsd | null }, model, calls, toolCalls }
 // Output is checked against `schema`, then by the optional `validate(data) -> string[]`. Invalid output is sent back
@@ -174,14 +178,14 @@ const resultText = (v) => { const t = typeof v === 'string' ? v : JSON.stringify
 // tools: [{ name, description, schema, run(input) -> result }]. The model may call them up to `maxToolCalls` times in all; every
 // round trip is a paid call reported through onCall. A tool that throws answers the model with the error's message (a budget error
 // stops the task). `beforeCall` runs before every round trip (the budget check), `onTool({ name, input, ok, error? })` after each call.
-export async function complete({ provider, system, messages, schema, schemaName = 'respond', maxTokens = 4096, temperature, validate: semantic, task = 'task', onCall, prices, fetch, timeoutMs = provider?.kind === 'openai-compatible' ? OPENAI_TIMEOUT_MS : 120000, maxRetries = 3, sleep, baseDelayMs, maxDelayMs, tools = [], maxToolCalls = 8, beforeCall, onTool }: any = {}) {
+export async function complete({ provider, system, messages, schema, schemaName = 'respond', maxTokens = 4096, temperature, validate: semantic, task = 'task', onCall, prices, fetch, timeoutMs = provider?.kind === 'openai-compatible' ? OPENAI_TIMEOUT_MS : 120000, maxRetries = 3, sleep, baseDelayMs, maxDelayMs, tools = [], maxToolCalls = 8, beforeCall, onTool, lowEffort = false }: any = {}) {
   const bad = configProblems(provider);
   if (bad.length) throw new AIError(`Provider is not usable: ${bad.join('; ')}`, { code: 'config' });
   if (!Array.isArray(messages) || !messages.length) throw new AIError('messages must be a non-empty list', { code: 'config' });
   if (tools.length && !schema) throw new AIError('tools need a schema for the final answer', { code: 'config' });
   const opts = { fetch, timeoutMs, maxRetries, sleep, baseDelayMs, maxDelayMs };
   const secrets = [provider.apiKey];
-  const state: Record<string, any> = {};
+  const state: Record<string, any> = { lowEffort };
   const total = { inputTokens: 0, outputTokens: 0, known: true, costUsd: 0, priced: true };
   const summary = () => ({ inputTokens: total.known ? total.inputTokens : null, outputTokens: total.known ? total.outputTokens : null, costUsd: total.priced ? total.costUsd : null });
   const extra = [];
@@ -225,11 +229,11 @@ export async function complete({ provider, system, messages, schema, schemaName 
       }
       extra.push(r.native, ...toolResults(provider.kind, results));
     }
-    if (!schema) return { data: r.data, usage: summary(), model: provider.model, calls, toolCalls: used };
     if (r.stopReason === 'max_tokens' || r.stopReason === 'length') {
       const reasoned = r.reasoningTokens > 0 ? ` (${r.reasoningTokens} of them on reasoning)` : '';
       throw new AIError(`The model's answer was cut off at ${r.limit} tokens${reasoned}; ask for less at once, or choose a model that reasons less`, { code: 'truncated' });
     }
+    if (!schema) return { data: r.data ?? r.rawText, usage: summary(), model: provider.model, calls, toolCalls: used };
     problems = r.data === undefined ? ['the reply was not valid JSON'] : validate(schema, r.data);
     if (!problems.length && semantic) problems = semantic(r.data) ?? [];
     if (!problems.length) return { data: r.data, usage: summary(), model: provider.model, calls, toolCalls: used };
