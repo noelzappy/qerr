@@ -1,4 +1,5 @@
 // Facts are said afresh: runs of words copied from a cited fact (src/copied.ts) and the post check that refuses them.
+import '../engine/testlib/network-guard.ts'; // first: guards a focused run too
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { copiedRun, COPIED_WORDS } from './src/copied.ts';

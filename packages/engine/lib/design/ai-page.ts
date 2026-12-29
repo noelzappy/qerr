@@ -42,10 +42,11 @@ export const MAX_CLUTTER = 0.05;
 const LOGO_CONTRAST = 3, LOGO_MIN = 180, LOGO_CLEAR = 20;
 
 interface Face { src: string; weight: string; style: string; range: string; stretch?: string }
+const said = (name: string, rule: string) => new RegExp(`${name}:([^;}]+)`).exec(rule)?.[1];
 const faceCss = (family: string, f: Face) => `@font-face{font-family:"${family}";src:url("${f.src}") format("woff2");font-weight:${f.weight};font-style:${f.style};${f.stretch ? `font-stretch:${f.stretch};` : ''}unicode-range:${f.range}}`;
 // The faces in @font-face rules the engine wrote (font-library.ts).
 const facesIn = (css: string): Face[] => [...css.matchAll(/@font-face\{([^}]*)\}/g)].map(([, b]) => ({
-  src: /src:url\("([^"]*)"\)/.exec(b)![1], weight: /font-weight:([^;]+)/.exec(b)![1], style: /font-style:([^;]+)/.exec(b)![1], range: /unicode-range:([^;}]+)/.exec(b)![1], stretch: /font-stretch:([^;]+)/.exec(b)?.[1],
+  src: /src:url\("([^"]*)"\)/.exec(b)![1], weight: said('font-weight', b)!, style: said('font-style', b)!, range: said('unicode-range', b)!, stretch: said('font-stretch', b),
 }));
 
 // The @font-face rules of one family for a page the AI writes, which may ask for any weight or style. A browser looks for a character only
