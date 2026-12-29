@@ -318,3 +318,29 @@ test('rules: a brand graphic a post\'s own design places is counted as a use; on
   assert.deepEqual(checkPostRules(fromLook, rc.world).filter((r) => r.id === G), []);
   assert.deepEqual(useOf(fromLook, '01-new').pictureIds, []);
 });
+
+// ---------- facts are said afresh (src/copied.ts) ----------
+const LONG = 'Agents record each deposit on their phone while the saver is still standing in front of them.';
+const LONG_VAULT = VAULT.map((i) => (i.id === 'fact-1' ? { ...i, body: LONG } : i));
+const copyDraft = (p, input: any = {}) => { const f = script({ posts: [p] }, { posts: [] }); return { f, run: draft(f, { vault: LONG_VAULT, rules: openWorld(LONG_VAULT), ...input }) }; };
+
+test('a caption, a network caption and an image text that copy a cited fact are refused, and the reason goes back to the model', async () => {
+  for (const [where, over] of [
+    ['caption', { caption: `${LONG}\n\n#AcmeSavings` }],
+    ['linkedin caption', { networkCaptions: { linkedin: `Good news. ${LONG}` } }],
+    ['image text \\(sub\\)', { design: statement({ sub: 'On their phone while the saver is still standing in front of them.' }) }],
+  ] as [string, any][]) {
+    const { f, run } = copyDraft(post({ caption: 'Every deposit is noted on the spot.', ...over }));
+    await assert.rejects(run, (e: any) => new RegExp(`${where} repeats ".*on their phone while the saver.*" from its source word for word; say it in your own words`, 'i').test(reasonsOf(e)), where);
+    assert.match(f.calls[1].body.messages[0].content, /say it in your own words/);
+  }
+});
+
+test('a fact said afresh passes, and so do a phrase it requires and one from an item the post does not cite', async () => {
+  const fresh = await copyDraft(post({ caption: 'The saver watches the agent note the deposit.' })).run;
+  assert.equal(fresh.batch.posts.length, 1);
+  const required = openWorld(LONG_VAULT);
+  required.facts = required.facts.map((f) => (f.id === 'fact-1' ? { ...f, mustInclude: [LONG] } : f));
+  assert.equal((await copyDraft(post({ caption: LONG }), { rules: required }).run).batch.posts.length, 1);
+  assert.equal((await copyDraft(post({ caption: LONG, sources: ['fact-2'] })).run).batch.posts.length, 1);
+});

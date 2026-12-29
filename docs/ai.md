@@ -312,6 +312,8 @@ A kind changed by the model is shown in the post's `warnings`.
    - images are written as `vault:<id>` and replaced by that item's `file`; any other path, URL or non-photo item is rejected;
    - every number in the captions and image text must appear in the cited `sources` (so `85,000+` matches "more than
      85,000 deposits");
+     no caption or image text may repeat eight or more words in a row from a cited fact (`src/copied.ts`; figures, names, quotations,
+     the tagline and phrases the fact requires do not count);
      quotations of three words or more must appear in a source; the post must cite at least one item that exists;
    - a picture used twice in the batch, or one that shows another currency (see "The brand"), is rejected;
    - a `post` image that does not stand alone (a bare figure, a generic label, a headline leaning on a pronoun; see "Every image
