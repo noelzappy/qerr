@@ -17,6 +17,15 @@ import { validate } from './schema.ts';
 export const ANTHROPIC_VERSION = '2023-06-01';
 export const PROVIDER_KINDS = ['anthropic', 'openai-compatible'];
 
+// Models behind an OpenAI-compatible service may reason before they answer, and that reasoning counts against max_tokens: a limit sized for the
+// answer alone is used up before the answer is written. A task's maxTokens is the room for its answer; this much is added for the reasoning.
+export const REASONING_ROOM = 16000;
+// A long reasoning answer takes minutes; Hetzner itself stops a request after 300 seconds.
+const OPENAI_TIMEOUT_MS = 300000;
+// Hetzner's inference API takes reasoning_effort, and all its chat models accept "high" and "low" (the GLM models default to "max").
+// https://docs.hetzner.com/ai/inference-api/models/models-and-licences/ Other services may refuse the field, so it is not sent to them.
+const takesEffort = (provider) => { try { return provider.kind === 'openai-compatible' && new URL(provider.baseUrl).hostname === 'inference.hetzner.com'; } catch { return false; } };
+
 const trimSlash = (s) => String(s).replace(/\/+$/, '');
 
 // prices: { "<model>": { inputPerMTok, outputPerMTok } } in USD, supplied by the caller. Unknown model -> null.
@@ -83,9 +92,9 @@ const schemaHint = (schema) => `\n\nReply with one JSON object only, no prose an
 // send back with the tool results. `extra` holds the provider-shaped turns after `messages` (tool calls, tool results, corrections).
 async function roundTrip(provider, { system, messages, extra = [], schema, schemaName, maxTokens, temperature, tools = [], finalOnly = false }, opts, state) {
   const secrets = [provider.apiKey];
-  const common = { fetch: opts.fetch, timeoutMs: opts.timeoutMs, maxRetries: opts.maxRetries, sleep: opts.sleep, baseDelayMs: opts.baseDelayMs, maxDelayMs: opts.maxDelayMs, secrets };
-  for (let tries = 0; tries < 4; tries++) {
-    let url, headers, body;
+  const common = { fetch: opts.fetch, timeoutMs: opts.timeoutMs, maxRetries: opts.maxRetries, sleep: opts.sleep, baseDelayMs: opts.baseDelayMs, maxDelayMs: opts.maxDelayMs, retryTimeouts: provider.kind === 'anthropic', secrets };
+  for (let tries = 0; tries < 5; tries++) {
+    let url, headers, body, limit = maxTokens;
     const own = state.noTools ? [] : tools;
     if (provider.kind === 'anthropic') {
       url = `${trimSlash(provider.baseUrl || 'https://api.anthropic.com').replace(/\/v1$/, '')}/v1/messages`;
@@ -102,7 +111,9 @@ async function roundTrip(provider, { system, messages, extra = [], schema, schem
     } else {
       url = `${trimSlash(provider.baseUrl)}/chat/completions`;
       headers = { 'content-type': 'application/json', authorization: `Bearer ${provider.apiKey}` };
-      body = { model: provider.model, max_tokens: maxTokens, messages: [{ role: 'system', content: system + (schema ? schemaHint(schema) : '') }, ...shaped('openai-compatible', messages), ...extra] };
+      if (!state.noReasoningRoom) limit += REASONING_ROOM;
+      body = { model: provider.model, max_tokens: limit, messages: [{ role: 'system', content: system + (schema ? schemaHint(schema) : '') }, ...shaped('openai-compatible', messages), ...extra] };
+      if (takesEffort(provider)) body.reasoning_effort = state.lowEffort ? 'low' : 'high';
       if (schema && !state.noResponseFormat) body.response_format = { type: 'json_object' };
       if (own.length) { body.tools = own.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.schema } })); body.tool_choice = finalOnly ? 'none' : 'auto'; }
       if (temperature !== undefined && !state.noTemperature) body.temperature = temperature;
@@ -120,7 +131,7 @@ async function roundTrip(provider, { system, messages, extra = [], schema, schem
         if (data === undefined && schema && !calls.length) data = extractJson(text);
         const u = j.usage ?? {};
         const inputTokens = (u.input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0);
-        return { rawText: data !== undefined ? JSON.stringify(data) : text, data, usage: { inputTokens: u.input_tokens === undefined ? null : inputTokens, outputTokens: u.output_tokens ?? null }, stopReason: j.stop_reason, toolCalls: calls, native: { role: 'assistant', content: blocks } };
+        return { rawText: data !== undefined ? JSON.stringify(data) : text, data, usage: { inputTokens: u.input_tokens === undefined ? null : inputTokens, outputTokens: u.output_tokens ?? null }, limit, stopReason: j.stop_reason, toolCalls: calls, native: { role: 'assistant', content: blocks } };
       }
       const choice = j.choices?.[0];
       const msg = choice?.message ?? {};
@@ -133,10 +144,11 @@ async function roundTrip(provider, { system, messages, extra = [], schema, schem
         return { id: String(c.id ?? ''), name: c.function.name, input };
       }) : [];
       const native = { role: 'assistant', content: typeof text === 'string' ? text : null, ...(Array.isArray(msg.tool_calls) ? { tool_calls: msg.tool_calls } : {}) };
-      return { rawText, data: !schema ? rawText : calls.length ? undefined : extractJson(rawText), usage: { inputTokens: u.prompt_tokens ?? null, outputTokens: u.completion_tokens ?? null }, stopReason: choice?.finish_reason, toolCalls: calls, native };
+      return { rawText, data: !schema ? rawText : calls.length ? undefined : extractJson(rawText), usage: { inputTokens: u.prompt_tokens ?? null, outputTokens: u.completion_tokens ?? null }, limit, reasoningTokens: u.completion_tokens_details?.reasoning_tokens, stopReason: choice?.finish_reason, toolCalls: calls, native };
     }
     const detail = describeError(res, secrets);
     // Some models or servers refuse an optional setting; drop it once and ask again.
+    if (res.status === 400 && limit > maxTokens && /max_tokens|max_model_len|completion tokens|output tokens|context (length|window)/i.test(detail)) { state.noReasoningRoom = true; continue; }
     if (res.status === 400 && body.temperature !== undefined && /temperature/i.test(detail)) { state.noTemperature = true; continue; }
     if (res.status === 400 && ['tool', 'any'].includes(body.tool_choice?.type) && /tool_choice/i.test(detail)) { state.noForcedTool = true; continue; }
     if (res.status === 400 && body.response_format && /response_format|json_object|json mode/i.test(detail)) { state.noResponseFormat = true; continue; }
@@ -162,7 +174,7 @@ const resultText = (v) => { const t = typeof v === 'string' ? v : JSON.stringify
 // tools: [{ name, description, schema, run(input) -> result }]. The model may call them up to `maxToolCalls` times in all; every
 // round trip is a paid call reported through onCall. A tool that throws answers the model with the error's message (a budget error
 // stops the task). `beforeCall` runs before every round trip (the budget check), `onTool({ name, input, ok, error? })` after each call.
-export async function complete({ provider, system, messages, schema, schemaName = 'respond', maxTokens = 4096, temperature, validate: semantic, task = 'task', onCall, prices, fetch, timeoutMs = 120000, maxRetries = 3, sleep, baseDelayMs, maxDelayMs, tools = [], maxToolCalls = 8, beforeCall, onTool }: any = {}) {
+export async function complete({ provider, system, messages, schema, schemaName = 'respond', maxTokens = 4096, temperature, validate: semantic, task = 'task', onCall, prices, fetch, timeoutMs = provider?.kind === 'openai-compatible' ? OPENAI_TIMEOUT_MS : 120000, maxRetries = 3, sleep, baseDelayMs, maxDelayMs, tools = [], maxToolCalls = 8, beforeCall, onTool }: any = {}) {
   const bad = configProblems(provider);
   if (bad.length) throw new AIError(`Provider is not usable: ${bad.join('; ')}`, { code: 'config' });
   if (!Array.isArray(messages) || !messages.length) throw new AIError('messages must be a non-empty list', { code: 'config' });
@@ -193,6 +205,8 @@ export async function complete({ provider, system, messages, schema, schemaName 
       if (usage.inputTokens === null || usage.outputTokens === null) total.known = false; else { total.inputTokens += usage.inputTokens; total.outputTokens += usage.outputTokens; }
       if (cost === null) total.priced = false; else total.costUsd += cost;
       onCall?.({ provider: provider.id ?? provider.kind, providerKind: provider.kind, model: provider.model, task, tokensIn: usage.inputTokens, tokensOut: usage.outputTokens, costUsd: cost, ms: Date.now() - t0, ok: true, attempt });
+      // The reasoning used up the limit: the same question once more, with little reasoning.
+      if (r.stopReason === 'length' && takesEffort(provider) && !state.lowEffort) { state.lowEffort = true; continue; }
       if (!r.toolCalls?.length || finalOnly) break;
       const results = [];
       for (const c of r.toolCalls) {
@@ -213,7 +227,8 @@ export async function complete({ provider, system, messages, schema, schemaName 
     }
     if (!schema) return { data: r.data, usage: summary(), model: provider.model, calls, toolCalls: used };
     if (r.stopReason === 'max_tokens' || r.stopReason === 'length') {
-      throw new AIError(`The model's answer was cut off at ${maxTokens} tokens; ask for fewer posts or raise the limit`, { code: 'truncated' });
+      const reasoned = r.reasoningTokens > 0 ? ` (${r.reasoningTokens} of them on reasoning)` : '';
+      throw new AIError(`The model's answer was cut off at ${r.limit} tokens${reasoned}; ask for less at once, or choose a model that reasons less`, { code: 'truncated' });
     }
     problems = r.data === undefined ? ['the reply was not valid JSON'] : validate(schema, r.data);
     if (!problems.length && semantic) problems = semantic(r.data) ?? [];

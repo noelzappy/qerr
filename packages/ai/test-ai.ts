@@ -17,6 +17,8 @@ import { pronounLean, standAloneProblems } from './src/standalone.ts';
 import { createAI, loadPrompt, validateBatch } from './testlib/brand.ts';
 import { openWorld } from './testlib/rules.ts';
 
+import { REASONING_ROOM } from './src/providers.ts';
+
 const KEY = 'sk-ant-TESTKEY-1234567890abcdef';
 const res = (status, body, headers: any = {}) => new Response(typeof body === 'string' ? body : JSON.stringify(body), { status, headers: { 'content-type': 'application/json', ...headers } });
 const anthropicOk = (input, usage = { input_tokens: 1000, output_tokens: 500 }) => res(200, { content: [{ type: 'tool_use', name: 'respond', input }], usage, stop_reason: 'tool_use' });
@@ -168,6 +170,46 @@ test('a cut-off answer is reported, not retried', async () => {
   const f = fakeFetch(res(200, { content: [{ type: 'tool_use', name: 'respond', input: { answer: 'x' } }], usage: { input_tokens: 1, output_tokens: 1 }, stop_reason: 'max_tokens' }));
   await assert.rejects(complete({ provider: anthropic, system: 's', messages: [{ role: 'user', content: 'q' }], schema: SCHEMA, fetch: f }), (e: any) => e.code === 'truncated');
   assert.equal(f.calls.length, 1);
+});
+
+// ---------- models that reason before they answer (their reasoning counts against max_tokens) ----------
+const hetzner = { ...oai, baseUrl: 'https://inference.hetzner.com/v1', model: 'zai-org/GLM-5.3' };
+const oaiAnswer = (content, finish = 'stop', reasoning = 0) => res(200, { choices: [{ message: { content }, finish_reason: finish }], usage: { prompt_tokens: 10, completion_tokens: 20 + reasoning, completion_tokens_details: { reasoning_tokens: reasoning } } });
+const askOnce = (provider, f, extra: any = {}) => complete({ provider, system: 's', messages: [{ role: 'user', content: 'q' }], schema: SCHEMA, maxTokens: 4500, fetch: f, sleep: noSleep, ...extra });
+
+test('openai-compatible: the output limit leaves room for reasoning on top of the answer', async () => {
+  const f = fakeFetch(oaiAnswer('{"answer":"x"}'));
+  await askOnce(oai, f);
+  assert.equal(f.calls[0].body.max_tokens, 4500 + REASONING_ROOM);
+  assert.equal(f.calls[0].body.reasoning_effort, undefined); // only a service known to take it is sent it
+});
+
+test('openai-compatible: a model with a lower output limit is asked again with the answer\'s own limit', async () => {
+  const f = fakeFetch(res(400, { error: { message: 'max_tokens is too large: 20500. This model supports at most 16384 completion tokens' } }), oaiAnswer('{"answer":"x"}'));
+  assert.deepEqual((await askOnce(oai, f)).data, { answer: 'x' });
+  assert.equal(f.calls[1].body.max_tokens, 4500);
+});
+
+test('hetzner: reasoning is asked for at high, and an answer it cuts off is asked for once more at low', async () => {
+  const f = fakeFetch(oaiAnswer(null, 'length', 20480), oaiAnswer('{"answer":"x"}'));
+  const out = await askOnce(hetzner, f);
+  assert.deepEqual(out.data, { answer: 'x' });
+  assert.deepEqual(f.calls.map((c) => c.body.reasoning_effort), ['high', 'low']);
+  assert.equal(out.calls, 2); // both paid calls are counted
+  assert.equal(out.usage.outputTokens, 20500 + 20);
+});
+
+test('hetzner: an answer cut off at low too is reported, with what the reasoning used', async () => {
+  const f = fakeFetch(oaiAnswer(null, 'length', 20480), oaiAnswer('{"ans', 'length', 300));
+  await assert.rejects(askOnce(hetzner, f), (e: any) => e.code === 'truncated' && /cut off at 20500 tokens/.test(e.message) && /300 of them on reasoning/.test(e.message));
+  assert.equal(f.calls.length, 2);
+});
+
+test('openai-compatible: a request that timed out is not sent again', async () => {
+  let n = 0;
+  const f = (_url, init) => { n++; return new Promise((_, reject) => init.signal.addEventListener('abort', () => reject(new Error('aborted')))); };
+  await assert.rejects(askOnce(hetzner, f, { timeoutMs: 20 }), (e: any) => e.code === 'timeout');
+  assert.equal(n, 1);
 });
 
 // ---------- search ----------

@@ -33,6 +33,10 @@ await ai.draftTemplateSet({ brandDir, website, brand, candidates, fonts, check }
 - `providers`: `[{ id, kind: 'anthropic' | 'openai-compatible', baseUrl, model, apiKey, tasks: ['draft','research','rewrite'], prices?, temperature? }]`.
   Keys arrive already decrypted. The first provider whose `tasks` lists the task is used. `openai-compatible` needs a `baseUrl`
   (it calls `{baseUrl}/chat/completions`); Anthropic defaults to `https://api.anthropic.com`.
+  Reasoning counts against an `openai-compatible` service's `max_tokens`, so each request adds 16,000 tokens to the room its answer needs (a
+  model that refuses the larger limit is asked again without them), waits up to 300 seconds, and is not sent again after a timeout. To
+  `inference.hetzner.com` it also sends `reasoning_effort: "high"`; an answer still cut off is asked for once more at `"low"`. This
+  follows Hetzner's documentation and was run only against fakes.
 - `search`: `{ kind: 'brave' | 'tavily' | 'exa', apiKey }`. Needed for `research` only.
 - `budget`: `{ monthlyLimitUsd, spentUsd }`. Before every model or search call, `spentUsd >= monthlyLimitUsd` throws
   `AIError` with `code: 'budget'`. Spend is counted inside the instance from each call's estimated cost; `ai.spentUsd()` reads it.
