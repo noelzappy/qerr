@@ -16,12 +16,12 @@ Success: the owner looks at a batch of AI pages next to today's images and would
 - Posts in a batch, and next to the recent ones, look like one brand but not like one template.
 - What the image says is still the post's approved words, readable and uncut.
 - Vault facts are reworded; figures, names, prices, dates and quotations stay exact.
+- The look system is removed once AI pages have replaced it (asked for by the owner on 29 Dec 2026).
 
 ## Non-goals
 
 - Video or animation: the page is drawn to one still image.
-- Carousels, in the first version. They keep today's designs.
-- Removing the looks. They stay as the fallback and for companies that want them.
+- Carousels, in the first version. They keep today's designs until step 5.
 
 ## Anti-goals
 
@@ -43,12 +43,13 @@ Success: the owner looks at a batch of AI pages next to today's images and would
    direction, and the picture. It names pictures and fonts by placeholder; the app puts the checked files in.
 3. **Draw and check** (below).
 4. **Look and improve.** The model sees its own render with the check results and returns a better page. At most two such rounds.
-5. If no version passes, the post keeps the look's design and says so on its card, with the reason and a "Try again" button.
+5. If no version passes, the post says so on its card, with the reason and a "Try again" button. Until the cleanup it keeps the look's design
+   meanwhile; after it, the post has no image and cannot be approved until one is made or uploaded.
 
 Steps 1 and 4 need a model that reads images. Hetzner documents that for GLM 5.3 Flash and Qwen4 35B, not for GLM 5.3. With a model
 that cannot, step 4 uses the check results only.
 
-"Draft with AI" makes AI pages by default. The post page can switch between the AI page and the look's design, as it does today. Changing
+"Draft with AI" makes AI pages by default. Until the cleanup, the post page can switch between the AI page and the look's design. Changing
 a post's words asks the AI to fit the page to them again and takes an approval back.
 
 ## Checks
@@ -80,6 +81,25 @@ AGENTS.md rules 10 and 11 forbid AI-written HTML today. They change with the fir
 The drafting prompt already asks for this, but nothing checks it. A new check compares each caption and image text with the facts it cites and
 sends back a post that repeats eight or more words in a row. Figures, names, quotations and phrases a fact's own rules require do not count.
 
+## Cleanup
+
+The engine draws every image today, so nothing is removed before its replacement works in production.
+
+Removed:
+
+- Engine: the look interpreter, its validator, elements, shipped looks, packs, series marks, chart drawing and the page checks only looks use
+  (about 7,000 lines), with their tests.
+- AI library: the composition designer and the template drafter, with their prompts.
+- App: the Templates and Looks pages, the design editor and their services (about 13,000 lines).
+- Staff app: publishing template packs. Companies, staff accounts and storage stay.
+- Database: the tables for looks, their compositions, packs and pack files, and usage rules on templates.
+
+Kept: everything that sends to Buffer, batches, accounts, media checks, the brand (name, colours, fonts, logos, voice), the Chrome driver, and the
+checks for contrast, glyphs, enlargement and size. Named series stay as a planning feature; only the way looks drew their marks goes.
+
+Images already made are stored files and are untouched. A post not yet sent keeps its image, but making it again gives an AI page. The database step
+cannot be undone, so it ships last, in a release of its own, after a backup and the owner's separate go-ahead.
+
 ## Order of work
 
 1. **Trial, thrown away afterwards:** the five January posts, made with the owner's Hetzner models and shown beside today's images. It
@@ -88,6 +108,8 @@ sends back a post that repeats eight or more words in a row. Figures, names, quo
 3. The renderer container and the checks.
 4. The page writer, then the app's screens.
 5. Carousels, as a design of their own.
+6. The cleanup, once the owner is happy with AI pages in production: screens and services first, then the engine and AI library, the
+   database last.
 
 ## Left to the builder
 
