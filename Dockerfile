@@ -1,7 +1,7 @@
 # Qerr: one image with the web app, the staff app, the design engine and Chromium. A Node 22 npm-workspaces monorepo.
 # apps/web/package.json has the scripts build, start and migrate; apps/staff/package.json has build, start and create-staff.
 # Each server listens on PORT and answers GET /healthz. The entrypoint starts the web app (after migrating) or, given the
-# argument `staff`, the staff app (which never migrates).
+# argument `staff`, the staff app (which never migrates), or, given `renderer`, the process that draws the pages the AI writes.
 
 # ---- Stage 1: install every workspace and build both apps ----
 FROM node:22-bookworm-slim AS build
@@ -58,10 +58,10 @@ COPY brands/ ./brands/
 COPY deploy/entrypoint.sh ./deploy/entrypoint.sh
 
 # Writable places: the render lock and temporary renders (out/), each company's saved brand written out as a pack (state/brands/<companyId>/), and
-# the local storage folder (a deployment with a bucket does not use it). Everything else stays read-only to the app user.
+# /run/qerr (the socket the app and the renderer share), and the local storage folder (a deployment with a bucket does not use it). Everything else stays read-only to the app user.
 RUN chmod 755 deploy/entrypoint.sh \
- && mkdir -p out state apps/web/.data \
- && chown -R node:node out state apps/web/.data
+ && mkdir -p out state apps/web/.data /run/qerr \
+ && chown -R node:node out state apps/web/.data /run/qerr
 
 USER node
 EXPOSE 3000

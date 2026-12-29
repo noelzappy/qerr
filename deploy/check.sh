@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Checks the container set-up end to end with throwaway values: lints the compose file, builds the real image, and starts
-# the real stack (app, staff and Postgres) under the project name qerr-local, so every container is named
+# the real stack (app, staff, renderer and Postgres) under the project name qerr-local, so every container is named
 # qerr-local-*. It checks that the app runs as a non-root user, that Chromium starts, that the engine renders a
-# text page, that /healthz answers 200 and that the login page loads, and that the staff app is healthy and serves its page.
+# text page, that /healthz answers 200 and that the login page loads, and that the staff app is healthy and serves its page,
+# and that the renderer is isolated and draws a page for the app.
 # Nothing from the repository's .env is passed in, and everything it creates is removed at the end.
 # Needs Docker running. Usage: deploy/check.sh
 set -euo pipefail
@@ -12,6 +13,7 @@ compose=(docker compose -p "$project" -f "$repo/deploy/docker-compose.yml")
 made_network=""
 app="$project-app-1"
 staff="$project-staff-1"
+renderer="$project-renderer-1"
 
 # Throwaway values for this run only.
 export POSTGRES_PASSWORD="check-$(openssl rand -hex 8)"
@@ -77,5 +79,19 @@ done
 echo "staff health: $s"
 [ "$s" = healthy ]
 docker exec "$staff" node -e "fetch('http://127.0.0.1:3001/').then(r=>{console.log('staff page',r.status);process.exit(r.status===200?0:1)})"
+
+echo "== 9. the renderer has no network and no keys, and draws a page for the app"
+docker exec "$renderer" node -e 'const n=Object.values(require("os").networkInterfaces()).flat().filter((i)=>!i.internal);const k=Object.keys(process.env).filter((x)=>/SECRET|KEY|PASS|DATABASE/.test(x));if(n.length||k.length){console.error("network",n.length,"keys",k);process.exit(1)}console.log("isolated")'
+if docker exec "$renderer" sh -c 'touch /srv/qerr/x' 2>/dev/null; then echo "FAIL: the renderer can write to its disk"; exit 1; fi
+docker exec -w /srv/qerr/apps/web "$app" node --input-type=module -e '
+import { createPageRenderer } from "./dist/server/services/page-renderer.js";
+import { aiPageKit } from "@qerr/engine/design/ai-page";
+import { loadBrand } from "@qerr/engine/design/brand";
+const kit = aiPageKit(loadBrand({ dir: "brands/demo" }), "Save together");
+const html = "<div style=\"position:absolute;inset:0;background:#14213D;color:#fff;font:700 160px Archivo;padding:64px\">Save together<div style=\"position:absolute;left:64px;bottom:64px;width:260px\">{{logo:white}}</div></div><script>new THREE.Scene()</script>";
+const r = await createPageRenderer({ rendererSocket: process.env.RENDERER_SOCKET, isProduction: true })({ html, fontCss: kit.fontCss, logo: kit.logo, pictures: {}, words: { must: ["Save together"], may: [] }, targets: { large: 4.5, body: 4.5 } }, "check");
+if (!r.ok) { console.error(r.problems); process.exit(1); }
+console.log("page", r.jpeg.length, "bytes");
+'
 
 echo "ALL CHECKS PASSED"

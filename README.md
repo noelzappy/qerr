@@ -204,6 +204,7 @@ message that names the variable, never its value. The main ones:
 | `BETTER_AUTH_SECRET` | The company app's session secret. |
 | `APP_ENCRYPTION_KEY` | 32 random bytes, base64. Encrypts the stored Buffer and AI keys and the storage keys. Rotation: `APP_ENCRYPTION_KEY_VERSION` and `APP_ENCRYPTION_KEY_OLD`. Both apps need the same values. |
 | `CHROME_PATH` | The Chrome or Chromium binary the engine renders with (both apps: the staff app draws template pack previews). |
+| `RENDERER_SOCKET` | The socket of the renderer, the separate process that draws the images the AI writes as web pages (set by the compose file). |
 | `RENDER_CONCURRENCY` | How many images are drawn at once, 1 to 16, default 1. Each render runs its own Chrome (300 to 500 MB). |
 | `RENDER_QUEUE_MAX`, `RENDER_QUEUE_MAX_PER_COMPANY` | How many previews may wait for a render, in all and per company, before the app answers "busy". |
 | `QERR_APP_NAME` | The app's name in titles, emails and the sign-in page. Default `Qerr`. A host's own `APP_NAME` is ignored. |

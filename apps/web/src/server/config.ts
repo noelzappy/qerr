@@ -1,4 +1,5 @@
 // Environment, parsed once. Failing here is deliberate: a half-configured server must not start.
+import path from 'node:path';
 import { z } from 'zod';
 import { createKeyring, parseOldKeys, type Keyring } from './crypto.js';
 import { storageSecrets } from './storage/secrets.js';
@@ -30,6 +31,8 @@ const schema = z.object({
   // 'on' | 'off'. Default: on in production, off elsewhere (so local work and most specs are not throttled).
   RATE_LIMIT: z.enum(['on', 'off']).optional(),
   CHROME_PATH: optional,
+  // The socket of the renderer, the separate process that draws the pages the AI writes (services/page-renderer.ts).
+  RENDERER_SOCKET: optional.refine((v) => v === undefined || path.isAbsolute(v), 'RENDERER_SOCKET must be an absolute path'),
   // Images drawn at the same time, each in its own Chrome (about 300 to 500 MB of memory each). Raise it on a server with the memory.
   RENDER_CONCURRENCY: z.coerce.number({ message: 'RENDER_CONCURRENCY must be a whole number from 1 to 16' }).int('RENDER_CONCURRENCY must be a whole number from 1 to 16').min(1, 'RENDER_CONCURRENCY must be a whole number from 1 to 16').max(16, 'RENDER_CONCURRENCY must be a whole number from 1 to 16').default(1),
   // Previews that may wait for a free render; one more is refused at once with "busy, try again" (503).
@@ -56,6 +59,7 @@ export interface AppConfig {
   mailFromName: string;
   appName: string;
   chromePath?: string;
+  rendererSocket?: string;
   // RENDER_CONCURRENCY and RENDER_QUEUE_MAX (services/render-limit.ts).
   renderConcurrency: number;
   renderQueueMax: number;
@@ -116,6 +120,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     mailFromName,
     appName,
     chromePath: e.CHROME_PATH,
+    rendererSocket: e.RENDERER_SOCKET,
     renderConcurrency: e.RENDER_CONCURRENCY,
     renderQueueMax: e.RENDER_QUEUE_MAX,
     renderQueueMaxPerCompany: e.RENDER_QUEUE_MAX_PER_COMPANY ?? null,
