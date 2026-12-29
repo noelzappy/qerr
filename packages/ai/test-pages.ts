@@ -20,7 +20,7 @@ const direction = (n) => ({ post: n, idea: `idea ${n}`, layout: 'l', type: 't', 
 function service(on: any = {}) {
   const calls: any[] = [];
   let pages = 0, last = 0;
-  const tasks = Object.fromEntries(['page', 'page-direction', 'page-review', 'page-picture'].map((n) => [loadPrompt(n, { root: ROOT }).text.slice(0, 200), n]));
+  const tasks = Object.fromEntries(['page', 'page-direction', 'page-review', 'page-picture', 'page-choice'].map((n) => [loadPrompt(n, { root: ROOT }).text.slice(0, 200), n]));
   const f: any = async (_url, init) => {
     const body = JSON.parse(init.body), user = body.messages.slice(1);
     const call = { model: body.model, task: tasks[body.messages[0].content.slice(0, 200)], user, text: JSON.stringify(user), shown: JSON.stringify(user.at(-1)).includes('image_url'), all: JSON.stringify(user).split('"image_url":').length - 1 };
@@ -29,7 +29,7 @@ function service(on: any = {}) {
     const answer = on[call.task]?.(call, call.task === 'page' ? ++pages : 0);
     if (answer instanceof Response) return answer;
     const n = (call.text.match(/\\"post\\":/g) ?? []).length;
-    const content = answer ?? { page: page(call.task === 'page' && !on.page ? ++last : pages), 'page-direction': JSON.stringify({ directions: Array.from({ length: n }, (_, i) => direction(i + 1)) }), 'page-review': '{"score":9,"sees":"a page","fixes":["more light"]}', 'page-picture': 'A market stall.' }[call.task];
+    const content = answer ?? { page: page(call.task === 'page' && !on.page ? ++last : pages), 'page-direction': JSON.stringify({ directions: Array.from({ length: n }, (_, i) => direction(i + 1)) }), 'page-review': '{"score":9,"sees":"a page","fixes":["more light"]}', 'page-picture': 'A market stall.', 'page-choice': '{"best":1,"why":"w"}' }[call.task];
     return new Response(JSON.stringify({ choices: [{ message: { content }, finish_reason: 'stop' }], usage: { prompt_tokens: 1000, completion_tokens: 1000 } }), { status: 200 });
   };
   f.calls = calls; f.of = (t) => calls.filter((c) => c.task === t);
@@ -81,10 +81,11 @@ test('a model that reads no pictures gets the notes and the faults; one that doe
   const f = service({ blind: ['writer'], 'page-review': () => '{"score":6,"sees":"a stall","fixes":["crop harder"]}' });
   const r = await make(f, { providers: [provider('a', 'writer', ['draft']), provider('b', 'other', ['research'])] }).writePages({ posts: [post('p1', 'Save together', { picture: { image: IMG, width: 1200, height: 900 } })], recent: [{ image: IMG }, { idea: 'a big coin' }], check: pass });
   assert.ok(r.results[0].html);
-  assert.deepEqual(f.of('page-review').map((c) => c.model).filter((m) => m === 'other').length, 3);
-  assert.ok(f.of('page').every((c) => c.model === 'writer' && !c.all));
-  assert.match(f.of('page')[0].text, /A market stall\./);
-  assert.match(f.of('page')[1].text, /They see: a stall.*crop harder/);
+  assert.deepEqual(f.of('page-review').map((c) => c.model).filter((m) => m === 'other').length, 6);
+  const blind = f.of('page').filter((c) => c.model === 'writer');
+  assert.deepEqual([blind.length, blind.some((c) => c.all), f.of('page').filter((c) => c.model === 'other').every((c) => c.all)], [3, false, true]);
+  assert.match(blind[0].text, /A market stall\./);
+  assert.match(blind[1].text, /They see: a stall.*crop harder/);
   // refused once, and shown no picture again
   assert.equal(f.calls.filter((c) => c.model === 'writer' && c.all).length, 1);
   assert.match(f.of('page-direction').at(-1).text, /a big coin/);
@@ -96,13 +97,21 @@ test('with no model that reads pictures the measurements decide: the first page 
   assert.deepEqual([versionOf(r.results[0].html), r.results[0].tries, r.results[0].score], [2, 2, null]);
 });
 
-test('when no page of the first model passes, another model of the company tries', async () => {
-  const f = service();
-  let model = '';
-  const r = await make((u, i) => { const c = f(u, i); if (f.calls.at(-1).task === 'page') model = f.calls.at(-1).model; return c; }, { providers: [provider('a', 'writer', ['draft']), provider('b', 'other')] })
-    .writePages({ posts: [post('p1', 'Save together')], check: async () => ({ problems: model === 'writer' ? ['a fault'] : [], image: IMG }) });
-  assert.deepEqual(f.of('page').map((c) => c.model), ['writer', 'writer', 'writer', 'other']);
-  assert.deepEqual([!!r.results[0].html, r.results[0].tries], [true, 4]);
+test('two models of the company write each post, and one that sees chooses between the versions that pass', async () => {
+  const two = { providers: [provider('a', 'writer', ['draft']), provider('b', 'other')] };
+  const f = service({ 'page-choice': () => '{"best":2,"why":"stronger"}', 'page-review': () => '{"score":9,"sees":"s","fixes":[]}' });
+  const html: string[] = [];
+  const r = await make(f, two).writePages({ posts: [post('p1', 'Save together')], check: async (_id, h) => { html.push(h); return { problems: [], image: IMG }; } });
+  assert.deepEqual(f.of('page').map((c) => c.model).sort(), ['other', 'writer']);
+  assert.deepEqual([f.of('page-choice').length, f.of('page-choice')[0].all, r.results[0].tries], [1, 2, 2]);
+  assert.match(f.of('page-choice')[0].text, /Save together/);
+  assert.equal(new Set(html).size, 2);
+  assert.ok(r.results[0].html && html.includes(r.results[0].html));
+  // an answer that names no version shown, or none at all, leaves it to the scores; a version with a fault is never offered
+  const g = service({ 'page-choice': () => '{"best":7,"why":"x"}' });
+  assert.ok((await make(g, two).writePages({ posts: [post('p1', 'Save together')], check: pass })).results[0].html);
+  const h = service(), one = await make(h, two).writePages({ posts: [post('p1', 'Save together')], check: async (_id, x) => ({ problems: versionOf(x) === 2 ? [] : ['a fault'], image: IMG }) });
+  assert.deepEqual([versionOf(one.results[0].html), h.of('page-choice').length], [2, 0]);
 });
 
 test('an answer without a page is a fault like any other, and is never drawn', async () => {

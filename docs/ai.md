@@ -450,13 +450,12 @@ for how a page is drawn and measured). The library never runs a page: `check(id,
 - **Order of calls**: a note on each picture (`page-picture`), one call that gives every post of the batch its own direction (`page-direction`), then for each post
   a page (`page`), its drawing, a review of the drawn image (`page-review`, a score of 1 to 10 with changes) and at most two better versions (`PAGE_ROUNDS`). Four posts
   are written at the same time. A version that passes with a score of 8 or more ends the post's rounds; so does the first that passes when nothing can look at it.
-- **Which model**: the draft provider writes; a page that timed out is asked for once more with little reasoning, and so is every later page of the run. One whose model refuses pictures ("not a multimodal model", as Hetzner answers for GLM 5.3) is asked again without them, once, and works
-  from the notes and the measured faults; the company's other providers are tried for the notes and the reviews. When no version of the draft provider's passes, the next
-  provider with another model writes too.
-- **Kept**: the passing version with the best score, not the last one. None gives `html: null` with the reasons. A spent budget keeps what is made and starts no further post.
+- **Which model**: the draft provider and the company's next provider with another model each write every post, side by side; one provider alone writes when there is no other. A model that sees then chooses between the (at most four) best versions that pass (`page-choice`). A page that timed out is asked for once more with little reasoning, and so is every later page of the run. One whose model refuses pictures ("not a multimodal model", as Hetzner answers for GLM 5.3) is asked again without them, once, and works
+  from the notes and the measured faults; the company's other providers are tried for the notes and the reviews.
+- **Kept**: the passing version that was chosen; without a choice, the one with the best score, not the last one. None gives `html: null` with the reasons. A spent budget keeps what is made and starts no further post.
 - **Result**: `{ results: { id, html, reasons, direction, tries, score }[], notes }`. `recent` (`{ image?, idea? }[]`) is what the new images must not repeat.
 
-The prompts are `page.md`, `page-direction.md`, `page-review.md` and `page-picture.md`; a brand pack's own `prompts/` may replace any of them.
+The prompts are `page.md`, `page-direction.md`, `page-review.md`, `page-choice.md` and `page-picture.md`; a brand pack's own `prompts/` may replace any of them.
 
 ## The AI designer (`src/design.ts`)
 

@@ -3,9 +3,11 @@
 // version without a measured problem can be kept, whatever a model thinks of it.
 //
 //   notes on the pictures -> one creative direction per post -> a page per post -> drawn, measured, looked at -> at most two better versions
+//   -> one model that sees chooses between the versions that pass
 //
-// The draft provider writes. A model that reads no pictures gets the notes and the measurements instead; another provider of the company that
-// does read them, if there is one, looks for it. When no version of the draft provider's passes, the next provider with another model tries.
+// The draft provider and the company's next provider with another model each write every post: their work differs, and either may be the better.
+// A model that reads no pictures gets the notes and the measurements instead; another provider of the company that
+// does read them, if there is one, looks for it.
 import { ROOT } from '@qerr/engine/core';
 import { shownWords } from '@qerr/engine/design/post-spec';
 import { brandBrief, readBrand } from './context.ts';
@@ -29,6 +31,9 @@ export const REVIEW_SCHEMA = {
   type: 'object', required: ['score', 'sees', 'fixes'],
   properties: { score: { type: 'number', minimum: 0, maximum: 10 }, sees: { type: 'string', maxLength: 1500 }, fixes: { type: 'array', maxItems: 8, items: { type: 'string', maxLength: 600 } } },
 };
+
+export const CHOICE_SCHEMA = { type: 'object', required: ['best', 'why'], properties: { best: { type: 'integer', minimum: 1, maximum: 10 }, why: { type: 'string', maxLength: 600 } } };
+const MAX_CHOICES = 4;
 
 const texts = (list): string[] => list.filter((v) => typeof v === 'string').map((v) => shownWords(v).replace(/\s+/g, ' ').trim()).filter(Boolean);
 
@@ -65,7 +70,7 @@ export async function writePages(rt, input: any = {}) {
   const raw = readBrand({ root, brandDir });
   const writers = rt.providers('draft').slice(0, 2);
   if (!writers.length) throw new AIError('No AI provider is set up for the "draft" task', { code: 'config' });
-  const prompts = Object.fromEntries(['page', 'page-direction', 'page-review', 'page-picture'].map((n) => [n, loadPrompt(n, { root, brandDir })]));
+  const prompts = Object.fromEntries(['page', 'page-direction', 'page-review', 'page-picture', 'page-choice'].map((n) => [n, loadPrompt(n, { root, brandDir })]));
   const meter = rt.newMeter();
   const blind = new Set(); // the providers whose model has refused a picture in this run
   const slow = new Set(); // the providers whose model has reasoned past the time a request may take: asked for less from then on
@@ -159,21 +164,32 @@ export async function writePages(rt, input: any = {}) {
     }
   };
 
+  // The version to keep of those that pass: a model that sees compares the best few; without one, or on an answer that fails, the scores decide.
+  const choose = async (b, passing) => {
+    const shown = ranked(passing).filter((v) => v.picture).slice(0, MAX_CHOICES);
+    if (shown.length < 2 || broke) return best(passing);
+    const text = `These are ${shown.length} designs, numbered 1 to ${shown.length}, for one post.\n\nREQUEST\n${JSON.stringify({ words: b.words.must, about: b.about })}`;
+    const answer = await see('page-choice', { system: prompts['page-choice'].text, schema: CHOICE_SCHEMA, maxTokens: 1500, temperature: 0.2, messages: [{ role: 'user', content: [...shown.map((v) => v.picture), { type: 'text', text }] }] })
+      .catch((e) => { if (!(e instanceof AIError)) throw e; if (e.code === 'budget') broke = e.message; return null; });
+    return shown[(answer?.best ?? 0) - 1] ?? best(passing);
+  };
+
   let broke: string | null = null; // the budget is used up: no further post is started
   await pool(briefs, TOGETHER, async (b: any) => {
     const i = briefs.indexOf(b), direction = directions[i], versions = [], failures = [];
     if (broke) return refused(i, broke, { direction });
     b.tries = 0;
     say(`Making image ${i + 1} of ${posts.length}`);
-    for (const writer of writers) {
-      try { await write(writer, b, direction, versions); } catch (e) {
+    await Promise.all(writers.map(async (writer) => {
+      const own = [];
+      try { await write(writer, b, direction, own); } catch (e) {
         if (!(e instanceof AIError)) throw e;
         failures.push(cleanReason(e.message));
-        if (e.code === 'budget') { broke = e.message; break; }
+        if (e.code === 'budget') broke = e.message;
       }
-      if (versions.some((v) => v.html && !v.problems.length)) break;
-    }
-    const kept = best(versions.filter((v) => v.html && !v.problems.length));
+      versions.push(...own);
+    }));
+    const kept = await choose(b, versions.filter((v) => v.html && !v.problems.length));
     const reasons = kept ? [] : [...(best(versions)?.problems ?? []), ...failures].slice(0, 6);
     results[i] = { id: b.id, html: kept?.html ?? null, reasons, direction, tries: b.tries, score: kept?.review?.score ?? null };
     made++;
@@ -182,11 +198,12 @@ export async function writePages(rt, input: any = {}) {
   return outcome();
 }
 
-// The best of some versions: one that passes before one that does not, then the reviewer's score, then the fewest faults, then the earliest.
-function best(versions) {
+// Some versions, the best first: one that passes before one that does not, then the reviewer's score, then the fewest faults, then the earliest.
+function ranked(versions) {
   const rank = (a, b) => Number(!!a.problems.length) - Number(!!b.problems.length) || (b.review?.score ?? 0) - (a.review?.score ?? 0) || a.problems.length - b.problems.length;
-  return [...versions].sort(rank)[0] ?? null;
+  return [...versions].sort(rank);
 }
+const best = (versions) => ranked(versions)[0] ?? null;
 
 // Runs `fn` over a list, `size` at a time. The first error that is not handled stops the rest.
 async function pool(list, size, fn) {
