@@ -44,6 +44,14 @@ test('the words of a page are the post\'s: whole, once, in order, and none added
   assert.match(wordProblems('Down 5% today', { must: ['Down −5% today'], may: [] })[0], /Down −5% today/);
 });
 
+test('the steps of a post are on the page in the post\'s order, never numbered another way', () => {
+  const steps = ['Agree on the amount', 'Pay by phone', 'Pay by phone or cash'], w = { must: steps, may: ['1', '2', '3'], steps };
+  assert.deepEqual(wordProblems('1 Agree on the amount 2 Pay by phone 3 Pay by phone or cash', w), []);
+  assert.match(wordProblems('1 Pay by phone 2 Agree on the amount 3 Pay by phone or cash', w)[0], /steps are in another order.*Agree on the amount.*Pay by phone/);
+  assert.match(wordProblems('1 Agree on the amount 2 Pay by phone or cash 3 Pay by phone', w)[0], /another order/);
+  assert.deepEqual(wordProblems('Pay by phone Agree on the amount Pay by phone or cash', { must: steps, may: [] }), []);
+});
+
 test('a page source starts with the policy, and a picture or a word cannot leave its string', () => {
   const s = pageSource(input('<!doctype html><html><head><meta http-equiv="refresh" content="0;url=//x.example"><base href="//x.example"></head><body><p>{{picture}}</p></body></html>', { pictures: { picture: 'data:x</script><script>1' } }));
   assert.ok(s.indexOf('Content-Security-Policy') < s.indexOf('<style>'));

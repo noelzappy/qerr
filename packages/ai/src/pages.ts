@@ -42,12 +42,12 @@ const texts = (list): string[] => list.filter((v) => typeof v === 'string').map(
 export const takesPage = (d) => !!d && d.template === 'post' && !d.chart && !d.avatar && !(Array.isArray(d.gallery) && d.gallery.length)
   && (() => { const s = Array.isArray(d.sizes) ? d.sizes : typeof d.sizes === 'string' ? d.sizes.split(',').map((x) => x.trim()) : ['feed']; return s.length === 1 && s[0] === 'feed'; })();
 
-/** The words of a post's page: `must` is shown whole, `may` can be; the engine's page check refuses every other word. */
-export function pageWords(design, brand: { name?: string; website?: string }): { must: string[]; may: string[] } {
+/** The words of a post's page: `must` is shown whole, `may` can be, `steps` (its items) keep their order; the engine's page check refuses every other word. */
+export function pageWords(design, brand: { name?: string; website?: string }): { must: string[]; may: string[]; steps: string[] } {
   const d = design ?? {}, items = texts(Array.isArray(d.items) ? d.items : []);
   const must = texts([d.headline, d.big, d.unit, d.quote, d.by, d.sub, ...items, ...(Array.isArray(d.info) ? d.info.flatMap((r) => [r?.key, r?.value]) : [])]);
   const steps = items.flatMap((_, i) => [`${i + 1}`, `0${i + 1}`]);
-  return { must: [...new Set(must)], may: [...new Set(texts([d.label, d.tag, d.meta, d.cta, brand.website, brand.name, ...steps]))].filter((w) => !must.includes(w)) };
+  return { must: [...new Set(must)], may: [...new Set(texts([d.label, d.tag, d.meta, d.cta, brand.website, brand.name, ...steps]))].filter((w) => !must.includes(w)), steps: [...new Set(items)] };
 }
 
 /** The page in a model's answer: its code block (the longest, when it shows more than one), or the answer itself when that is markup. */

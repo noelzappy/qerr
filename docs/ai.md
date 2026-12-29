@@ -446,7 +446,7 @@ for how a page is drawn and measured). The library never runs a page: `check(id,
 
 - **posts**: `{ id, design, about, picture?: { image: { mediaType, data }, width, height } }[]`, 1 to 40. `takesPage(design)` says which posts can have one: single
   posts in the `feed` size alone, without a chart (drawn from validated numbers), a portrait (`avatar`, which needs recorded consent) or a `gallery`.
-  `pageWords(design, brand)` gives the words: `must` (headline, figure and unit, quotation and who said it, sub, items, info) and `may` (label, tag, meta, cta, website, name, step numbers).
+  `pageWords(design, brand)` gives the words: `must` (headline, figure and unit, quotation and who said it, sub, items, info) `may` (label, tag, meta, cta, website, name, step numbers) and `steps` (the items, whose order is checked).
 - **Order of calls**: a note on each picture (`page-picture`), one call that gives every post of the batch its own direction (`page-direction`), then for each post
   a page (`page`), its drawing, a review of the drawn image (`page-review`, a score of 1 to 10 with changes) and at most two better versions (`PAGE_ROUNDS`). Four posts
   are written at the same time. A version that passes with a score of 8 or more ends the post's rounds; so does the first that passes when nothing can look at it.

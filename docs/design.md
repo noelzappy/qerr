@@ -99,7 +99,7 @@ What a page may use: HTML, CSS, SVG, canvas, WebGL, and Three.js when the caller
 
 What is measured, on the finished picture:
 
-- **Words.** The post's texts are there once, whole and in order, and nothing is added (the website and brand name may be). Figures keep
+- **Words.** The post's texts are there once and whole, its steps in their order, and nothing is added (the website and brand name may be). Figures keep
   their points, commas and signs. Words on a canvas, in a picture or added by CSS are refused. No text under 26 px, off the page, cut off, on
   another text, or touching the line below.
 - **Contrast.** The page is drawn with its words, without them, and as words alone, so each letter's own pixels are compared with what is

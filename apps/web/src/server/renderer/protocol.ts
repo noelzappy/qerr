@@ -7,7 +7,7 @@ import type { Socket } from 'node:net';
 export interface AiPageLogo { src: string; width: number; height: number; wordmarkFrom: number }
 export interface AiPageInput {
   html: string; fontCss: string; logo: AiPageLogo; pictures: Record<string, string>; three?: string;
-  words: { must: string[]; may: string[] }; targets: { large: number; body: number }; maxUpscale?: number; timeoutMs?: number;
+  words: { must: string[]; may: string[]; steps?: string[] }; targets: { large: number; body: number }; maxUpscale?: number; timeoutMs?: number;
 }
 export interface AiPageResult { ok: boolean; jpeg: Buffer | null; problems: string[] }
 export type PageAnswer = { ok: boolean; jpeg: string | null; problems: string[] } | { error: string };

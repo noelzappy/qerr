@@ -12,7 +12,7 @@ function isPage(v: unknown): v is AiPageInput {
   const p = v as AiPageInput | null;
   return !!p && typeof p === 'object' && text(p.html) && text(p.fontCss) && !!p.logo && text(p.logo.src) && number(p.logo.width) && number(p.logo.height) && number(p.logo.wordmarkFrom)
     && !!p.pictures && typeof p.pictures === 'object' && Object.entries(p.pictures).every(([k, s]) => /^[a-z][a-z0-9]{0,20}$/.test(k) && text(s) && s.startsWith('data:image/'))
-    && !!p.words && texts(p.words.must) && texts(p.words.may) && !!p.targets && number(p.targets.large) && number(p.targets.body)
+    && !!p.words && texts(p.words.must) && texts(p.words.may) && (p.words.steps === undefined || texts(p.words.steps)) && !!p.targets && number(p.targets.large) && number(p.targets.body)
     && (p.three === undefined || text(p.three)) && (p.maxUpscale === undefined || number(p.maxUpscale)) && (p.timeoutMs === undefined || (number(p.timeoutMs) && p.timeoutMs <= 60_000));
 }
 

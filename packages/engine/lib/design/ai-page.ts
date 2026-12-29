@@ -24,7 +24,8 @@ export interface AiPageInput {
   // the source of Three.js, embedded only in a page that names THREE
   three?: string;
   // must: texts that have to be there, whole; may: texts that are allowed (the website, the brand's name). Every other word is refused.
-  words: { must: string[]; may: string[] };
+  // steps: those of `must` that have an order of their own (a post's items).
+  words: { must: string[]; may: string[]; steps?: string[] };
   // contrast: `large` for text of 64 px or more, `body` for the rest; never below 3
   targets: { large: number; body: number };
   maxUpscale?: number;
@@ -111,9 +112,12 @@ const letters = (s: string) => s.normalize('NFKC').toLowerCase().replace(/[âˆ’â€
 export function wordProblems(shown: string, words: AiPageInput['words']): string[] {
   const out: string[] = [];
   let left = letters(shown);
-  const take = (v: string) => { const k = letters(v), i = k ? left.indexOf(k) : -1; if (i < 0) return !k; left = `${left.slice(0, i)} ${left.slice(i + k.length)}`; return true; };
+  const at = new Map<string, number>(); // where each text was found; what is taken leaves as many blanks, so that places stay comparable
+  const take = (v: string) => { const k = letters(v), i = k ? left.indexOf(k) : -1; if (i < 0) return !k; at.set(v, i); left = left.slice(0, i) + ' '.repeat(k.length) + left.slice(i + k.length); return true; };
   const byLength = (list: string[]) => [...list].sort((a, b) => letters(b).length - letters(a).length);
   for (const v of byLength(words.must)) if (!take(v)) out.push(`these words must be on the page once, whole and in this order: "${v.replace(/\s+/g, ' ').slice(0, 160)}"`);
+  const steps = words.steps ?? [];
+  if (!out.length && steps.some((v, i) => i && (at.get(v) ?? 0) < (at.get(steps[i - 1]) ?? 0))) out.push(`the steps are in another order than the post's. Its order is: ${steps.map((v, i) => `${i + 1}. "${v.slice(0, 60)}"`).join(' ')}`);
   for (const v of byLength(words.may)) take(v);
   const extra = left.replace(/\s+/g, ' ').trim();
   if (extra && !out.length) out.push(`words that are not in the post were added: "${extra.slice(0, 80)}"`);

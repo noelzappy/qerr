@@ -136,6 +136,7 @@ test('a spent budget keeps what is made and starts no further post', async () =>
 test('the words a page must and may show', () => {
   const w = pageWords({ headline: 'Save *together*, [[today]]', sub: 'One\\nline', label: 'Tip', cta: 'Start', items: ['Agree', 'Pay'], info: [{ key: 'When', value: '3 May' }] }, { name: 'Acme Savings', website: 'acmesavings.example' });
   assert.deepEqual(w.must, ['Save together, today', 'One line', 'Agree', 'Pay', 'When', '3 May']);
+  assert.deepEqual(w.steps, ['Agree', 'Pay']);
   assert.deepEqual(w.may, ['Tip', 'Start', 'acmesavings.example', 'Acme Savings', '1', '01', '2', '02']);
 });
 

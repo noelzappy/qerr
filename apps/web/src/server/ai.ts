@@ -116,7 +116,7 @@ export async function loadAI(): Promise<AiModule> {
 }
 
 // Which posts can have a page of their own and the words such a page shows (packages/ai src/pages.ts; no AI and no network, never faked).
-interface PageRulesModule { takesPage(design: unknown): boolean; pageWords(design: unknown, brand: { name?: string; website?: string }): { must: string[]; may: string[] } }
+interface PageRulesModule { takesPage(design: unknown): boolean; pageWords(design: unknown, brand: { name?: string; website?: string }): { must: string[]; may: string[]; steps: string[] } }
 export async function loadPageRules(): Promise<PageRulesModule> {
   const { takesPage, pageWords } = await aiImport<PageRulesModule>();
   return { takesPage, pageWords };

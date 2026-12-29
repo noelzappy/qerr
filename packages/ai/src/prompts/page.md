@@ -12,7 +12,7 @@ You may use anything a browser draws: CSS (masks, clip-path, blend modes, filter
 
 TEXT
 - Every word is real HTML or SVG text, never drawn on a canvas or put in a picture or a pseudo-element.
-- Show every text of the post marked "must", once, whole and in order, letter for letter. The texts marked "may" are optional. Add no other word, number or sign.
+- Show every text of the post marked "must", once, whole and in order, letter for letter. The texts marked "may" are optional. The "steps" keep their order, and their numbers if you number them. Add no other word, number or sign.
 - Place it with care. Put each display line in its own block element and call FIT('#line1', 900) in your script: it sets the element's font-size so that the line is exactly 900 px wide (its height is then about 0.75-0.9 of the font size: leave room for it, because a short line becomes very tall). Lines must not touch or overlap one another.
 - Text colours are solid and opaque. Fill display type with a photograph or a gradient only when every part of every letter stays far from the ground's colour.
 - Contrast is measured on the pixels behind every letter: at least the ratios given in the request. Words need a calm ground: lay them on a flat or softly graded area, not across detail, edges or grain. If the picture is busy where the words go, move them, or calm, darken or lighten that area until it is even. A pale or blurred patch laid behind the words looks like a mistake: use a real part of the design (a flat field, a sheet of paper, a calm part of the crop) instead.
