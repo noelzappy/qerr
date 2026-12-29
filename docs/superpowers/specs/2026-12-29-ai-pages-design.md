@@ -1,6 +1,6 @@
 # AI pages: the AI writes each post's image as a web page
 
-Status: approved by the owner on 29 Dec 2026, starting with the trial. Not built. The owner chose the whole-page approach on 29 Dec 2026.
+Status: approved by the owner on 29 Dec 2026, starting with the trial; after two trials the owner said to start building. The owner chose the whole-page approach on 29 Dec 2026.
 
 ## Intent and why
 
@@ -46,7 +46,7 @@ Success: the owner looks at a batch of AI pages next to today's images and would
 5. If no version passes, the post says so on its card, with the reason and a "Try again" button. Until the cleanup it keeps the look's design
    meanwhile; after it, the post has no image and cannot be approved until one is made or uploaded.
 
-Steps 1 and 4 need a model that reads images. Hetzner documents that for GLM 5.3 Flash and Qwen4 35B, not for GLM 5.3. With a model
+Steps 1 and 4 need a model that reads images. Hetzner documents that for GLM 5.3 Flash and Qwen4 35B; it refuses pictures for GLM 5.3 (seen on 29 Dec 2026). With a model
 that cannot, step 4 uses the check results only.
 
 "Draft with AI" makes AI pages by default. Until the cleanup, the post page can switch between the AI page and the look's design. Changing
@@ -73,6 +73,7 @@ Colour (asked for by the owner on 29 Dec 2026): the engine measures and the AI j
 - The engine draws the page twice, with and without its words, and compares each text's colour with the pixels really behind it, photograph
   and art included. Targets stay the brand's own (never below 3:1). White on white, or amber on white, fails with the text, its ratio and
   the ratio it needs, and goes back to the AI to fix. The logo and any mark that carries meaning are held to 3:1.
+- Words over a busy picture fail even when their colours differ enough: at most 5% of the area behind a text may be sharp edges.
 - A text the engine cannot measure (a gradient fill, a blend mode, near-transparent words) fails too; it is never passed unmeasured.
 - The AI looks at the drawn page for what numbers miss: clashing colours, a muddy grade, a photo that does not sit in the palette, ragged
   cut-out edges, large areas that melt into each other.
