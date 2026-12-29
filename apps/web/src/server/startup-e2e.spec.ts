@@ -199,7 +199,7 @@ describe.skipIf(!chromeAvailable)('a new company, from approval to its first app
     fake.answerBatch = () => ({
       plan: 'One post about how the tea is made, one with the picture, one for Christmas.',
       posts: [
-        { id: '01-by-hand', date: `${year}-12-03`, title: 'Blended by hand', caption: 'Every blend is mixed by hand in small batches.\n\n#KettleAndCo', design: { template: 'post', kind: 'statement', headline: 'Blended *by hand*' }, sources: [fact.id] },
+        { id: '01-by-hand', date: `${year}-12-03`, title: 'Blended by hand', caption: 'We mix each tea ourselves, a small batch at a time.\n\n#KettleAndCo', design: { template: 'post', kind: 'statement', headline: 'Blended *by hand*' }, sources: [fact.id] },
         { id: '02-leaves', date: `${year}-12-10`, title: 'Loose leaves', caption: 'Loose leaf tea only, never bags.\n\n#KettleAndCo', design: { template: 'post', kind: 'photo', image: `vault:${photo.id}`, headline: 'Loose leaves, *slow mornings*' }, sources: [facts[1]!.id], imageReason: 'Loose tea leaves, matching a post about how the tea is made.' },
         { id: '03-christmas', date: `${year}-12-22`, title: 'A slow Christmas', caption: 'A pot of tea for a slow Christmas morning. The shop is open until noon on Christmas Eve.\n\n#KettleAndCo', design: { template: 'post', kind: 'statement', headline: 'A slow *Christmas* morning' }, sources: [facts[2]!.id], calendarEntryId: occasion.id },
       ],

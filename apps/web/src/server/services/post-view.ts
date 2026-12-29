@@ -9,8 +9,10 @@ import { DESIGN_WARNING_PREFIX, OWN_DESIGN_NOT_USED, PAGE_NOT_USED } from './ren
 
 // The AI image's state and reasons, never the page itself. `refused`: the page is chosen, but it failed a check when the post was last drawn.
 function pageView(post: Post) {
-  const v = aiPageView(post), start = `${DESIGN_WARNING_PREFIX}${PAGE_NOT_USED}`, why = post.warnings.find((w) => w.startsWith(start));
-  return v?.state === 'on' && why ? { ...v, state: 'refused' as const, reasons: [why.slice(start.length)] } : v;
+  const v = aiPageView(post), start = `${DESIGN_WARNING_PREFIX}${PAGE_NOT_USED}`;
+  if (v?.state !== 'on') return v;
+  const why = post.warnings.find((w) => w.startsWith(start));
+  return why ? { ...v, state: 'refused' as const, reasons: [why.slice(start.length)] } : v;
 }
 
 const MEDIA_URL_TTL_SECONDS = 300;
