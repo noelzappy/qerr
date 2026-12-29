@@ -141,7 +141,7 @@ test('a cut-off answer is an error, never half a page', async () => {
   await assert.rejects(complete({ system: 's', messages: [{ role: 'user', content: 'x' }], sleep: async () => {}, provider: provider('a', 'm'), fetch: cut }), /cut off/);
 });
 
-test('a page that took too long to write is asked for once more, with little reasoning', async () => {
+test('a page that took too long to write is asked for once more, with little reasoning, and so is every page after it', async () => {
   const efforts: string[] = [], f = service();
   const slow = (u, init) => {
     const body = JSON.parse(init.body);
@@ -149,6 +149,6 @@ test('a page that took too long to write is asked for once more, with little rea
     efforts.push(body.reasoning_effort);
     return efforts.length === 1 ? new Promise((_, no) => init.signal.addEventListener('abort', () => no(new Error('aborted')))) : f(u, init);
   };
-  const r = await make(slow, { timeoutMs: 100, providers: [{ ...provider('a', 'writer', ['draft']), baseUrl: 'https://inference.hetzner.com/v1' }] }).writePages({ posts: [post('p1', 'Save together')], check: pass });
-  assert.deepEqual([efforts, !!r.results[0].html], [['high', 'low'], true]);
+  const r = await make(slow, { timeoutMs: 100, providers: [{ ...provider('a', 'writer', ['draft']), baseUrl: 'https://inference.hetzner.com/v1' }] }).writePages({ posts: [post('p1', 'Save together')], check: async () => ({ problems: ['the logo is missing'], image: IMG }) });
+  assert.deepEqual([efforts, r.results[0].tries], [['high', 'low', 'low', 'low'], 3]);
 });

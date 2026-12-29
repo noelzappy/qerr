@@ -113,7 +113,7 @@ export const collect = (o: { W: number; H: number; minText: number; maxUpscale: 
     groups.push({ data: n.data, stack: c.fontFamily, style: c.fontStyle, chars: [...new Set(c.textTransform === 'uppercase' ? n.data.toUpperCase() + n.data : n.data)].filter((x) => x.trim()).join('') });
     const box = [Math.min(...rects.map((r) => r.left)), Math.min(...rects.map((r) => r.top)), Math.max(...rects.map((r) => r.right)), Math.max(...rects.map((r) => r.bottom))].map(Math.round);
     texts[i].boxes.push(...rects.map((r) => [r.left, r.top + r.height * .15, r.width, r.height * .7].map(Math.round)));
-    if (size < minText) say(t + ' is only ' + Math.round(size) + ' px: at least ' + minText + ' px');
+    if (size < minText) say(t + ' is only ' + Math.floor(size * 10) / 10 + ' px: at least ' + minText + ' px');
     if (box[0] < 0 || box[2] > W || box[1] < -size * .2 || box[3] > H + size * .2) say(t + ' runs off the page (it covers ' + box.join(', ') + ' as left, top, right, bottom)');
     if (!turned) for (let e = p.parentElement ? p : null; e && e !== document.body && e.nodeType === 1; e = e.parentElement) {
       const o = getComputedStyle(e); if (o.overflowX === 'visible' && o.overflowY === 'visible') continue;

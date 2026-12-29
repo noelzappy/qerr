@@ -68,6 +68,7 @@ export async function writePages(rt, input: any = {}) {
   const prompts = Object.fromEntries(['page', 'page-direction', 'page-review', 'page-picture'].map((n) => [n, loadPrompt(n, { root, brandDir })]));
   const meter = rt.newMeter();
   const blind = new Set(); // the providers whose model has refused a picture in this run
+  const slow = new Set(); // the providers whose model has reasoned past the time a request may take: asked for less from then on
 
   // Asks one provider; a model that refuses the pictures is asked again without them, once, and is sent none from then on.
   const ask = async (task, provider, opts) => {
@@ -137,9 +138,9 @@ export async function writePages(rt, input: any = {}) {
     const first = { role: 'user', content: [...(b.picture ? [b.picture] : []), { type: 'text', text: `Make the page of this post.\n\nREQUEST\n${JSON.stringify(request)}` }] };
     let messages: any[] = [first];
     for (let round = 0; round <= PAGE_ROUNDS; round++) {
-      const opts = { system: prompts.page.text, maxTokens: 24000, messages };
+      const opts = { system: prompts.page.text, maxTokens: 24000, messages, lowEffort: slow.has(writer) };
       // a model that reasoned past the time a request may take is asked once more, for less reasoning
-      const answer = await ask('page', writer, opts).catch((e) => { if (e instanceof AIError && e.code === 'timeout') return ask('page', writer, { ...opts, lowEffort: true }); throw e; });
+      const answer = await ask('page', writer, opts).catch((e) => { if (!opts.lowEffort && e instanceof AIError && (e.code === 'timeout' || e.status === 504)) { slow.add(writer); return ask('page', writer, { ...opts, lowEffort: true }); } throw e; });
       const html = pageIn(answer);
       b.tries++;
       const drawn = html ? await check(b.id, html) : { problems: ['the answer held no page: return the whole page in one code block'], image: null };
