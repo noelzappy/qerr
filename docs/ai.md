@@ -450,7 +450,7 @@ for how a page is drawn and measured). The library never runs a page: `check(id,
 - **Order of calls**: a note on each picture (`page-picture`), one call that gives every post of the batch its own direction (`page-direction`), then for each post
   a page (`page`), its drawing, a review of the drawn image (`page-review`, a score of 1 to 10 with changes) and at most two better versions (`PAGE_ROUNDS`). Four posts
   are written at the same time. A version that passes with a score of 8 or more ends the post's rounds; so does the first that passes when nothing can look at it.
-- **Which model**: the draft provider writes; a page that timed out is asked for once more with little reasoning. One whose model refuses pictures ("not a multimodal model", as Hetzner answers for GLM 5.3) is asked again without them, once, and works
+- **Which model**: the draft provider writes; a page that timed out is asked for once more with little reasoning, and so is every later page of the run. One whose model refuses pictures ("not a multimodal model", as Hetzner answers for GLM 5.3) is asked again without them, once, and works
   from the notes and the measured faults; the company's other providers are tried for the notes and the reviews. When no version of the draft provider's passes, the next
   provider with another model writes too.
 - **Kept**: the passing version with the best score, not the last one. None gives `html: null` with the reasons. A spent budget keeps what is made and starts no further post.
@@ -576,7 +576,10 @@ Vault photos are offered to the library with a made-up path named after their id
 the render job copies the real file from the private bucket. If the AI fails, the monthly budget is used up or the answer does
 not pass the checks, no batch is made and the reason is written to the audit log as `ai.draft_batch.failed`.
 
-Draft with AI's Design choice (AI-designed) and Redesign with AI on a batch call `designBatch` through the `redesign-batch` work
+The `write-pages` work (`src/server/services/ai-pages.ts`; Draft with AI by default, and Make images with AI on a batch or a post) calls `writePages`: the app
+supplies the posts' pictures, the latest images and the drawing and measuring (`check`), and keeps a page that passes. See the web app's README, "AI images".
+
+A draft whose brief has `design: "ai"` and `POST /api/batches/:id/redesign` call `designBatch` through the `redesign-batch` work
 (`src/server/services/ai-design.ts`): the app probes each post's picture, supplies the trial render as `check`, and saves a design that passes as
 the post's own, keeping the post's other design to switch back to. See the web app's README, "The AI designer".
 

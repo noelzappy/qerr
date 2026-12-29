@@ -78,6 +78,7 @@ describe('a payload naming another company', () => {
       ['refresh-delivery', () => enqueueTracked(sb, t.deps, 'refresh-delivery', { batchId: batch.id }, undefined, { title: 'Check' })],
       ['send-batch', () => enqueueTracked(sb, t.deps, 'send-batch', { batchId: batch.id, mode: 'draft', actorId: owner.id, planToken: 'x' }, undefined, { title: 'Send' })],
       ['redesign-batch', () => enqueueTracked(sb, t.deps, 'redesign-batch', { batchId: batch.id, actorId: owner.id }, undefined, { title: 'Redesign' })],
+      ['write-pages', () => enqueueTracked(sb, t.deps, 'write-pages', { batchId: batch.id, actorId: owner.id }, undefined, { title: 'AI images' })],
       ['analyse-reference', () => enqueueTracked(sb, t.deps, 'analyse-reference', { referenceId: ref.id }, undefined, { title: 'Describe' })],
     ];
     for (const [kind, enqueue] of cases) {
@@ -239,10 +240,11 @@ describe('a company that is no longer active', () => {
     await handlers.rewritePost(t.deps, { companyId: id, postId: post.id, instruction: 'Shorter' });
     await handlers.sendBatch(t.deps, { companyId: id, batchId: batch.id, mode: 'draft', actorId: owner.id, planToken: 'x' });
     await handlers.redesignBatch(t.deps, { companyId: id, batchId: batch.id, actorId: owner.id });
+    await handlers.writePages(t.deps, { companyId: id, batchId: batch.id, actorId: owner.id });
     expect(fake.calls).toBe(0);
     expect(buffer.get().requests).toHaveLength(0);
     const runs = await runsOf(id);
-    expect(runs).toHaveLength(7);
+    expect(runs).toHaveLength(8);
     for (const r of runs) {
       expect(r.status, r.kind).toBe('failed');
       expect(r.error, r.kind).toMatch(/not active/i);
@@ -295,12 +297,13 @@ describe('the person who started the job', () => {
       await handlers.rewritePost(t.deps, { companyId: id, postId: post.id, instruction: 'Shorter', actorId });
       await handlers.sendBatch(t.deps, { companyId: id, batchId: batch.id, mode: 'live', actorId, planToken: 'x' });
       await handlers.redesignBatch(t.deps, { companyId: id, batchId: batch.id, actorId });
+      await handlers.writePages(t.deps, { companyId: id, batchId: batch.id, actorId });
       await handlers.analyseReference(t.deps, { companyId: id, referenceId: (await t.db.designReference.create({ data: { companyId: id, fileKey: `${id}/brand/r/a.png`, fileName: 'a.png', contentType: 'image/png', size: 1 } })).id, actorId });
     }
     expect(fake.calls).toBe(0);
     expect(buffer.get().requests).toHaveLength(0);
     const runs = await runsOf(id);
-    expect(runs).toHaveLength(24);
+    expect(runs).toHaveLength(28);
     for (const r of runs) {
       expect(r.status, r.kind).toBe('failed');
       expect(r.error, r.kind).toMatch(/no longer a member/i);
@@ -356,8 +359,9 @@ describe('the person who started the job', () => {
     await handlers.sendBatch(t.deps, { companyId: t.company.id, batchId: batch.id, mode: 'draft' } as never);
     await handlers.draftBatch(t.deps, { companyId: t.company.id } as never);
     await handlers.redesignBatch(t.deps, { companyId: t.company.id, batchId: batch.id } as never);
+    await handlers.writePages(t.deps, { companyId: t.company.id, batchId: batch.id } as never);
     const runs = await runsOf(t.company.id);
-    expect(runs.map((r) => [r.kind, r.status])).toEqual([['send-batch', 'failed'], ['draft-batch', 'failed'], ['redesign-batch', 'failed']]);
+    expect(runs.map((r) => [r.kind, r.status])).toEqual([['send-batch', 'failed'], ['draft-batch', 'failed'], ['redesign-batch', 'failed'], ['write-pages', 'failed']]);
     for (const r of runs) expect(r.error).toMatch(/names no person/i);
     expect(buffer.get().requests).toHaveLength(0);
   });

@@ -8,6 +8,8 @@ import { audit, auditRow, type AuditActor } from '../audit.js';
 import type { Deps } from '../deps.js';
 import { HttpError } from '../http.js';
 import { enqueueTracked } from './activity.js';
+import { asAiPage, pageKeyOf } from './ai-page-model.js';
+import { requestPageAgain } from './ai-pages.js';
 import { approvalReport, type PostWithBatch } from './approval.js';
 import { prepareRuleCheck } from './post-rules.js';
 import { assertOwnCalendarEntry, CALENDAR_ENTRY_ID } from './calendar.js';
@@ -44,6 +46,8 @@ export async function loadPost(scope: CompanyScope, deps: Pick<Deps, 'prisma'>, 
   return post;
 }
 
+// How the look's design of a post is chosen: its own composition, or a variant of the look's.
+const designChoice = (d: unknown) => { const { composition = null, variant = null } = (d ?? {}) as Record<string, unknown>; return JSON.stringify([composition, variant]); };
 const sameJson = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 // An edit is written only over the post it was made on: the write is conditional on the updatedAt that was read, so an approval (or
 // another edit) that commits in between is never overwritten, and an approval never covers words its report did not check.
@@ -110,8 +114,13 @@ export async function patchPost(scope: CompanyScope, deps: Deps, actor: Actor, i
   // the scalar id: the composite (seriesId, companyId) key keeps it inside the company
   if (seriesChanged) Object.assign(data, input.series ? { seriesId: input.series.id, seriesNumber: input.series.number } : { seriesId: null, seriesNumber: null });
   let droppedRenders: MediaEntry[] = [];
+  // The AI's page of the post: other words or another picture need a page written for them (asked for below); the same words in another design
+  // of the look mean that a person chose the look's design.
+  const page = asAiPage(post.aiPage);
+  const pageFits = page?.key === pageKeyOf(next.design);
   if (designChanged) {
     if (next.design) {
+      if (page?.on && pageFits && designChoice(next.design) !== designChoice(post.design)) data.aiPage = { ...page, on: false } as unknown as Prisma.InputJsonValue;
       data.design = next.design as Prisma.InputJsonValue;
       data.renderStatus = 'queued';
       data.renderError = null;
@@ -134,6 +143,7 @@ export async function patchPost(scope: CompanyScope, deps: Deps, actor: Actor, i
   await audit(scope, deps, actor, 'post.update', 'post', id, { postKey: post.postKey, fields: seriesChanged ? [...changedFields, 'series'] : changedFields });
   if (wasApproved && contentChanged) await dropApproval(scope, deps, actor, post, `Edited: ${changedFields.join(', ')}`);
   if (designChanged && next.design) await enqueueTracked(scope, deps, 'render-post', { postId: id }, { singletonKey: id }, { title: renderTitle(post.title), actorId: actor.id, batchId: post.batchId, postId: id });
+  if (designChanged && next.design && page?.on && !pageFits) await requestPageAgain(scope, deps, actor, post, next.design);
   return dbFor(deps, scope).post.findUniqueOrThrow({ where: { id } });
 }
 

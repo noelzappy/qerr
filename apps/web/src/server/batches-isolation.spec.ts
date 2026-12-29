@@ -94,6 +94,7 @@ describe("another company's batches, posts and deliveries answer 404, the same a
       ['GET', '/api/batches/:batch'], ['PATCH', '/api/batches/:batch', { title: 'Taken' }], ['DELETE', '/api/batches/:batch'],
       ['POST', '/api/batches/:batch/posts', { posts: [{ title: 'Extra', date: '2027-06-05', caption: 'Extra' }] }],
       ['POST', '/api/batches/:batch/redesign', {}],
+      ['POST', '/api/batches/:batch/pages', {}],
       ['GET', '/api/posts/:post'], ['PATCH', '/api/posts/:post', { caption: 'Changed by B' }],
       ['POST', '/api/posts/:post/design/switch'], ['GET', '/api/posts/:post/own-design'],
       ['POST', '/api/posts/:post/own-design/check', { definition: {} }], ['POST', '/api/posts/:post/own-design/preview', { definition: {} }],

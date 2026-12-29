@@ -194,6 +194,7 @@ const BODIES: Record<string, unknown> = {
   'POST /api/posts/:id/own-design/check': { definition: {} },
   'POST /api/posts/:id/own-design/preview': { definition: {} },
   'PUT /api/posts/:id/own-design': { definition: {} },
+  'POST /api/posts/:id/page/switch': { on: true },
   'POST /api/posts/:id/rewrite': { instruction: 'Shorter' },
   'POST /api/posts/:id/media': 'upload',
   'POST /api/schedule/batches/:id/send': { mode: 'draft', confirm: { postsXChannels: 1, token: 'x'.repeat(32) } },
@@ -340,6 +341,7 @@ describe('the company isolation sweep', () => {
       ['POST', '/api/suggest/picture-description', (s) => ({ vaultItemId: s ? s.ids.vault : MISSING })],
       // B's own batch, asked to redesign A's post: a post not in the batch is no post of it (nothing to design)
       ['POST', `/api/batches/${b.ids.batch}/redesign`, (s) => ({ postIds: [s ? s.ids.post : MISSING] }), 409],
+      ['POST', `/api/batches/${b.ids.batch}/pages`, (s) => ({ postIds: [s ? s.ids.post : MISSING] }), 409],
     ];
     const drawn: unknown[] = [];
     setLookRenderer({

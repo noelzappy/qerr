@@ -4,7 +4,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Prisma } from '@prisma/client';
 import { z } from 'zod';
-import { loadAI, loadOccasions, type DraftBatchResult, type FoundFact, type ResearchResult } from '../ai.js';
+import { loadAI, loadOccasions, loadPageRules, type DraftBatchResult, type FoundFact, type ResearchResult } from '../ai.js';
 import { audit } from '../audit.js';
 import { noHandle, readableError, trackRun, type RunHandle } from './activity.js';
 import type { Deps } from '../deps.js';
@@ -20,6 +20,7 @@ import { loadPost, patchPost, patchPostInput } from './posts.js';
 import { splitNetworks, joinNetworks, type NetworkOverride } from './post-model.js';
 import { seriesFor } from './series.js';
 import { redesignNow } from './ai-design.js';
+import { queuePages } from './ai-pages.js';
 import { aiRulesFor, entriesFor, missingRuleMessage, withRules, yearsOf, type AiRules } from './ai-rules.js';
 import { CALENDAR_ENTRY_ID, CALENDAR_MAX_ENTRIES, calendarFor } from './calendar.js';
 import { dbFor, storageOf, scopeOf, type CompanyScope } from '../scope.js';
@@ -320,9 +321,10 @@ export const draftBriefSchema = z.strictObject({
   timezone: z.string().min(1).max(64).optional(),
   // The team's own words for this batch (what to cover, how varied); the AI treats them as preferences, never as facts.
   guidance: z.string().trim().min(1).max(600).optional(),
-  // How the posts are designed: with the look's own designs (the default), or each composed by the AI (services/ai-design.ts), keeping the
+  // How the posts are designed: the AI makes each single post's whole image (page, the default: services/ai-pages.ts), the look's own designs draw
+  // them (look), or the AI composes each design in the look's elements (ai: services/ai-design.ts), keeping the
   // look's design as the post's other design so a person can switch back per post.
-  design: z.enum(['look', 'ai']).optional(),
+  design: z.enum(['page', 'look', 'ai']).optional(),
   // The company's calendar entries the person kept ticked for the period (left out: every marked entry of the period). Each must be the
   // company's (the route refuses another company's id as not found). A post may name one of them in calendarEntryId.
   calendarEntryIds: z.array(CALENDAR_ENTRY_ID).max(CALENDAR_MAX_ENTRIES).optional(),
@@ -452,7 +454,7 @@ async function draftNow(scope: CompanyScope, deps: Deps, payload: z.infer<typeof
     };
     const aiDraft = {
       ...(result.notes ?? {}), runId, draftedAt: deps.now().toISOString(), requestedById: actor.id,
-      brief: { count: brief.count ?? 10, channels: brief.channels ?? null, period, timezone, design: brief.design ?? 'look' },
+      brief: { count: brief.count ?? 10, channels: brief.channels ?? null, period, timezone, design: brief.design ?? 'page' },
     };
     handle.progress({ step: 'Saving the batch', done: 0, total: posts.length });
     let imported;
@@ -475,8 +477,15 @@ async function draftNow(scope: CompanyScope, deps: Deps, payload: z.infer<typeof
       handle.progress({ step: 'Designing the posts' });
       try { designed = await redesignNow(scope, deps, { batchId: imported.batch.id, actorId: actor.id }, handle, runId); } catch (e) { designed = { error: readableError(e, keysOf(spent!)).slice(0, 300) }; }
     }
+    // Design: images the AI makes (the default), in a job of their own; until each is ready the post has the look's image. A brand without its
+    // logo, or a batch the AI can make none for, keeps the look's.
+    let pagesQueued = false;
+    if ((brief.design ?? 'page') === 'page' && !brand.logosMissing) {
+      const { takesPage } = await loadPageRules();
+      if (imported.posts.some((p) => takesPage(p.design))) pagesQueued = (await queuePages(scope, deps, actor, imported.batch)).jobId !== null;
+    }
     handle.progress({ step: withImages ? 'Images queued for rendering' : 'Batch saved' });
-    handle.result({ batchId: imported.batch.id, title: imported.batch.title, delivered: imported.posts.length, requested: brief.count ?? 10, imagesQueued: withImages, ...(designed ? { aiDesign: designed } : {}) });
+    handle.result({ batchId: imported.batch.id, title: imported.batch.title, delivered: imported.posts.length, requested: brief.count ?? 10, imagesQueued: withImages, ...(designed ? { aiDesign: designed } : {}), ...(pagesQueued ? { aiImagesQueued: true } : {}) });
     return { batchId: imported.batch.id, posts: imported.posts.length };
   } catch (e) {
     await spent?.flush().catch(() => undefined);

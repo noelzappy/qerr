@@ -11,7 +11,7 @@ import { engineImport } from './engine/root.js';
 import { MAX_MESSAGE_BYTES, readMessage, writeMessage, type AiPageInput, type AiPageResult } from './renderer/protocol.js';
 import { serveRenderer } from './renderer/server.js';
 import { threeSource } from './renderer/three.js';
-import { createPageRenderer, RendererUnavailable } from './services/page-renderer.js';
+import { assertPageRenderer, createPageRenderer, RendererUnavailable } from './services/page-renderer.js';
 
 const PAGE: AiPageInput = {
   html: '<p>Hi</p>', fontCss: '', logo: { src: 'data:image/png;base64,AA', width: 10, height: 5, wordmarkFrom: 2 }, pictures: { picture: 'data:image/png;base64,AA' },
@@ -29,7 +29,7 @@ describe('the renderer', () => {
   it('takes a page and answers with its picture and its problems, one page at a time', async () => {
     let busy = 0, most = 0;
     await start(async (i) => { most = Math.max(most, ++busy); await new Promise((r) => setTimeout(r, 20)); busy--; return { ok: i.html !== 'bad', jpeg: Buffer.from(i.html), problems: i.html === 'bad' ? ['no'] : [] }; });
-    const [a, b] = await Promise.all([drawPage()(PAGE, 'c1'), drawPage()({ ...PAGE, html: 'bad' }, 'c2')]);
+    const [a, b] = await Promise.all([drawPage()(PAGE), drawPage()({ ...PAGE, html: 'bad' })]);
     expect([a.ok, a.jpeg!.toString(), a.problems]).toEqual([true, '<p>Hi</p>', []]);
     expect([b.ok, b.problems]).toEqual([false, ['no']]);
     expect(most).toBe(1);
@@ -41,27 +41,30 @@ describe('the renderer', () => {
     expect(await raw((s) => s.write(head(MAX_MESSAGE_BYTES + 1)))).toEqual({ error: expect.stringMatching(/at most/) });
     expect(await raw((s) => { s.write(head(3)); s.write('{x}'); })).toEqual({ error: 'the message is not JSON' });
     expect(await raw((s) => writeMessage(s, { ...PAGE, pictures: { picture: 'https://pictures.example/a.png' } }))).toEqual({ error: 'the message is not a page' });
-    expect((await drawPage()(PAGE, 'c')).ok).toBe(true);
+    expect((await drawPage()(PAGE)).ok).toBe(true);
   });
 
   it('answers for a page that makes the engine throw, and draws the next one', async () => {
     let n = 0;
     await start(async () => { if (!n++) throw new Error('no Chrome'); return { ok: true, jpeg: null, problems: [] }; });
-    await expect(drawPage()(PAGE, 'c')).rejects.toThrow(/not available \(the renderer failed: no Chrome\)/);
-    expect((await drawPage()(PAGE, 'c')).ok).toBe(true);
+    await expect(drawPage()(PAGE)).rejects.toThrow(/not available \(the renderer failed: no Chrome\)/);
+    expect((await drawPage()(PAGE)).ok).toBe(true);
   });
 
   it('that is not there, not set, or busy is said, never replaced by a Chrome in the app', async () => {
-    await expect(drawPage()(PAGE, 'c')).rejects.toBeInstanceOf(RendererUnavailable);
-    await expect(drawPage({ rendererSocket: undefined })(PAGE, 'c')).rejects.toThrow(/RENDERER_SOCKET is not set/);
+    await expect(drawPage()(PAGE)).rejects.toBeInstanceOf(RendererUnavailable);
+    await expect(drawPage({ rendererSocket: undefined })(PAGE)).rejects.toThrow(/RENDERER_SOCKET is not set/);
+    await expect(assertPageRenderer({ rendererSocket: socketPath, isProduction: true })).rejects.toBeInstanceOf(RendererUnavailable);
+    await expect(assertPageRenderer({ isProduction: true })).rejects.toBeInstanceOf(RendererUnavailable);
     await start(() => new Promise(() => {}));
-    await expect(drawPage({}, 50)(PAGE, 'c')).rejects.toThrow(/it is busy/);
+    await assertPageRenderer({ rendererSocket: socketPath, isProduction: true });
+    await expect(drawPage({}, 50)(PAGE)).rejects.toThrow(/it is busy/);
   });
 
   it('that goes away while it draws counts against the page', async () => {
     server = net.createServer((s) => { s.once('data', () => s.destroy()); }).listen(socketPath);
     await new Promise((r) => server!.once('listening', r));
-    const r = await drawPage()(PAGE, 'c');
+    const r = await drawPage()(PAGE);
     expect(r).toEqual({ ok: false, jpeg: null, problems: ['the page stopped the renderer: make it simpler'] });
   });
 
@@ -79,8 +82,8 @@ describe('Three.js for a page', () => {
     expect([typeof box.T.WebGLRenderer, typeof box.T.Vector3, box.T.REVISION]).toEqual(['function', 'function', '188']);
     const got: (string | undefined)[] = [];
     await start(async (i) => { got.push(i.three); return { ok: true, jpeg: null, problems: [] }; });
-    await drawPage()(PAGE, 'c');
-    await drawPage()({ ...PAGE, html: '<script>new THREE.Scene()</script>' }, 'c');
+    await drawPage()(PAGE);
+    await drawPage()({ ...PAGE, html: '<script>new THREE.Scene()</script>' });
     expect([got[0], got[1]?.slice(0, 11)]).toEqual([undefined, 'var THREE =']);
   });
 
@@ -92,7 +95,7 @@ describe('Three.js for a page', () => {
     const kit = aiPageKit(loadBrand({ dir: 'brands/demo' }), 'Save together');
     const html = `<div style="position:absolute;inset:0;background:#14213D;color:#fff;font:700 150px/1 Archivo"><canvas id="c" width="1080" height="600" style="position:absolute;top:500px;left:0"></canvas><p style="margin:64px">Save together</p><div style="position:absolute;left:64px;bottom:64px;width:260px">{{logo:white}}</div></div>
 <script>const r=new THREE.WebGLRenderer({canvas:document.getElementById('c'),antialias:true}),s=new THREE.Scene(),k=new THREE.PerspectiveCamera(50,1.8,.1,50);k.position.z=5;s.add(new THREE.Mesh(new THREE.BoxGeometry(2,2,2),new THREE.MeshStandardMaterial({color:0xffa50a})),new THREE.DirectionalLight(0xffffff,3));r.render(s,k)</script>`;
-    const r = await createPageRenderer({ isProduction: false })({ ...PAGE, html, pictures: {}, fontCss: kit.fontCss, logo: kit.logo, words: { must: ['Save together'], may: [] } }, 'c');
+    const r = await createPageRenderer({ isProduction: false })({ ...PAGE, html, pictures: {}, fontCss: kit.fontCss, logo: kit.logo, words: { must: ['Save together'], may: [] } });
     expect(r.problems).toEqual([]);
   });
 });

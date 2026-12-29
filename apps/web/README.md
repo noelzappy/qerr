@@ -993,7 +993,7 @@ company's audit log shows. Accounts come from sign-up (below) or from an invite 
 Background work runs in pg-boss, started with the server (`src/server/jobs/`). Payloads hold ids only, never secrets; every payload but `refresh-sweep`'s carries the `companyId` the work belongs to, and
 the handler works through that company's scope. Each handler first checks that company again, from the database: the company
 must still exist and be `active`; the person who started the job (`actorId`) must still be a member of it with an account that
-is not disabled (`send-batch`, `draft-batch`, `redesign-batch` and `draft-template-set` must name one; `rewrite-post`, `research-run` and
+is not disabled (`send-batch`, `draft-batch`, `redesign-batch`, `write-pages` and `draft-template-set` must name one; `rewrite-post`, `research-run` and
 `analyse-reference` are checked when they do; `render-post`, `refresh-delivery` and the `refresh-sweep` timer have no actor and
 skip this check); and the row the job names (the post, batch or design reference) must be that company's. A job
 that fails the check does nothing: its run ends as failed with the reason ("Refused: the company is not active (disabled)",
@@ -1003,7 +1003,7 @@ post's queued render as failed. Only records the job's own company holds are cha
 the person confirmed (`planToken`), and a `live` one is checked again for the right to go live (an owner or admin, or the
 batch's own author): a person demoted while the send waited sends nothing live ("Refused: the person who started this is no
 longer allowed to send this batch live").
-`send-batch`, `draft-batch`, `research-run`, `rewrite-post`, `analyse-reference`, `redesign-batch` and `draft-template-set` are sent in a pg-boss group
+`send-batch`, `draft-batch`, `research-run`, `rewrite-post`, `analyse-reference`, `redesign-batch`, `write-pages` and `draft-template-set` are sent in a pg-boss group
 per company: the process works four companies' jobs of each queue at once and one job of a company at a time, so one company's
 long redesigns or sends never hold another company's; in one process two sends of one batch never run at once. A send also takes
 the batch's claim (company setting `sendlock:<batchId>`, naming the send's run and so its pg-boss job) before it reads the plan, and a
@@ -1029,6 +1029,7 @@ handlers are plain functions (`src/server/jobs/handlers.ts`), so tests call them
 | `draft-batch` | `{ actorId, brief }` | Asks the AI for a batch and imports it as a draft batch owned by `actorId`, marked as an AI draft, with a render queued for each design (see AI, below). Queued by `POST /api/batches/ai-draft`. |
 | `research-run` | `{ actorId?, topics? }` | Calls the AI adapter (below). |
 | `redesign-batch` | `{ batchId, actorId, postIds? }` | The AI designer (below): composes a new design for each single post of the batch (or the ones named), keeping the words; one at a time per batch. Queued by `POST /api/batches/:id/redesign`, and run inside `draft-batch` when the brief's `design` is `ai`. |
+| `write-pages` | `{ batchId, actorId, postIds? }` | AI images (below): the AI writes the whole image of each single post of the batch (at most 40, or the ones named) as a page; one that passes the checks becomes the post's image. One at a time per batch. Queued by `draft-batch` (unless the brief's `design` is `look` or `ai`), by `POST /api/batches/:id/pages`, and by an edit of the words or picture of a post whose AI image is in use. |
 | `draft-template-set` | `{ actorId, website }` | The AI drafts a template set from the website and saves it as a draft own look (see "Templates drafted from the website"); one per company at a time (a job that starts while an earlier draft runs, or was queued within the last hour, stops before any AI call). Queued by `POST /api/templates/draft`. |
 | `rewrite-post` | `{ postId, instruction, apply?, actorId? }` | Asks the AI to rewrite one post from its linked facts, with the usage rules on the post's day (`services/ai-rules.ts`: the rules of its sources, the calendar entries of that day and the one it names, the post's batch, and the counted uses of every other post). With `apply` (what `POST /api/posts/:id/rewrite` sets) the answer is saved as an edit by `actorId` through the same checks as `PATCH /api/posts/:id`: title, caption, per-network captions, date, time, design, sources and occasion (`calendarEntryId`); approval is taken off and a changed design is made again. The run keeps the caption before and after. Without `apply` it only returns the answer. |
 
@@ -1043,14 +1044,33 @@ Editing rules are the ones of `PATCH /api/posts/:id` (a removed post is refused;
 changed in Qerr only, as with a manual edit). `GET /api/posts/:id` carries `rewrite: { available, reason }` so the post page can say why the
 action cannot start without exposing provider details. The run is titled "Rewrite: <post>" (kind "Rewrite a post" in Activity).
 
+## AI images
+
+The AI writes a single post's whole image as an HTML page (`src/server/services/ai-pages.ts`, the library's `writePages`, `docs/ai.md` "AI pages",
+`docs/design.md` "AI pages"). A post with a chart, a portrait or a row of pictures, a carousel and a story keep the look's design.
+
+- **By default.** Draft with AI takes `design: "page" | "look" | "ai"` in its brief (`draftBriefSchema`; the sheet's Images choice: Made by AI, the
+  default, or The look's designs). With `page` each post is drawn by the look at once and a `write-pages` job follows; without a saved logo it is not queued.
+- **Asking.** `POST /api/batches/:id/pages` (admin, editor) takes `{ postIds? }` and answers `202 { queued, alreadyQueued, activityId }`: Make images
+  with AI on a batch, Make an AI image, Make another or Try again on a post. `409` when no provider is ticked for drafting, no budget is set, no post can
+  have one, or the brand has no logo. The job stops before any AI call when the page renderer is not running.
+- **What is kept.** `posts.aiPage`: the page, a hash of the words and picture it was written for, whether it is in use, its idea, and why the last try
+  gave none. The `render-post` job draws a page in use in the page renderer (`services/page-draw.ts`) and measures it again each time; one that no
+  longer passes gives way to the look's design with a warning ("the AI's image was not used"). A new page takes an approval back.
+- **Editing.** Other words or another picture put the page out of use and queue a new one (only when the AI can run). Choosing another design of the
+  look puts it aside. A post changed while its page is written keeps none of it.
+- **Switching.** `POST /api/posts/:id/page/switch` `{ on }` (admin, editor) switches between the AI image and the look's design and draws the post
+  again; an approval is taken back. `409` when there is no page, or it was made for other words.
+- **What people see.** `GET /api/posts/:id` and a batch's post summaries carry `aiPage: { state, reasons, idea, savedAt } | null`, `state` being `on`,
+  `off`, `stale`, `failed` or `refused`. The page itself is never sent to a browser.
+
 ## The AI designer
 
 The AI composes each single post's design in the look's own composition schema; the engine validates it, checks it and draws it
 (`src/server/services/ai-design.ts`, the library's `designBatch`, `docs/ai.md` "The AI designer", `docs/design.md` "A post's own design").
 
-- **Draft with AI** takes `design: "look" | "ai"` in its brief (`draftBriefSchema`; the sheet's Design choice: The look's designs, the
-  default, or AI-designed). With `ai` the drafted batch is designed before the job ends; its result carries `aiDesign: { designed, of }`.
-- **Redesign with AI**: `POST /api/batches/:id/redesign` (admin, editor) takes `{ postIds? }` and queues `redesign-batch` (`202 { queued,
+- **Draft with AI** with `design: "ai"` in its brief (the API only; the sheet offers AI images instead, above): the drafted batch is designed before the job ends; its result carries `aiDesign: { designed, of }`.
+- **Redesign with AI** (the API only): `POST /api/batches/:id/redesign` (admin, editor) takes `{ postIds? }` and queues `redesign-batch` (`202 { queued,
   alreadyQueued, activityId }`); `409` when no provider is ticked for drafting, no budget is set, the batch has no single post the look
   draws, or the company's saved brand has no logo yet (the job checks that again before it starts). For each post the job copies its vault photos next to the run, has the engine probe its picture (a small thumbnail and its edge
   colour, `probePicture`), and asks the AI; the AI's design is checked by the engine's validator and by a trial render of the post with it

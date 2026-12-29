@@ -4,7 +4,14 @@ import type { Batch, Post, User } from '@prisma/client';
 import type { Storage } from '../storage/types.js';
 import { describeError, logger } from '../log.js';
 import { asMedia, splitNetworks, type MediaEntry } from './post-model.js';
-import { DESIGN_WARNING_PREFIX, OWN_DESIGN_NOT_USED } from './render.js';
+import { aiPageView } from './ai-page-model.js';
+import { DESIGN_WARNING_PREFIX, OWN_DESIGN_NOT_USED, PAGE_NOT_USED } from './render.js';
+
+// The AI image's state and reasons, never the page itself. `refused`: the page is chosen, but it failed a check when the post was last drawn.
+function pageView(post: Post) {
+  const v = aiPageView(post), start = `${DESIGN_WARNING_PREFIX}${PAGE_NOT_USED}`, why = post.warnings.find((w) => w.startsWith(start));
+  return v?.state === 'on' && why ? { ...v, state: 'refused' as const, reasons: [why.slice(start.length)] } : v;
+}
 
 const MEDIA_URL_TTL_SECONDS = 300;
 
@@ -49,6 +56,7 @@ export async function postView(storage: Storage, post: Post) {
     otherDesign: await otherDesignView(storage, post),
     aiDesigned: isOwn(post.design),
     ownDesignUsed: isOwn(post.design) ? !post.warnings.some((w) => w.startsWith(`${DESIGN_WARNING_PREFIX}${OWN_DESIGN_NOT_USED}`)) : null,
+    aiPage: pageView(post),
     renderStatus: post.renderStatus,
     renderError: post.renderError,
     sources: post.sources,
@@ -81,6 +89,7 @@ export async function postSummary(storage: Storage, post: Post) {
     aiDesigned: isOwn(post.design),
     ownDesignUsed: isOwn(post.design) ? !post.warnings.some((w) => w.startsWith(`${DESIGN_WARNING_PREFIX}${OWN_DESIGN_NOT_USED}`)) : null,
     hasOtherDesign: post.designAlt !== null,
+    aiPage: pageView(post),
     mediaCount: asMedia(post.media).length,
     thumbnailUrl: thumbnail?.url ?? null,
     updatedAt: post.updatedAt,
